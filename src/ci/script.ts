@@ -681,7 +681,8 @@ ${CLI} review restart --change "$CHANGE" --stage "$AI_STAGE" --outcome "$JOB_OUT
 
 /**
  * Step `check` of the deploy-check job (deploy.approval: environment): `ask=no` when the trusted CLI finds a deploy of
- * the same change and code already open in an earlier run; else, and on any failure, `ask=yes`. env: GH_TOKEN,
+ * the same change and code already open in an earlier run, a closed pull request, or protected files that differ from
+ * the default branch (W73; it comments then); else, and on any failure, `ask=yes`. env: GH_TOKEN,
  * DEFAULT_BRANCH, CHANGE, CODE (the run job's verified CODE SIG).
  */
 export const DEPLOY_CHECK_SCRIPT = `set -euo pipefail
@@ -2962,7 +2963,7 @@ ${command.includes(MODEL_ARGS) ? READ_MODEL : ''}  # Verify runs for code that i
   if grep -q '"stop"' "$EV/checkpoints.json" 2> /dev/null; then
     tcli checkpoint stops --change "$ID" --code "\${TIP_CODE:-unknown}" --config "$ZFORGE_CONFIG" > /dev/null || echo "::warning::the STOP records could not be refreshed"
   fi
-  CKPT=ok
+  CKPT=ok PNOTE=""
   CKPT_NOTE="$RUNS/ckpt-$ITER-note"
   rm -f -- "$CKPT_NOTE" "$RUNS/ckpt-$ITER-before.json"
   if [ -f "$EV/checkpoints.json" ] && [ ! -L "$EV/checkpoints.json" ]; then cp -- "$EV/checkpoints.json" "$RUNS/ckpt-$ITER-before.json" || return 1; fi
@@ -2974,12 +2975,13 @@ ${line ? '  if [ "$stage" = resolve ]; then cp -- "$CONFLICTS" zforge-work/confl
   if [ -n "\${CMD_IN:-}" ]; then
     { [ ! -f "$CMD_IN/feedback.md" ] || cp -- "$CMD_IN/feedback.md" zforge-work/; } && { [ ! -f "$CMD_IN/human-findings.json" ] || { mkdir -p zforge-work/review && cp -- "$CMD_IN/human-findings.json" zforge-work/review/; }; }${ci ? ' && { [ ! -f "$CMD_IN/ci-results.md" ] || cp -- "$CMD_IN/ci-results.md" zforge-work/; }' : ''} || return 1
   fi
-  # What people with write access said (W24, W36), for the agents that would otherwise ask it again or undo it.
+  # What people with write access said (W24, W36), for the agents that would otherwise ask it again or undo it. At build
+  # and verify the command also prints PNOTE, the sentence about files changed since the plan was drafted (W70).
   case "$stage" in
     build | verify | ai-review | ai-fix)
       if [ -n "$PR" ]; then
         rm -f -- "$RUNS/people-$ITER.md"
-        tcli command people --repo "$GITHUB_REPOSITORY" --pr "$PR" --stage "$stage" --facts "$FACTS" --out "$RUNS/people-$ITER.md" || echo "::warning::what people wrote on the pull request could not be read; the agent runs without it"
+        PNOTE="$(tcli command people --repo "$GITHUB_REPOSITORY" --pr "$PR" --stage "$stage" --facts "$FACTS" --out "$RUNS/people-$ITER.md")" || echo "::warning::what people wrote could not be read"
         [ ! -f "$RUNS/people-$ITER.md" ] || cp -- "$RUNS/people-$ITER.md" zforge-work/people.md || return 1
       fi
       ;;
@@ -2988,7 +2990,7 @@ ${line ? '  if [ "$stage" = resolve ]; then cp -- "$CONFLICTS" zforge-work/confl
   RUN_NOTE=""
   case "$stage" in build | ai-fix | resolve) RUN_NOTE="${timeNote('$((HARNESS_TIMEOUT / 60))')}" ;; esac
   if [ "$stage" = build ] && fetch_tip && branch_has_code; then RUN_NOTE="$RUN_NOTE${EARLIER_NOTE}"; fi
-  ZFORGE_PROMPT="${SHELL_PROMPT}"
+  ZFORGE_PROMPT="${SHELL_PROMPT}$PNOTE"
   if [ "$stage" = verify ]; then ZFORGE_PROMPT="$ZFORGE_PROMPT${TEST_RESULTS_NOTE}"; fi
 ${line ? `  # A turn of the merge line: verify and the AI review hear which changes were merged in.
   if [ -n "\${TURN_ON:-}" ] && { [ "$stage" = verify ] || [ "$stage" = ai-review ]; }; then ZFORGE_PROMPT="$ZFORGE_PROMPT\${TURN_NOTE:-}"; fi
@@ -4124,23 +4126,22 @@ branch_update() {
   own="$(own_sha)" || return 1
   [ -n "$own" ] || return 0
   fetch_tip && base_full && d="$(mktemp -d "$RUNNER_TEMP/upd.XXXXXX")" || return 1
-  # W39: a /zforge update is compared with the default branch as it is now, not as it was when this job started. A newer
-  # one is taken as BASE_SHA only with the same protected files (the guard's baseline, the CLI and the config are theirs).
-  if [ -n "$cmd" ]; then
-    local now=""
-    if ! { fgit fetch -q --no-tags "$ORIGIN_URL" "+refs/heads/$DEFAULT_BRANCH:refs/remotes/now" && now="$(fgit rev-parse refs/remotes/now)"; }; then
-      echo "::warning::$DEFAULT_BRANCH could not be read; /zforge update (comment $cmd) is left for a later run"
-      return 0
-    fi
-    if [ "$now" != "$BASE_SHA" ]; then
-      if [ "$(prot_sig "$now")" != "$BASE_LS" ]; then
-        # post_why, not comment (F11): no reason for a stop, so a later failure still gets its own comment.
-        post_why "<!-- zforge:update-later $cmd -->
+  # W39, W81: the default branch as it is now, not as it was when this job started. A newer one is taken as BASE_SHA only
+  # with the same protected files (the guard's baseline, the CLI and the config are theirs). Else, or when it cannot be
+  # read, an automatic update goes on with BASE_SHA, and a /zforge update is not used up.
+  local now=""
+  if fgit fetch -q --no-tags "$ORIGIN_URL" "+refs/heads/$DEFAULT_BRANCH:refs/remotes/now" && now="$(fgit rev-parse refs/remotes/now)" && [ "$(prot_sig "$now")" = "$BASE_LS" ]; then
+    BASE_SHA="$now"
+  elif [ -z "$cmd" ]; then
+    echo "$DEFAULT_BRANCH not read afresh"
+  elif [ -z "$now" ]; then
+    echo "::warning::$DEFAULT_BRANCH could not be read; /zforge update (comment $cmd) is left for a later run"
+    return 0
+  else
+    # post_why, not comment (F11): no reason for a stop, so a later failure still gets its own comment.
+    post_why "<!-- zforge:update-later $cmd -->
 Zforge: $DEFAULT_BRANCH changed zforge's protected files while this run was working, so zforge/$ID was not updated. The \\\`/zforge update\\\` is not used up: the next run answers it (comment \\\`/zforge\\\` to start one)." || echo "::warning::could not post the comment"
-        return 0
-      fi
-      BASE_SHA="$now"
-    fi
+    return 0
   fi
   printf '%s\\0' "\${PROTECTED[@]}" > "$d/p"
   r="$(tcli update plan --git-dir "$FR" --tip "$RTIP" --base "$BASE_SHA" --change "$ID" --stage "$STAGE" --default-branch "$DEFAULT_BRANCH" --protected-file "$d/p" --repo "$GITHUB_REPOSITORY" --pr "$PR" --config "$ZFORGE_CONFIG" \${cmd:+--command "$cmd"}${line ? ' ${TURN_ON:+--turn --conflicts-out "$d/conflicts.md"}' : ''})" || return 1

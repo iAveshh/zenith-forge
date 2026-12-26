@@ -28,6 +28,8 @@ import { pendingSpend } from './spend.js';
 import { projectCommandsText, stagePrompt, type CommandNoteKind } from './prompt.js';
 import { blockingStops, dropCheckpoint, loadCheckpoints, requiredCheckpointsBefore, saveCheckpoints, stopsInForce } from '../checkpoints/checkpoints.js';
 import { confirmRecords, refreshStops } from '../checkpoints/confirm.js';
+import { planMovedLocal, planMovedComment, planNote } from '../github/plan-moved.js';
+import { serverUrl } from '../cli/jira.js';
 import { ANSWERS_MAX, answerLines, commandDone, judgeFix, pendingCommand, peopleFor, UNANSWERED_RETRIES, type FixJudged, type PendingResult } from '../github/command.js';
 import { changedConfig, changedHooks, disposeSnapshot, replaceRefs, snapshotGitConfig, snapshotHooks, type GitSnapshot } from './hardened-git.js';
 import { buildPrText, PR_SOURCES, READ_MAX } from '../cli/pr-body.js';
@@ -861,7 +863,8 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
         throw new Stop(`the ticket changed, and its record could not be pushed: ${firstLine(e)}`);
       }
       const planned = (await wt(['ls-tree', '--name-only', start, '--', `zforge-evidence/${id}/plan.md`])).trim() !== '';
-      const text = changedComment(snapshot, changeSummary(old?.startsWith(TICKET_HEADER) ? old : null, snapshot), planned, specPlanApprovers(config));
+      const recorded = `${serverUrl(env)}/${o.repo}/commit/${(await wt(['rev-parse', 'HEAD'])).trim()}`;
+      const text = changedComment(snapshot, changeSummary(old?.startsWith(TICKET_HEADER) ? old : null, snapshot), planned, specPlanApprovers(config), recorded);
       if (pr !== null) await d.gh.comment(pr, text).catch((e: unknown) => err(`warning: the notice could not be posted: ${firstLine(e)}`));
       throw new Stop(`The ticket ${ticketName(snapshot)} changed after the spec was drafted; zforge recorded it. ${capital(approverWords(specPlanApprovers(config)))} approves the spec again (remove zforge:spec-approved and add it again), then run again.`, 0, true);
     }
@@ -1031,6 +1034,19 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
       mkdirSync(join(path, 'zforge-work', 'review'), { recursive: true });
       writeFileSync(join(path, 'zforge-work', 'review', 'human-findings.json'), command.result.findings);
     }
+    // W70, as CI: the files of the plan that the default branch changed since the plan was drafted.
+    let planMovedSentence = '';
+    if (pr !== null && (stage === 'build' || stage === 'verify')) {
+      try {
+        const moved = await planMovedLocal(rg, { tip: 'HEAD', base: baseSha, change: id });
+        if (moved !== null) {
+          planMovedSentence = planNote(moved, defaultBranch);
+          await postOnce(d.gh, pr, planMovedComment(moved, id, defaultBranch));
+        }
+      } catch (e) {
+        err(`warning: the files changed since the plan could not be said (${firstLine(e)})`);
+      }
+    }
     // What people with write access said (W24, W36), as CI's run_harness writes it.
     if (pr !== null) {
       try {
@@ -1088,7 +1104,7 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
     const prefixes = stackCommandPrefixes(config);
     // Code already on the branch before a build: an earlier run, or a person's push.
     const earlier = stage === 'build' && (await wt(['diff', '--name-only', `${baseSha}...${start}`, '--', '.', ':(exclude)zforge-evidence'])).trim() !== '';
-    const prompt = stagePrompt({ minutes: o.timeoutMinutes ?? 30, earlier, skill, changeId: id, stage: stage, pr, tier: st.tier, facts: st.facts, projectCommands: projectCommandsText(prefixes), local: true, format: config.stack.formatCommand !== undefined, envNames: localEnvNames(config, path), ...(command === null ? {} : { command: command.kind }), ...(command?.result.ids === undefined ? {} : { findingIds: command.result.ids }), ...(ciResults ? { ciResults } : {}) });
+    const prompt = stagePrompt({ minutes: o.timeoutMinutes ?? 30, earlier, skill, changeId: id, stage: stage, pr, tier: st.tier, facts: st.facts, projectCommands: projectCommandsText(prefixes), local: true, format: config.stack.formatCommand !== undefined, envNames: localEnvNames(config, path), ...(command === null ? {} : { command: command.kind }), ...(command?.result.ids === undefined ? {} : { findingIds: command.result.ids }), ...(ciResults ? { ciResults } : {}) }) + planMovedSentence;
     // The reviewer's command comes from the same builder as CI's (harness-args), never from the builder's allowance.
     const buildCommand = (p: string, second = false): ReturnType<typeof adapter.headless> => reviewing
       ? reviewerCommand(config, adapter.id, { prompt: p, cwd: path, local: true, tier: st.tier, browser: playwright !== null && e2e?.use.includes('browser') === true, ...(second ? { secondLook: true } : {}), ...(second ? (secondModel === undefined ? {} : { model: secondModel }) : (model === undefined ? {} : { model })) })

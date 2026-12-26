@@ -16,6 +16,10 @@ function fake(runs: Record<string, { id: number; status: string; jobs: Job[]; he
   const run: CommandRunner = async (cmd, args) => {
     expect(cmd).toBe('gh');
     const path = args[1]!;
+    // The pull request and the protected files are looked at first (W73, below): none open, and nothing differs.
+    if (path.startsWith('repos/o/r/pulls?')) return { stdout: '[[]]', exitCode: 0 };
+    if (path.startsWith('repos/o/r/git/ref/')) return { stdout: JSON.stringify({ object: { sha: 'd'.repeat(40) } }), exitCode: 0 };
+    if (path.startsWith('repos/o/r/git/trees/')) return { stdout: JSON.stringify({ truncated: false, tree: [] }), exitCode: 0 };
     paths.push(path);
     if (fail?.test(path)) return { stdout: '', exitCode: 1 };
     const list = /\/actions\/workflows\/zforge\.yml\/runs\?status=(\w+)&per_page=100$/.exec(path);
@@ -122,6 +126,97 @@ describe('zforge deploy-waiting', () => {
     vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     for (const bad of [['--repo', 'o'], ['--run', 'x'], ['--code', 'abc'], ['--change', '../x']]) {
       expect(await main(['deploy-waiting', ...argv, ...bad]), bad.join(' ')).toBe(2);
+    }
+  });
+});
+
+/** The pull request, the two branches' trees and the pull request's comments, for the checks before the runs are read (W73). */
+function live(o: {
+  pulls?: { number: number; state: string; merged_at?: string | null }[];
+  main?: Record<string, string>; branch?: Record<string, string>; truncated?: boolean; fail?: RegExp;
+  comments?: { body: string; user: { login: string } }[];
+} = {}): { run: CommandRunner; posted: string[] } {
+  const posted: string[] = [];
+  const BASE = 'b'.repeat(40);
+  const TIP = 'c'.repeat(40);
+  const tree = (files: Record<string, string>) => ({ truncated: o.truncated === true, tree: Object.entries(files).map(([path, sha]) => ({ path, sha, mode: '100644', type: 'blob' })) });
+  const run: CommandRunner = async (cmd, args) => {
+    expect(cmd).toBe('gh');
+    const ok = (x: unknown) => ({ stdout: JSON.stringify(x), exitCode: 0 });
+    const path = args[1]!;
+    if (o.fail?.test(args.join(' '))) return { stdout: '', exitCode: 1 };
+    if (args[0] === 'pr') { posted.push(args[args.indexOf('--body') + 1]!); return { stdout: '', exitCode: 0 }; }
+    if (path.startsWith('repos/o/r/pulls?')) return ok([(o.pulls ?? [{ number: 4, state: 'open' }]).map((p) => ({ merged_at: null, ...p, head: { sha: TIP, repo: { full_name: 'o/r' } }, base: { ref: 'main' } }))]);
+    if (path === 'repos/o/r/git/ref/heads/main') return ok({ object: { sha: BASE } });
+    if (path === 'repos/o/r/git/ref/heads/zforge/issue-1') return ok({ object: { sha: TIP } });
+    if (path === `repos/o/r/git/trees/${BASE}?recursive=1`) return ok(tree(o.main ?? { 'AGENTS.md': '1', 'src/a.ts': '1' }));
+    if (path === `repos/o/r/git/trees/${TIP}?recursive=1`) return ok(tree(o.branch ?? { 'AGENTS.md': '1', 'src/a.ts': '2' }));
+    if (path === 'repos/o/r/issues/4/comments') return ok([(o.comments ?? []).map((c) => ({ ...c, created_at: '2026-12-26T00:00:00Z' }))]);
+    return ok({ workflow_runs: [] });
+  };
+  return { run, posted };
+}
+
+describe('zforge deploy-waiting asks only for a deploy that can happen (W73)', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const argv = ['--repo', 'o/r', '--run', '9', '--change', 'issue-1', '--code', CODE, '--default-branch', 'main'];
+  const out = async (g: { run: CommandRunner }): Promise<string> => {
+    const lines: string[] = [];
+    vi.spyOn(process.stdout, 'write').mockImplementation((s) => { lines.push(String(s)); return true; });
+    expect(await deployWaitingCmd(argv, g.run)).toBe(0);
+    vi.restoreAllMocks();
+    return lines.join('');
+  };
+
+  it('asks as before when the protected files are the same', async () => {
+    const g = live();
+    expect(await out(g)).toBe('ask=yes\n');
+    expect(g.posted).toEqual([]);
+  });
+
+  it('does not ask for a closed or merged pull request, and says nothing on it', async () => {
+    for (const merged_at of [null, '2026-12-26T00:00:00Z']) {
+      const g = live({ pulls: [{ number: 4, state: 'closed', merged_at }], branch: { 'AGENTS.md': '2' } });
+      const o = await out(g);
+      expect(o).toContain('ask=no\n');
+      expect(o).toContain('closed or merged');
+      expect(g.posted).toEqual([]);
+    }
+    expect(await out(live({ pulls: [{ number: 3, state: 'closed' }, { number: 4, state: 'open' }] }))).toBe('ask=yes\n');
+  });
+
+  it('does not ask when the default branch changed protected files, and tells the pull request once', async () => {
+    const g = live({ main: { 'AGENTS.md': '2' } });
+    expect(await out(g)).toContain('ask=no\n');
+    expect(g.posted).toHaveLength(1);
+    expect(g.posted[0]!.split('\n')[0]).toBe(`<!-- zforge:deploy-not-asked ${CODE} ${'b'.repeat(40)} -->`);
+    expect(g.posted[0]).toContain('nothing to approve');
+    expect(g.posted[0]).toContain('AGENTS.md');
+    expect(g.posted[0]).toContain('comment `/zforge update`');
+    expect(g.posted[0]).not.toContain('update-branch');
+    const again = live({ main: { 'AGENTS.md': '2' }, comments: [{ body: g.posted[0]!, user: { login: 'github-actions[bot]' } }] });
+    expect(await out(again)).toContain('ask=no\n');
+    expect(again.posted).toEqual([]);
+    // Only zforge's own comment counts: anyone can write the marker.
+    const forged = live({ main: { 'AGENTS.md': '2' }, comments: [{ body: g.posted[0]!, user: { login: 'someone' } }] });
+    await out(forged);
+    expect(forged.posted).toHaveLength(1);
+  });
+
+  it('names the step for a person when workflow files differ, and counts added and removed files', async () => {
+    const g = live({ branch: { 'AGENTS.md': '1' }, main: { 'AGENTS.md': '1', '.github/workflows/ci.yml': '1' } });
+    expect(await out(g)).toContain('ask=no\n');
+    expect(g.posted[0]).toContain('gh pr update-branch 4');
+    expect(g.posted[0]).not.toContain('comment `/zforge update`');
+  });
+
+  it('a tree that is cut or cannot be read, or a comment that cannot be posted, gives ask=yes with a warning', async () => {
+    for (const o of [{ truncated: true }, { fail: /git\/trees/ }, { fail: /git\/ref/ }, { fail: /pulls\?/ }, { fail: /^pr comment/ }]) {
+      const g = live({ main: { 'AGENTS.md': '2' }, ...o });
+      const text = await out(g);
+      expect(text.endsWith('ask=yes\n'), String(o.fail ?? 'truncated')).toBe(true);
+      expect(text).toContain('::warning::');
+      expect(g.posted).toEqual([]);
     }
   });
 });

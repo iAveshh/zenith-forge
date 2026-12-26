@@ -1443,7 +1443,7 @@ describe('trusted format step (stack.formatCommand)', () => {
     expect(assign('deploy')).toBe("FORMAT_NOTE=''");
     expect((harnessStep('run')['run'] as string).split('\n')).toContain("FORMAT_NOTE=''");
     const prompt = (harnessStep('run')['run'] as string).split('\n').find((l) => l.trim().startsWith('ZFORGE_PROMPT='))!;
-    expect(prompt).toContain('such as another package script or tool.$FORMAT_NOTE${CMD_NOTE:-}${RUN_NOTE:-}"');
+    expect(prompt).toContain('such as another package script or tool.$FORMAT_NOTE${CMD_NOTE:-}${RUN_NOTE:-}$PNOTE"');
     for (const job of ['run', 'deploy']) expect((w['jobs'][job].steps as Obj[]).find((s) => s['id'] === 'config')!['env']['ZFORGE_COMMANDS']).toBe(commandsFingerprint(withFormat()));
   });
 });
@@ -1529,10 +1529,11 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-26 (the network set-up's three looks at once): only the prelude's sha256 changed in these renders.
     // Re-pinned 2026-12-26 (closed pull requests and newer answers). Render diff read for the claude-code default and AI-off
     // renders: only the resolve step's classify call and the pull request checks before paid runs and posts changed.
+    // Re-pinned 2026-12-26 (W73, W81, W70): the deploy-check job's right and step name, branch_update's fresh read and PNOTE in run_harness.
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '26304ce9ac64d22d650595be9320861dcdbf946d47d819312de1ea48bb2d1571'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '37d8b91fb9504f7bf48515eb88edbccad60f3f11554d281d109ea2bd19dec926'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', 'ad5220d86fca3b1aa9d53311a24017bf4115ff0fd5a48af75333ca5b04f169f2'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '1c433297722809ff7d97d118bac2d493f1eb942e2429b79802f397ed68bace11'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', 'ccf49d89df79bde3242d80fabf9ffac508ade7b12c1c4f540f927658fec711ed'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', 'd8d22f907496743a99553bba372776883fbd669a3a2705e7b19ee29035f577e1'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -1672,10 +1673,11 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-26 (the network set-up's three looks at once): only the prelude's sha256 changed in these renders.
     // Re-pinned 2026-12-26 (closed pull requests and newer answers). Render diff read for the claude-code default and AI-off
     // renders: only the resolve step's classify call and the pull request checks before paid runs and posts changed.
+    // Re-pinned 2026-12-26 (W73, W81, W70): the deploy-check job's right and step name, branch_update's fresh read and PNOTE in run_harness.
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', 'b310ab1865ac734993f1909a4ed2fdef921a4c9ccc2ffe3542fa3c13e3ec392a'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', 'c4e63459323a53cd34a9b81751e0f9eebf824cf35e1b14ca539eb072a1533ece'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', 'cbab225a36e2a6c173a6809b569d38e4b8ece38a70ef66ea1a8cbd6851b8fa7c'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '0049bd304e4f93d3a7dda5fb1bbc43135e2cc348d16aea78d8c64ba4a9e2b8c8'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', 'ed9a6c1c505fa252e669a6f82999c0eee0b9a820cb845c714cd330bed988efc5'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '59850f053518a3005f0e29329720b80d56ecf411a06e943f38d584d623423caa'],
     ];
     for (const [c, h, want] of cases) {
       const a = getAdapter(h as never);
@@ -2191,11 +2193,12 @@ describe('off render pin (Batch B, network limits)', () => {
   // taking those lines out of the new renders, which gives the old hashes).
   // Re-pinned 2026-12-26 (closed pull requests and newer answers). Render diff read for the claude-code default and AI-off
   // renders: only the resolve step's classify call and the pull request checks before paid runs and posts changed.
+  // Re-pinned 2026-12-26 (W73, W81, W70): the deploy-check job's right and step name, branch_update's fresh read and PNOTE in run_harness.
   const PINNED: Record<string, string> = {
-    'anthropic-key': '0134f8e87c61b2d6138826436b2d02d0cf5634f46fe87c8f3ecc758bf5b85463',
-    'claude-licence': '1172d21c5a11bfb0c78df9e2d211e8cd4e45d73f00b1c7a2f7b35eb691a34370',
-    'openrouter-key': '1a21bb4b6421b335463c44f8f41a7a9cf3c43797a55f3afa44fafcdfe5967a76',
-    'copilot-licence': '7d1252dcfc7be5e0e2171cd211dd92d99ae9acff3e44ae0942b22ca873d6799c',
+    'anthropic-key': '92de9460e66cccc2f1d0f4dbda640821a07856f7f571abf025a0fd9e3df3245f',
+    'claude-licence': 'bc7c0298901dbb790148f434993662cc8609ab2bba9697f83c87418f705e5eaf',
+    'openrouter-key': 'be8d74d5d9d33d911633478405c4aea698b8bd7e4f24a9bb45151d48b0f36d9c',
+    'copilot-licence': '7e2512fc3f320dcd5558888ab0045ccf32fcae90a48e145230a99d88c3a1cc9f',
   };
   // Re-pinned 2026-12-24 (the builder's runs get 120 steps), here and above: only `--max-turns 60` became 120 on the builder's
   // command line in the claude-code renders (render diff against the commit before checked). copilot-licence did not move.
@@ -3232,8 +3235,9 @@ esac
     // Re-pinned 2026-12-25 (the line runs daily: a second cron, and the health job takes only Monday's; render diff checked).
     // Re-pinned 2026-12-26 (closed pull requests and newer answers). Render diff read for the claude-code default and AI-off
     // renders: only the resolve step's classify call and the pull request checks before paid runs and posts changed.
+    // Re-pinned 2026-12-26 (W73, W81, W70): the deploy-check job's right and step name, branch_update's fresh read and PNOTE in run_harness.
     const text = renderWorkflow(zforgeConfigSchema.parse({ client: 'c', harness: 'claude-code', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' } }), adapter);
-    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('de18c880d642da6c1ae4e8d2909ee876fe955be2cc0df6e96cb5262e4ccc8912');
+    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('32d894ae74d2eadc7f62187e9c2c7b25e4ed774483ec75ed25c6b6c1aa092cda');
   });
 
   it('on: every script parses, and the widest render stays under 460,000 bytes', () => {
@@ -3248,12 +3252,12 @@ esac
 describe('no second deploy request for the same code (T9)', () => {
   const job = (w: Obj): Obj => w['jobs']['deploy-check'];
 
-  it('a job of its own, with no agent, no secret and only read rights; the run job keeps its rights', () => {
+  it('a job of its own, with no agent and no secret; it may only read, and comment on the pull request (W73); the run job keeps its rights', () => {
     const j = job(wf);
     expect(j['name']).toBe('deploy-check (${{ needs.gate.outputs.change }} ${{ needs.run.outputs.code }})');
     expect(j['needs']).toEqual(['gate', 'run']);
     expect(j['if']).toBe("needs.run.outputs.stage == 'deploy'");
-    expect(j['permissions']).toEqual({ contents: 'read', actions: 'read' });
+    expect(j['permissions']).toEqual({ contents: 'read', actions: 'read', 'pull-requests': 'write' });
     expect(j['timeout-minutes']).toBe(5);
     expect(j['outputs']).toEqual({ ask: '${{ steps.check.outputs.ask }}' });
     expect(j['environment']).toBeUndefined();

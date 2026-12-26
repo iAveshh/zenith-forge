@@ -40,6 +40,8 @@ When zforge hands over to the deploy job, a comment names the environment and li
 
 An extra run of the same change does not ask twice. When an earlier run already waits for this approval with the same code, the job `deploy-check` links that run and the `deploy` job of the new one is skipped.
 
+No approval is asked for either when the deploy could only stop: the pull request is closed or merged, or the protected files (workflows, `zforge.yaml`, ...) on the change's branch differ from the default branch as it is now. In the second case a comment on the pull request names the files and the next step: `/zforge update`, or `gh pr update-branch` when workflow files changed. The merged code is verified again and then the deploy is asked for.
+
 ### With a label (weaker)
 
 Some GitHub plans have no required reviewers for private repositories. Then use a label:

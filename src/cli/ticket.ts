@@ -410,7 +410,18 @@ export async function gateCmd(argv: string[]): Promise<number> {
     } catch {
       /* no earlier record: the summary says title or description */
     }
-    g.text = changedComment(s, changeSummary(record?.startsWith(TICKET_HEADER) ? record : null, s), v['planned'] === true, approversOf(v));
+    // W79: the commit that recorded the new ticket; without it the notice has no link.
+    let at: string | undefined;
+    const change = process.env['ZFORGE_CHANGE_ID'] ?? '';
+    if (change !== '') {
+      try {
+        const sha = await gh.newestCommit(`zforge/${change}`, `zforge-evidence/${change}/ticket.md`);
+        if (sha !== null) at = `${serverUrl(process.env)}/${required(v, 'repo')}/commit/${sha}`;
+      } catch (e) {
+        warn(`the commit of the ticket's record could not be read: ${(e as Error).message.split('\n', 1)[0]}`);
+      }
+    }
+    g.text = changedComment(s, changeSummary(record?.startsWith(TICKET_HEADER) ? record : null, s), v['planned'] === true, approversOf(v), at);
   }
   // --doc (spec-ready, plan-ready): the document, for its open questions (a missing or unreadable file: no quote).
   if ((kind === 'spec-ready' || kind === 'plan-ready') && str('doc') !== undefined) {
