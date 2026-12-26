@@ -115,8 +115,8 @@ export function dismissReply(o: DismissOutcome, rec: ReviewRecord): string | nul
     const all = [...rec.findings, ...rec.bodyOnly];
     const sev = all.find((f) => f.id === o.id)?.severity ?? 'high';
     const n = counts(all);
-    // With nothing blocking, the run of the /dismiss goes on by itself.
-    const next = n.high === 0 && n.medium === 0 ? 'zforge goes on by itself when nothing else holds the change. If no run starts, comment `/zforge`.' : 'Comment `/zforge` if the change should go on now.';
+    // With nothing open, the run of the /dismiss goes on by itself.
+    const next = n.high === 0 && n.medium === 0 && n.low === 0 ? 'zforge goes on by itself when nothing else holds the change. If no run starts, comment `/zforge`.' : 'Comment `/zforge` if the change should go on now.';
     return `${marker}\nFinding \`${o.id}\` (${sev}) is dismissed by @${o.login} (comment ${o.comment}) and counts as closed.\n\nStill open: ${n.high} high, ${n.medium} medium, ${n.low} low. ${next}`;
   }
   const id = o.id ?? '';
