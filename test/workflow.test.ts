@@ -1534,9 +1534,9 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-26 (a local change's records follow the laptop's pushes): EV_AT in the run loop and the deploy step, local_ready asks the remote, and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-26 (the stamp of a local change is dated when its text reached GitHub): only local_records, and the prelude's sha256 where it moved (render diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '7db0d50b74c9442b216b77bec1c9d5c2044e4bea239e7ffc044a1df7c29ce9ff'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '88b397d8f40f4a85cbefcea81002f629ff72e7621a9245afb5e9bd6fe84880ae'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', 'ad3f73622245ded8d03c61b9d26e36152b9a393be5bc1097834e892238057372'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '311d81682da956cd53ed049899a2915d4594d339a29da5e5c20b82d6bbdee1d8'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '8e6e8e2de681229a51b72af69472a6ca028abdb075643844357eb92c175e529a'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '25073906545b64abe4492786b5c24ffa04f5b1d0055531c353125af257e480ec'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -1680,9 +1680,9 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-26 (a local change's records follow the laptop's pushes): EV_AT in the run loop and the deploy step, local_ready asks the remote, and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-26 (the stamp of a local change is dated when its text reached GitHub): only local_records, and the prelude's sha256 where it moved (render diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '1f5ae9da9cc7148840e829f86ffce62d0c9fd8f1c0a6c7fc7bd9a111465820be'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '14af99e873ac77f02f4893eac2819e230822580e4b2e099cc00c61a25347b46f'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '94020585c7ad968fffacf2feff3a1341dca3d50aa4d4e071ffff302534961093'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '5d6cb03ec52a8373da0b152ed9280d4964bf1b938d17d6350be4d7d7d0da7c9a'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', 'a04d31e61d7a1ad7a8387d3fe3b2e25b4d8f442ca5d748bc5b157a6f9a6f0e24'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', 'cdc23f289b3f9f3b7680c68ed20a3e4cbbfb11690a874cc9681c38071efc53ca'],
     ];
     for (const [c, h, want] of cases) {
       const a = getAdapter(h as never);
@@ -2202,10 +2202,10 @@ describe('off render pin (Batch B, network limits)', () => {
   // Re-pinned 2026-12-26 (a local change's records follow the laptop's pushes): EV_AT in the run loop and the deploy step, local_ready asks the remote, and the prelude's sha256 (render diff checked).
   // Re-pinned 2026-12-26 (the stamp of a local change is dated when its text reached GitHub): only local_records, and the prelude's sha256 where it moved (render diff checked).
   const PINNED: Record<string, string> = {
-    'anthropic-key': 'af6a051059e0e6f2690b639bf40637cfadef4673555b950936d9fba9deec7dd7',
-    'claude-licence': 'a8efa5e6165d6eb76adb339f898e032c987fb6730199cb0d53457de15b466753',
-    'openrouter-key': '2bfb9865790bf11fa9eac5d84dd30f242e56fa0581e388d24cbbc135e3865e29',
-    'copilot-licence': 'fbcb44a908dc6cfb1cf0a0d8f4758d1355022529a95f82636a8cd9d177e3c5ee',
+    'anthropic-key': 'f91ead1608207ac0edbe5555b90af996f4b05b370b2dbf610e0ae8d22786e9e7',
+    'claude-licence': '3f0eb6a10ea7e0e317bb7316cb908ff8eae0573a8e7cc3d24cc2315158a44c3e',
+    'openrouter-key': '7694de597b11956cfb0a52f49863dd6b131e4690929e360dde50515f5f4bd222',
+    'copilot-licence': 'aa83bfbf824d17ff8b1c2318ba2c3ae7765f86f61611888469091930c603598f',
   };
   // Re-pinned 2026-12-24 (the builder's runs get 120 steps), here and above: only `--max-turns 60` became 120 on the builder's
   // command line in the claude-code renders (render diff against the commit before checked). copilot-licence did not move.
@@ -3248,7 +3248,7 @@ esac
     // Re-pinned 2026-12-26 (a local change's records follow the laptop's pushes): EV_AT in the run loop and the deploy step, local_ready asks the remote, and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-26 (the stamp of a local change is dated when its text reached GitHub): only local_records, and the prelude's sha256 where it moved (render diff checked).
     const text = renderWorkflow(zforgeConfigSchema.parse({ client: 'c', harness: 'claude-code', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' } }), adapter);
-    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('949b0e3a7a7756d964ab4f3de10aa8254261e5acc611c479ac4d12e8641e24b1');
+    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('2917257e35b06f4ad8a4b4eab20b1cc4a82b0d97d0b8c7ce01340d28a9d0fd3f');
   });
 
   it('on: every script parses, and the widest render stays under 460,000 bytes', () => {

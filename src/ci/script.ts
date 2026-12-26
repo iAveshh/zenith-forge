@@ -3403,8 +3403,7 @@ local_protected_ok() {
   return 1
 }
 # LOCAL_COMMIT := the newest evidence commit on refs/remotes/tip (subject "zforge: evidence for ...", topological order;
-# CI's "(ticket...)", "(baseline)" and "(await-decision)" records are skipped: no stage, so they must not hide a
-# member's run, N2, W109)
+# CI's "(ticket...)", "(baseline)" and "(await-decision)" records are no stage and are skipped (N2, W109)
 # when it is a local run's commit of stage $1: subject exactly "zforge: evidence for <id> ($1)", a Zforge-Local-Run line
 # and no Zforge-Verified-Code line (only the workflow's own persist commits carry one). Empty otherwise.
 local_pushed() {
@@ -3463,8 +3462,8 @@ local_stage() {
     LOCAL_SIG="$(code_sig "$LOCAL_COMMIT" || true)"
     if [ -z "$TIP_CODE" ] || [ "$LOCAL_SIG" != "$TIP_CODE" ]; then LOCAL_COMMIT=""; fi
   fi
-${ai === null ? '' : `  # A local AI review counts only for the code it reviewed, as a verify, and the decision answers it could see. A local run is taken once per job: a fix that
-  # recorded nothing would otherwise be taken again on every iteration.
+${ai === null ? '' : `  # A local AI review counts only for the code it reviewed, as a verify, and the decision answers it could see. A local
+  # run is taken once per job: a fix that recorded nothing would otherwise be taken again on every iteration.
   if [ "$stage" = ai-review ] || [ "$stage" = ai-fix ]; then
     local_pushed "$stage"
     if [ "$stage" = ai-review ] && [ -n "$LOCAL_COMMIT" ] && { [ -z "$TIP_CODE" ] || [ "$(code_sig "$LOCAL_COMMIT" || true)" != "$TIP_CODE" ] || ! fgit diff --quiet "$LOCAL_COMMIT" refs/remotes/tip -- "$EV/ai-review-decisions.json"; }; then LOCAL_COMMIT=""; fi
@@ -3487,10 +3486,10 @@ ${ai === null ? '' : `  # A local AI review counts only for the code it reviewed
       baseline || return 1
       local_persist baseline "\${RTIP:-$BASE_SHA}" || return 1
     fi
-    # A build pushed while this job ran is checked by another round: the run of that push may never start.
+    # A build pushed mid-job is installed and gets another round (its run may never start); a failed install is left to its run.
     if [ "$stage" = build ] && fetch_tip; then
       local_pushed build
-      [ -z "$LOCAL_COMMIT" ] || return 0
+      [ -z "$LOCAL_COMMIT" ] || { local_protected_ok || return 1; sync_to_pushed && trusted_tests install && sync_to_pushed && return 0; return 2; }
     fi
     local_ready "$stage"
     return 2

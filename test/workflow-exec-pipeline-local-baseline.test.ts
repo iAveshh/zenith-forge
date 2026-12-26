@@ -46,6 +46,45 @@ describe('a baseline lands on a local run', { timeout: 600_000 }, () => {
     expect(readyFor(p, 'build')).toBe(0);
     expect(readyFor(p, 'verify')).toBe(1);
   });
+  /** A first build job during whose baseline tests the laptop pushes a build made by `make` (it needs the dependency "dep"). */
+  const buildWithDependency = (name: string, make: (p: Pipe) => string): { p: Pipe; older: ReturnType<Pipe['job']> } => {
+    const p = pipeline(name, { yaml: withBaseline().replace('testCommand: npm test', 'testCommand: node check.js') });
+    sh(p.dir, `git clone -q "${p.origin}" m && cd m && git config user.email h@h && git config user.name h && echo "const fs=require('fs');if(fs.existsSync('./src/feature.js'))require('./src/feature.js');" > check.js && git add -A && git commit -qm check && git push -q origin HEAD:main`);
+    toLocalBuild(p);
+    const laptop = `if [ ! -e "$LOG.laptop" ]; then touch "$LOG.laptop"; git clone -q -b zforge/issue-1 "$ORIGIN_PATH" "$LOG.d" && (cd "$LOG.d" && git config user.email m@m && git config user.name member && mkdir -p src && echo "module.exports = require('dep');" > src/feature.js && ${make(p)} && git add -A && git commit -qm "feat: implement" && git commit -q --allow-empty -m "zforge: evidence for issue-1 (build)" -m "Zforge-Local-Run: claude-code 2.1.0" && git push -q origin HEAD) > "$LOG.lap" 2>&1; fi; `;
+    const anchor = 'trusted_tests baseline || rc=$?';
+    const older = p.job('run', LABELED, {}, (run) => { expect(run).toContain(anchor); return run.replace(anchor, () => laptop + anchor); });
+    return { p, older };
+  };
+  const ADD_DEP = `mkdir dep && echo '{"name":"dep","version":"1.0.0"}' > dep/package.json && echo 'module.exports = 1;' > dep/index.js && npm install --offline --no-audit --no-fund ./dep > /dev/null`;
+  /** A package.json script of the pushed build, run by every later install. */
+  const postinstall = (js: string): string => `node -e 'const fs=require("fs"),j=JSON.parse(fs.readFileSync("package.json"));j.scripts={...j.scripts,postinstall:process.argv[1]};fs.writeFileSync("package.json",JSON.stringify(j))' '${js}'`;
+  const said = (p: Pipe): string => (p.gh()['comments'] as string[]).join('\n');
+  it('a build pushed mid-job that adds a dependency is installed before this job tests it, and what the install writes is not reported as the member\'s', () => {
+    const { p, older } = buildWithDependency('mid-dep', () => `${ADD_DEP} && ${postinstall('node -e "require(String.fromCharCode(102,115)).writeFileSync(String.fromCharCode(120),String())"')}`);
+    expect(older.rc, older.out).toBe(0);
+    expect(older.out).toContain('stage verify');
+    expect(JSON.parse(p.remoteFile(`${EV}/test-result.json`))).toMatchObject({ exitCode: 0 });
+    expect(readyFor(p, 'verify'), older.out).toBe(1);
+    expect(said(p)).not.toContain('discarded');
+  });
+  it('an install that fails for a build pushed mid-job leaves it to the run of that push, and blames nobody', () => {
+    // package.json names a package the lock file does not hold: npm ci refuses.
+    const { p, older } = buildWithDependency('mid-dep-bad', () => `echo '{"name":"t","version":"1.0.0","dependencies":{"dep":"1.0.0"}}' > package.json`);
+    expect(older.rc, older.out).toBe(0);
+    expect(older.out).toContain('install: [exit');
+    expect(older.out).not.toContain('is checked (trusted tests');
+    expect(subject(p, '~1')).toBe('zforge: evidence for issue-1 (build)');
+    expect(said(p)).not.toContain('Zforge stopped');
+    expect(readyFor(p, 'build')).toBe(0);
+  });
+  it('a build pushed mid-job that changes a protected file is refused before anything of it is installed', () => {
+    let mark = '';
+    const { p, older } = buildWithDependency('mid-protected', (pipe) => { mark = `${pipe.log}.installed`; return `${ADD_DEP} && echo 'audit=false' > .npmrc && ${postinstall(`node -e "require(String.fromCharCode(102,115)).writeFileSync(process.argv[1],String())" ${mark}`)} && rm -f ${mark}`; });
+    expect(older.rc, older.out).not.toBe(0);
+    expect(said(p)).toContain('the protected files on zforge/issue-1 (.npmrc)');
+    expect(existsSync(mark), older.out).toBe(false);
+  });
   it('a baseline commit on top of a local build and of a local verify hides neither', () => {
     const p = pipeline('base-top');
     toLocalBuild(p);
