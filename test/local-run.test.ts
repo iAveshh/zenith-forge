@@ -502,6 +502,9 @@ echo forged > zforge-evidence/${ID}/ticket.md`);
     sh(d, `git commit -q --allow-empty -m 'zforge: evidence for ${ID} (ticket-changed)' -m 'Zforge-Ticket-Sig: ${'a'.repeat(64)}'`);
     const git = (args: string[]) => Promise.resolve(sh(d, `git ${args.map((a) => `'${a}'`).join(' ')}`));
     expect(await pendingLocalRun(git, 'HEAD', base, ID, {})).toBe('build');
+    // W109: a baseline an older CI run put on top is no stage either.
+    sh(d, `git commit -q --allow-empty -m 'zforge: evidence for ${ID} (baseline)' -m 'Zforge-Verified-Code: none'`);
+    expect(await pendingLocalRun(git, 'HEAD', base, ID, {})).toBe('build');
   });
 
   it('I4: a snapshotted ticket that cannot be read stops zforge run before any agent', async () => {

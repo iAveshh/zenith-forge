@@ -3403,14 +3403,15 @@ local_protected_ok() {
   return 1
 }
 # LOCAL_COMMIT := the newest evidence commit on refs/remotes/tip (subject "zforge: evidence for ...", topological order;
-# the ticket's records, "(ticket...)", are skipped: they are no stage and must not hide a member's run, N2)
+# the ticket's records, "(ticket...)", and CI's "(baseline)" are skipped: they are no stage and must not hide a member's
+# run, N2, W109)
 # when it is a local run's commit of stage $1: subject exactly "zforge: evidence for <id> ($1)", a Zforge-Local-Run line
 # and no Zforge-Verified-Code line (only the workflow's own persist commits carry one). Empty otherwise.
 local_pushed() {
   local c b
   LOCAL_COMMIT=""
   base_full || true
-  c="$({ fgit log --topo-order --format='%H %s' refs/remotes/tip --not "$BASE_SHA" 2> /dev/null || true; } | awk -v t="zforge: evidence for $ID (ticket" '{ s = $0; sub(/^[0-9a-f]+ /, "", s); if (index(s, "zforge: evidence for ") == 1 && index(s, t) != 1) { print $1; exit } }')"
+  c="$({ fgit log --topo-order --format='%H %s' refs/remotes/tip --not "$BASE_SHA" 2> /dev/null || true; } | awk -v t="zforge: evidence for $ID (" '{ s = $0; sub(/^[0-9a-f]+ /, "", s); if (index(s, "zforge: evidence for ") == 1 && index(s, t "ticket") != 1 && s != t "baseline)") { print $1; exit } }')"
   [[ "$c" =~ ^[0-9a-f]{40}$ ]] || return 0
   [ "$(fgit log -1 --format=%s "$c" 2> /dev/null || true)" = "zforge: evidence for $ID ($1)" ] || return 0
   b="$(fgit log -1 --format=%B "$c" 2> /dev/null || true)"
@@ -3485,6 +3486,11 @@ ${ai === null ? '' : `  # A local AI review counts only for the code it reviewed
     if [ "$stage" = build ] && [ "$BASELINE_ON" = true ] && [ ! -e "$EV/baseline.json" ]; then
       baseline || return 1
       local_persist baseline "\${RTIP:-$BASE_SHA}" || return 1
+    fi
+    # A build pushed while this job ran is checked by the run of that push: none is asked for.
+    if [ "$stage" = build ] && fetch_tip; then
+      local_pushed build
+      [ -z "$LOCAL_COMMIT" ] || return 2
     fi
     local_ready "$stage"
     return 2

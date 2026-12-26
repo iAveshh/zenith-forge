@@ -4,6 +4,7 @@ Each release has a section here. Read "Needs your attention" before you update a
 
 ## Unreleased
 
+- Fixed: on a local change, the baseline that CI records before the first build could hide a build that `zforge run` had just pushed: the build was not tested and zforge asked for it again, at a new cost. **Needs your attention:** `zforge update`.
 - Fixed: on a local change, CI could write older records over what `zforge run` had pushed while its job was working, so runs vanished from the spend on the pull request and a newer review could be replaced by an older one. The comment that says a stage is ready for a local run could also name the head of the default branch instead of the branch tip. **Needs your attention:** `zforge update`.
 - Fixed: a run could stop with "could not list the files this change touches" when the default branch moved while it was working and nothing was merged.
 - The notice that a ticket changed now links what changed and says what to do when something is new (`/zforge revise` before there is a plan, `/zforge fix` once the change is verified, else edit spec.md and plan.md).

@@ -600,7 +600,7 @@ const WAITING: Record<LocalStage, string> = {
 
 /**
  * The local run CI has yet to check, mirroring the workflow's local_pushed and local_stage: the newest evidence commit
- * on `start` (subject "zforge: evidence for ", topological order) when it is a local run's commit (a Zforge-Local-Run
+ * on `start` (subject "zforge: evidence for ", topological order, but no ticket or baseline record) when it is a local run's commit (a Zforge-Local-Run
  * line, no Zforge-Verified-Code line: every CI persist commit carries one) of build, verify, ai-review or ai-fix that
  * CI would accept. CI accepts a local build only when the branch has code since the default branch (branch_has_code),
  * and a local verify or ai-review only when the tip's CODE SIG is that commit's; otherwise it posts "ready for a local
@@ -611,8 +611,10 @@ const WAITING: Record<LocalStage, string> = {
  */
 export async function pendingLocalRun(git: Git, start: string, baseSha: string, changeId: string, who: Identity): Promise<LocalStage | null> {
   const PREFIX = 'zforge: evidence for ';
-  // The ticket's records ("(ticket...)") are no stage: they must not hide a member's run (N2, as local_pushed).
-  const line = (await git(['log', '--topo-order', '--format=%H %s', start, '--not', baseSha])).split('\n').find((l) => l.slice(41).startsWith(PREFIX) && !l.slice(41).startsWith(`${PREFIX}${changeId} (ticket`));
+  // The ticket's records ("(ticket...)") and CI's "(baseline)" are no stage: they must not hide a member's run (N2,
+  // W109, as local_pushed).
+  const stageRun = (s: string): boolean => s.startsWith(PREFIX) && !s.startsWith(`${PREFIX}${changeId} (ticket`) && s !== `${PREFIX}${changeId} (baseline)`;
+  const line = (await git(['log', '--topo-order', '--format=%H %s', start, '--not', baseSha])).split('\n').find((l) => stageRun(l.slice(41)));
   if (line === undefined) return null;
   const commit = line.slice(0, 40);
   const body = await git(['log', '-1', '--format=%B', commit]);
