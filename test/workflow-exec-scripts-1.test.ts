@@ -339,7 +339,7 @@ describe('executed workflow scripts', { timeout: 120_000 }, () => {
     expect(logOf(s)).toContain(`cli ticket snapshot --change issue-1 --from ${s.rt}/ticket-snapshot.json --sig ${SIG_A}`);
   });
   it('(WG2) I1: a changed ticket is recorded in a trusted persist commit at once, its time is the spec\'s bar, and the notice says re-approval is needed', () => {
-    const s = scenario('wg-changed', 'fake', 'echo AGENT >> "$LOG"', { STUB_PR: '42', STAGES: 'draft-plan,await-spec-approval', ZFORGE_REQUESTERS: 'amy', REAL_CLI: bundle }, { setup: SNAPPED });
+    const s = scenario('wg-changed', 'fake', 'echo AGENT >> "$LOG"', { STUB_PR: '42', STAGES: 'draft-plan,await-spec-approval', ZFORGE_REQUESTERS: 'amy', REAL_CLI: bundle, ZFORGE_CHANGE_ID: 'issue-1', COMMITS_JSON: `[{"sha":"${'f'.repeat(40)}"}]` }, { setup: SNAPPED });
     const sig = live(s, 'Edited after the spec.');
     expect(s.run('run', { ZFORGE_TICKET_SIG: sig, ZFORGE_TICKET_AT: '2026-01-05T00:00:00Z' })).toBe(0);
     // The label run itself records it: an approval already on the pull request predates the record, so it is stale.
@@ -350,6 +350,9 @@ describe('executed workflow scripts', { timeout: 120_000 }, () => {
     const times = [...logOf(s).matchAll(/--ticket-changed-at (\S+)/g)].map((m) => Date.parse(m[1]!));
     expect(times[times.length - 1]).toBeGreaterThanOrEqual(Number(ct) * 1000);
     expect(logOf(s)).toMatch(/gh pr comment 42 --repo o\/r --body <!-- zforge:ticket-changed [0-9a-f]{64} -->\nThe ticket #1 changed after the spec was drafted: its title or its description changed .*Any spec approval given before this comment no longer counts\..*remove the label zforge:spec-approved and add it again.*\n\ncc @amy/s);
+    // W79: the notice links the commit that shows what changed, and offers the command that works without a plan.
+    expect(logOf(s)).toContain(`[What changed](https://x/o/r/commit/${'f'.repeat(40)})`);
+    expect(logOf(s)).toContain('comment `/zforge revise <what is new>`');
     expect(logOf(s)).not.toContain('AGENT');
     // A second job: nothing changed since the record, no new record, no new notice.
     sh(s.work, 'git switch -q -f main && git branch -q -D zforge/issue-1');

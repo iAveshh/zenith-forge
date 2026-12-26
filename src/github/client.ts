@@ -549,6 +549,13 @@ export class GhCliClient implements ChecksClient, LocalGithubClient, ReviewClien
     });
   }
 
+  /** The newest commit of `branch` that changed `path`; null when it has none. */
+  async newestCommit(branch: string, path: string): Promise<string | null> {
+    const out = await this.gh(['api', `repos/${this.repo}/commits?sha=${encodeURIComponent(branch)}&path=${encodeURIComponent(path)}&per_page=1`]);
+    const sha = (JSON.parse(out) as { sha?: unknown }[])[0]?.sha;
+    return typeof sha === 'string' && /^[0-9a-f]{40}$/.test(sha) ? sha : null;
+  }
+
   /** Null when this repository's branch has no pull request. */
   async branchPull(branch: string): Promise<BranchPull | null> {
     if (!/^[A-Za-z0-9._/-]{1,200}$/.test(branch)) throw new Error('invalid branch');

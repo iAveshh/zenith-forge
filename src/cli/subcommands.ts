@@ -75,5 +75,7 @@ export const SUBCOMMANDS = [
   'usage-limit',
   'agent-summary',
   'say',
+  'verify-note',
+  'deploy-note',
 ] as const;
 export type Subcommand = (typeof SUBCOMMANDS)[number];

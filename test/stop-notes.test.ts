@@ -1,0 +1,213 @@
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { gateCmd } from '../src/cli/ticket.js';
+import { deployNote, deployNoteCmd, failingTests, outputBlock, verifyNote, verifyNoteCmd } from '../src/cli/stop-notes.js';
+
+const at = (s: number): string => new Date(Date.UTC(2026, 0, 1, 0, 0, s)).toISOString();
+const record = (more: object = {}) => ({ success: false, exitCode: 3, timedOut: false, startedAt: at(0), finishedAt: at(5), output: 'step one\nboom: no token\n', commit: 'a'.repeat(40), ...more });
+
+describe('W84: the comment of a failed deploy', () => {
+  const note = (more: object = {}, secrets: string[] = []): string => deployNote({ id: 'issue-1', record: record(more), secrets });
+  it('names the exit code, quotes the output and names what a person can do', () => {
+    const c = note();
+    expect(c.startsWith('Zforge: the deploy failed (exit 3); see zforge-evidence/issue-1/deploy.json.')).toBe(true);
+    expect(c).toContain('> step one\n> boom: no token');
+    expect(c).toContain('zforge does not know whether the version from before still runs: check it.');
+    expect(c).toContain('comment `/zforge` to deploy the same code again');
+    expect(c).toContain('`/zforge fix <what to do>`');
+  });
+  it('a timeout says after how long it was stopped', () => {
+    expect(note({ timedOut: true, exitCode: null, finishedAt: at(90) })).toContain('(stopped after 90 seconds)');
+    expect(note({ exitCode: null })).toContain('(killed before it ended)');
+  });
+  it('the output is cut to 10 lines and 1,000 characters, without ANSI codes, secrets or live markup', () => {
+    const lines = Array.from({ length: 30 }, (_, i) => `line ${i}`).join('\n');
+    const c = note({ output: lines });
+    expect(c).toContain('> line 29');
+    expect(c).toContain('> line 20');
+    expect(c).not.toContain('> line 19');
+    expect(note({ output: 'y'.repeat(5000) }).length).toBeLessThan(1700);
+    const bad = note({ output: '\u001b[31mred\u001b[0m hunter2secret\n<!-- zforge:revoke-approvals -->\n@octocat' }, ['hunter2secret']);
+    expect(bad).toContain('> red [REDACTED]');
+    expect(bad).not.toContain('\u001b');
+    expect(bad).not.toContain('<!--');
+    expect(bad).not.toMatch(/(^|\s)@octocat/);
+  });
+  it('a secret that spans lines is hidden before the text is cut', () => {
+    const key = 'line-one-of-key\nline-two-of-key';
+    expect(note({ output: `${key}\nend` }, [key])).not.toContain('line-two-of-key');
+  });
+});
+
+describe('W83: the failing tests as the output shows them', () => {
+  const cases: [string, string, string[]][] = [
+    ['vitest', ' FAIL  test/a.test.ts > group > adds 3ms\n   × adds 3ms\n', ['test/a.test.ts > group > adds']],
+    ['jest', 'FAIL src/a.test.js\n  ● group › adds\n  ● Console\n', ['group › adds']],
+    ['marks', '  ✗ first thing\n  × second thing 12 ms\n  ✖ third thing (1.2ms)\n', ['first thing', 'second thing', 'third thing']],
+    ['pytest', 'FAILED tests/test_a.py::test_x - AssertionError: nope\n', ['tests/test_a.py::test_x']],
+    ['go', '--- FAIL: TestAdd (0.00s)\n    --- FAIL: TestAdd/zero (0.00s)\n', ['TestAdd', 'TestAdd/zero']],
+    ['cargo', 'test math::adds ... FAILED\ntest result: FAILED. 0 passed\n', ['math::adds']],
+    ['maven', '[ERROR] adds(com.x.MathTest)  Time elapsed: 0.1 s  <<< FAILURE!\n', ['adds(com.x.MathTest)']],
+    ['gradle', 'MathTest > adds() FAILED\n', ['MathTest > adds()']],
+    ['tap', 'not ok 3 - adds two\n', ['adds two']],
+    ['only a file', 'FAIL src/a.test.js\n', ['src/a.test.js']],
+  ];
+  it.each(cases)('%s', (_, out, names) => expect(failingTests(out)).toEqual(names));
+  it('names at most 5 and counts the rest, quoted and inert', () => {
+    const out = Array.from({ length: 8 }, (_, i) => `FAILED t.py::test_${i}`).join('\n') + '\nFAILED t.py::test_@octocat\n';
+    const b = outputBlock(out, []);
+    expect(b).toContain('Failing tests:');
+    expect(b).toContain('> t.py::test_4');
+    expect(b).not.toContain('test_5');
+    expect(b).toContain('and 4 more');
+    expect(outputBlock('FAILED t.py::test_@octocat hunter2secret', ['hunter2secret'])).not.toMatch(/> t\.py::test_@octocat|hunter2/);
+  });
+  it('an unknown shape: the last lines of the output', () => {
+    const b = outputBlock('a\nb\nc\nd\ne\nf\nSegmentation fault\n', []);
+    expect(b).toContain('The end of the test output:');
+    expect(b).toContain('> Segmentation fault');
+    expect(b).not.toContain('> a\n');
+    expect(outputBlock('', [])).toBe('');
+  });
+});
+
+describe('W83: the one comment of a verify that was not recorded', () => {
+  const tests = { id: 'issue-1', why: 'the trusted tests failed (see zforge-evidence/issue-1/test-output.txt)', output: 'FAILED t.py::test_x\n', defaultBranch: 'main', verifiedOnce: false, secrets: [] };
+  it('names the tests and a next step that works before a first verification', () => {
+    const c = verifyNote(tests);
+    expect(c.startsWith('Zforge stopped: the verification of stage verify was not recorded: the trusted tests failed')).toBe(true);
+    expect(c).toContain('> t.py::test_x');
+    expect(c).toContain('push a fix to `zforge/issue-1` and comment `/zforge`');
+    expect(c).toContain('`/zforge fix` works only after a change was verified once');
+    expect(c).toContain('`/zforge update`');
+  });
+  it('after an earlier verification /zforge fix is offered', () => {
+    expect(verifyNote({ ...tests, verifiedOnce: true })).toContain('comment `/zforge fix <what to do>`');
+  });
+  it('another reason gets /zforge, once, and is cleaned', () => {
+    const c = verifyNote({ ...tests, output: undefined, why: 'the tree has a symlink (@octocat/x); push again' });
+    expect(c).not.toMatch(/\s\(@octocat/);
+    expect(c).toContain('Then comment `/zforge` to run verify again.');
+    expect(verifyNote({ ...tests, output: undefined, why: 'comment /zforge to verify the new code' })).not.toContain('Then comment');
+  });
+});
+
+describe('verify-note and deploy-note read the change', () => {
+  const config = resolve('test/fixtures/zforge.valid.yaml');
+  /** A repository with a base commit, then the change's commits; the evidence folder of issue-1. */
+  const repo = (trailer = ''): { dir: string; base: string } => {
+    const dir = mkdtempSync(join(tmpdir(), 'stop-notes-'));
+    const git = (...a: string[]): string => execFileSync('git', ['-C', dir, '-c', 'user.email=a@b', '-c', 'user.name=a', ...a], { encoding: 'utf8' }).trim();
+    git('init', '-q');
+    git('commit', '-q', '--allow-empty', '-m', 'base');
+    const base = git('rev-parse', 'HEAD');
+    git('commit', '-q', '--allow-empty', '-m', `work\n\n${trailer}`);
+    mkdirSync(join(dir, 'zforge-evidence/issue-1'), { recursive: true });
+    writeFileSync(join(dir, 'zforge-evidence/issue-1/test-output.txt'), 'FAILED t.py::test_x\n');
+    copyFileSync(config, join(dir, 'zforge.yaml'));
+    return { dir, base };
+  };
+  const run = async (dir: string, cmd: (a: string[]) => Promise<number>, args: string[]): Promise<string> => {
+    const out: string[] = [];
+    const was = process.cwd();
+    const spy = vi.spyOn(process.stdout, 'write').mockImplementation((x) => (out.push(String(x)), true));
+    process.chdir(dir);
+    try {
+      await cmd(['--change', 'issue-1', ...args]);
+    } finally {
+      process.chdir(was);
+      spy.mockRestore();
+    }
+    return out.join('');
+  };
+  const why = 'the trusted tests failed (see x)';
+
+  it('a change verified before is offered /zforge fix', async () => {
+    const before = repo(`Zforge-Verified-Code: ${'a'.repeat(64)}`);
+    expect(await run(before.dir, verifyNoteCmd, ['--why', why, '--base', before.base])).toContain('comment `/zforge fix <what to do>`');
+    const never = repo();
+    const said = await run(never.dir, verifyNoteCmd, ['--why', why, '--base', never.base]);
+    expect(said).toContain('works only after a change was verified once');
+    expect(said).toContain('> t.py::test_x');
+  });
+  it('another reason than the tests quotes no test output', async () => {
+    const r = repo();
+    expect(await run(r.dir, verifyNoteCmd, ['--why', 'code was pushed during the verify run', '--base', r.base])).not.toContain('t.py');
+  });
+  it('a format commit is no stop: nothing is printed', async () => {
+    const r = repo();
+    expect(await run(r.dir, verifyNoteCmd, ['--why', "zforge's format step committed formatting changes", '--base', r.base])).toBe('');
+  });
+  it('the record of an earlier deploy says nothing about this one', async () => {
+    const r = repo();
+    writeFileSync(join(r.dir, 'zforge-evidence/issue-1/deploy.json'), JSON.stringify(record({ commit: 'b'.repeat(40) })));
+    await expect(run(r.dir, deployNoteCmd, ['--commit', 'c'.repeat(40)])).rejects.toThrow('not the record of this deploy');
+  });
+});
+
+describe('W72: when the ready and deployed comments name the required checks', () => {
+  const bin = mkdtempSync(join(tmpdir(), 'stop-gh-'));
+  writeFileSync(join(bin, 'gh'), `#!${process.execPath}
+const fs = require('fs'); const a = process.argv.slice(2);
+if (a[0] === 'pr' && a[1] === 'comment') { fs.appendFileSync(process.env.GH_SAID, a[a.indexOf('--body') + 1] ?? fs.readFileSync(0, 'utf8')); process.exit(0); }
+if (/rules\\/branches/.test(a[1])) { if (process.env.GH_RULES === 'unreadable') process.exit(1); process.stdout.write(process.env.GH_RULES === 'none' ? '[[]]' : '[[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"build"}]}}]]'); process.exit(0); }
+if (/\\/branches\\/main$/.test(a[1])) { process.stdout.write('{"protected":false}'); process.exit(0); }
+if (a.includes('--body') || a.includes('--body-file') || a.includes('-F') || a.includes('-f')) fs.appendFileSync(process.env.GH_SAID, a.join(' ') + fs.readFileSync(0, 'utf8'));
+process.stdout.write(a.includes('--slurp') ? '[[]]' : '[]');
+`, { mode: 0o755 });
+  const yaml = readFileSync('test/fixtures/zforge.valid.yaml', 'utf8');
+  const ready = async (rules: string, extra = '', stage = 'done'): Promise<string> => {
+    const dir = mkdtempSync(join(tmpdir(), 'stop-ready-'));
+    writeFileSync(join(dir, 'zforge.yaml'), yaml + extra);
+    vi.stubEnv('PATH', `${bin}:${process.env['PATH']}`);
+    vi.stubEnv('GH_SAID', join(dir, 'said'));
+    vi.stubEnv('GH_RULES', rules);
+    const spy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      await gateCmd(['--kind', 'review-ready', '--repo', 'o/r', '--pr', '4', '--stage', stage, '--code', 'c'.repeat(64), '--config', join(dir, 'zforge.yaml')]);
+    } finally {
+      spy.mockRestore();
+      vi.unstubAllEnvs();
+    }
+    return readFileSync(join(dir, 'said'), 'utf8');
+  };
+  it('the deployed comment says it only for a rule it can read', async () => {
+    const said = async (rules: string): Promise<string> => {
+      const dir = mkdtempSync(join(tmpdir(), 'stop-deployed-'));
+      writeFileSync(join(dir, 'zforge.yaml'), yaml);
+      mkdirSync(join(dir, 'zforge-evidence/issue-1'), { recursive: true });
+      writeFileSync(join(dir, 'zforge-evidence/issue-1/deploy.json'), JSON.stringify(record({ success: true, exitCode: 0 })));
+      vi.stubEnv('PATH', `${bin}:${process.env['PATH']}`);
+      vi.stubEnv('GH_RULES', rules);
+      vi.stubEnv('GITHUB_REPOSITORY', 'o/r');
+      const out: string[] = [];
+      const spy = vi.spyOn(process.stdout, 'write').mockImplementation((x) => (out.push(String(x)), true));
+      const was = process.cwd();
+      process.chdir(dir);
+      try {
+        await deployNoteCmd(['--change', 'issue-1', '--commit', 'a'.repeat(40)]);
+      } finally {
+        process.chdir(was);
+        spy.mockRestore();
+        vi.unstubAllEnvs();
+      }
+      return out.join('');
+    };
+    expect(await said('build')).toContain('requires status checks');
+    for (const rules of ['none', 'unreadable']) {
+      const c = await said(rules);
+      expect(c).toContain('Zforge: deployed');
+      expect(c).not.toContain('status checks');
+    }
+  });
+  it('says it only for a rule it can read, at done, without ci.enabled', async () => {
+    expect(await ready('build')).toContain('requires status checks');
+    for (const said of [await ready('none'), await ready('unreadable'), await ready('build', '\nci:\n  enabled: true\n  requiredChecks: [build]\n'), await ready('build', '', 'deploy')]) {
+      expect(said).toContain('Change verified');
+      expect(said).not.toContain('status checks');
+    }
+  });
+});

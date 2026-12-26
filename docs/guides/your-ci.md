@@ -49,6 +49,8 @@ zforge pushes with the workflow's token, and GitHub starts no workflow for such 
 2. Or close and reopen the pull request.
 3. If your CI is another system, let it run, then comment `/zforge`.
 
+Where your default branch requires status checks, the comment that says a change is ready or deployed reminds you of this.
+
 Do not start the commit subject with `zforge: ` or `format: `, and add no `Zforge-` line. zforge treats such a commit as its own, and it does not clear an earlier failure.
 
 ## When zforge waits or a check fails

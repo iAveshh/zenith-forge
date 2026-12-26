@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { advisor, advisorResult, recordCall, reviewer, RESULT, stream } from './helpers/checkpoint-stream.js';
+import { stopNote } from '../src/checkpoints/confirm.js';
 
 let CLI: string;
 let bundleDir: string;
@@ -356,5 +357,21 @@ describe("an advisor's STOP", () => {
     record('pre-design');
     expect(confirm(stream(advisor('Looks fine.\n\nDo not STOP here.'), recordCall('pre-design', 'advisor'))).status).toBe('ok');
     expect(records()[0].unconfirmed).toBeUndefined();
+  });
+});
+
+describe('W86: the STOP comment names what brings a fix from the default branch in', () => {
+  const stop = (id: 'pre-done' | 'pre-design') => ({ id, source: 'reviewer-subagent' as const, verdict: 'stop' as const, summary: 'broken on main', at: '2026-01-01T00:00:00Z' });
+  it('a STOP about the code: /zforge update, then the checkpoint is asked again', () => {
+    const n = stopNote([stop('pre-done')], [], 'trunk');
+    expect(n).toContain('If the cause is on `trunk`, not in this change: once it is fixed there, comment `/zforge update`.');
+    expect(n).toContain('the next verify asks for the checkpoint again');
+    expect(n).not.toContain('one of the two');
+    expect(n).toContain('The STOP holds until the code changes (by a fix, a push or a merge of `trunk`) or it is overruled.');
+  });
+  it('a STOP about the spec alone does not end with a merge', () => {
+    const n = stopNote([stop('pre-design')], [], 'trunk');
+    expect(n).not.toContain('/zforge update');
+    expect(n).toContain('The STOP holds until what it is about changes or it is overruled.');
   });
 });

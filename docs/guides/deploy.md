@@ -40,6 +40,8 @@ When zforge hands over to the deploy job, a comment names the environment and li
 
 An extra run of the same change does not ask twice. When an earlier run already waits for this approval with the same code, the job `deploy-check` links that run and the `deploy` job of the new one is skipped.
 
+No approval is asked for either when the deploy could only stop: the pull request is closed or merged, or the protected files (workflows, `zforge.yaml`, ...) on the change's branch differ from the default branch as it is now. In the second case a comment on the pull request names the files and the next step: `/zforge update`, or `gh pr update-branch` when workflow files changed. The merged code is verified again and then the deploy is asked for.
+
 ### With a label (weaker)
 
 Some GitHub plans have no required reviewers for private repositories. Then use a label:
@@ -72,7 +74,7 @@ The command reads them as environment variables. They go only to the deploy job'
 
 ## After the deploy
 
-zforge comments on the pull request and records the result in `zforge-evidence/<id>/deploy.json`. If it failed, fix the cause and comment `/zforge` to try again.
+zforge comments on the pull request and records the result in `zforge-evidence/<id>/deploy.json`. If it failed, the comment quotes the end of the command's output. zforge does not know whether the version from before still runs, so check it. Then comment `/zforge` to deploy the same code again, or `/zforge fix <what to do>` to change the code first.
 
 A change deploys once. A fix made after a deploy is verified, but not deployed. The deploy adds a commit, so if your branch rule dismisses old approvals, approve once more before you merge.
 

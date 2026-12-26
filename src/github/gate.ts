@@ -16,6 +16,7 @@ import { defang, sliceSafe, unmention } from '../cli/pr-body.js';
 import { scrubSecrets } from '../evidence/scrub.js';
 import { inert } from '../checks/results.js';
 import { CI_FIX_ROUNDS, type CiCheck, type CiState } from '../checks/state.js';
+import { requiredChecksNote } from './required-checks-note.js';
 
 export interface GateClient {
   issueComments(pr: number): Promise<IssueComment[]>;
@@ -49,6 +50,8 @@ export interface GateInput {
   deployed?: string;
   /** review-ready: a person overrode the AI review for this code (facts). */
   overridden?: boolean;
+  /** review-ready: the default branch, when it requires status checks that zforge's push starts none of (W72). */
+  checksOn?: string;
   /** review-ready at done: the merge line is on, so the comment names `/zforge merge`. */
   mergeLine?: boolean;
   /** review-ready during the change's turn in the merge line: its request counts, so none is asked for. */
@@ -241,7 +244,8 @@ export async function postGate(gh: GateClient, g: GateInput, warn: (m: string) =
       const line = g.stage !== 'done' || g.mergeLine !== true ? '' : g.inTurn === true
         ? ' You need not comment again: it is in the merge line, and zforge goes on with its turn.'
         : ' Comment `/zforge merge` and zforge merges it in its turn, tested with everything merged before it; you can also merge it yourself, but a change that has its turn in the line at that moment is then tested again from the start.';
-      return post(`${key}\nChange verified (code ${g.code ?? 'unknown'}). ${next}${line}${over}${failed}`);
+      const checks = g.stage !== 'done' || g.checksOn === undefined ? '' : `\n\n${requiredChecksNote(g.checksOn)}`;
+      return post(`${key}\nChange verified (code ${g.code ?? 'unknown'}). ${next}${line}${over}${failed}${checks}`);
     }
     case 'await-review': {
       const asking = (g.changes ?? []).filter((l) => LOGIN_RE.test(l));

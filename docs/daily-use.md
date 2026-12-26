@@ -14,7 +14,7 @@ A ticket is a GitHub issue. Use the **Zforge change** form, or write free text.
 
 Several people can work on different changes at once; each has its own branch, evidence and run queue.
 
-Keep one ticket to one change. If you edit the title or description after the spec, you must approve the spec again. For tickets from Jira, see [Jira](guides/jira.md).
+Keep one ticket to one change. If you edit the title or description after the spec, you must approve the spec again. The comment on the pull request links what changed and says which command takes the new point in. For tickets from Jira, see [Jira](guides/jira.md).
 
 ## Approve, or ask for changes
 

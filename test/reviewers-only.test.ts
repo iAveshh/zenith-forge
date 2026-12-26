@@ -188,6 +188,23 @@ else process.exit(9);
 describe('the other texts', () => {
   const live = { sig: 'a'.repeat(64), number: 1, updatedAt: AT } as Parameters<typeof changedComment>[0];
 
+  it('(W79) the ticket-changed notice leads with the choice and offers only what works then', () => {
+    const live = { number: 1, sig: 'a'.repeat(64), title: 't', body: 'secret words', updatedAt: '2026-12-26T00:00:00Z' } as Parameters<typeof changedComment>[0];
+    const url = 'https://github.com/o/r/commit/abc';
+    const unplanned = changedComment(live, 'its title changed', false, undefined, url);
+    expect(unplanned).toContain(`[What changed](${url})`);
+    expect(unplanned).toContain('The spec still fits');
+    expect(unplanned).toContain('comment `/zforge revise <what is new>`');
+    expect(unplanned).not.toContain('/zforge fix');
+    const planned = changedComment(live, 'its title changed', true, undefined, url);
+    // With a plan, revise is refused; fix runs once the change is verified.
+    expect(planned).not.toContain('/zforge revise');
+    expect(planned).toContain('approve again, then comment `/zforge fix <what is new>`');
+    expect(planned).toContain('edit spec.md and plan.md');
+    expect(planned).not.toContain('secret words');
+    expect(changedComment(live, 'title', false)).not.toContain('What changed');
+  });
+
   it('the changed-ticket comment', () => {
     expect(changedComment(live, 'title', false)).toContain('A person with write access reads the change and approves the spec again');
     expect(changedComment(live, 'title', false, ['alice'])).toContain('A reviewer with write access (alice) reads the change and approves the spec again');

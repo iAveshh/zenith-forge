@@ -164,7 +164,7 @@ export const stopMarker = (stops: CheckpointRecord[]): string =>
   `<!-- zforge:stop ${createHash('sha256').update(stops.map((s) => `${s.id} ${s.at} ${s.subject ?? ''}`).join('\n')).digest('hex').slice(0, 16)} -->`;
 
 /** The one comment about the STOPs that hold: the reviewer's (or advisor's) words (or the agent's note), and what a person can do. */
-export function stopNote(stops: CheckpointRecord[], secrets: string[]): string {
+export function stopNote(stops: CheckpointRecord[], secrets: string[], defaultBranch: string): string {
   const said = stops.map((s) => {
     const text = clean(s.reason ?? s.summary, STOP_REASON_CAP, secrets);
     const whose = s.reason !== undefined ? `The ${s.source === 'advisor' ? 'advisor' : 'reviewer'}'s words (an agent wrote them, zforge did not check them)` : 'The agent\'s note (zforge did not check it)';
@@ -172,10 +172,15 @@ export function stopNote(stops: CheckpointRecord[], secrets: string[]): string {
   });
   const docs = new Set(stops.map((s) => STOP_DOCS[s.id]));
   const change = docs.has('spec') ? '`/zforge revise <what to change>`' : docs.has('plan') ? '`/zforge revise <what to change>`' : '`/zforge fix <what to do>`';
+  // A STOP about the code ends with any change of the code, a merge of the default branch included; one about the spec or
+  // plan only when that document changes.
+  const code = stops.some((s) => STOP_DOCS[s.id] === undefined);
   return [
     stopMarker(stops),
     `Zforge stopped: ${stops.every((s) => s.source === 'advisor') ? 'the advisor' : 'a reviewer'} said STOP, so nothing is deployed and the change is not announced as ready for review.`,
     ...said,
-    `To go on, change what it is about (${change}), or overrule it: a person with write access comments \`/dismiss stop <reason>\` as a new comment, then \`/zforge\`. The STOP holds until one of the two.`,
+    `To go on, change what it is about (${change}), or overrule it: a person with write access comments \`/dismiss stop <reason>\` as a new comment, then \`/zforge\`.`,
+    ...(code ? [`If the cause is on \`${defaultBranch}\`, not in this change: once it is fixed there, comment \`/zforge update\`. That brings it in, and the next verify asks for the checkpoint again.`] : []),
+    code ? `The STOP holds until the code changes (by a fix, a push or a merge of \`${defaultBranch}\`) or it is overruled.` : 'The STOP holds until what it is about changes or it is overruled.',
   ].join('\n\n');
 }

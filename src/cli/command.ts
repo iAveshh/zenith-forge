@@ -24,14 +24,17 @@ import { idsNote } from '../local/prompt.js';
 import { GhCliClient } from '../github/client.js';
 import { voiceFromEnv } from '../github/voice.js';
 import { STAGES, type Stage } from '../gates/gates.js';
-import { config, identityFrom, parse, parsePr, required, UsageError } from './context.js';
+import { config, identityFrom, parse, parseChangeId, parsePr, required, UsageError } from './context.js';
+import { isGateRecord } from '../github/identity.js';
+import { planMoved, planMovedComment, planNote } from '../github/plan-moved.js';
+import { postOnce } from '../github/relations.js';
 import { parseFacts } from './stage.js';
 import { spawnRunner } from './runner.js';
 import { issueNumberOf } from '../change-id.js';
 
-function client(repo: string): GhCliClient {
+function client(repo: string, run = spawnRunner): GhCliClient {
   try {
-    return new GhCliClient(spawnRunner, repo, voiceFromEnv());
+    return new GhCliClient(run, repo, voiceFromEnv());
   } catch (e) {
     throw new UsageError((e as Error).message);
   }
@@ -104,19 +107,39 @@ export async function commandPending(argv: string[]): Promise<number> {
   return 0;
 }
 
+/** W70: the prompt's sentence on standard output, and the comment for people. A failure leaves both out, with a warning. */
+async function planMovedSay(run: typeof spawnRunner, gh: GhCliClient, repo: string, pr: number): Promise<void> {
+  const change = process.env['ZFORGE_CHANGE_ID'] ?? '';
+  const defaultBranch = process.env['DEFAULT_BRANCH'] ?? '';
+  if (change === '' || defaultBranch === '') return;
+  const warn = (e: unknown): void => void process.stderr.write(`::warning::the files changed since the plan could not be said: ${(e as Error).message.split('\n', 1)[0]}\n`);
+  try {
+    const moved = await planMoved(run, { repo, change: parseChangeId(change), defaultBranch });
+    if (moved === null) return;
+    process.stdout.write(`${planNote(moved, defaultBranch)}\n`);
+    await postOnce({ issueComments: async (n) => (await gh.issueComments(n)).filter(isGateRecord), comment: (n, b) => gh.comment(n, b) }, pr, planMovedComment(moved, change, defaultBranch));
+  } catch (e) {
+    warn(e);
+  }
+}
+
 /**
- * `zforge command people --repo R --pr n --stage <stage> --facts <json> --out <file>`: writes zforge-work/people.md's
+ * `zforge command people --repo R --pr n --stage <stage> --facts <json> --out <file>`: at build and verify prints the
+ * sentence of W70 for the prompt, when there is one, and nothing else on standard output; writes zforge-work/people.md's
  * text to --out when people with write access said something this stage is to know (peopleFor); else writes nothing.
  */
-export async function commandPeople(argv: string[]): Promise<number> {
+export async function commandPeople(argv: string[], run = spawnRunner): Promise<number> {
   const v = parse(argv, { repo: { type: 'string' }, pr: { type: 'string' }, stage: { type: 'string' }, facts: { type: 'string' }, out: { type: 'string' } });
   const stage = required(v, 'stage') as Stage;
   if (!(STAGES as readonly string[]).includes(stage)) throw new UsageError('--stage must be a stage name');
   const facts = parseFacts(required(v, 'facts'));
   const out = required(v, 'out');
-  const text = await peopleFor(client(required(v, 'repo')), { pr: parsePr(required(v, 'pr')), stage, planAt: facts.planUpdatedAt });
+  const repo = required(v, 'repo');
+  const pr = parsePr(required(v, 'pr'));
+  const gh = client(repo, run);
+  if (stage === 'build' || stage === 'verify') await planMovedSay(run, gh, repo, pr);
+  const text = await peopleFor(gh, { pr, stage, planAt: facts.planUpdatedAt });
   if (text !== null) writeFileSync(out, text, { mode: 0o600 });
-  process.stdout.write(text === null ? 'people: nothing said\n' : 'people: written\n');
   return 0;
 }
 

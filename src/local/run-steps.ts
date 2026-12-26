@@ -11,7 +11,9 @@ import type { ZforgeConfig, Harness, Tier } from '../config/schema.js';
 import { addRuns, parseCost, type RunCost } from '../evidence/cost.js';
 import { createEvidenceFolder, writeEvidence, type EvidenceFolder } from '../evidence/folder.js';
 import { requiredGates } from '../gates/gates.js';
-import { PROTECTED_PATHS } from '../install/install.js';
+import { isProtected, PROTECTED_PATHS } from '../install/install.js';
+
+export { isProtected };
 import { raiseOnly } from '../risk/tier.js';
 import { ZFORGE_VERSION } from '../version.js';
 import { codeSig, type Git } from './trusted-facts.js';
@@ -100,11 +102,6 @@ export async function writeWorkFiles(git: Git, worktree: string, baseSha: string
   // The text the workflow's ticket step writes (ticketFile in src/github/ticket.ts): it starts with the untrusted header.
   writeFileSync(join(work, 'ticket.md'), ticketText);
   writeFileSync(join(work, 'changed-files.txt'), await git(['diff', '--name-only', '--no-renames', `${baseSha}...HEAD`, '--', '.', ':(exclude)zforge-evidence']));
-}
-
-/** A path the agent may never change (the workflow's PROTECTED_RE over PROTECTED_PATHS). */
-export function isProtected(path: string): boolean {
-  return PROTECTED_PATHS.some((p) => (p.endsWith('*') ? !path.includes('/') && path.startsWith(p.slice(0, -1)) : path === p || path.startsWith(`${p}/`)));
 }
 
 /** Every file and link under the protected paths on disk, with its content hash (links: their target). */
