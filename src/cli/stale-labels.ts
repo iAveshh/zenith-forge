@@ -3,7 +3,7 @@
  * whose approval label must go; the step removes those, and all of them when this command fails. A label stays only
  * when nothing about it is in doubt: it was set after GitHub got the push (the event's updated_at, never a commit date,
  * which a pusher writes) and after the document's commit date, and the branch still holds the pushed document. A label
- * given before CI stamped a local change's document stays: the stamp takes the time GitHub got it (stamp-times). GitHub's activity log of the branch must also show that document on it at the label and at every
+ * given before CI stamped a local change's document stays: the stamp takes the time GitHub got it (zforge stamp). GitHub's activity log of the branch must also show that document on it at the label and at every
  * push after it (unchangedSince): an earlier text put back under an old date looks untouched otherwise. For each label it takes off it posts one comment (once per pushed commit).
  * env: GITHUB_REPOSITORY, ZFORGE_PR, ZFORGE_CHANGE_ID, AFTER_SHA, GITHUB_EVENT_PATH.
  */
