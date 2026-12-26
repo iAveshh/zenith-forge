@@ -3570,21 +3570,17 @@ stamp_backed() {
   done
   return 1
 }
-# One stamp commit (the tree of $1) on $1 with the trailer lines $2 and the committer date $3 (empty: now).
-stamp_commit() {
-  printf 'zforge: stamp for %s\\n%s\\n' "$ID" "$2" | GIT_AUTHOR_NAME=${BOT_NAME} GIT_AUTHOR_EMAIL=${BOT_EMAIL} GIT_COMMITTER_DATE="\${3-}" \\
-    GIT_COMMITTER_NAME=${BOT_NAME} GIT_COMMITTER_EMAIL=${BOT_EMAIL} fgit commit-tree "$1^{tree}" -p "$1"
-}
-# Before facts, trusted empty commits when needed, made and pushed like persist_evidence's (zforge-bot, the real
+# Before facts, one trusted empty commit when needed, made and pushed like persist_evidence's (zforge-bot, the real
 # date, a lease on the tip it read; the workspace is moved to it):
 # STAMP (by content, never by push range: GitHub cancels a pending run when a later push arrives): spec.md / plan.md / ticket.md
 # whose blob on the tip differs from the one CI last stamped (stamped_ids) is named in Zforge-Evidence-Changed, so
-# path_time takes the date of that commit; the new ids are then recorded in a comment. Needs the pull request (approvals live there).
+# path_time takes the date of its stamp commit (zforge stamp: when the text reached GitHub); the new ids are then
+# recorded in a comment. Needs the pull request (approvals live there).
 # FORGED: when the newest Zforge-Verified-Code line equals the tip's CODE SIG but its commit is not a CI persist commit
 # (committer zforge-bot, subject "zforge: evidence for <id> (", no Zforge-Local-Run), the commit records
 # Zforge-Verified-Code: none, so the code is verified again. A person can still mimic a persist commit (documented).
 local_records() {
-  local rec="none none none" rs rp rt bs bp bt tip names msg c n t times rest commit attempt
+  local rec="none none none" rs rp rt bs bp bt tip names msg c commit attempt
   if [ -n "$PR" ]; then rec="$(stamped_ids)" || return 1; fi
   read -r rs rp rt <<< "$rec"
   for attempt in 1 2 3; do
@@ -3615,30 +3611,19 @@ local_records() {
     if [ -n "$c" ] && [ "$(verified_trailer refs/remotes/tip)" = "$(code_sig refs/remotes/tip || true)" ]; then
       if [ "$(fgit log -1 --format='%cn %ce' "$c")" != "${BOT_NAME} ${BOT_EMAIL}" ] || [[ "$(fgit log -1 --format=%s "$c")" != "zforge: evidence for $ID ("* ]] || grep -q '^Zforge-Local-Run:' <<< "$(fgit log -1 --format=%B "$c")"; then
         echo "::warning::a Zforge-Verified-Code line on $c was not written by zforge; it is cleared"
-        msg=$'\n'"Zforge-Verified-Code: none"
+        msg="Zforge-Verified-Code: none"
       fi
     fi
     [ -n "$names$msg" ] || return 0
 ${line ? `    # A /zforge merge run pushes nothing: the change is only not finished until another run stamps it.
     if [ -n "$MERGE_RUN" ]; then UNSTAMPED=verify; [ -z "$names" ] || UNSTAMPED=await-spec-approval; return 0; fi
-` : ''}    # A record is dated when its text reached GitHub (stamp-times), in a commit of its own, so an approval given since
-    # counts. Without that time, and for the verification line, the commit has the time of this run.
-    times=""
-    [ -z "$names" ] || times="$(tcli stamp-times --change "$ID" --tip "$tip" --git-dir "$FR" $names || true)"
-    commit="$tip" rest=""
-    for n in $names; do
-      t="$(sed -n "s/^$n //p" <<< "$times")"
-      if [[ "$t" =~ ^[0-9]{1,11}$ ]]; then commit="$(stamp_commit "$commit" $'\\n'"Zforge-Evidence-Changed: $n" "@$t +0000")" || return 1
-      else rest="$rest $n"; fi
-    done
-    [ -z "$rest" ] || msg=$'\\n'"Zforge-Evidence-Changed:$rest$msg"
-    [ -z "$msg" ] || commit="$(stamp_commit "$commit" "$msg")" || return 1
+` : ''}    commit="$(tcli stamp --change "$ID" --tip "$tip" --git-dir "$FR" --line "$msg" $names)" || return 1
     if fgit push -q --force-with-lease="refs/heads/zforge/$ID:$tip" "$ORIGIN_URL" "$commit:refs/heads/zforge/$ID"; then
       tgit fetch -q --no-tags "$FR" "$commit" || return 1
       tgit update-ref "refs/remotes/origin/zforge/$ID" "$commit" || return 1
       tgit reset -q --mixed "$commit" || return 1
       if [ -n "$names" ]; then comment "<!-- zforge:stamped spec=$bs plan=$bp ticket=$bt -->
-Zforge: stamped$names with the time each text reached GitHub (of this run when GitHub cannot tell). An approval given before that is stale."; fi
+Zforge: stamped$names with the time GitHub got each text (else of this run); an older approval is stale."; fi
       return 0
     fi
     [ "$(own_sha || printf '%s' "$tip")" != "$tip" ] || return 1

@@ -88,6 +88,10 @@ else if (a[0] === 'validate-config' && a.includes('--app-bot-id') && process.env
 else if (a[0] === 'validate-config' && a.includes('--ci-wait-minutes')) console.log('1');
 else if (a[0] === 'ci' && a[1] === 'results') { writeFileSync(flag('--out') + '/ci-results.md', 'UNTRUSTED CI RESULTS\\nbuild: failure\\n'); console.log(process.env.CI_NOW ?? 'failed'); }
 else if (a[0] === 'validate-config') console.log(a.includes('--baseline-tests') ? (process.env.BASELINE ?? 'false') : 'ok');
+// As zforge stamp when GitHub cannot tell the times: one commit with the date of now.
+else if (a[0] === 'stamp') { const { execFileSync } = await import('node:child_process'); const names = a.slice(a.indexOf('--line') + 2); const bot = { GIT_AUTHOR_NAME: 'zforge-bot', GIT_AUTHOR_EMAIL: 'zforge-bot@zforge.invalid', GIT_COMMITTER_NAME: 'zforge-bot', GIT_COMMITTER_EMAIL: 'zforge-bot@zforge.invalid' };
+  const paragraph = [names.length ? 'Zforge-Evidence-Changed: ' + names.join(' ') : '', flag('--line')].filter(Boolean).join(String.fromCharCode(10));
+  process.stdout.write(execFileSync('git', ['--git-dir=' + flag('--git-dir'), 'commit-tree', flag('--tip') + '^{tree}', '-p', flag('--tip'), '-m', 'zforge: stamp for ' + flag('--change'), '-m', paragraph], { encoding: 'utf8', env: { ...process.env, ...bot } })); }
 else if (a[0] === 'ticket' && a[1] === 'snapshot' && !existsSync(flag('--from'))) process.exit(1);
 else if (a[0] === 'ticket' && a[1] === 'snapshot') writeFileSync('zforge-evidence/' + flag('--change') + '/ticket.md', 'snapshot ' + flag('--sig') + '\\n');
 else if (a[0] === 'ticket' && a[1] === 'changed') console.log('<!-- zforge:ticket-changed ' + flag('--sig') + ' -->\\nThe ticket changed.');
