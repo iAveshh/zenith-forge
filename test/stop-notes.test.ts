@@ -13,15 +13,16 @@ describe('W84: the comment of a failed deploy', () => {
   const note = (more: object = {}, secrets: string[] = []): string => deployNote({ id: 'issue-1', record: record(more), secrets });
   it('names the exit code, quotes the output and names what a person can do', () => {
     const c = note();
-    expect(c.startsWith('Zforge: the deploy failed (exit 3); see zforge-evidence/issue-1/deploy.json.')).toBe(true);
+    expect(c.startsWith('**zforge stopped: the deploy failed.**\n\n> [!WARNING]\n> **What to do:** ')).toBe(true);
+    expect(c).toContain('The deploy command ended with exit code 3. See `zforge-evidence/issue-1/deploy.json`.');
     expect(c).toContain('```text\nstep one\nboom: no token\n```');
-    expect(c).toContain('zforge does not know whether the version from before still runs: check it.');
+    expect(c).toContain('check whether the version from before still runs: zforge does not know.');
     expect(c).toContain('comment `/zforge` to deploy the same code again');
     expect(c).toContain('`/zforge fix <what to do>`');
   });
   it('a timeout says after how long it was stopped', () => {
-    expect(note({ timedOut: true, exitCode: null, finishedAt: at(90) })).toContain('(stopped after 90 seconds)');
-    expect(note({ exitCode: null })).toContain('(killed before it ended)');
+    expect(note({ timedOut: true, exitCode: null, finishedAt: at(90) })).toContain('was stopped after 90 seconds');
+    expect(note({ exitCode: null })).toContain('was killed before it ended');
   });
   it('the output is cut to 10 lines and 1,000 characters, without ANSI codes, secrets or live markup', () => {
     const lines = Array.from({ length: 30 }, (_, i) => `line ${i}`).join('\n');
@@ -110,7 +111,8 @@ describe('W83: the one comment of a verify that was not recorded', () => {
   const tests = { id: 'issue-1', why: 'the trusted tests failed (see zforge-evidence/issue-1/test-output.txt)', output: 'FAILED t.py::test_x\n', defaultBranch: 'main', verifiedOnce: false, secrets: [] };
   it('names the tests and a next step that works before a first verification', () => {
     const c = verifyNote(tests);
-    expect(c.startsWith('Zforge stopped: the verification of stage verify was not recorded: the trusted tests failed')).toBe(true);
+    expect(c.startsWith('**zforge stopped: the trusted tests failed, so the change is not marked as verified.**')).toBe(true);
+    expect(c).toContain('The verification was not recorded: the trusted tests failed');
     expect(c).toContain('\nt.py::test_x\n');
     expect(c).toContain('push a fix to `zforge/issue-1` and comment `/zforge`');
     expect(c).toContain('`/zforge fix` works only after a change was verified once');
@@ -122,8 +124,8 @@ describe('W83: the one comment of a verify that was not recorded', () => {
   it('another reason gets /zforge, once, and is cleaned', () => {
     const c = verifyNote({ ...tests, output: undefined, why: 'the tree has a symlink (@octocat/x); push again' });
     expect(c).not.toMatch(/\s\(@octocat/);
-    expect(c).toContain('Then comment `/zforge` to run verify again.');
-    expect(verifyNote({ ...tests, output: undefined, why: 'comment /zforge to verify the new code' })).not.toContain('Then comment');
+    expect(c).toContain('**What to do:** comment `/zforge` to run verify again.');
+    expect(verifyNote({ ...tests, output: undefined, why: 'comment /zforge to verify the new code' })).not.toContain('run verify again');
   });
 });
 
@@ -231,14 +233,14 @@ process.stdout.write(a.includes('--slurp') ? '[[]]' : '[]');
     expect(await said('build')).toContain('requires status checks');
     for (const rules of ['none', 'unreadable']) {
       const c = await said(rules);
-      expect(c).toContain('Zforge: deployed');
+      expect(c).toContain('**Deployed.**');
       expect(c).not.toContain('status checks');
     }
   });
   it('says it only for a rule it can read, at done, without ci.enabled', async () => {
     expect(await ready('build')).toContain('requires status checks');
     for (const said of [await ready('none'), await ready('unreadable'), await ready('build', '\nci:\n  enabled: true\n  requiredChecks: [build]\n'), await ready('build', '', 'deploy')]) {
-      expect(said).toContain('Change verified');
+      expect(said).toContain('The change is built and its checks passed.');
       expect(said).not.toContain('status checks');
     }
   });

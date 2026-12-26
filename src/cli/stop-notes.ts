@@ -9,10 +9,12 @@ import { join } from 'node:path';
 import { scrubSecrets } from '../evidence/scrub.js';
 import { secretValuesFrom } from '../evidence/secrets.js';
 import { wasVerified } from '../github/command.js';
+import { box, stopText } from '../github/layout.js';
 import { requiredChecksNote } from '../github/required-checks-note.js';
 import { clean, oneLine } from '../review/findings.js';
 import { COMMON_OPTS, config, folderFor, parse, required } from './context.js';
 import { ghClient } from './stage.js';
+import { mergeHow } from './pr-state.js';
 
 const ANSI_RE = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)|[@-_])/g;
 const OUTPUT_LINES = 10;
@@ -84,6 +86,8 @@ export interface VerifyNote {
   /** test-output.txt, when the trusted tests failed. */
   output?: string | undefined;
   defaultBranch: string;
+  /** What to do, when the reason has its own step. */
+  act?: string | undefined;
   /** The change was verified before: only then does `/zforge fix` run. */
   verifiedOnce: boolean;
   secrets: string[];
@@ -91,14 +95,21 @@ export interface VerifyNote {
 
 export function verifyNote(o: VerifyNote): string {
   const why = clean(oneLine(o.why), 2000, o.secrets);
-  const said = `Zforge stopped: the verification of stage verify was not recorded: ${why}.`;
-  if (o.output === undefined) return why.includes('/zforge') ? said : `${said} Then comment \`/zforge\` to run verify again.`;
+  const said = `The verification was not recorded: ${why}.`;
+  if (o.output === undefined) {
+    const todo = o.act || (why.includes('/zforge') ? 'do what the reason below says.' : 'comment `/zforge` to run verify again.');
+    return stopText({ why: 'the change is not marked as verified', todo, more: said });
+  }
   const push = `push a fix to \`zforge/${o.id}\` and comment \`/zforge\``;
   const next = o.verifiedOnce
-    ? `To go on, comment \`/zforge fix <what to do>\`, or ${push}.`
-    : `To go on, ${push} (\`/zforge fix\` works only after a change was verified once).`;
-  const other = `If this change is not the cause: comment \`/zforge\` to run verify again. If the cause is on \`${o.defaultBranch}\` and is fixed there, comment \`/zforge update\` to bring the fix in.`;
-  return [said, outputBlock(o.output, o.secrets), `${next} ${other}`].filter((p) => p !== '').join('\n\n');
+    ? `comment \`/zforge fix <what to do>\`, or ${push}.`
+    : `${push}. \`/zforge fix\` works only after a change was verified once.`;
+  const other = `If this change is not the cause, comment \`/zforge\` to run verify again. If the cause is on \`${o.defaultBranch}\` and is fixed there, comment \`/zforge update\` to bring the fix in.`;
+  return stopText({
+    why: 'the trusted tests failed, so the change is not marked as verified',
+    todo: next,
+    more: [outputBlock(o.output, o.secrets), other, said].filter((p) => p !== '').join('\n\n'),
+  });
 }
 
 export interface DeployNote {
@@ -108,28 +119,40 @@ export interface DeployNote {
   secrets: string[];
   /** The default branch, when it requires status checks. */
   checksOn?: string | undefined;
+  /** The branch still holds the deployed code: merging is then the next step. */
+  current?: boolean;
+  mergeLine?: boolean;
+  runUrl?: string | undefined;
 }
 
 export function deployNote(o: DeployNote): string {
   const r = o.record;
-  const see = `zforge-evidence/${o.id}/deploy.json`;
-  if (r.success === true) return `Zforge: deployed (see ${see}).${o.checksOn === undefined ? '' : `\n\n${requiredChecksNote(o.checksOn)}`}`;
+  const see = `\`zforge-evidence/${o.id}/deploy.json\``;
+  if (r.success === true) {
+    const next = o.current === true
+      ? box('IMPORTANT', `**Your turn: merge this change.** ${mergeHow(o.mergeLine === true)}`)
+      : 'Before you merge, look at the newest zforge comment: the branch may have changed since this deploy.';
+    return ['**Deployed.**', next, ...(o.checksOn === undefined ? [] : [requiredChecksNote(o.checksOn)]), `The deploy record is ${see}.`].join('\n\n');
+  }
   const seconds = Math.round((Date.parse(String(r.finishedAt)) - Date.parse(String(r.startedAt))) / 1000);
-  const how = r.timedOut === true ? `stopped after ${Number.isFinite(seconds) ? `${seconds} seconds` : 'its time limit'}`
-    : typeof r.exitCode === 'number' ? `exit ${r.exitCode}` : 'killed before it ended';
+  const how = r.timedOut === true ? `was stopped after ${Number.isFinite(seconds) ? `${seconds} seconds` : 'its time limit'}`
+    : typeof r.exitCode === 'number' ? `ended with exit code ${r.exitCode}` : 'was killed before it ended';
   const last = lastLines(readable(typeof r.output === 'string' ? r.output : '', o.secrets));
-  return [
-    `Zforge: the deploy failed (${how}); see ${see}.`,
-    last.length === 0 ? 'The deploy command printed nothing.' : `The end of the deploy command's output:\n\n${quote(last, o.secrets)}`,
-    'zforge does not know whether the version from before still runs: check it.',
-    'Then comment `/zforge` to deploy the same code again, or `/zforge fix <what to do>` to change the code first (zforge verifies it and deploys it).',
-  ].join('\n\n');
+  const log = o.runUrl !== undefined && /^https?:\/\/[\w.:/-]+$/.test(o.runUrl) ? ` and the [run log](${o.runUrl})` : '';
+  return stopText({
+    why: 'the deploy failed',
+    todo: 'check whether the version from before still runs: zforge does not know. Then comment `/zforge` to deploy the same code again, or `/zforge fix <what to do>` to change the code first (zforge verifies it and deploys it).',
+    more: [
+      `The deploy command ${how}. See ${see}${log}.`,
+      last.length === 0 ? 'The deploy command printed nothing.' : `The end of the deploy command's output:\n\n${quote(last, o.secrets)}`,
+    ].join('\n\n'),
+  });
 }
 
 const secretsFor = (deploySecrets: string[]): string[] => [...secretValuesFrom(), ...deploySecrets.map((n) => process.env[n] ?? '')];
 
 export async function verifyNoteCmd(argv: string[]): Promise<number> {
-  const v = parse(argv, { ...COMMON_OPTS, why: { type: 'string' }, 'only-tests': { type: 'boolean' }, base: { type: 'string' } });
+  const v = parse(argv, { ...COMMON_OPTS, why: { type: 'string' }, 'only-tests': { type: 'boolean' }, base: { type: 'string' }, act: { type: 'string' } });
   const folder = folderFor(v);
   const cfg = config(v);
   const secrets = secretsFor(cfg.deploy.secrets);
@@ -149,12 +172,12 @@ export async function verifyNoteCmd(argv: string[]): Promise<number> {
   } catch {
     // Unknown reads as never verified: a push works in both cases.
   }
-  process.stdout.write(`${verifyNote({ id: folder.changeId, why, output: why.startsWith('the trusted tests failed') ? output() : undefined, defaultBranch: cfg.codeHost.defaultBranch, verifiedOnce, secrets })}\n`);
+  process.stdout.write(`${verifyNote({ id: folder.changeId, why, output: why.startsWith('the trusted tests failed') ? output() : undefined, act: typeof v['act'] === 'string' && v['act'] !== '' ? v['act'] : undefined, defaultBranch: cfg.codeHost.defaultBranch, verifiedOnce, secrets })}\n`);
   return 0;
 }
 
 export async function deployNoteCmd(argv: string[]): Promise<number> {
-  const v = parse(argv, { ...COMMON_OPTS, commit: { type: 'string' } });
+  const v = parse(argv, { ...COMMON_OPTS, commit: { type: 'string' }, current: { type: 'boolean' }, 'run-url': { type: 'string' } });
   const folder = folderFor(v);
   const cfg = config(v);
   const record = JSON.parse(readFileSync(join(folder.root, 'deploy.json'), 'utf8')) as DeployNote['record'] & { commit?: unknown };
@@ -166,6 +189,6 @@ export async function deployNoteCmd(argv: string[]): Promise<number> {
     const rules = await (async () => ghClient(v).requiredChecks(cfg.codeHost.defaultBranch))().catch(() => null);
     if (rules !== null) checksOn = cfg.codeHost.defaultBranch;
   }
-  process.stdout.write(`${deployNote({ id: folder.changeId, record, secrets: secretsFor(cfg.deploy.secrets), checksOn })}\n`);
+  process.stdout.write(`${deployNote({ id: folder.changeId, record, secrets: secretsFor(cfg.deploy.secrets), checksOn, current: v['current'] === true, mergeLine: cfg.mergeLine.enabled, runUrl: typeof v['run-url'] === 'string' ? v['run-url'] : undefined })}\n`);
   return 0;
 }

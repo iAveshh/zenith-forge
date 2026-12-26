@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { stateBox } from '../src/cli/pr-state.js';
+import { parseConfig } from '../src/config/load.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { deployWaitingCmd } from '../src/cli/deploy-waiting.js';
 import { main } from '../src/cli/main.js';
@@ -218,5 +221,29 @@ describe('zforge deploy-waiting asks only for a deploy that can happen (W73)', (
       expect(text).toContain('::warning::');
       expect(g.posted).toEqual([]);
     }
+  });
+});
+
+describe('the description of a deploy that is not asked for', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const argv = ['--repo', 'o/r', '--run', '9', '--change', 'issue-1', '--code', CODE, '--default-branch', 'main'];
+  const config = parseConfig(readFileSync("test/fixtures/zforge.valid.yaml", "utf8"), "zforge.yaml");
+  it('loses the box that asks for the approval, and keeps the rest', async () => {
+    const box = stateBox({ stage: 'deploy', failed: false }, { ...config, deploy: { ...config.deploy, approval: 'environment' } }, { id: 'issue-1', tested: true, reviewed: false, deployed: 'no', link: () => null });
+    expect(box).toContain('**Your turn: approve the deploy.**');
+    const g = live({ main: { 'AGENTS.md': '2' } });
+    const edits: string[] = [];
+    const run: CommandRunner = async (cmd, args) => {
+      if (args[0] === 'api' && args[1] === 'repos/o/r/pulls/4') return { stdout: JSON.stringify({ body: `logo\n\n${box}\n\n| a table |` }), exitCode: 0 };
+      if (args[0] === 'pr' && args[1] === 'edit') { edits.push(args[args.indexOf('--body') + 1]!); return { stdout: '', exitCode: 0 }; }
+      return g.run(cmd, args);
+    };
+    vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    expect(await deployWaitingCmd(argv, run)).toBe(0);
+    expect(edits).toHaveLength(1);
+    expect(edits[0]).not.toContain('approve the deploy');
+    expect(edits[0]).toContain('**zforge did not ask for the deploy, so there is nothing to approve yet.**');
+    expect(edits[0]!.startsWith('logo\n\n> [!IMPORTANT]')).toBe(true);
+    expect(edits[0]!.endsWith('\n\n| a table |')).toBe(true);
   });
 });

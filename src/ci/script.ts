@@ -3345,13 +3345,13 @@ ${line ? '  [ "$stage" != verify ] || own_verified\n' : ''}  # A verify run whos
     ${format ? `if [ -n "$FMT_COMMITTED" ] && [ "$bad" -eq 0 ]; then why="zforge's format step committed formatting changes after the verify run reviewed the code, so that review does not cover them. zforge verifies the formatted code again"
     el` : ''}if [ -n "\${DEPS_STALE:-}" ]; then why="$DEFAULT_BRANCH was merged in this job and stack.installCommand failed afterwards, so the tests ran on the dependencies of the earlier code"
     elif [ -n "\${PERSIST_FORGED:-}" ]; then why="$FORGED_WHY"
-    elif [ -n "\${LINKS_BAD:-}" ]; then why="the code has a symlink that resolves into zforge-evidence/, or a symlink inside it ($LINKS_BAD), and code must not reach that folder"; act='Remove the symlink and push again.'
+    elif [ -n "\${LINKS_BAD:-}" ]; then why="the code has a symlink that resolves into zforge-evidence/, or a symlink inside it ($LINKS_BAD), and code must not reach that folder"; act='Remove the symlink, push, and comment \`/zforge\`.'
     elif [ -n "$TESTS_FAILED" ]; then why="the trusted tests failed (see zforge-evidence/$ID/test-output.txt)"
     elif [ -z "$SYNC_FAILED" ] && [ "$bad" -ne 0 ]; then why="the verify agent run did not finish"; tell=side_comment
     elif [ -n "$SYNC_FAILED" ] || [ -z "$TESTED_SIG" ]; then why="the work folder could not be brought to, or compared with, the code pushed to zforge/$ID"
     else why="code was pushed during the verify run, so the tested code is no longer the code on zforge/$ID"; act='Comment \`/zforge\` to verify the new code.'; fi
     # The run loop stops after this one: one comment with the reason and the next step, and none that only says it stopped.
-    [ "$bad" -ne 0 ] || SAID="$(tcli verify-note --change "$ID" --why "$why" --base "$BASE_SHA" --config "$ZFORGE_CONFIG")" || :
+    [ "$bad" -ne 0 ] || SAID="$(tcli verify-note --change "$ID" --why "$why" --act "$act" --base "$BASE_SHA" --config "$ZFORGE_CONFIG")" || :
     text="**Not marked as verified yet.**"
     [ -z "$act" ] || text+=$'\\n\\n''> [!IMPORTANT]'$'\\n'"> $act"
     text+=$'\\n\\n'"The verification was not recorded: \${why//[$'\\r\\n']/ }."
@@ -5168,13 +5168,19 @@ fi
 # The pull request's description was built before the deploy: the spend with the deploy agent goes here. Only text for the
 # comment: a failure here changes nothing about the deploy.
 SPEND="$(tcli cost show --change "$ID" --config "$ZFORGE_CONFIG" 2> /dev/null || true)"
-[ -z "$SPEND" ] || SPEND=$'\\n\\n'"$SPEND"
+[ -z "$SPEND" ] || SPEND=$'\\n\\n''<details>'$'\\n''<summary>What it cost</summary>'$'\\n\\n'"$SPEND"$'\\n\\n''</details>'
 # The description still asks for the deploy: it says now that the change can be merged, or that the deploy failed.
 if [ -n "$PR" ]; then
   TIP_CODE="$ZFORGE_VERIFIED_CODE"
   if [ "$DRC" -eq 0 ]; then pr_edit done; else pr_edit "" --failed; fi
 fi
-MSG="$(tcli deploy-note --change "$ID" --commit "$DEPLOY_TIP" --config "$ZFORGE_CONFIG")" || if [ "$DRC" -eq 0 ]; then MSG="Zforge: deployed (see zforge-evidence/$ID/deploy.json)."; else MSG="Zforge: the deploy failed (exit $DRC); see zforge-evidence/$ID/deploy.json."; fi
+# Merging is the next step only while the branch still holds the code that was deployed.
+CUR=""
+if [ "$DRC" -eq 0 ] && fresh_repo && fetch_tip && [ "$(code_sig "$RTIP" || true)" = "$ZFORGE_VERIFIED_CODE" ]; then CUR=--current; fi
+if ! MSG="$(tcli deploy-note --change "$ID" --commit "$DEPLOY_TIP" --run-url "$RUN_URL" $CUR --config "$ZFORGE_CONFIG")"; then
+  if [ "$DRC" -eq 0 ]; then MSG="${dq('**Deployed.**\n\nBefore you merge, look at the newest zforge comment. The deploy record is `zforge-evidence/$ID/deploy.json`.')}"
+  else MSG=${stopWord({ why: 'the deploy failed', todo: `open the ${RUN_LOG} and \`zforge-evidence/$ID/deploy.json\`, then comment \`/zforge\` to try again.`, more: 'The deploy command ended with exit code $DRC.' })}; fi
+fi
 comment "$MSG$SPEND"
 exit "$DRC"
 `;

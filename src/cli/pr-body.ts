@@ -478,7 +478,14 @@ export async function prBodyCmd(argv: string[]): Promise<number> {
       return out.stdout;
     }, readText(join(folder.root, 'deploy.json')), folder.changeId);
   }
+  // W72, as the ready comment: with ci.enabled zforge has waited for the checks. null: none, or the rules cannot be read.
+  let checksOn: string | undefined;
+  if (v['stage'] === 'done' && v['failed'] !== true && !cfg.ci.enabled && typeof v['repo'] === 'string') {
+    const rules = await (async () => new GhCliClient(spawnRunner, v['repo'] as string).requiredChecks(cfg.codeHost.defaultBranch))().catch(() => null);
+    if (rules !== null) checksOn = cfg.codeHost.defaultBranch;
+  }
   const state: PrState = {
+    ...(checksOn === undefined ? {} : { checksOn }),
     stage: typeof v['stage'] === 'string' ? v['stage'] : '', failed: v['failed'] === true,
     ...(typeof tip === 'string' ? { tip } : {}), ...(v['local'] === true ? { local: true } : {}), ...(v['in-turn'] === true ? { inTurn: true } : {}),
   };

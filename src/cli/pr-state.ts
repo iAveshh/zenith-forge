@@ -4,6 +4,7 @@
  */
 import { approverWords, specPlanApprovers, type ZforgeConfig } from '../config/schema.js';
 import { box, stopText } from '../github/layout.js';
+import { requiredChecksNote } from '../github/required-checks-note.js';
 
 export interface PrState {
   /** The stage the run stopped at ('' or unknown: no box, unless it failed; `none`: it can name none, and says so). */
@@ -15,6 +16,8 @@ export interface PrState {
   local?: boolean;
   /** The change has its turn in the merge line: nobody is asked to merge it. */
   inTurn?: boolean;
+  /** At done: the default branch, when it requires status checks that zforge's push starts none of (W72). */
+  checksOn?: string;
 }
 
 export interface StateFacts {
@@ -97,7 +100,7 @@ export function stateBox(state: PrState, config: ZforgeConfig, facts: StateFacts
     case 'await-conflict-help':
       return stopText({ why: `the branch conflicts with \`${main}\``, todo: `read ${NEWEST.toLowerCase()} and solve the conflicts as it says.` });
     case 'done': {
-      const older = facts.deployed === 'older' ? '\nAn older version of this code is deployed, not this one.' : '';
+      const older = `${facts.deployed === 'older' ? '\nAn older version of this code is deployed, not this one.' : ''}${state.checksOn === undefined ? '' : `\n${requiredChecksNote(state.checksOn)}`}`;
       if (state.inTurn === true) return `**This change is in the merge line, and zforge merges it in its turn.** Nothing is needed from you, unless a newer zforge comment below says it was not merged.${done()}${older}`;
       // The run cannot know whether a merge request is waiting.
       const asked = config.mergeLine.enabled ? '\nIf you already commented `/zforge merge`, nothing more is needed unless a newer zforge comment below says so.' : '';

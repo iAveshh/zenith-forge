@@ -1,3 +1,4 @@
+import { deployNote, verifyNote } from '../../src/cli/stop-notes.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { GithubReadError, type ReadClient } from '../../src/status-app/github.js';
@@ -282,6 +283,22 @@ describe('readChange', () => {
     const other = await at('81953e3', by('mallory'));
     expect(other.status).toBe('failed');
     expect('limit' in other).toBe(false);
+  });
+
+  it('the stops of a verify that was not recorded and of a failed deploy show failed after a pause, old and new wording', async () => {
+    const failed = runsWith({ conclusion: 'failure', run_started_at: '2026-12-14T21:25:00Z', updated_at: '2026-12-14T21:30:00Z' });
+    const pause = limitComment({ limit: { name: '5-hour', resets: null }, licence: true, stage: 'draft-spec', pr: 16, runId: String(RUN16), runUrl: 'u' });
+    const bot = (id: number, body: string, created_at: string) => ({ id, body, created_at, user: { login: 'github-actions[bot]' } });
+    const stops = [
+      signed(verifyNote({ id: 'issue-16', why: 'x', defaultBranch: 'main', verifiedOnce: false, secrets: [] })),
+      signed(deployNote({ id: 'issue-16', record: { success: false, exitCode: 1 }, secrets: [] })),
+      'Zforge stopped: the verification of stage verify was not recorded: x.',
+      'Zforge: the deploy failed (exit 1); see zforge-evidence/issue-16/deploy.json.',
+    ];
+    for (const body of stops) {
+      const comments = [bot(1, pause, '2026-12-14T21:29:00Z'), bot(2, body, '2026-12-14T21:45:00Z')];
+      expect((await at('81953e3', { [RUNS16]: failed, '/issues/16/comments': comments })).status, body).toBe('failed');
+    }
   });
 
   it("with an App, its comment says the run paused, but it cannot revoke an approval", async () => {

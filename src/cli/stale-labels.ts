@@ -13,6 +13,7 @@ import { approvalsFromEvents, GhCliClient, type CommandRunner, type IssueComment
 import { readFileSync } from 'node:fs';
 import { parseChangeId, required, UsageError } from './context.js';
 import { voiceFromEnv } from '../github/voice.js';
+import { box } from '../github/layout.js';
 import { readAgain } from '../line/step.js';
 import { spawnRunner } from './runner.js';
 
@@ -107,8 +108,14 @@ export async function staleLabelsCmd(argv: string[], run: CommandRunner = spawnR
   }
   const marker = `<!-- zforge:approval-removed ${after} -->`;
   if (removed.length > 0 && !comments.some((c) => (c.bot === true || isGateRecord(c)) && c.body.includes(marker))) {
-    const names = removed.map((d) => `zforge:${d}-approved (${d}.md)`).join(' and ');
-    await gh.comment(pr, `${marker}\nZforge: ${after.slice(0, 7)} was pushed with a change to ${removed.map((d) => `${d}.md`).join(' and ')}, and no approval given after it could be confirmed, so this label is removed: ${names}. Read the document again, then add the label again.`)
+    const names = removed.map((d) => `\`zforge:${d}-approved\` (\`${d}.md\`)`).join(' and ');
+    const docs = removed.map((d) => `\`${d}.md\``).join(' and ');
+    const several = removed.length > 1;
+    await gh.comment(pr, [
+      `${marker}\n**zforge removed ${several ? 'approval labels' : 'an approval label'}: ${names}.**`,
+      box('IMPORTANT', `**Your turn: read ${docs} again, then add the ${several ? 'labels' : 'label'} again.**`),
+      `\`${after.slice(0, 7)}\` was pushed with a change to ${docs}, and zforge could not confirm any approval given after that push.`,
+    ].join('\n\n'))
       .catch(() => process.stderr.write('::warning::the comment about the removed approval could not be posted\n'));
   }
   return 0;

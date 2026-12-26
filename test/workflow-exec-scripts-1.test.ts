@@ -350,7 +350,7 @@ describe('executed workflow scripts', { timeout: 120_000 }, () => {
     // The facts after the record carry a ticket time no earlier than the record's commit.
     const times = [...logOf(s).matchAll(/--ticket-changed-at (\S+)/g)].map((m) => Date.parse(m[1]!));
     expect(times[times.length - 1]).toBeGreaterThanOrEqual(Number(ct) * 1000);
-    expect(logOf(s)).toMatch(/gh pr comment 42 --repo o\/r --body <!-- zforge:ticket-changed [0-9a-f]{64} -->\n<img [^\n]*\*\*zforge\*\*\n\n\*\*The ticket #1 changed after the spec was drafted\.\*\*.*Remove the label `zforge:spec-approved` and add it again.*What changed: its title or its description changed .*Any spec approval given before this comment no longer counts\..*\n\ncc @amy/s);
+    expect(logOf(s)).toMatch(/gh pr comment 42 --repo o\/r --body <!-- zforge:ticket-changed [0-9a-f]{64} -->\n<img [^\n]*\*\*zforge\*\*\n\n\*\*The ticket #1 changed after the spec was drafted\.\*\*.*Remove the label `zforge:spec-approved` and add it again.*The change: its title or its description changed .*Any spec approval given before this comment no longer counts\..*\n\ncc @amy/s);
     // W79: the notice links the commit that shows what changed, and offers the command that works without a plan.
     expect(logOf(s)).toContain(`[What changed](https://x/o/r/commit/${'f'.repeat(40)})`);
     expect(logOf(s)).toContain('comment `/zforge revise <what is new>`');

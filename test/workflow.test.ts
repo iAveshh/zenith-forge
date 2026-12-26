@@ -1539,9 +1539,9 @@ describe('AI review in the workflow', () => {
     // renders: only the resolve step's classify call and the pull request checks before paid runs and posts changed.
     // Re-pinned 2026-12-26 (an approval given after a push stays): only the `stale` step's script changed (workflow.ts is untouched).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '701431ed69737d3f5cc18ec57a20fa3b2504ccb1ff062b31be7212fe9cd47925'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', 'fca8903c003e4f419d9f26a3efdc89b47b7a22fa584a8b0d00a27dff0e277efe'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', 'fbca4e7cdd9ccc5e5def3dade4096ac6b35b0bce538ae10d0d272d45797b60fa'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '5ec304606d0fe61c56a06ec4e48ecbddf819a184c0fdc3bd200646c53108fe20'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '8c7a9bad51a150fcf1e555e056c4648118694410dfd584a55505d58d7ab3d37d'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '9e4d5c028767a3242383e98e7b709738d62c465765a712cc842ee507cc73f26f'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -1690,9 +1690,9 @@ describe('AI review in the workflow', () => {
     // renders: only the resolve step's classify call and the pull request checks before paid runs and posts changed.
     // Re-pinned 2026-12-26 (an approval given after a push stays): only the `stale` step's script changed (workflow.ts is untouched).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', 'd99fe54423ede317e75f5d0317efd7ea668870e3d40e78287c30e3b1ed609edc'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', 'ef3173b875841d72ddb310b4187033b0d2cba4a9d4a595d22c0c015dc668d856'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '39ed8a407859ee2bbd23738607c38ccee77dc19a95cfa5d60068fbba40216741'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '6f7e983ca01939ee788a1078404a8a3e70ae63b21cfb3fa9c37da59a10f292d8'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', 'fbb33b41d27d6477d038f2bffda1393cd5111a60aab27863a4d7b020128a22ae'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '6d9a941646ca8371befc40c66831f2e2c1c9d6b8a618c254abd77b5a24e813fc'],
     ];
     for (const [c, h, want] of cases) {
       const a = getAdapter(h as never);
@@ -2219,10 +2219,10 @@ describe('off render pin (Batch B, network limits)', () => {
   // renders: only the resolve step's classify call and the pull request checks before paid runs and posts changed.
   // Re-pinned 2026-12-26 (an approval given after a push stays): only the `stale` step's script changed (workflow.ts is untouched).
   const PINNED: Record<string, string> = {
-    'anthropic-key': '7f3a8f1f76f4e1c463e4ab3db48e87d1de9f450151e837a3c3b6cefba4538570',
-    'claude-licence': 'aa24f3d24296e43b4f211bdbe4fecdc40e9f801abeb246e4ebff9718a61b75f5',
-    'openrouter-key': '7b2199babd474d571cf3390e5ad0f23ca076669b6f7fe835c8c6c05228c68f69',
-    'copilot-licence': '51b79cd459d5aa01a721020842e59081a917d9f9bb1acc6342849e6ea33c8803',
+    'anthropic-key': '6fe4f8d0316079cec467130a4e1bb3bd11af453734f947bd1bb2409bdd9026c7',
+    'claude-licence': '048bc2ac385173137871b5e00e4c7a9f8951d671104271a52a98bfff8d952043',
+    'openrouter-key': 'dcdfd088336ebec2582092cdc752e0a9b4e13b68784b77624c8f405db185e172',
+    'copilot-licence': 'f8999386d61bee7c38eaa2f5f39aa3530032eeedc82b09b3bc934cd1bc1f66b2',
   };
   // Re-pinned 2026-12-24 (the builder's runs get 120 steps), here and above: only `--max-turns 60` became 120 on the builder's
   // command line in the claude-code renders (render diff against the commit before checked). copilot-licence did not move.
@@ -3268,7 +3268,7 @@ esac
     // renders: only the resolve step's classify call and the pull request checks before paid runs and posts changed.
     // Re-pinned 2026-12-26 (an approval given after a push stays): only the `stale` step's script changed (workflow.ts is untouched).
     const text = renderWorkflow(zforgeConfigSchema.parse({ client: 'c', harness: 'claude-code', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' } }), adapter);
-    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('516081f80166e9e257e7aeeeef3b851ede8841a7c41bc58b905adf882e7bf34d');
+    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('84514b4fe24faf35ca5a268ebd89fd61f10f0160fe688817113d0f5d7bcd0034');
   });
 
   it('on: every script parses, and the widest render stays under 460,000 bytes', () => {

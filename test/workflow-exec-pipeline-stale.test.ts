@@ -56,7 +56,7 @@ describe('the step stale', { timeout: 600_000 }, () => {
     const b = laptopPush(p, 'spec');
     // The removal itself fails once: the run of the same push again takes it off and says nothing twice.
     queued(p, b, { GH_FAIL_REMOVE_LABEL: '1' });
-    expect(removals(p)).toEqual([expect.stringMatching(/zforge:spec-approved \(spec\.md\)\. Read the document again/)]);
+    expect(removals(p)).toEqual([expect.stringMatching(/`zforge:spec-approved` \(`spec\.md`\)\.[\s\S]*read `spec\.md` again/)]);
     const jb = queued(p, b);
     expect(labelOn(p, 'spec'), jb.out).toBe(false);
     expect(removals(p)).toHaveLength(1);

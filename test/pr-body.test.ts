@@ -678,6 +678,11 @@ describe('the pull request description, layout A', () => {
     expect(at('done', { state: { stage: 'done', failed: false } })).toBe('> [!IMPORTANT]\n> **Your turn: merge this change.** Comment `/zforge merge`, or use GitHub\'s merge button.\n> If you already commented `/zforge merge`, nothing more is needed unless a newer zforge comment below says so.');
   });
 
+  it('a finished change whose branch requires checks says they have not run (W72)', () => {
+    expect(at('done', { state: { stage: 'done', failed: false, tip: TIP, checksOn: 'main' } })).toContain('> `main` requires status checks, and GitHub Actions does not run them');
+    expect(at('done')).not.toContain('status checks');
+  });
+
   it('has one text for each state', () => {
     for (const doc of ['spec', 'plan']) {
       const t = at(`await-${doc}-approval`);
