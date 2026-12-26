@@ -119,7 +119,7 @@ The docs rewrite is merged (PR 57). It carries out the docs reminder (added 2026
 ### Still to build or fix
 
 - zforge's own name and logo on GitHub, in place of `github-actions[bot]`: built (`superpowers/specs/2026-12-24-github-identity-design.md`, [guide](guides/identity.md)), not yet seen on real GitHub. Run `acceptance/github-identity.md` after the owner made their App in the trial.
-- The learnings of the stress test (`acceptance/stress-test.md`, W1 to W115, all five waves are done). Owner, 2026-12-24: run all waves first, then decide on the repairs together; since 2026-12-25 bugs are repaired before the next release, and new features wait for that talk, which is the next step. The State column says which repairs were seen working on real GitHub. Do not release before W96 and W109 (work and approvals on a laptop) and PR 93 (W95) are merged. See "Stress test: learnings and repairs" in the plan.
+- The learnings of the stress test (`acceptance/stress-test.md`, W1 to W117, all five waves are done). Owner, 2026-12-24: run all waves first, then decide on the repairs together; since 2026-12-25 bugs are repaired before the next release, and new features wait for that talk, which is the next step. The State column says which repairs were seen working on real GitHub. Do not release before W96 and W109 (work and approvals on a laptop) and PR 93 (W95) are merged. See "Stress test: learnings and repairs" in the plan.
 - The open points T1 to T13 of the team trial (`acceptance/team-trial.md`). T1 (a clear message at the usage limit), T8 (missed questions) and T9 (a second deploy request) are built and wait for the next release; T8 and T9 were seen working on real GitHub on 2026-12-24. T2 and T3 are built too (the merge line) and were seen on real GitHub in wave 3 of the stress test (`acceptance/merge-line.md`).
 - A local run posts no "spec ready" notice on a Jira ticket.
 - `zforge setup`: repair what a new user stumbles over (`acceptance/zenith-forge.md`, "What a new user stumbles over").
@@ -246,6 +246,6 @@ Also: [`cli.md`](cli.md) (every command), `superpowers/specs/` (designs), `accep
 - 2026-12-24: version 2.0.1, deploys work again with the network limit on; version 2.1.0, spend for each pull request and `approvals.reviewersOnly`.
 - 2026-12-25 to 26: waves 1 to 3 of the stress test, and the repairs of the serious bugs they and an independent review found.
 - 2026-12-26: wave 4 of the stress test (unclear tickets, planted bugs, faults on purpose), the first with Sonnet 5.6 as builder and Opus 5.6 as reviewer.
-- 2026-12-26 to 27: wave 5 of the stress test (a second real account, a real laptop, an update of zforge under open changes), and the repairs of the serious bugs it found.
+- 2026-12-26 to 27: wave 5 of the stress test (a second real account, a real laptop, an update of zforge under open changes), and the first repairs of the serious bugs it found (W95, W96 and W109 are still open).
 
 Pull requests and test results for each step are in git, the plan and the files under `superpowers/`.

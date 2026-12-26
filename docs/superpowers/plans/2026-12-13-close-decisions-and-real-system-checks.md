@@ -591,7 +591,7 @@ On 2026-12-25 the owner changed this for bugs: the serious ones are repaired now
 - [x] zforge goes on after an answer or a dismissal, and agents read what people wrote: merged, PR 84. Seen in wave 5 in part.
 - [x] The smaller gaps seen in wave 3, the waits without a word and part of the slow start: merged, PR 85. The State column of `acceptance/stress-test.md` says what is still open.
 - [x] No paid work on a change that is merged or closed, and one run for several answers (W68, W76): merged, PR 86, seen in wave 5.
-- [x] The AI review finds the cases of a table test by the name the test run prints (W71): merged, PR 87, seen in wave 5.
+- [x] The AI review finds the cases of a table test by the name the test run prints (W71): merged, PR 87, not proven in wave 5.
 - [x] The open points of wave 4 about old facts, missing reasons and the laptop's database (W69, W70, W72, W73, W81, W83, W84, W86, W92, part of W79): merged, PR 89.
 - [x] A laptop build that meets a new commit of the workflow, and valid approvals that were taken off (W90, W91): merged, PR 92.
 - [ ] The two halves that the real laptop still showed: an approval given before the date stamp (W96) and a finished build under a late baseline commit (W109). Being repaired; no release before this is merged.
@@ -604,7 +604,7 @@ The waves:
 - [x] Wave 2 (24 connected tickets): learnings W19 to W39 recorded.
 - [x] Wave 3 (20 tickets that collide on purpose): learnings W40 to W67 recorded.
 - [x] Wave 4 (16 tickets: unclear ones, planted bugs, faults on purpose): learnings W68 to W89 recorded.
-- [x] Wave 5 (11 tickets: a second real account, a real laptop, an update of zforge under open changes): learnings W90 to W115 recorded.
+- [x] Wave 5 (11 tickets: a second real account, a real laptop, an update of zforge under open changes): learnings W90 to W117 recorded.
 - [ ] After the last wave, with the owner: go through the learnings that are still open and decide on the new features among them.
 - [ ] In the same talk: should zforge learn from its own runs? That is Phase 2 and the parked branch `lessons` (one lesson per change, read by later agents). It was parked because ticket text could influence later agents, and because no need was shown.
 
