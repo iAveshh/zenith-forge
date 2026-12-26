@@ -15,6 +15,7 @@ import { APP_KEY_SECRET, type ZforgeConfig } from '../config/schema.js';
 import { compareVersions } from '../harness/index.js';
 import { ZFORGE_VERSION } from '../version.js';
 import { appOf, installedOn } from './app-api.js';
+import { LOGO_URL } from '../github/signature.js';
 import { AppMade, appsPage, defaultAppName, MAX_APP_NAME, registerApp } from './app-registration.js';
 import { Stopped } from './ask.js';
 import { ownCli, ownCliHash } from './check.js';
@@ -25,7 +26,6 @@ import { changeSettings } from './set.js';
 
 export const IDENTITY_USAGE = 'usage: zforge identity [--name <name>] [--repo <owner>/<name>] | --key-file <file.pem> --client-id <id> [--repo <owner>/<name>]';
 
-const LOGO = `https://raw.githubusercontent.com/iAveshh/zenith-forge/v${ZFORGE_VERSION}/docs/images/zforge-logo.png`;
 const LOOK_EVERY_MS = 5_000;
 const INSTALL_MS = 15 * 60_000;
 
@@ -246,6 +246,6 @@ export async function identity(argv: string[], cwd: string, run: FullRunner, dep
     throw new ProjectError(`${(e as Error).message}. The key is stored and the App is installed: after correcting this, run: zforge settings set ${words.join(' ')}${repoOption(p, o)}`);
   }
   if (code !== 0) return code;
-  say(`\nOne step is left for you, because GitHub takes a logo only by hand: download ${LOGO} and upload it on ${settingsUrl} under "Display information".`);
+  say(`\nOne step is left for you, because GitHub takes a logo only by hand: download ${LOGO_URL} and upload it on ${settingsUrl} under "Display information".`);
   return 0;
 }

@@ -14,15 +14,14 @@ import { agentSummaryText, AGENT_SUMMARY_CAP } from '../src/cli/agent-summary.js
 import { GhCliClient, type CommandRunner } from '../src/github/client.js';
 import { signed, SIGNATURE, unsigned } from '../src/github/signature.js';
 import { bodyHash, findingText, postPaused, postReview, PostedLog } from '../src/review/post.js';
-import { ZFORGE_VERSION } from '../src/version.js';
 import { FakePr } from './helpers/fake-pr.js';
 
 describe('the zforge line', () => {
-  it('names the logo of this release and needs no quoting in a shell string', () => {
-    expect(SIGNATURE).toBe(`<img width=16 alt=logo src=https://raw.githubusercontent.com/iAveshh/zenith-forge/v${ZFORGE_VERSION}/docs/images/zforge-logo.png> **zforge**`);
+  it('names the logo at a fixed commit and needs no quoting in a shell string', () => {
+    expect(SIGNATURE).toBe('<img width=16 alt=logo src=https://raw.githubusercontent.com/iAveshh/zenith-forge/aa61f6b5992bb7e13f5fe050567738d87adcada2/docs/images/zforge-logo.png> **zforge**');
     expect(SIGNATURE).not.toMatch(/["'`$\\]/);
   });
-  const OLD = SIGNATURE.replace(ZFORGE_VERSION, '1.0.0');
+  const OLD = '<img width=16 alt=logo src=https://raw.githubusercontent.com/iAveshh/zenith-forge/v1.0.0/docs/images/zforge-logo.png> **zforge**';
   const MARK = '<!-- zforge:a -->\n<!-- zforge:b 1 -->\n';
 
   it('is added once, first, after the lines that are only hidden comments', () => {
@@ -122,9 +121,11 @@ describe('the comments the workflow posts from its shell', () => {
     for (const m of all.matchAll(/gh (?:pr|issue) comment [^\n]*--body-file "([^"]+)"/g)) {
       // The agent's summary is signed by the CLI that writes the file, as the ticket's guard and starter comments are.
       if (m[1] === '$out') continue;
-      expect(all.slice(Math.max(0, m.index - 900), m.index), m[0]).toContain(SIGNATURE);
+      // The ticket's guard holds the line once, in $ZL (the workflow has a size limit).
+      expect(all.slice(Math.max(0, m.index - 900), m.index).replaceAll('"$ZL"', SIGNATURE), m[0]).toContain(SIGNATURE);
     }
     expect(all).toContain(`--body "${SIGNATURE}\n\nZforge change $ID`);
+    expect(all).toContain(`ZL='${SIGNATURE}'`);
   });
 });
 
@@ -146,3 +147,13 @@ describe('the agent comments through say.md', () => {
     }
   });
 });
+
+describe('the line 2.1 wrote, with the logo at a release tag', () => {
+  const old = '<img width=16 alt=logo src=https://raw.githubusercontent.com/iAveshh/zenith-forge/v2.1.0/docs/images/zforge-logo.png> **zforge**';
+  it.each([`${old}\n\ntext`, `<!-- m -->\n${old}\n\ntext`, `text\n\n${old}`])('is kept and taken off like the new one: %s', (body) => {
+    expect(signed(body)).toBe(body);
+    expect(unsigned(body)).not.toContain('zforge-logo');
+    expect(unsigned(body)).toContain('text');
+  });
+});
+
