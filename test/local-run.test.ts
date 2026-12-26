@@ -505,6 +505,15 @@ echo forged > zforge-evidence/${ID}/ticket.md`);
     // W109: a baseline an older CI run put on top is no stage either.
     sh(d, `git commit -q --allow-empty -m 'zforge: evidence for ${ID} (baseline)' -m 'Zforge-Verified-Code: none'`);
     expect(await pendingLocalRun(git, 'HEAD', base, ID, {})).toBe('build');
+    // Nor is the record of a STOP or of a decision answer.
+    sh(d, `git commit -q --allow-empty -m 'zforge: evidence for ${ID} (await-decision)' -m 'Zforge-Verified-Code: none'`);
+    expect(await pendingLocalRun(git, 'HEAD', base, ID, {})).toBe('build');
+    // A local AI review under it still waits, unless an answer was recorded that it did not see.
+    sh(d, `git commit -q --allow-empty -m 'zforge: evidence for ${ID} (ai-review)' -m 'Zforge-Local-Run: claude-code 2'`);
+    sh(d, `git commit -q --allow-empty -m 'zforge: evidence for ${ID} (await-decision)' -m 'Zforge-Verified-Code: none'`);
+    expect(await pendingLocalRun(git, 'HEAD', base, ID, {})).toBe('ai-review');
+    sh(d, `mkdir -p zforge-evidence/${ID} && echo '{"d1":{}}' > zforge-evidence/${ID}/ai-review-decisions.json && git add zforge-evidence && git commit -qm 'zforge: evidence for ${ID} (await-decision)' -m 'Zforge-Verified-Code: none'`);
+    expect(await pendingLocalRun(git, 'HEAD', base, ID, {})).toBeNull();
   });
 
   it('I4: a snapshotted ticket that cannot be read stops zforge run before any agent', async () => {
