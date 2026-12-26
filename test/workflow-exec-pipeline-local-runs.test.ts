@@ -170,7 +170,8 @@ describe('local runs', { timeout: 600_000 }, () => {
     localPush(p, 'draft-spec', {}, { date: '2001-01-01T00:00:00Z', noJob: true });
     const j = localPush(p, 'draft-plan');
     expect(j.rc, j.out).toBe(0);
-    expect(newest(p)).toMatch(/^Zforge-Evidence-Changed:.* spec\.md( |$)/m);
+    // One stamp commit per record, each dated by its own push: the spec's is not the newest.
+    expect(git(p, "log --grep='^zforge: stamp for issue-1$' --format=%B refs/heads/zforge/issue-1~2..refs/heads/zforge/issue-1")).toMatch(/^Zforge-Evidence-Changed: spec\.md$/m);
     expect(j.out).toContain('stage await-spec-approval');
     expect(j.out).not.toContain('stage await-plan-approval');
   });

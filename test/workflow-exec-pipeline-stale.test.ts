@@ -62,7 +62,7 @@ describe('the step stale', { timeout: 600_000 }, () => {
     expect(removals(p)).toHaveLength(1);
   });
 
-  it('laptop: an approval between two changes goes, and so does one given before CI stamped the spec', () => {
+  it('laptop: an approval between two changes goes; one given before CI stamped the spec stays and counts', () => {
     const p = pipeline('st-between');
     labelLocal(p);
     expect(localPush(p, 'draft-spec').rc).toBe(0);
@@ -77,10 +77,10 @@ describe('the step stale', { timeout: 600_000 }, () => {
 
     const c = laptopPush(p, 'spec');
     p.approve('spec');
-    // Nobody stamped this spec yet: this run does, with a date after the approval.
+    // Nobody stamped this spec yet: this run does, with the time GitHub got the push.
     const jc = queued(p, c);
-    expect(labelOn(p, 'spec'), jc.out).toBe(false);
-    expect(jc.out).toContain('stage await-spec-approval');
+    expect(labelOn(p, 'spec'), jc.out).toBe(true);
+    expect(jc.out).toContain('stage draft-plan');
   });
 
   it('laptop, plan: the same, apart from the spec label', () => {

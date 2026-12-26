@@ -60,6 +60,8 @@ export interface GateInput {
   /** spec-ready / plan-ready with approvals.reviewersOnly: who alone approves; and the label that does not count. */
   approvers?: string[];
   notCounted?: NotCounted;
+  /** spec-ready, plan-ready: the gate label is on and was added before the document's time (`at`). */
+  oldLabel?: boolean;
   /** await-review: the configured reviewers; and the deploy approval mode. */
   reviewers?: string[];
   deployApproval?: 'environment' | 'label';
@@ -199,7 +201,9 @@ function readyText(g: GateInput, doc: 'spec' | 'plan'): string {
     `### ${doc === 'spec' ? 'Spec' : 'Plan'} ready${n === 0 ? '' : `: ${n} question${n === 1 ? '' : 's'} for you`}`,
     box('IMPORTANT', [
       `**Your turn: approve the ${doc}, or ask for a change.**`,
-      `- **Approve:** add the label \`zforge:${doc}-approved\`. ${starts}`,
+      g.oldLabel === true
+        ? `- **Approve:** remove the label \`zforge:${doc}-approved\` and add it again. It is on already but does not count: it was added before ${doc}.md last changed (${g.at}). ${starts}`
+        : `- **Approve:** add the label \`zforge:${doc}-approved\`. ${starts}`,
       kept ? `- **Change it:** edit the ${doc} on the branch.${who}` : `- **Change it:** comment \`/zforge revise\` and say what should be different.${who}`,
     ].join('\n')),
     ...(q === '' ? [] : [q]),

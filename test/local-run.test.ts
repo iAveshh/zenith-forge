@@ -505,6 +505,9 @@ echo forged > zforge-evidence/${ID}/ticket.md`);
     sh(d, `git commit -q --allow-empty -m 'zforge: evidence for ${ID} (ticket-changed)' -m 'Zforge-Ticket-Sig: ${'a'.repeat(64)}'`);
     const git = (args: string[]) => Promise.resolve(sh(d, `git ${args.map((a) => `'${a}'`).join(' ')}`));
     expect(await pendingLocalRun(git, 'HEAD', base, ID, {})).toBe('build');
+    // W109: a baseline an older CI run put on top is no stage either.
+    sh(d, `git commit -q --allow-empty -m 'zforge: evidence for ${ID} (baseline)' -m 'Zforge-Verified-Code: none'`);
+    expect(await pendingLocalRun(git, 'HEAD', base, ID, {})).toBe('build');
   });
 
   it('I4: a snapshotted ticket that cannot be read stops zforge run before any agent', async () => {
@@ -951,6 +954,18 @@ git add -A && git commit -qm 'zforge: evidence for ${ID} (${subject})' && git pu
     expect(r.out).toContain('Nothing to run: issue-1 is at await-spec-approval. It waits for a person with write access to add the label zforge:spec-approved.');
     expect(s.ran()).toBe(false);
     expect(s.worktrees()).toEqual([]);
+  }, 60_000);
+
+  it('a label that is on and does not count: says since when, and to add it again', async () => {
+    const s = scenario('gate-old', DRAFT_SPEC);
+    sh(s.work, `git switch -q -c ${BR} && mkdir -p zforge-evidence/${ID} && echo '{"zforgeVersion":"0","harness":null,"auth":null,"tier":"medium","gates":["spec","plan","deploy"]}' > zforge-evidence/${ID}/meta.json && echo '# Spec' > zforge-evidence/${ID}/spec.md && git add -A && GIT_COMMITTER_DATE='2026-01-02T03:04:05Z' git commit -qm spec && git push -q origin ${BR} && git switch -q main && git branch -q -D ${BR}`);
+    const label = (action: 'labeled' | 'unlabeled', createdAt: string): LabelEvent => ({ action, label: 'zforge:spec-approved', actor: 'alice', createdAt });
+    const r = await run(s, {}, fakeGh({ pr: 7, events: [label('labeled', '2026-01-01T00:00:00Z')] }));
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('Nothing to run: issue-1 is at await-spec-approval. The label zforge:spec-approved is on but does not count: it counts only when a person with write access adds it after spec.md last changed (2026-01-02T03:04:05Z). Remove it and add it again.');
+    const off = await run(s, {}, fakeGh({ pr: 7, events: [label('labeled', '2026-01-01T00:00:00Z'), label('unlabeled', '2026-01-01T00:00:01Z')] }));
+    expect(off.out).toContain('It waits for a person with write access to add the label zforge:spec-approved.');
+    expect(s.ran()).toBe(false);
   }, 60_000);
 
   it('items 4 and 6: a pending /zforge revise at the spec wait is run by zforge run with the feedback file, and recorded', async () => {

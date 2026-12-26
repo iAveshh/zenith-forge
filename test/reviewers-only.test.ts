@@ -184,6 +184,13 @@ else process.exit(9);
     expect(gate(true, ready, 'alice').comments).not.toContain('does not count');
   });
 
+  // The label of the fake is from 3 January.
+  it('a label that is older than the document: the ready comment says it does not count and to add it again', () => {
+    const r = gate(false, ['--kind', 'spec-ready', '--at', '2026-01-04T00:00:00Z', '--tier', 'low'], 'alice');
+    expect(r.code, r.err).toBe(0);
+    expect(r.comments).toContain('remove the label `zforge:spec-approved` and add it again. It is on already but does not count: it was added before spec.md last changed (2026-01-04T00:00:00Z).');
+  });
+
   it('off: only the ready comment, as before', () => {
     const r = gate(false, ready, 'dev');
     expect(r.comments).toContain('must be added by a person with write access');

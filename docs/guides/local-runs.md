@@ -44,7 +44,7 @@ To run everything locally, CI must have no agent. The command cannot set this, s
    ```
 
 2. You see the agent's progress. zforge then pushes the branch `zforge/issue-12`. After the spec it opens the pull request. `zforge run` puts the label `zforge:local` on the change itself.
-3. Read the result. Approve on the pull request with `zforge:spec-approved` or `zforge:plan-approved`.
+3. Read the result. Approve on the pull request with `zforge:spec-approved` or `zforge:plan-approved`. You need not wait for CI: it takes the time your push reached GitHub, so an approval given after the push counts. If `zforge run` says the label is on but does not count, remove it and add it again.
 4. Run `zforge run --issue 12` again for the next stage.
 
 With more than one agent allowed, `--harness` picks one. In a clone of a fork, pass `--repo <owner>/<name>`.

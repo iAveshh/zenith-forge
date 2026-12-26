@@ -26,7 +26,7 @@ import { hasJiraId } from '../evidence/document.js';
 import { writeEvidence } from '../evidence/folder.js';
 import { secretValuesFrom } from '../evidence/secrets.js';
 import { readCi } from '../checks/read.js';
-import { GhCliClient } from '../github/client.js';
+import { approvalsFromEvents, GhCliClient } from '../github/client.js';
 import { voiceFromEnv } from '../github/voice.js';
 import { stopText } from '../github/layout.js';
 import { blockedStop, featureContext, postOnce, relationLines } from '../github/relations.js';
@@ -453,14 +453,18 @@ export async function gateCmd(argv: string[]): Promise<number> {
   }
   if (kind === 'spec-ready' || kind === 'plan-ready') {
     const approvers = approversOf(v);
-    if (approvers !== undefined) {
-      g.approvers = approvers;
-      try {
-        const n = await notCountedApproval(await gh.labelEvents(pr), kind === 'spec-ready' ? 'spec' : 'plan', approvers, (l) => gh.permission(l), g.at);
+    if (approvers !== undefined) g.approvers = approvers;
+    try {
+      const events = await gh.labelEvents(pr);
+      const doc = kind === 'spec-ready' ? 'spec' : 'plan';
+      const on = approvalsFromEvents(events).find((a) => a.gate === doc);
+      if (on !== undefined && Date.parse(on.at ?? '') <= Date.parse(g.at ?? '')) g.oldLabel = true;
+      if (approvers !== undefined) {
+        const n = await notCountedApproval(events, doc, approvers, (l) => gh.permission(l), g.at);
         if (n !== undefined) g.notCounted = n;
-      } catch (e) {
-        warn(`the label events could not be read: ${(e as Error).message.split('\n')[0]}`);
       }
+    } catch (e) {
+      warn(`the label events could not be read: ${(e as Error).message.split('\n')[0]}`);
     }
   }
   const bad = gateInputProblems(g);

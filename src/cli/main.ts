@@ -7,6 +7,7 @@ import { deployCmd } from './deploy.js';
 import { deployGateCmd } from './deploy-gate.js';
 import { deployWaitingCmd } from './deploy-waiting.js';
 import { staleLabelsCmd } from './stale-labels.js';
+import { stampCmd } from './stamp.js';
 import { installCmd } from './install.js';
 import { profileAddCmd } from './profile.js';
 import { hookPreDeploy, hookStop } from './hook.js';
@@ -67,6 +68,7 @@ const HANDLERS: Record<(typeof SUBCOMMANDS)[number], Handler> = {
   'deploy-gate': deployGateCmd,
   'deploy-waiting': (argv: string[]) => deployWaitingCmd(argv),
   'stale-labels': (argv: string[]) => staleLabelsCmd(argv),
+  stamp: (argv: string[]) => stampCmd(argv),
   'sign-in-check': signInCheckCmd,
   'agent-model': agentModelCmd,
   run: runCmd,
