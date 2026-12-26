@@ -9,6 +9,7 @@ import { closeSync, existsSync, openSync, readSync, writeFileSync } from 'node:f
 import { join } from 'node:path';
 import type { ZforgeConfig } from '../config/schema.js';
 import { checkDocument, criteriaTexts, sectionsOf, specTitle, verifiedPoints } from '../evidence/document.js';
+import { defang, sliceSafe, unlink, unmention } from '../github/safe-text.js';
 import { PR_SOURCES } from './pr-sources.js';
 import { stateBox, type PrState, type StateFacts } from './pr-state.js';
 import { codeSig } from '../local/trusted-facts.js';
@@ -105,26 +106,6 @@ function size(numstat: string | null): string {
 
 const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** `@` would notify whoever it names: a zero-width space after it keeps the text and drops the mention. */
-export const unmention = (s: string): string => s.replace(/@/g, '@​');
-
-/** At most `n` UTF-16 units of `s`, never ending on half a surrogate pair. */
-export function sliceSafe(s: string, n: number): string {
-  const t = s.slice(0, n);
-  return /[\ud800-\udbff]$/.test(t) ? t.slice(0, -1) : t;
-}
-
-/**
- * Agent-written text must not link, close or reopen issues when the pull request merges: a zero-width space after the
- * `#` of `#5`, after the `/` of `owner/repo#5` and after the `-` of `GH-5`, and inside a closing keyword before a URL.
- */
-export const unlink = (s: string): string =>
-  s
-    .replace(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?=:?\s+https?:\/\/)/gi, (m) => `${m[0]}​${m.slice(1)}`)
-    .replace(/(?<=[A-Za-z0-9_.-])\/(?=[A-Za-z0-9_.-]+#\d)/g, '/​')
-    .replace(/#(?=\d)/g, '#​')
-    .replace(/\b(GH-)(?=\d)/gi, '$1​');
-
 /** `title` without a Jira id of project `key`: a leading token, or one in a trailing `(…)` part or `, ID` part. */
 function withoutJira(title: string, key: string): string {
   const id = `${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-[1-9][0-9]*`;
@@ -148,23 +129,7 @@ function withoutJiraLead(title: string, key: string): string {
   return out === '' ? title : withoutJira(out, key);
 }
 
-/** The words that name zforge's own part: the other texts may not hold them unbroken. */
-const MEASURED = /measured by zforge/gi;
-
-/**
- * pr.md's part of the body: no issue links (also through the entities of # and @), no raw HTML at all (every `<` is
- * escaped, so no comment, details, script, pre or similar block can hide or swallow text), no alert box and no
- * definition of its label (`[!` broken, also through a backslash, entities or space), and no copy of the table heading.
- */
-export const defang = (s: string): string =>
-  unlink(s)
-    .replace(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b/gi, (m) => `${m[0]}\u200b${m.slice(1)}`)
-    .replace(/&(?=num;|commat;|#0*(?:35|64)(?![0-9])|#x0*(?:23|40)(?![0-9a-f]))/gi, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/(?:\[|&(?:#x0*5b|lbrack|lsqb);)(?=\s*(?:\\?!|&(?:#x0*21|excl);))/gi, '$&\u200b')
-    .replace(MEASURED, (m) => `${m.slice(0, 15)}\u200b${m.slice(15)}`);
-
-export { PR_SOURCES };
+export { PR_SOURCES, defang, sliceSafe, unlink, unmention };
 
 /** The longest criterion or check named in a table cell. */
 const POINT_MAX = 300;

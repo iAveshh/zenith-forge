@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { sliceSafe, unmention } from '../cli/pr-body.js';
+import { sliceSafe, unmention } from '../github/safe-text.js';
 import { isZforge, type Identity } from '../github/identity.js';
 import { box, cell, fold, stopText, tameFences } from '../github/layout.js';
 import { signed, unsigned } from '../github/signature.js';

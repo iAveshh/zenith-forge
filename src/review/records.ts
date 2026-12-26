@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { CRITERIA_UNVERIFIED_ID, type CriterionVerdict } from './criteria.js';
 import type { LoadSaid } from './load.js';
 import { LOAD_UNCHECKED_ID } from './load.js';
-import { sliceSafe } from '../cli/pr-body.js';
+import { sliceSafe } from '../github/safe-text.js';
 import { CAPS, clean, counts, DROPPED_ID, fingerprint, isGreen, oneLine, PR_DESCRIPTION, type Finding, type validateFindings } from './findings.js';
 import { CHANGED_FILES_ID, START_IDS } from './zforge-findings.js';
 import { TRUSTED_FINDING_IDS } from './prompt-facts.js';
