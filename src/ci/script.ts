@@ -1217,7 +1217,8 @@ const tierArg = (ai: AiReviewRender | null): string => (ai?.tierLevel === true ?
  * reviewer on its records (review record, replies, post, restart --count). Around every agent run they are saved and
  * put back as they were, so a record an agent wrote (a forged ticket, a forged green, a forged answer) is never
  * persisted; persist_evidence also removes one that is missing from the workspace (an agent's push).
- * Accepted race: a member's first local cost.json, pushed while a CI job that has none persists, is removed by that persist.
+ * Accepted race: a member's first local cost.json, pushed while a CI job of a change that is not local has none and
+ * persists, is removed by that persist (a local change follows the pushed branch first: ev_follow).
  */
 /** The number of passes of the run loop: the cap, one more for the AI review's wait, two more for the client's CI. */
 const lastIteration = (ai: AiReviewRender | null, ci = true): number => MAX_ITERATIONS + (ai === null ? 0 : 1) + (ci ? 2 : 0);
@@ -1618,6 +1619,7 @@ TESTED_SIG=""
 TESTS_FAILED=""
 LINKS_BAD=""
 SYNC_FAILED=""
+EV_AT=""
 DISCARDED=""
 PERSIST_VCODE=""
 PERSIST_FORGED=""
@@ -1966,6 +1968,28 @@ compute_facts() {
 # workspace branch is then moved (mixed reset: work tree untouched) to the pushed commit, so the agent's next
 # next push of the PR branch fast-forwards. Each persisted file is also staged for the evidence artifact.
 FLAT_RE='^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$'
+# A local change: the member pushes evidence while this job works. EV_AT is the commit the workspace's evidence was
+# read from (empty: not a local change). Before a persist, each file this job did not change takes what commit $1 (in
+# $FR) holds, so no older cost.json, review.md, ... is written over a newer one. What only CI writes is never taken.
+ev_follow() {
+  local to="$1" list f was have rec
+  [ -n "$EV_AT" ] || return 0
+  fgit cat-file -e "$EV_AT^{commit}" 2> /dev/null || fgit fetch -q --no-tags "$ORIGIN_URL" "$EV_AT" || return 1
+  list="$(fgit ls-tree --name-only "$EV_AT" -- "$EV/" && fgit ls-tree --name-only "$to" -- "$EV/")" || return 1
+  while IFS= read -r f; do
+    case "\${f##*/}" in ticket.md | baseline.json | network.json | ai-review*.json | test-output.txt | test-result.json | deploy.json) continue ;; esac
+    was="$(fgit rev-parse -q --verify "$EV_AT:$f" || true)"
+    have=""
+    [ ! -f "$f" ] || have="$(fgit hash-object --no-filters --stdin < "$f")" || return 1
+    [ "$have" = "$was" ] || continue
+    rec="$(fgit ls-tree "$to" -- "$f")" || return 1
+    case "$rec" in
+      "") rm -f -- "$f" ;;
+      "100644 blob "*) rm -f -- "$f" && fgit cat-file blob "$to:$f" > "$f" || return 1 ;;
+    esac
+  done <<< "$list"
+  EV_AT="$to"
+}
 persist_evidence() {
   local stage="$1" ref="$2" tip base idx tree commit f name blob old changed="" art msg n bsig vcode now
   # A symlinked evidence folder (or zforge-evidence) is refused: its files would come from elsewhere.
@@ -1998,6 +2022,7 @@ persist_evidence() {
     # BASE_SHA's history: the trailer scans read only this change's own commits (M1).
     base_full || return 1
     base="$tip"
+    ev_follow "$base" || return 1
   else
     fetch_base || return 1
     base="$BASE_SHA"
@@ -2134,6 +2159,7 @@ persist_evidence() {
 }
 # The trusted commit $1 (in $FR) is on the remote.
 persist_landed() {
+  [ -z "$EV_AT" ] || EV_AT="$1"
   PERSISTED="$1"
   PERSIST_CREATED="$1"
   tgit fetch -q --no-tags "$FR" "$1" || return 1
@@ -3336,7 +3362,8 @@ const localFunctions = (format: boolean, ai: AiReviewRender | null, line: boolea
 # The stage waits for a member's local run: say so once per branch tip (and stage), on the pull request, else the issue.
 local_ready() {
   local tip n text jq
-  tip="$(fgit rev-parse -q --verify 'refs/remotes/tip^{commit}' 2> /dev/null || true)"
+  # Asked of the remote: a persist leaves no refs/remotes/tip in $FR.
+  tip="$(own_sha || true)"
   [[ "$tip" =~ ^[0-9a-f]{40}$ ]] || tip="$BASE_SHA"
   text="Stage $1 is ready for a local run: node .zforge/zforge.mjs run $ID"
   jq="[.comments[].body | select(contains(\\"$LOCAL_MARK\\") and contains(\\"$text\\") and contains(\\"$tip\\"))] | length"
@@ -4192,6 +4219,7 @@ LAST=""
 CKPT=ok
 CKPT_NOTE=""
 if [ -n "$LOCAL_MODE" ] && [ -z "$PR" ]; then PR="$(${prOfHead('"zforge/$ID"')})"; fi
+[ -z "$LOCAL_MODE" ] || EV_AT="$(tgit rev-parse -q --verify HEAD)"
 if [ -n "$LOCAL_MODE" ] && ! local_records; then
   echo "::error::the spec, plan or verification record of zforge/$ID could not be stamped"
   revoke_approvals || true
@@ -4987,7 +5015,8 @@ fi
 export function deployStepScript(secretNames: string[] = [], ai: AiReviewRender | null = null, ci = false, net = false, install = false): string {
   const unset = secretNames.filter((n) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(n)).join(' ');
   return `${prelude('false', '', [], false, ai, false, false, [], false, net)}
-${deployChecks(ci)}tcli checkpoint check --change "$ID" --before deploy --config "$ZFORGE_CONFIG"
+${deployChecks(ci)}[ "\${ZFORGE_LOCAL:-0}" != 1 ] || EV_AT="$(tgit rev-parse -q --verify HEAD)"
+tcli checkpoint check --change "$ID" --before deploy --config "$ZFORGE_CONFIG"
 if ! deploy_tree_ok; then
   [ -n "$COMMENTED" ] || comment "Zforge stopped: the code to deploy differs from the verified commit (a change after verification, or a dirty work tree); nothing was deployed."
   exit 1
