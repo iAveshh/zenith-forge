@@ -1,4 +1,4 @@
-// `zforge stale-labels`: who may vouch for a stamp, and whose removal comment counts. The step: workflow-exec-pipeline-stale.
+// `zforge stale-labels`: which approval labels stay after a push, and whose removal comment counts. The step: workflow-exec-pipeline-stale.
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -47,16 +47,14 @@ const stale = async (comments: unknown[], o: { pushed?: string; committed?: stri
 
 describe('stale-labels', () => {
   afterEach(() => { vi.restoreAllMocks(); });
-  it("a stamp counts only from zforge's own comment; a person cannot vouch for a document", async () => {
-    expect((await stale([comment('github-actions[bot]', STAMP)])).out).toBe('');
-    expect((await stale([comment('mallory', STAMP)])).out).toBe('spec\n');
+  it('keeps the label of a local change given after the push, before CI has stamped the document', async () => {
+    expect((await stale([])).out).toBe('');
   });
-  it('keeps only a label set after the push and after the commit, on the document the branch still holds, stamped before', async () => {
+  it('keeps only a label set after the push and after the commit, on the document the branch still holds', async () => {
     const ok = [comment('github-actions[bot]', STAMP)];
     for (const o of [{ pushed: '2026-01-03T00:00:00Z' }, { committed: '2026-01-04T00:00:00Z' }, { tip: 'c'.repeat(40) }]) {
       expect((await stale(ok, o)).out, JSON.stringify(o)).toBe('spec\n');
     }
-    expect((await stale([comment('github-actions[bot]', STAMP.replace(BLOB, 'c'.repeat(40)))])).out).toBe('spec\n');
   });
   it('keeps the label when the pushes after it left the document alone', async () => {
     expect((await stale([comment('github-actions[bot]', STAMP)])).out).toBe('');
@@ -87,8 +85,9 @@ describe('stale-labels', () => {
     expect((await stale([], { events: [] })).posted).toEqual([]);
   });
   it("a person's copy of the removal marker does not silence the comment", async () => {
-    const r = await stale([comment('mallory', `<!-- zforge:approval-removed ${AFTER} -->`)]);
+    const gone = { pushed: '2026-01-03T00:00:00Z' };
+    const r = await stale([comment('mallory', `<!-- zforge:approval-removed ${AFTER} -->`)], gone);
     expect(r.posted).toHaveLength(1);
-    expect((await stale([comment('github-actions[bot]', `<!-- zforge:approval-removed ${AFTER} -->`)])).posted).toEqual([]);
+    expect((await stale([comment('github-actions[bot]', `<!-- zforge:approval-removed ${AFTER} -->`)], gone)).posted).toEqual([]);
   });
 });

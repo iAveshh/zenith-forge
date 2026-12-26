@@ -594,8 +594,8 @@ On 2026-12-25 the owner changed this for bugs: the serious ones are repaired now
 - [x] The AI review finds the cases of a table test by the name the test run prints (W71): merged, PR 87, not proven in wave 5.
 - [x] The open points of wave 4 about old facts, missing reasons and the laptop's database (W69, W70, W72, W73, W81, W83, W84, W86, W92, part of W79): merged, PR 89.
 - [x] A laptop build that meets a new commit of the workflow, and valid approvals that were taken off (W90, W91): merged, PR 92.
-- [ ] The two halves that the real laptop still showed: an approval given before the date stamp (W96) and a finished build under a late baseline commit (W109). Being repaired; no release before this is merged.
-- [ ] The cost list of a laptop change (W95): PR 93, in review.
+- [x] The two halves that the real laptop still showed: an approval given before the date stamp (W96) and a finished build under a late baseline commit (W109): PR 95. Needs one last retest on the real laptop before a release.
+- [x] The cost list of a laptop change (W95): merged, PR 93.
 - [x] Waves 4 and 5 ran with the repairs. The State column says which were seen working and which situations did not come up.
 
 The waves:

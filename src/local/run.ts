@@ -17,7 +17,7 @@ import { approverWords, capital, OPENCODE_REMOVED, specPlanApprovers, type Zforg
 import { stackCommandPrefixes } from '../ci/prefixes.js';
 import { requiredGates, type Stage } from '../gates/gates.js';
 import { identityOf, isZforgeAuthorEmail, WORKFLOW_BOT, type Identity } from '../github/identity.js';
-import { type ChecksClient, type CommandRunner, type LocalGithubClient } from '../github/client.js';
+import { approvalsFromEvents, type ChecksClient, type CommandRunner, type LocalGithubClient } from '../github/client.js';
 import { changedComment, changeSummary, deliveredStop, parentUnreadStop, readTicket, recordHasParent, snapshotRecord, TICKET_HEADER, ticketFile, ticketName, type TicketSnapshot } from '../github/ticket.js';
 import { compareVersions, getAdapter, localVersionOk, REVIEWER_HARNESSES } from '../harness/index.js';
 import { modelNeeds } from '../harness/model-needs.js';
@@ -600,7 +600,7 @@ const WAITING: Record<LocalStage, string> = {
 
 /**
  * The local run CI has yet to check, mirroring the workflow's local_pushed and local_stage: the newest evidence commit
- * on `start` (subject "zforge: evidence for ", topological order) when it is a local run's commit (a Zforge-Local-Run
+ * on `start` (subject "zforge: evidence for ", topological order, but no ticket or baseline record) when it is a local run's commit (a Zforge-Local-Run
  * line, no Zforge-Verified-Code line: every CI persist commit carries one) of build, verify, ai-review or ai-fix that
  * CI would accept. CI accepts a local build only when the branch has code since the default branch (branch_has_code),
  * and a local verify or ai-review only when the tip's CODE SIG is that commit's; otherwise it posts "ready for a local
@@ -611,8 +611,10 @@ const WAITING: Record<LocalStage, string> = {
  */
 export async function pendingLocalRun(git: Git, start: string, baseSha: string, changeId: string, who: Identity): Promise<LocalStage | null> {
   const PREFIX = 'zforge: evidence for ';
-  // The ticket's records ("(ticket...)") are no stage: they must not hide a member's run (N2, as local_pushed).
-  const line = (await git(['log', '--topo-order', '--format=%H %s', start, '--not', baseSha])).split('\n').find((l) => l.slice(41).startsWith(PREFIX) && !l.slice(41).startsWith(`${PREFIX}${changeId} (ticket`));
+  // The ticket's records ("(ticket...)") and CI's "(baseline)" are no stage: they must not hide a member's run (N2,
+  // W109, as local_pushed).
+  const stageRun = (s: string): boolean => s.startsWith(PREFIX) && !s.startsWith(`${PREFIX}${changeId} (ticket`) && s !== `${PREFIX}${changeId} (baseline)`;
+  const line = (await git(['log', '--topo-order', '--format=%H %s', start, '--not', baseSha])).split('\n').find((l) => stageRun(l.slice(41)));
   if (line === undefined) return null;
   const commit = line.slice(0, 40);
   const body = await git(['log', '-1', '--format=%B', commit]);
@@ -994,7 +996,13 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
     const skill = SKILLS[stage];
     if (skill === undefined) {
       const asking = stage === 'await-review' ? st.facts.changesRequested ?? [] : [];
-      const why = asking.length === 0 ? waitsOn(stage, config) ?? '' : `The deploy is held: ${asking.join(', ')} requests changes. When that review is dismissed or replaced by an approval, comment /zforge.`;
+      const doc = /^await-(spec|plan)-approval$/.exec(stage)?.[1];
+      // At this stage a label that is on does not count: said so, with the time it has to be later than.
+      const on = doc === undefined || pr === null ? undefined : approvalsFromEvents(await d.gh.labelEvents(pr)).find((a) => a.gate === doc);
+      const since = doc === 'plan' ? st.facts.planUpdatedAt : [st.facts.specUpdatedAt, st.facts.ticketChangedAt].filter((t) => t !== undefined).sort().pop();
+      const waits = on === undefined || since === undefined ? waitsOn(stage, config) ?? ''
+        : `The label zforge:${doc}-approved is on but does not count: it counts only when ${approverWords(specPlanApprovers(config))} adds it after ${doc}.md${doc === 'spec' && since === st.facts.ticketChangedAt ? ' or the ticket record' : ''} last changed (${since}). Remove it and add it again.`;
+      const why = asking.length === 0 ? waits : `The deploy is held: ${asking.join(', ')} requests changes. When that review is dismissed or replaced by an approval, comment /zforge.`;
       throw new Stop(`Nothing to run: ${id} is at ${stage}. ${why}`.trim(), 0, true);
     }
     // CI's local_stage accepts only a local commit of the stage it computes itself (the same as stage).

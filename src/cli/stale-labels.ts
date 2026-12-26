@@ -2,9 +2,8 @@
  * `zforge stale-labels spec|plan...` (step `stale`, after a push that changed those documents): prints the documents
  * whose approval label must go; the step removes those, and all of them when this command fails. A label stays only
  * when nothing about it is in doubt: it was set after GitHub got the push (the event's updated_at, never a commit date,
- * which a pusher writes) and after the document's commit date, the branch still holds the pushed document, and on a
- * local change CI had already stamped that document before the label (otherwise CI stamps it now and next-stage calls
- * the approval stale). GitHub's activity log of the branch must also show that document on it at the label and at every
+ * which a pusher writes) and after the document's commit date, and the branch still holds the pushed document. A label
+ * given before CI stamped a local change's document stays: the stamp takes the time GitHub got it (zforge stamp). GitHub's activity log of the branch must also show that document on it at the label and at every
  * push after it (unchangedSince): an earlier text put back under an old date looks untouched otherwise. For each label it takes off it posts one comment (once per pushed commit).
  * env: GITHUB_REPOSITORY, ZFORGE_PR, ZFORGE_CHANGE_ID, AFTER_SHA, GITHUB_EVENT_PATH.
  */
@@ -79,11 +78,9 @@ export async function staleLabelsCmd(argv: string[], run: CommandRunner = spawnR
   };
   let events: LabelEvent[] | null = null;
   let comments: IssueComment[] = [];
-  let local = true;
   try {
     events = await gh.labelEvents(pr);
     comments = await gh.issueComments(pr);
-    local = (await gh.labels(pr)).includes('zforge:local');
   } catch {
     process.stderr.write('::warning::the labels or comments could not be read; the approval labels are removed\n');
     events = null;
@@ -96,7 +93,7 @@ export async function staleLabelsCmd(argv: string[], run: CommandRunner = spawnR
       const at = Date.parse(approval?.at ?? '');
       if (at > pushed && at > (await committed(doc))) {
         const sha = await blobAt(doc, after);
-        keep = sha === (await blob(doc, `zforge/${id}`)) && (!local || stampedBefore(comments, doc, sha, at)) && (await unchangedSince(doc, sha, at));
+        keep = sha === (await blob(doc, `zforge/${id}`)) && (await unchangedSince(doc, sha, at));
       }
     } catch (e) {
       process.stderr.write(`::warning::the approval of ${doc}.md could not be checked: ${(e as Error).message.split('\n', 1)[0]}\n`);
@@ -112,18 +109,4 @@ export async function staleLabelsCmd(argv: string[], run: CommandRunner = spawnR
       .catch(() => process.stderr.write('::warning::the comment about the removed approval could not be posted\n'));
   }
   return 0;
-}
-
-/** CI's newest stamp records name this blob, and the first of them in a row is older than the approval. */
-function stampedBefore(comments: IssueComment[], doc: Doc, sha: string, at: number): boolean {
-  const records = comments
-    .filter(isGateRecord)
-    .flatMap((c) => {
-      const m = /<!-- zforge:stamped spec=([0-9a-f]{40}|none) plan=([0-9a-f]{40}|none)/.exec(c.body);
-      return m === null ? [] : [{ at: Date.parse(c.at), blob: m[doc === 'spec' ? 1 : 2] }];
-    })
-    .sort((a, b) => a.at - b.at);
-  let first = NaN;
-  for (let i = records.length - 1; i >= 0 && records[i]!.blob === sha; i--) first = records[i]!.at;
-  return at > first;
 }

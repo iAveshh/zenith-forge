@@ -3403,14 +3403,15 @@ local_protected_ok() {
   return 1
 }
 # LOCAL_COMMIT := the newest evidence commit on refs/remotes/tip (subject "zforge: evidence for ...", topological order;
-# the ticket's records, "(ticket...)", are skipped: they are no stage and must not hide a member's run, N2)
+# the ticket's records, "(ticket...)", and CI's "(baseline)" are skipped: they are no stage and must not hide a member's
+# run, N2, W109)
 # when it is a local run's commit of stage $1: subject exactly "zforge: evidence for <id> ($1)", a Zforge-Local-Run line
 # and no Zforge-Verified-Code line (only the workflow's own persist commits carry one). Empty otherwise.
 local_pushed() {
   local c b
   LOCAL_COMMIT=""
   base_full || true
-  c="$({ fgit log --topo-order --format='%H %s' refs/remotes/tip --not "$BASE_SHA" 2> /dev/null || true; } | awk -v t="zforge: evidence for $ID (ticket" '{ s = $0; sub(/^[0-9a-f]+ /, "", s); if (index(s, "zforge: evidence for ") == 1 && index(s, t) != 1) { print $1; exit } }')"
+  c="$({ fgit log --topo-order --format='%H %s' refs/remotes/tip --not "$BASE_SHA" 2> /dev/null || true; } | awk -v t="zforge: evidence for $ID (" '{ s = $0; sub(/^[0-9a-f]+ /, "", s); if (index(s, "zforge: evidence for ") == 1 && index(s, t "ticket") != 1 && s != t "baseline)") { print $1; exit } }')"
   [[ "$c" =~ ^[0-9a-f]{40}$ ]] || return 0
   [ "$(fgit log -1 --format=%s "$c" 2> /dev/null || true)" = "zforge: evidence for $ID ($1)" ] || return 0
   b="$(fgit log -1 --format=%B "$c" 2> /dev/null || true)"
@@ -3485,6 +3486,11 @@ ${ai === null ? '' : `  # A local AI review counts only for the code it reviewed
     if [ "$stage" = build ] && [ "$BASELINE_ON" = true ] && [ ! -e "$EV/baseline.json" ]; then
       baseline || return 1
       local_persist baseline "\${RTIP:-$BASE_SHA}" || return 1
+    fi
+    # A build pushed while this job ran is checked by the run of that push: none is asked for.
+    if [ "$stage" = build ] && fetch_tip; then
+      local_pushed build
+      [ -z "$LOCAL_COMMIT" ] || return 2
     fi
     local_ready "$stage"
     return 2
@@ -3574,7 +3580,8 @@ stamp_backed() {
 # date, a lease on the tip it read; the workspace is moved to it):
 # STAMP (by content, never by push range: GitHub cancels a pending run when a later push arrives): spec.md / plan.md / ticket.md
 # whose blob on the tip differs from the one CI last stamped (stamped_ids) is named in Zforge-Evidence-Changed, so
-# path_time takes CI's date; the new ids are then recorded in a comment. Needs the pull request (approvals live there).
+# path_time takes the date of its stamp commit (zforge stamp: when the text reached GitHub); the new ids are then
+# recorded in a comment. Needs the pull request (approvals live there).
 # FORGED: when the newest Zforge-Verified-Code line equals the tip's CODE SIG but its commit is not a CI persist commit
 # (committer zforge-bot, subject "zforge: evidence for <id> (", no Zforge-Local-Run), the commit records
 # Zforge-Verified-Code: none, so the code is verified again. A person can still mimic a persist commit (documented).
@@ -3606,25 +3613,23 @@ local_records() {
       if [ "$bt" != "$rt" ] && [ -n "$c" ] && { [ "$(fgit log -1 --format='%cn %ce' "$c")" != "${BOT_NAME} ${BOT_EMAIL}" ] || grep -q '^Zforge-Local-Run:' <<< "$(fgit log -1 --format=%B "$c")"; }; then names="$names ticket.md"; fi
     fi
     msg=""
-    if [ -n "$names" ]; then msg=$'\n'"Zforge-Evidence-Changed:$names"; fi
     c="$(fgit log --topo-order -1 --format=%H --grep='^Zforge-Verified-Code: ' refs/remotes/tip --not "$BASE_SHA" 2> /dev/null || true)"
     if [ -n "$c" ] && [ "$(verified_trailer refs/remotes/tip)" = "$(code_sig refs/remotes/tip || true)" ]; then
       if [ "$(fgit log -1 --format='%cn %ce' "$c")" != "${BOT_NAME} ${BOT_EMAIL}" ] || [[ "$(fgit log -1 --format=%s "$c")" != "zforge: evidence for $ID ("* ]] || grep -q '^Zforge-Local-Run:' <<< "$(fgit log -1 --format=%B "$c")"; then
         echo "::warning::a Zforge-Verified-Code line on $c was not written by zforge; it is cleared"
-        msg="$msg"$'\n'"Zforge-Verified-Code: none"
+        msg="Zforge-Verified-Code: none"
       fi
     fi
-    [ -n "$msg" ] || return 0
+    [ -n "$names$msg" ] || return 0
 ${line ? `    # A /zforge merge run pushes nothing: the change is only not finished until another run stamps it.
     if [ -n "$MERGE_RUN" ]; then UNSTAMPED=verify; [ -z "$names" ] || UNSTAMPED=await-spec-approval; return 0; fi
-` : ''}    commit="$(printf 'zforge: stamp for %s\\n%s\\n' "$ID" "$msg" | GIT_AUTHOR_NAME=${BOT_NAME} GIT_AUTHOR_EMAIL=${BOT_EMAIL} \\
-      GIT_COMMITTER_NAME=${BOT_NAME} GIT_COMMITTER_EMAIL=${BOT_EMAIL} fgit commit-tree "$tip^{tree}" -p "$tip")" || return 1
+` : ''}    commit="$(tcli stamp --change "$ID" --tip "$tip" --git-dir "$FR" --line "$msg" $names)" || return 1
     if fgit push -q --force-with-lease="refs/heads/zforge/$ID:$tip" "$ORIGIN_URL" "$commit:refs/heads/zforge/$ID"; then
       tgit fetch -q --no-tags "$FR" "$commit" || return 1
       tgit update-ref "refs/remotes/origin/zforge/$ID" "$commit" || return 1
       tgit reset -q --mixed "$commit" || return 1
       if [ -n "$names" ]; then comment "<!-- zforge:stamped spec=$bs plan=$bp ticket=$bt -->
-Zforge: stamped$names with the date of this run; an approval given before it is stale."; fi
+Zforge: stamped$names with the time GitHub got each text (else of this run); an older approval is stale."; fi
       return 0
     fi
     [ "$(own_sha || printf '%s' "$tip")" != "$tip" ] || return 1
