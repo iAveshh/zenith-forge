@@ -59,6 +59,8 @@ export interface GateInput {
   /** spec-ready / plan-ready with approvals.reviewersOnly: who alone approves; and the label that does not count. */
   approvers?: string[];
   notCounted?: NotCounted;
+  /** spec-ready, plan-ready: the gate label is on and was added before the document's time (`at`). */
+  oldLabel?: boolean;
   /** await-review: the configured reviewers; and the deploy approval mode. */
   reviewers?: string[];
   deployApproval?: 'environment' | 'label';
@@ -227,7 +229,8 @@ export async function postGate(gh: GateClient, g: GateInput, warn: (m: string) =
       // The first time for the spec, the pull request is assigned to the requester (both modes: a local run opens it).
       if (doc === 'spec' && valid(g.requesters).length > 0) await gh.addAssignees(g.pr, valid(g.requesters)).catch(() => warn('could not assign the pull request to the requester'));
       const q = g.doc === undefined ? '' : openQuestions(g.doc, doc, g.secrets);
-      await post(`${key}\n${doc === 'spec' ? 'Spec' : 'Plan'} drafted (tier ${g.tier ?? 'unknown'}). ${capital(approverWords(g.approvers))} approves it by adding the label zforge:${doc}-approved. Approve with the label, not with a pull request review: a review does not move zforge. To have it redrafted instead, comment \`/zforge revise\` with what to change.${q === '' ? '' : `\n\n${q}`}`);
+      const old = g.oldLabel === true ? `\n\nThe label zforge:${doc}-approved is already on and does not count: it was added before ${doc}.md last changed (${g.at}). Remove it and add it again.` : '';
+      await post(`${key}\n${doc === 'spec' ? 'Spec' : 'Plan'} drafted (tier ${g.tier ?? 'unknown'}). ${capital(approverWords(g.approvers))} approves it by adding the label zforge:${doc}-approved. Approve with the label, not with a pull request review: a review does not move zforge. To have it redrafted instead, comment \`/zforge revise\` with what to change.${old}${q === '' ? '' : `\n\n${q}`}`);
       await ignored();
       return 'posted';
     }

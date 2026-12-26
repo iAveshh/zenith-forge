@@ -17,7 +17,7 @@ import { approverWords, capital, OPENCODE_REMOVED, specPlanApprovers, type Zforg
 import { stackCommandPrefixes } from '../ci/prefixes.js';
 import { requiredGates, type Stage } from '../gates/gates.js';
 import { identityOf, isZforgeAuthorEmail, WORKFLOW_BOT, type Identity } from '../github/identity.js';
-import { type ChecksClient, type CommandRunner, type LocalGithubClient } from '../github/client.js';
+import { approvalsFromEvents, type ChecksClient, type CommandRunner, type LocalGithubClient } from '../github/client.js';
 import { changedComment, changeSummary, deliveredStop, parentUnreadStop, readTicket, recordHasParent, snapshotRecord, TICKET_HEADER, ticketFile, ticketName, type TicketSnapshot } from '../github/ticket.js';
 import { compareVersions, getAdapter, localVersionOk, REVIEWER_HARNESSES } from '../harness/index.js';
 import { modelNeeds } from '../harness/model-needs.js';
@@ -994,7 +994,13 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
     const skill = SKILLS[stage];
     if (skill === undefined) {
       const asking = stage === 'await-review' ? st.facts.changesRequested ?? [] : [];
-      const why = asking.length === 0 ? waitsOn(stage, config) ?? '' : `The deploy is held: ${asking.join(', ')} requests changes. When that review is dismissed or replaced by an approval, comment /zforge.`;
+      const doc = /^await-(spec|plan)-approval$/.exec(stage)?.[1];
+      // At this stage a label that is on does not count: said so, with the time it has to be later than.
+      const on = doc === undefined || pr === null ? undefined : approvalsFromEvents(await d.gh.labelEvents(pr)).find((a) => a.gate === doc);
+      const since = doc === 'plan' ? st.facts.planUpdatedAt : [st.facts.specUpdatedAt, st.facts.ticketChangedAt].filter((t) => t !== undefined).sort().pop();
+      const waits = on === undefined || since === undefined ? waitsOn(stage, config) ?? ''
+        : `The label zforge:${doc}-approved is on but does not count: it counts only when ${approverWords(specPlanApprovers(config))} adds it after ${doc}.md${doc === 'spec' && since === st.facts.ticketChangedAt ? ' or the ticket record' : ''} last changed (${since}). Remove it and add it again.`;
+      const why = asking.length === 0 ? waits : `The deploy is held: ${asking.join(', ')} requests changes. When that review is dismissed or replaced by an approval, comment /zforge.`;
       throw new Stop(`Nothing to run: ${id} is at ${stage}. ${why}`.trim(), 0, true);
     }
     // CI's local_stage accepts only a local commit of the stage it computes itself (the same as stage).
