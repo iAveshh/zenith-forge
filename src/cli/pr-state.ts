@@ -93,7 +93,7 @@ export function stateBox(state: PrState, config: ZforgeConfig, facts: StateFacts
       // With a protected environment GitHub holds the deploy job until a person approves it, so the description asks for that.
       return config.deploy.approval === 'environment'
         ? you(`**Your turn: approve the deploy.** Open the waiting workflow run in the Actions tab, choose "Review deployments" and approve \`${config.deploy.environment}\`.${done()}\nA comment says when the deploy is done. Then you can merge. ${STOPPED}`)
-        : `**The deploy comes next.** Nothing is needed from you now.${done()} A comment says when the deploy is done. Then you can merge. ${STOPPED}`;
+        : `**The deploy comes next.** Nothing is needed from you, unless the GitHub environment asks for an approval. ${NEWEST} says so.${done()} A comment says when the deploy is done. Then you can merge. ${STOPPED}`;
     case 'await-conflict-help':
       return stopText({ why: `the branch conflicts with \`${main}\``, todo: `read ${NEWEST.toLowerCase()} and solve the conflicts as it says.` });
     case 'done': {
@@ -103,6 +103,12 @@ export function stateBox(state: PrState, config: ZforgeConfig, facts: StateFacts
       const asked = config.mergeLine.enabled ? '\nIf you already commented `/zforge merge`, nothing more is needed unless a newer zforge comment below says so.' : '';
       return you(`**Your turn: merge this change.**${done()} ${mergeHow(config.mergeLine.enabled)}${asked}${older}`);
     }
+    // A checkpoint's STOP holds the change: nothing is deployed or merged, whatever stage the run stood at.
+    case 'stopped-by-reviewer':
+      return stopText({ why: 'a reviewer said STOP', todo: `read the newest zforge comment below that says STOP. Change what it is about with \`/zforge fix <what to do>\` (\`/zforge revise\` for the spec or the plan), or a person with write access overrules it with \`/dismiss stop <reason>\`, then \`/zforge\`.` });
+    // The verification was not recorded, so the run ended at verify (checkpoint confirm).
+    case 'unrecorded-check':
+      return you('**Your turn: comment `/zforge` to run verify again.** A check record did not count, so the verification is not recorded. The newest zforge comment below says which.');
     case 'none':
       // A run that can name no stage (a blocked ticket, protected files that differ): no box, and no claim.
       return `${NEWEST} says where this change stands.`;

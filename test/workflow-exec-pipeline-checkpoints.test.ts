@@ -11,6 +11,13 @@ const records = (p: Pipe): Obj[] => JSON.parse(p.remoteFile(`${EV}/checkpoints.j
 const about = (p: Pipe, text: string): string[] => comments(p).filter((c) => c.includes(text));
 const agentRuns = (p: Pipe): number => readFileSync(p.log, 'utf8').split('\n').filter((l) => l.startsWith('claude stage=')).length;
 const READY = 'the deploy job runs next';
+/** The description of a change a STOP holds: it asks for nothing but what gets past the STOP. */
+const stopped = (p: Pipe, out: string): void => {
+  const body = String(p.gh()['prBody']);
+  expect(body, out.slice(-3000)).toContain('**zforge stopped: a reviewer said STOP.**\n\n> [!WARNING]\n> **What to do:**');
+  expect(body).toContain('`/dismiss stop <reason>`');
+  for (const not of ['**Your turn', 'zforge is working', 'deploy comes next']) expect(body).not.toContain(not);
+};
 const say = (p: Pipe, body: string, login: string, type = 'User'): void => p.setGh((s) => {
   s.commentLog = s.commentLog ?? [];
   const at = new Date(Date.now() + 5000).toISOString();
@@ -28,6 +35,8 @@ describe('a checkpoint record without an answer (W3)', { timeout: 600_000 }, () 
     expect(p.remoteFile(`${EV}/review.md`)).toContain('every criterion met');
     expect(about(p, 'zforge saw no answer')).toHaveLength(1);
     expect(about(p, READY)).toHaveLength(0);
+    expect(String(p.gh()['prBody'])).toContain('**Your turn: comment `/zforge` to run verify again.**');
+    expect(String(p.gh()['prBody'])).not.toContain('zforge is working');
     const again = p.job('run', COMMENT);
     expect(again.rc, again.out).toBe(0);
     expect(again.stage, again.out).toBe('deploy');
@@ -76,12 +85,14 @@ describe('a reviewer STOP holds (W4)', { timeout: 600_000 }, () => {
     expect(trailer(p)).toMatch(/^[0-9a-f]{64}$/);
     expect(about(p, 'The migration drops the accounts table.')).toHaveLength(1);
     expect(about(p, READY)).toHaveLength(0);
+    stopped(p, j.out);
     const ran = agentRuns(p);
     say(p, '/dismiss stop I checked it', 'tri');
     say(p, '/dismiss stop looks fine to me', 'github-actions[bot]', 'Bot');
     const still = p.job('run', COMMENT);
     expect(still.rc, still.out).toBe(0);
     expect(still.stage, still.out).toBe('');
+    stopped(p, still.out);
     expect(agentRuns(p), still.out + readFileSync(p.log, 'utf8').split('\n').filter((l) => l.startsWith('claude stage=')).join(' | ')).toBe(ran);
     expect(about(p, 'The migration drops the accounts table.')).toHaveLength(1);
     say(p, '/dismiss stop the table is empty in every environment', 'alice');
@@ -107,6 +118,7 @@ describe('a reviewer STOP holds (W4)', { timeout: 600_000 }, () => {
     const merge = command(p, 1, '/zforge merge');
     expect(merge.run.rc, merge.run.out).toBe(0);
     expect(merge.line).not.toContain('issue-1: merged');
+    stopped(p, merge.run.out);
     expect(onMain(p, 'src/feature.js')).toBe(false);
     expect(about(p, 'The migration drops the accounts table.')).toHaveLength(1);
   });
@@ -118,6 +130,7 @@ describe('a reviewer STOP holds (W4)', { timeout: 600_000 }, () => {
     expect(d.rc, d.out).not.toBe(0);
     expect(existsSync(join(p.dir, 'deployed.json'))).toBe(false);
     expect(about(p, 'The migration drops the accounts table.')).toHaveLength(1);
+    stopped(p, d.out);
   });
 
   it('a false record in the deploy job deploys nothing', () => {

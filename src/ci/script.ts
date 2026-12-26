@@ -537,13 +537,13 @@ ${line ? `  # A merge command acts only on a finished change: the loop ends such
 # A re-labelled ticket (item 10): delivered (its evidence is on the default branch, or a pull request of this repository
 # from zforge/<id> was merged) or its pull request was closed, with no open one: one comment, and no agent runs.
 if [ "$EVENT_NAME" = issues ]; then
-  G="$(mktemp -d "$RUNNER_TEMP/guard.XXXXXX")"
+  G="$(mktemp -d "$RUNNER_TEMP/guard.XXXXXX")" ZL='${SIGNATURE}'
   # Q4: only a person with write access starts a run with the label. Anything but go (a failed lookup, the CLI
   # failing) stops here, before any branch or agent; the login is never put in this shell's text.
   ST="$(${CLI} ticket starter --repo "$GITHUB_REPOSITORY" --login "\${SENDER_LOGIN:-}" --out "$G/s")" || ST=failed
   if [ "$ST" != go ]; then
     if [ "$ST" != stop ] || [ ! -s "$G/s" ]; then
-      printf '%s\n' '<!-- zforge:stopped -->' '${SIGNATURE}' '' ${stopWord({ why: 'it could not confirm that the person who added the label `zforge` may start it', todo: 'a person with write access removes the label `zforge` and adds it again.', more: 'They do not have write access to this repository, or the check failed. The agent was not run.' })} > "$G/s"
+      printf '%s\n' '<!-- zforge:stopped -->' "$ZL" '' ${stopWord({ why: 'it could not confirm that the person who added the label `zforge` may start it', todo: 'a person with write access removes the label `zforge` and adds it again.', more: 'They do not have write access to this repository, or the check failed. The agent was not run.' })} > "$G/s"
     fi
     gh issue comment "$ISSUE_NUMBER" --body-file "$G/s" > /dev/null || echo "::warning::could not post the comment"
     skip "the zforge label on #$ISSUE_NUMBER was not added by a person with write access"
@@ -554,7 +554,7 @@ if [ "$EVENT_NAME" = issues ]; then
   # The CLI failing does not let a ticket with evidence on the default branch run again (m7).
   if [ "$GR" = failed ] && [ "$EVD" = yes ]; then
     GR=stop
-    printf '%s\n' '<!-- zforge:stopped -->' '${SIGNATURE}' '' ${stopWord({ why: 'this ticket was already delivered', todo: 'for more work, open a follow-up ticket (it can be a sub-issue of the same parent).', more: 'How zforge knows: zforge-evidence/$ID/ is on $DEFAULT_BRANCH. Adding the label `zforge` again does not run it again, and the agent was not run.' })} > "$G/c"
+    printf '%s\n' '<!-- zforge:stopped -->' "$ZL" '' ${stopWord({ why: 'this ticket was already delivered', todo: 'for more work, open a follow-up ticket (it can be a sub-issue of the same parent).', more: 'How zforge knows: zforge-evidence/$ID/ is on $DEFAULT_BRANCH. Adding the label `zforge` again does not run it again, and the agent was not run.' })} > "$G/c"
   fi
   if [ "$GR" = stop ]; then
     gh issue comment "$ISSUE_NUMBER" --body-file "$G/c" > /dev/null || echo "::warning::could not post the comment"
@@ -1325,7 +1325,7 @@ ckpt_blocked() {
   fi
   case "$rc" in
     0) return 1 ;;
-    3) [ ! -s "$note" ] || comment "$(cat -- "$note")" ;;
+    3) PR_AT=stopped-by-reviewer; [ ! -s "$note" ] || comment "$(cat -- "$note")" ;;
     *) ${stopCall('the STOP records of zforge/$ID could not be checked', 'comment `/zforge` to try again.', `The ${RUN_LOG} says why.`)} ;;
   esac
 }
@@ -4431,7 +4431,7 @@ ${line ? LINE_LOCAL_TURN : ''}  if [ -z "$LOCAL_MODE" ] && [ -n "$PR" ] && { [ "
     case "$UPD" in
       merged) continue ;;${line ? `
       resolve)
-        pr_gone && DONE=1 && break
+        pr_gone && PR_QUIET=1 DONE=1 && break
         resolve_turn || { FAILED=1; break; }
         [ -z "$RESOLVE_FAILED" ] || { STAGE=await-conflict-help; DONE=1; break; }
         continue
@@ -4455,7 +4455,7 @@ ${line ? LINE_LOCAL_TURN : ''}  if [ -z "$LOCAL_MODE" ] && [ -n "$PR" ] && { [ "
     ai-fix) SKILL=zforge-build ;;
 ${ai === null ? '' : `    ai-review) SKILL=zforge-review ;;
     await-decision | await-ai-review-help)
-      pr_gone && DONE=1 && break
+      pr_gone && PR_QUIET=1 DONE=1 && break
       ai_wait || { FAILED=1; break; }
       if [ -n "$AI_AGAIN" ]; then continue; fi
       DONE=1
@@ -4567,7 +4567,7 @@ ${jiraId ? `  # jira.projectKey: a spec needs the ticket's Jira id, so a ticket 
     FAILED=1
     break
   fi
-  pr_gone && DONE=1 && break
+  pr_gone && PR_QUIET=1 DONE=1 && break
   if [ -n "$CMD" ]; then CMD_SEEN="$CMD_SEEN \${CMD#* }"; fi
   if [ -n "$CMD" ] && ! cmd_claim; then
     echo "::notice::the /zforge command was answered by another run (or could not be claimed); this run reads the branch again"
@@ -4605,7 +4605,7 @@ ${ci ? `  # The fix round of the client's CI (ci-fix) ran as the stage ai-fix wi
   # A STOP or a verification without its checkpoint ends the job here: a person reads why, /zforge goes on.
   case "$CKPT" in
     stop) evidence_times; if ckpt_blocked done; then DONE=1; break; fi ;;
-    unconfirmed) DONE=1; break ;;
+    unconfirmed) PR_AT=unrecorded-check; DONE=1; break ;;
   esac
 done
 if [ "$DONE" -eq 0 ] && [ "$FAILED" -eq 0 ]; then
@@ -4641,7 +4641,7 @@ PR_FLAGS=()
 [ "$FAILED" -eq 0 ] || PR_FLAGS+=(--failed)
 ${ci ? `# The run ended at the client's CI with no fix round running: its comment says what to do (line_stage keeps the stage).
 [ -z "$CI_END" ] || PR_STAGE=await-ci
-` : ''}${line ? '# A /zforge merge run starts no agent: an unfinished change keeps its description.\n[[ -z "$MERGE_RUN" || "$PR_STAGE" == done || "$PR_STAGE" == await-* ]] || PR_QUIET=merge\n' : ''}[ -z "$PR" ] || [ -n "$PR_QUIET" ] || pr_edit "$PR_STAGE" "\${PR_FLAGS[@]}" \${LOCAL_MODE:+--local}${line ? ' \${TURN_ON:+--in-turn}' : ''}
+` : ''}${line ? '# A STOP holds also a change that a /zforge merge run found finished.\n[ "$PR_STAGE" != done ] || ! ckpt_blocked done || PR_STAGE=stopped-by-reviewer\n# A /zforge merge run starts no agent: an unfinished change keeps its description.\n[[ -z "$MERGE_RUN" || "$PR_STAGE" == done || "$PR_STAGE" == await-* || "$PR_STAGE" == stopped-* ]] || PR_QUIET=merge\n' : ''}[ -z "$PR" ] || [ -n "$PR_QUIET" ] || pr_edit "$PR_STAGE" "\${PR_FLAGS[@]}" \${LOCAL_MODE:+--local}${line ? ' \${TURN_ON:+--in-turn}' : ''}
 ${line ? 'line_out\n' : ''}exit "$FAILED"
 `;
 }
@@ -5035,7 +5035,7 @@ ${ci ? `  # The client's CI is the reason: say so on the pull request, once per 
   case "$STAGE" in ci-fix | await-ci) tcli gate --repo "$GITHUB_REPOSITORY" --pr "$PR" --requesters "" --id "$ID" --tier "$TIER" --config "$ZFORGE_CONFIG" --kind ci --code "\${TIP_CODE:-unknown}" --commits "$CI_COMMITS" --rounds 2 --waited yes \${LOCAL_MODE:+--local} || echo "::warning::the CI comment could not be posted" ;; esac
 ` : ''}  exit 1
 fi
-if ckpt_blocked done; then exit 1; fi
+if ckpt_blocked done; then pr_edit "\${PR_AT:-}"; exit 1; fi
 tcli evidence verify --change "$ID" --exclude deploy.json --config "$ZFORGE_CONFIG"
 `;
 
@@ -5110,7 +5110,7 @@ run_harness deploy zforge-deploy
 extract_trusted
 [ ! -s "$CKPT_NOTE" ] || comment "$(cat -- "$CKPT_NOTE")"
 evidence_times
-if ckpt_blocked done; then exit 1; fi
+if ckpt_blocked done; then pr_edit "\${PR_AT:-}"; exit 1; fi
 if ! tcli checkpoint check --change "$ID" --before deploy --config "$ZFORGE_CONFIG"; then
   [ -s "$CKPT_NOTE" ] || ${stopCall('the check before the deploy was not recorded', TRY, 'The record is called the pre-deploy checkpoint.')}
   exit 1

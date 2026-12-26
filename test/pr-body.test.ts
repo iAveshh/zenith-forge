@@ -708,6 +708,9 @@ describe('the pull request description, layout A', () => {
     expect(at('')).toBe('');
     expect(at('none')).toBe('The newest zforge comment below says where this change stands.');
     expect(at('nonsense')).toBe('');
+    expect(at('stopped-by-reviewer')).toBe('**zforge stopped: a reviewer said STOP.**\n\n> [!WARNING]\n> **What to do:** read the newest zforge comment below that says STOP. Change what it is about with `/zforge fix <what to do>` (`/zforge revise` for the spec or the plan), or a person with write access overrules it with `/dismiss stop <reason>`, then `/zforge`.');
+    expect(at('unrecorded-check')).toContain('**Your turn: comment `/zforge` to run verify again.**');
+    expect(at('deploy', { config: mk({ deploy: { adapter: 'command', command: 'echo', environment: 'staging', approval: 'label' } }) })).toContain('Nothing is needed from you, unless the GitHub environment asks for an approval. The newest zforge comment below says so.');
     expect(build().body).not.toContain('[!');
   });
 

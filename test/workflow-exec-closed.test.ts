@@ -62,6 +62,8 @@ describe('a closed or merged pull request', { timeout: 120_000 }, () => {
     expect(agents(s)).toBe(1);
     expect(logOf(s)).toContain('cli command classify --repo o/r --pr 42 --event run');
     expect(logOf(s)).not.toContain('gh pr comment');
+    // The description keeps what it says: only the edit before the agent ran.
+    expect(logOf(s).split('\n').filter((l) => l.startsWith('cli pr-body')), logOf(s)).toHaveLength(1);
   });
   it('merged during an AI review: the round is not posted and nothing says a person decides', () => {
     const s = withState(scenario('cl-mid-review', 'fake', `${REVIEW}; touch "$RUNNER_TEMP/merged"`, { ...PUSH, PR_GONE: '1', STAGES: 'ai-review,await-decision' }, { setup: WITH_SPEC(), wf: wfAi }));
@@ -82,5 +84,6 @@ describe('a closed or merged pull request', { timeout: 120_000 }, () => {
     expect(s.run('run', {}, (x) => x.replace('  compute_facts\n  compute_stage\n  echo "iteration', '  touch "$RUNNER_TEMP/merged"\n  compute_facts\n  compute_stage\n  echo "iteration')), s.out()).toBe(0);
     expect(logOf(s)).not.toContain('cli review post');
     expect(logOf(s)).not.toContain('cli review waiting');
+    expect(logOf(s)).not.toContain('cli pr-body');
   });
 });
