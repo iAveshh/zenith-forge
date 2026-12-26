@@ -24,6 +24,7 @@ export const SUBCOMMANDS = [
   'run-format',
   'deploy-gate',
   'deploy-waiting',
+  'stale-labels',
   'sign-in-check',
   'agent-model',
   'run',
@@ -75,5 +76,7 @@ export const SUBCOMMANDS = [
   'usage-limit',
   'agent-summary',
   'say',
+  'verify-note',
+  'deploy-note',
 ] as const;
 export type Subcommand = (typeof SUBCOMMANDS)[number];

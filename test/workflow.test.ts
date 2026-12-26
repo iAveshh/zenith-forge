@@ -533,8 +533,9 @@ describe('jobs', () => {
     expect(s['if']).toContain('synchronize');
     expect(s['env']['BEFORE_SHA']).toBe('${{ github.event.before }}');
     expect(s['env']['AFTER_SHA']).toBe('${{ github.event.after }}');
-    expect(s['run']).toContain('zforge:spec-approved');
-    expect(s['run']).toContain('zforge:plan-approved');
+    expect(s['run']).toContain('for d in spec plan');
+    expect(s['run']).toContain('stale-labels $D');
+    expect(s['run']).toContain('zforge:$d-approved');
     expect(s['run']).toContain('--remove-label');
   });
   it('ticket step writes the untrusted header to a file and the prompt only names the path', () => {
@@ -1443,7 +1444,7 @@ describe('trusted format step (stack.formatCommand)', () => {
     expect(assign('deploy')).toBe("FORMAT_NOTE=''");
     expect((harnessStep('run')['run'] as string).split('\n')).toContain("FORMAT_NOTE=''");
     const prompt = (harnessStep('run')['run'] as string).split('\n').find((l) => l.trim().startsWith('ZFORGE_PROMPT='))!;
-    expect(prompt).toContain('such as another package script or tool.$FORMAT_NOTE${CMD_NOTE:-}${RUN_NOTE:-}"');
+    expect(prompt).toContain('such as another package script or tool.$FORMAT_NOTE${CMD_NOTE:-}${RUN_NOTE:-}$PNOTE"');
     for (const job of ['run', 'deploy']) expect((w['jobs'][job].steps as Obj[]).find((s) => s['id'] === 'config')!['env']['ZFORGE_COMMANDS']).toBe(commandsFingerprint(withFormat()));
   });
 });
@@ -1536,6 +1537,7 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-26 (the network set-up's three looks at once): only the prelude's sha256 changed in these renders.
     // Re-pinned 2026-12-26 (closed pull requests and newer answers). Render diff read for the claude-code default and AI-off
     // renders: only the resolve step's classify call and the pull request checks before paid runs and posts changed.
+    // Re-pinned 2026-12-26 (an approval given after a push stays): only the `stale` step's script changed (workflow.ts is untouched).
     const cases: [Record<string, unknown>, string, string][] = [
       [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '701431ed69737d3f5cc18ec57a20fa3b2504ccb1ff062b31be7212fe9cd47925'],
       [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', 'fca8903c003e4f419d9f26a3efdc89b47b7a22fa584a8b0d00a27dff0e277efe'],
@@ -1686,6 +1688,7 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-26 (the network set-up's three looks at once): only the prelude's sha256 changed in these renders.
     // Re-pinned 2026-12-26 (closed pull requests and newer answers). Render diff read for the claude-code default and AI-off
     // renders: only the resolve step's classify call and the pull request checks before paid runs and posts changed.
+    // Re-pinned 2026-12-26 (an approval given after a push stays): only the `stale` step's script changed (workflow.ts is untouched).
     const cases: [Record<string, unknown>, string, string][] = [
       [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', 'd99fe54423ede317e75f5d0317efd7ea668870e3d40e78287c30e3b1ed609edc'],
       [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', 'ef3173b875841d72ddb310b4187033b0d2cba4a9d4a595d22c0c015dc668d856'],
@@ -2214,6 +2217,7 @@ describe('off render pin (Batch B, network limits)', () => {
   // taking those lines out of the new renders, which gives the old hashes).
   // Re-pinned 2026-12-26 (closed pull requests and newer answers). Render diff read for the claude-code default and AI-off
   // renders: only the resolve step's classify call and the pull request checks before paid runs and posts changed.
+  // Re-pinned 2026-12-26 (an approval given after a push stays): only the `stale` step's script changed (workflow.ts is untouched).
   const PINNED: Record<string, string> = {
     'anthropic-key': '7f3a8f1f76f4e1c463e4ab3db48e87d1de9f450151e837a3c3b6cefba4538570',
     'claude-licence': 'aa24f3d24296e43b4f211bdbe4fecdc40e9f801abeb246e4ebff9718a61b75f5',
@@ -2261,6 +2265,8 @@ describe('off render pin (Batch B, network limits)', () => {
   // before checked: only those lines, and the prelude's ci_rounds).
     // Re-pinned 2026-12-24 (GitHub identity B2): the zforge line at the end of each shell comment, and say_take and say_post.
 // Re-pinned 2026-12-25 (W39: branch_update reads the default branch again for /zforge update; only that block differs, render diff checked).
+// Re-pinned 2026-12-26 (W83, W84): the verify and deploy stop comments come from the CLI (verify-note, deploy-note), and the
+// concurrent-push note moved into the prelude (raced_note) to keep the size limit.
 it('off render, prelude hash aside, is the render before Batch B', () => {
     for (const [name, c, h] of kinds) expect(pinOf(c, h), name).toBe(PINNED[name]);
   });
@@ -3260,6 +3266,7 @@ esac
     // Re-pinned 2026-12-25 (the line runs daily: a second cron, and the health job takes only Monday's; render diff checked).
     // Re-pinned 2026-12-26 (closed pull requests and newer answers). Render diff read for the claude-code default and AI-off
     // renders: only the resolve step's classify call and the pull request checks before paid runs and posts changed.
+    // Re-pinned 2026-12-26 (an approval given after a push stays): only the `stale` step's script changed (workflow.ts is untouched).
     const text = renderWorkflow(zforgeConfigSchema.parse({ client: 'c', harness: 'claude-code', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' } }), adapter);
     expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('516081f80166e9e257e7aeeeef3b851ede8841a7c41bc58b905adf882e7bf34d');
   });
@@ -3276,12 +3283,12 @@ esac
 describe('no second deploy request for the same code (T9)', () => {
   const job = (w: Obj): Obj => w['jobs']['deploy-check'];
 
-  it('a job of its own, with no agent, no secret and only read rights; the run job keeps its rights', () => {
+  it('a job of its own, with no agent and no secret; it may only read, and comment on the pull request (W73); the run job keeps its rights', () => {
     const j = job(wf);
     expect(j['name']).toBe('deploy-check (${{ needs.gate.outputs.change }} ${{ needs.run.outputs.code }})');
     expect(j['needs']).toEqual(['gate', 'run']);
     expect(j['if']).toBe("needs.run.outputs.stage == 'deploy'");
-    expect(j['permissions']).toEqual({ contents: 'read', actions: 'read' });
+    expect(j['permissions']).toEqual({ contents: 'read', actions: 'read', 'pull-requests': 'write' });
     expect(j['timeout-minutes']).toBe(5);
     expect(j['outputs']).toEqual({ ask: '${{ steps.check.outputs.ask }}' });
     expect(j['environment']).toBeUndefined();

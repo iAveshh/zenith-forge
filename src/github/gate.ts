@@ -17,6 +17,7 @@ import { defang, sliceSafe, unmention } from '../cli/pr-body.js';
 import { scrubSecrets } from '../evidence/scrub.js';
 import { inert } from '../checks/results.js';
 import { CI_FIX_ROUNDS, type CiCheck, type CiState } from '../checks/state.js';
+import { requiredChecksNote } from './required-checks-note.js';
 
 export interface GateClient {
   issueComments(pr: number): Promise<IssueComment[]>;
@@ -50,6 +51,8 @@ export interface GateInput {
   deployed?: string;
   /** review-ready: a person overrode the AI review for this code (facts). */
   overridden?: boolean;
+  /** review-ready: the default branch, when it requires status checks that zforge's push starts none of (W72). */
+  checksOn?: string;
   /** review-ready at done: the merge line is on, so the comment names `/zforge merge`. */
   mergeLine?: boolean;
   /** review-ready during the change's turn in the merge line: its request counts, so none is asked for. */
@@ -352,6 +355,7 @@ export async function postGate(gh: GateClient, g: GateInput, warn: (m: string) =
         ...(g.stage === 'done' && deployedOlder !== '' ? [deployedOlder] : []),
         ...(g.overridden === true ? ['⚠️ **The AI review did not approve this code.** A person overrode it with the label `zforge:ai-review-override` (the history of this pull request shows who), so its open findings still stand. They are in its last comment.'] : []),
         ...(failed === '' ? [] : [failed]),
+        ...(g.stage !== 'done' || g.checksOn === undefined ? [] : [requiredChecksNote(g.checksOn)]),
         `<sub>Checked code: \`${g.code ?? 'unknown'}\`</sub>`,
       ].join('\n\n'));
     }

@@ -96,3 +96,21 @@ describe('the merge line says what a person must do (W64, W65)', () => {
     expect(f.posted[0]).toContain('you can also merge it yourself, but a change that has its turn in the line at that moment is then tested again from the start');
   });
 });
+
+describe('W72: a ready change on a branch that requires checks', () => {
+  const g: GateInput = { kind: 'review-ready', pr: 4, requesters: [], code, stage: 'done' };
+
+  it('says that they have not run on zforge\'s commit and how to start them', async () => {
+    const f = fake();
+    await postGate(f.gh, { ...g, checksOn: 'main' });
+    expect(f.posted[0]).toContain('`main` requires status checks, and GitHub Actions does not run them on zforge\'s own last commit');
+    expect(f.posted[0]).toContain('close and reopen the pull request, or push an empty commit');
+  });
+
+  it('not before the deploy, which adds a commit and says it itself, and not without such a rule', async () => {
+    const f = fake();
+    await postGate(f.gh, { ...g, stage: 'deploy', checksOn: 'main' });
+    await postGate(f.gh, { ...g, code: 'd'.repeat(64) });
+    expect(f.posted.join('\n')).not.toContain('status checks');
+  });
+});

@@ -149,7 +149,16 @@ A push by zforge does not start this workflow. See [Use your own CI](your-ci.md)
 
 If an image cannot be pulled or never gets healthy, the job fails at "Initialize containers", before any step of zforge runs. The reason is only in the Actions log. zforge still comments with a link to it.
 
-For local runs, start the same containers yourself and export the variables before `zforge run`.
+## Local runs
+
+On your computer zforge starts no service. Start the same containers yourself and export the variables before `zforge run`, with the names zforge uses:
+
+```bash
+export ZFORGE_DB_HOST=localhost ZFORGE_DB_PORT=5432
+export ZFORGE_DB_URL=postgres://postgres:postgres@localhost:5432/postgres
+```
+
+zforge gives the app and `aiReview.e2e.command` of the AI review these variables, as CI does. In the `build`, `verify` and fix stages, and in an AI review that starts the app or runs that command, `zforge run` stops before the agent when one is not set, and names it. Set every variable of the service: none can be marked optional.
 
 These stand-ins have limited testing on real GitHub. See [status](../status.md).
 

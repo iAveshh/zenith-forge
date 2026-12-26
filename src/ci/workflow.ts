@@ -514,17 +514,18 @@ function restartJob(config: ZforgeConfig): Record<string, unknown> {
 }
 
 /**
- * The deploy-check job (deploy.approval: environment), between run and deploy: whether an earlier run already has a
- * deploy of this change and code open, so no second approval is asked for. Its NAME carries both, which is what a later
- * run reads. No agent, no PR code, no secret; the only rights: contents and actions, read. When it fails, the deploy is
- * asked for as always.
+ * The deploy-check job (deploy.approval: environment), between run and deploy: no approval is asked for when an earlier
+ * run already has a deploy of this change and code open, the pull request is closed or merged, or the protected files
+ * differ from the default branch as it is now (W73, with one comment). Its NAME carries change and code, which is what a
+ * later run reads. No agent, no PR code, no secret, only the default branch's CLI; rights: contents and actions, read,
+ * and pull-requests, write, for that comment. When it fails, the deploy is asked for as always.
  */
 function deployCheckJob(config: ZforgeConfig): Record<string, unknown> {
   return {
     name: 'deploy-check (${{ needs.gate.outputs.change }} ${{ needs.run.outputs.code }})',
     needs: ['gate', 'run'],
     if: "needs.run.outputs.stage == 'deploy'",
-    permissions: { contents: 'read', actions: 'read' },
+    permissions: { contents: 'read', actions: 'read', 'pull-requests': 'write' },
     'runs-on': 'ubuntu-latest',
     'timeout-minutes': 5,
     outputs: { ask: '${{ steps.check.outputs.ask }}' },
@@ -536,7 +537,7 @@ function deployCheckJob(config: ZforgeConfig): Record<string, unknown> {
         run: CONFIG_SCRIPT,
       },
       {
-        id: 'check', name: 'Is a deploy of this code already waiting? (trusted)',
+        id: 'check', name: 'Ask for the deploy? (trusted)',
         env: { GH_TOKEN: '${{ github.token }}', DEFAULT_BRANCH: '${{ github.event.repository.default_branch }}', CHANGE: '${{ needs.gate.outputs.change }}', CODE: VERIFIED_CODE },
         run: DEPLOY_CHECK_SCRIPT,
       },

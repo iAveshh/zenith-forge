@@ -73,6 +73,11 @@ export const CODEOWNERS_PATHS = ['.github/CODEOWNERS', 'CODEOWNERS', 'docs/CODEO
  */
 export const PROTECTED_PATHS: readonly string[] = PROTECTED_OWNED_PATHS.map((p) => p.replace(/^\/+/, '').replace(/\/+$/, ''));
 
+/** A path the agent may never change (the workflow's PROTECTED_RE over PROTECTED_PATHS). */
+export function isProtected(path: string): boolean {
+  return PROTECTED_PATHS.some((p) => (p.endsWith('*') ? !path.includes('/') && path.startsWith(p.slice(0, -1)) : path === p || path.startsWith(`${p}/`)));
+}
+
 /** In-memory stand-in for the unpinned scaffold placeholder, so the install can still render. The CI install of it fails loudly. */
 const UNPINNED_VERSION = '0.0.0';
 

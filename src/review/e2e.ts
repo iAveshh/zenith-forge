@@ -149,6 +149,8 @@ function notReady(ready: string, timeoutMs: number, tail: string, secrets: strin
 export async function startApp(o: {
   cmd: string; ready: string; timeoutMs: number; cwd: string; env: NodeJS.ProcessEnv;
   fetchImpl?: FetchFn; spawnImpl?: AppSpawn; logPath?: string; pollMs?: number; other?: OtherAccount;
+  /** A local run's names of the local resources' variables, forwarded as those in ZFORGE_ENV_NAMES. */
+  envNames?: string[];
   /** Called once the port is found free, right before the app is started. */
   onSpawn?: () => void;
 }): Promise<{ ok: true; pid: number; exited?: () => boolean } | { ok: false; finding: Finding; portInUse?: true }> {
@@ -171,7 +173,7 @@ export async function startApp(o: {
     mkdirSync(home, { recursive: true });
     mkdirSync(join(logPath, '..'), { recursive: true });
   }
-  const env = { ...minimalEnv(home, o.env, other !== undefined), ...(other?.as.proxy === undefined ? {} : proxyEnv(other.as.proxy)), ...forwardedEnv(o.env) };
+  const env = { ...minimalEnv(home, o.env, other !== undefined), ...(other?.as.proxy === undefined ? {} : proxyEnv(other.as.proxy)), ...forwardedEnv(o.env, o.envNames) };
   const fd = other === undefined ? openSync(logPath, 'w') : openOutput(other.out, 'app.log');
   let child: SpawnedApp;
   let exited = false;

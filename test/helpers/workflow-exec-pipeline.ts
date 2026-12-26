@@ -214,6 +214,8 @@ console.log('fmt: formatted');
 const DEPLOY_JS = `const fs = require('fs'), path = require('path');
 fs.writeFileSync(path.join(__dirname, '..', 'deployed.json'), JSON.stringify({ hasToken: process.env.DEPLOY_TOKEN === 'dep-secret-value', gh: process.env.GH_TOKEN ?? null, sawEvidence: fs.existsSync(path.join(__dirname, 'zforge-evidence')) }));
 console.log('deployed with ' + process.env.DEPLOY_TOKEN);
+// A test's ../DEPLOY_FAIL: the deploy fails and says why, as a real one would.
+if (fs.existsSync(path.join(__dirname, '..', 'DEPLOY_FAIL'))) { console.error('release refused: quota used up'); process.exit(3); }
 `;
 
 /** Stub gh: GitHub state in $GHSTATE (JSON); logs every call. */
@@ -250,6 +252,7 @@ if (a[0] === 'api' && /\\/pulls\\/\\d+\\/files\\?/.test(a[1])) out(cp.execFileSy
 // The merge line: the branch's activity (the origin's post-receive hook writes it), the pull request of a branch, the
 // repository's merge methods, the merge itself and the dispatch of a turn.
 const git = (...x) => cp.execFileSync('git', ['--git-dir=' + process.env.ORIGIN_PATH, ...x], { encoding: 'utf8', env: { ...bare(), GIT_AUTHOR_NAME: 'GitHub', GIT_AUTHOR_EMAIL: 'g@h', GIT_COMMITTER_NAME: 'GitHub', GIT_COMMITTER_EMAIL: 'g@h' } }).trim();
+if (a[0] === 'api' && /^repos\\/o\\/r\\/git\\/ref\\/heads\\//.test(a[1])) out({ object: { sha: git('rev-parse', 'refs/heads/' + BRANCH) } });
 if (a[0] === 'api' && /^repos\\/o\\/r\\/activity\\?ref=/.test(a[1])) {
   const ref = a[1].split('ref=')[1].split('&')[0];
   const file = process.env.ORIGIN_PATH + '.activity';
@@ -285,7 +288,10 @@ if (a[0] === 'issue' && a[1] === 'view' && k.includes('--json comments')) { out(
 if (a[0] === 'issue' && a[1] === 'comment') { (S.issueComments = S.issueComments || []).push(flag('--body')); save(); process.exit(0); }
 if (a[0] === 'pr' && a[1] === 'view' && k.includes('headRefName,isCrossRepository')) out(BRANCH + ' false\\n');
 if ((a[0] === 'pr' || a[0] === 'issue') && a[1] === 'view') out('Title: ' + (S.ticketTitle ?? 'add a feature') + '\\n\\n' + (S.ticketBody ?? 'please'));
-if (a[0] === 'api' && /\\/issues\\/\\d+\\/events$/.test(a[1])) out([S.events]);
+if (a[0] === 'api' && /\\/issues\\/\\d+\\/events$/.test(a[1])) { if (process.env.GH_FAIL_EVENTS) process.exit(1); out([S.events]); }
+// The newest commit that touched a file, and the blob id of a file at a ref (the stale step).
+if (a[0] === 'api' && /^repos\\/o\\/r\\/commits\\?sha=/.test(a[1])) { const [, sha, path] = /sha=([0-9a-f]+)&path=([^&]+)/.exec(a[1]); const date = cp.execFileSync('git', ['--git-dir=' + process.env.ORIGIN_PATH, 'log', '-1', '--format=%cI', sha, '--', path], { encoding: 'utf8' }).trim(); out([{ commit: { committer: { date } } }]); }
+if (a[0] === 'api' && /^repos\\/o\\/r\\/contents\\//.test(a[1])) { const [p, ref] = a[1].slice('repos/o/r/contents/'.length).split('?ref='); try { out({ sha: cp.execFileSync('git', ['--git-dir=' + process.env.ORIGIN_PATH, 'rev-parse', '--verify', ref + ':' + p], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() }); } catch { process.stdout.write(JSON.stringify({ message: 'Not Found', status: '404' })); process.exit(1); } }
 // The ticket step's REST reads: the issue itself, and the pull requests of a head branch (the re-label guard).
 // alice (write access) is assigned to the ticket: she is the requester, so the review request path runs too.
 if (a[0] === 'api' && /^repos\\/o\\/r\\/issues\\/\\d+$/.test(a[1])) out({ number: Number(a[1].split('/')[4]), title: S.ticketTitle ?? 'add a feature', body: S.ticketBody ?? 'please', user: { login: 'alice' }, labels: (S.issueLabels || []).map((name) => ({ name })), assignees: [{ login: 'alice' }], updated_at: '2026-01-02T00:00:00Z', state: 'open' });
@@ -298,6 +304,8 @@ if (a[0] === 'api' && /^repos\\/o\\/r\\/pulls\\?head=/.test(a[1])) out([[]]);
 if (a[0] === 'api' && a[1] === 'graphql' && k.includes('reviewThreads(')) out([{ data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } } } }]);
 if (a[0] === 'api' && a[1] === 'graphql' && k.includes('parent { number title body')) out({ data: { repository: { issue: { parent: (S.relations || {}).parent ?? null } } } });
 if (a[0] === 'api' && a[1] === 'graphql' && k.includes('blockedBy(first: 50)')) out({ data: { repository: { issue: { subIssues: { nodes: [] }, blockedBy: { nodes: (S.relations || {}).blockers ?? [] }, parent: null } } } });
+// zforge command people (W70) asks for the commit that wrote plan.md: the default branch does not move here, so none.
+if (a[0] === 'api' && /^repos\\/o\\/r\\/commits\\?sha=[^&]+&path=zforge-evidence[^&]+plan\\.md&per_page=1$/.test(a[1])) out([]);
 // The deploy environment's protection rules; envRules null: the API call fails.
 if (a.length === 2 && a[0] === 'api' && /^repos\\/o\\/r\\/environments\\/[^/]+$/.test(a[1])) { if (S.envRules === null) process.exit(1); out({ name: 'staging', protection_rules: S.envRules }); }
 if (a[0] === 'api' && /\\/collaborators\\/[^/]+\\/permission$/.test(a[1])) {
@@ -306,6 +314,8 @@ if (a[0] === 'api' && /\\/collaborators\\/[^/]+\\/permission$/.test(a[1])) {
   out({ permission: S.perms[login] === 'maintain' ? 'write' : S.perms[login], role_name: S.perms[login] });
 }
 if (a[0] === 'pr' && a[1] === 'comment') {
+  // GH_FAIL_COMMENT: a comment that holds this text cannot be posted.
+  if (process.env.GH_FAIL_COMMENT && flag('--body').includes(process.env.GH_FAIL_COMMENT)) { process.stderr.write('HTTP 502'); process.exit(1); }
   S.comments.push(flag('--body'));
   (S.commentLog = S.commentLog || []).push({ id: S.comments.length, body: flag('--body'), user: { login: 'github-actions[bot]' }, created_at: new Date().toISOString() });
   save(); process.exit(0);
@@ -903,7 +913,7 @@ function pipeline(name: string, opts: { format?: boolean; noAgent?: boolean; fai
         cur['GITHUB_PATH'] = stepPath;
         // The runner execs the step's shell directly (default `bash -e {0}`) on a script file.
         const file = join(rt, `step-${step['id']}.sh`);
-        writeFileSync(file, step['id'] === 'harness' && mutate !== undefined ? mutate((step['run'] as string).replace(PRELUDE_LOADER, () => PRELUDE_CORE)) : step['run']);
+        writeFileSync(file, (step['id'] === 'harness' || (step['id'] === 'deploy' && extra['MUTATE_DEPLOY_STEP'] === '1')) && mutate !== undefined ? mutate((step['run'] as string).replace(PRELUDE_LOADER, () => PRELUDE_CORE)) : step['run']);
         const argv = String(step['shell'] ?? 'bash -e {0}').split(' ').map((x) => (x === '{0}' ? file : x));
         const r = spawnSync(argv[0]!, argv.slice(1), { cwd: ws, env: cur, encoding: 'utf8' });
         if (existsSync(stepEnv)) for (const l of readFileSync(stepEnv, 'utf8').split('\n')) { const i = l.indexOf('='); if (i > 0) envAcc[l.slice(0, i)] = l.slice(i + 1); }

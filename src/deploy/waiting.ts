@@ -1,4 +1,5 @@
 import type { CommandRunner } from '../github/client.js';
+import { isProtected } from '../install/install.js';
 
 /*
  * T9: whether an earlier run already has a deploy of the same change and code open. Read from the live state of GitHub
@@ -42,4 +43,27 @@ export async function openDeploy(run: CommandRunner, o: { repo: string; ownRun: 
     }
   }
   return null;
+}
+
+/*
+ * W73: the deploy job stops right after its approval when the protected files of the branch differ from the default
+ * branch. The same is compared here just before the approval is asked for: the blobs of the two trees through the API.
+ */
+
+async function protectedFiles(run: CommandRunner, repo: string, commit: string): Promise<Map<string, string>> {
+  const t = await get<{ truncated?: boolean; tree: { path: string; mode: string; type: string; sha: string }[] }>(run, `repos/${repo}/git/trees/${commit}?recursive=1`);
+  if (t.truncated !== false) throw new Error('GitHub cut the list of files');
+  return new Map(t.tree.filter((e) => e.type !== 'tree' && isProtected(e.path)).map((e) => [e.path, `${e.mode} ${e.sha}`]));
+}
+
+/** The protected paths that differ between zforge/<change> and the default branch now, and that branch's commit. */
+export async function protectedDiffer(run: CommandRunner, o: { repo: string; change: string; defaultBranch: string }): Promise<{ paths: string[]; base: string }> {
+  const head = async (branch: string): Promise<string> => {
+    const sha = (await get<{ object?: { sha?: string } }>(run, `repos/${o.repo}/git/ref/heads/${branch}`)).object?.sha ?? '';
+    if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error(`the branch ${branch} could not be read`);
+    return sha;
+  };
+  const base = await head(o.defaultBranch);
+  const [ours, theirs] = [await protectedFiles(run, o.repo, await head(`zforge/${o.change}`)), await protectedFiles(run, o.repo, base)];
+  return { paths: [...new Set([...ours.keys(), ...theirs.keys()])].filter((p) => ours.get(p) !== theirs.get(p)).sort(), base };
 }

@@ -68,7 +68,7 @@ describe('the ticket signature and snapshot', () => {
     expect(c).not.toContain('@');
     expect(c).toContain('zforge:spec-approved');
     expect(c).not.toContain('plan');
-    expect(changedComment(s, 'x', true)).toContain('the spec, the plan and the code built so far still fit the edited ticket');
+    expect(changedComment(s, 'x', true)).toContain('The spec, the plan and the code built so far still fit the edited ticket');
   });
 });
 

@@ -92,13 +92,14 @@ export function childEnv(home: string, as: RunAs | undefined): Record<string, st
 
 const FORWARD_RE = /^ZFORGE_[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$/;
 /**
- * The local resources' variables the workflow lists in ZFORGE_ENV_NAMES, taken from `parent`. A name counts only when
+ * The local resources' variables the workflow lists in ZFORGE_ENV_NAMES, taken from `parent`; `more` are the names a
+ * local run resolved itself (the workflow has them in that list). A name counts only when
  * it is well formed and its first segment is not one of zforge's own (a resource cannot be called `ticket`), so
  * the list can never pull a zforge variable or a token into the tests.
  */
-export function forwardedEnv(parent: NodeJS.ProcessEnv = process.env): Record<string, string> {
+export function forwardedEnv(parent: NodeJS.ProcessEnv = process.env, more: string[] = []): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const name of (parent['ZFORGE_ENV_NAMES'] ?? '').split(' ')) {
+  for (const name of [...(parent['ZFORGE_ENV_NAMES'] ?? '').split(' '), ...more]) {
     if (!FORWARD_RE.test(name)) continue;
     if (RESERVED_RESOURCE_NAMES.includes(name.split('_')[1]!.toLowerCase()) || RESERVED_VARIABLES.includes(name)) continue;
     const v = parent[name];

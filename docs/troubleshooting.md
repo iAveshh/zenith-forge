@@ -53,7 +53,7 @@ A comment about a stop starts `zforge stopped: ...` and says in a box what to do
 | `... the agent reached its limit of steps before it finished` | comment `/zforge`. For a build or fix, the comment says whether the unfinished work is on the branch; the next run goes on from it. When it says the work was not saved, it names the reason. A stopped `/zforge fix` with work on the branch is given back: `/zforge` runs it again with all its points |
 | `... the agent was stopped after 20 minutes, before it finished` | try the stage again, as in the failed-run row |
 | `zforge stopped: the Claude licence reached its ... limit` | your change is not at fault. Wait for the reset time in the comment, then comment `/zforge` (before the pull request exists: remove the label `zforge` from the issue and add it again) |
-| `Not marked as verified yet.` | follow the reason given; often failing tests or a new push |
+| `Not marked as verified yet.` | follow the reason and the next step that the comment names; for failing tests it names them |
 | `zforge stopped: the AI review is paused after round ...` | the comment lists the ways on; see [AI review](guides/ai-review.md) |
 | `nothing was deployed` | add required reviewers to the environment, or see [deploy](guides/deploy.md) |
 

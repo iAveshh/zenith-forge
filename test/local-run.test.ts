@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -9,6 +9,7 @@ import type { CheckReport } from '../src/checks/state.js';
 import type { RelIssue } from '../src/github/relations.js';
 import { stagePrompt } from '../src/local/prompt.js';
 import { agentSaid } from '../src/local/run-steps.js';
+import { startApp } from '../src/review/e2e.js';
 import { gitRunner, nextStep, runLocal, SKILLS, WAITS_ON, type RunDeps, type RunOptions, type SpawnHarness } from '../src/local/run.js';
 import type { AppContext } from '../src/stack/win-processes.js';
 import { STAGES } from '../src/gates/gates.js';
@@ -482,6 +483,7 @@ echo forged > zforge-evidence/${ID}/ticket.md`);
     expect(msg).toContain(`Zforge-Ticket-Sig: ${ticketSig('Add a thing', 'Please add it, and more.')}`);
     expect(comments).toHaveLength(1);
     expect(comments[0]).toContain('Any spec approval given before this comment no longer counts');
+    expect(comments[0]).toMatch(/\[What changed\]\(https:\/\/github\.com\/[^)]+\/commit\/[0-9a-f]{40}\)/);
     // The stage now: the approval predates the record, so it waits; a later approval counts.
     const { localStage } = await import('../src/local/trusted-facts.js');
     const wt = (args: string[]) => Promise.resolve(sh(s.work, `git ${args.map((a) => `'${a}'`).join(' ')}`));
@@ -753,11 +755,17 @@ echo 'on: push' > .github/workflows/x.yml`);
 
   it('refuses a local zforge branch with commits not on GitHub instead of resetting it', async () => {
     const s = scenario('local-branch', DRAFT_SPEC);
-    sh(s.work, `git branch ${BR} && git switch -q ${BR} && git commit -q --allow-empty -m mine && git switch -q main`);
+    sh(s.work, `git branch ${BR} && git switch -q ${BR} && git commit -q --allow-empty -m "$(printf 'mi\\033[31mne')" && git switch -q main`);
     const r = await run(s);
     expect(r.code).toBe(1);
-    expect(r.err.trim()).toBe(`your local branch ${BR} has commits not on GitHub; push or delete it first`);
-    expect(sh(s.work, `git log -1 --format=%s ${BR}`)).toBe('mine');
+    const tip = sh(s.work, `git rev-parse --short ${BR}`);
+    expect(r.err.split('\n')[0]).toMatch(new RegExp(`^your local branch ${BR} has commits not on GitHub: ${tip} mi.*ne$`));
+    // Checked out nowhere: no folder to free.
+    expect(r.err).not.toContain('switch --detach');
+    expect(r.err).toContain(`git branch kept/${ID}-${tip} ${BR}\n  git branch -D ${BR}\n`);
+    // A subject is printed without its control characters.
+    expect(r.err).not.toContain('\u001b');
+    expect(sh(s.work, `git log -1 --format=%s ${BR}`)).toContain('mi');
     expect(s.ran()).toBe(false);
   }, 60_000);
 
@@ -771,7 +779,7 @@ git push -q origin HEAD:refs/heads/${BR}`);
     const r = await run(s);
     expect(r.code).toBe(1);
     expect(s.worktrees()).toHaveLength(1);
-    expect(r.err.trim()).toBe(`the branch ${BR} changed on GitHub during the run (an agent push or another member); nothing more was pushed; check it on GitHub; the worktree is kept at ${join(s.tmp, s.worktrees()[0]!)}`);
+    expect(r.err.split('\n')[0]).toBe(`the branch ${BR} changed on GitHub during the run (a push); nothing more was pushed; check it on GitHub; the worktree is kept at ${join(s.tmp, s.worktrees()[0]!)}`);
     expect(s.lastCommitMessage(BR)).toBe('feature');
 
     // Another member pushes to the branch while the agent runs.
@@ -779,7 +787,7 @@ git push -q origin HEAD:refs/heads/${BR}`);
 git -C "$DIR/work" push -q origin main:refs/heads/${BR}`);
     const r2 = await run(m);
     expect(r2.code).toBe(1);
-    expect(r2.err.trim()).toBe(`the branch ${BR} changed on GitHub during the run (an agent push or another member); nothing more was pushed; check it on GitHub; the worktree is kept at ${join(m.tmp, m.worktrees()[0]!)}`);
+    expect(r2.err.split('\n')[0]).toBe(`the branch ${BR} changed on GitHub during the run (a push); nothing more was pushed; check it on GitHub; the worktree is kept at ${join(m.tmp, m.worktrees()[0]!)}`);
     expect(m.lastCommitMessage(BR)).toBe('init');
   }, 60_000);
 
@@ -837,6 +845,83 @@ ${base}`],
     }
   }, 120_000);
 
+  // Seen in the stress test: with network.mode on, CI's baseline commit holds network.json too, and the build was lost.
+  it('puts the run on top of a baseline commit that also holds the network record; anything else still stops it', async () => {
+    const dir = `zforge-evidence/${ID}`;
+    const ci = (cmd: string, subject = 'baseline'): string => `${DRAFT_SPEC}
+git clone -q "$(git remote get-url origin)" "$DIR/ci"
+cd "$DIR/ci" && git config user.name zforge-bot && git config user.email b@x && git switch -q ${BR}
+mkdir -p ${dir} && echo '{"measured":true}' > ${dir}/baseline.json
+${cmd}
+git add -A && git commit -qm 'zforge: evidence for ${ID} (${subject})' && git push -q origin ${BR}`;
+    const onGitHub = (s: ReturnType<typeof scenario>, record: boolean): void => {
+      sh(s.work, record
+        ? `git switch -q -c ${BR} && mkdir -p ${dir} && echo '{"runs":[1]}' > ${dir}/network.json && git add -A && git commit -qm deps && git push -q origin ${BR} && git switch -q main && git branch -q -D ${BR}`
+        : `git push -q origin main:refs/heads/${BR}`);
+    };
+    for (const record of [false, true]) {
+      const s = scenario(`ci-network-${record}`, ci(`echo '{"runs":[2]}' > ${dir}/network.json`));
+      onGitHub(s, record);
+      const r = await run(s, { keep: true });
+      expect(r.err).not.toContain('changed on GitHub');
+      expect(r.code).toBe(0);
+      const git = (c: string): string => sh(s.work, `git fetch -q origin && git ${c}`);
+      expect(git(`show origin/${BR}:${dir}/baseline.json`)).toBe('{"measured":true}');
+      expect(git(`show origin/${BR}:${dir}/network.json`)).toBe('{"runs":[2]}');
+      expect(git(`diff --name-only origin/${BR}~1 origin/${BR}`)).not.toMatch(/baseline\.json|network\.json/);
+      // The kept folder follows: both records are CI's, and nothing shows as changed.
+      const kept = join(s.tmp, s.worktrees()[0]!);
+      expect(sh(kept, `git status --porcelain -- ${dir}`)).toBe('');
+      expect(readFileSync(join(kept, dir, 'network.json'), 'utf8').trim()).toBe('{"runs":[2]}');
+    }
+    const cases: [string, string, boolean][] = [
+      ['third-file', ci(`echo 1 > ${dir}/network.json && echo 1 > ${dir}/cost.json`), false],
+      ['record-deleted', ci(`git rm -q ${dir}/network.json`), true],
+      ['record-executable', ci(`echo 1 > ${dir}/network.json && chmod +x ${dir}/network.json`), false],
+      ['record-link', ci(`ln -s ../../lib.txt ${dir}/network.json`), false],
+      ['record-alone', ci(`echo 1 > ${dir}/network.json && rm ${dir}/baseline.json`), false],
+      ['other-change', ci('mkdir -p zforge-evidence/issue-999 && echo 1 > zforge-evidence/issue-999/network.json'), false],
+    ];
+    for (const [name, body, record] of cases) {
+      const q = scenario(`moved-${name}`, body);
+      onGitHub(q, record);
+      const rq = await run(q);
+      expect(rq.code, name).toBe(1);
+      expect(rq.err, name).toContain(`the branch ${BR} changed on GitHub during the run`);
+      expect(sh(q.work, `git fetch -q origin && git log --format=%s origin/${BR}`), name).not.toContain('(draft-spec)');
+    }
+  }, 120_000);
+
+  // Seen in the stress test: after a lost run the next start said "push or delete it first", and either loses something.
+  it('after a lost run, says who moved the branch, and the printed commands save the work and let the next run go on', async () => {
+    const once = (subject: string): string => `${DRAFT_SPEC}
+[ -e "$DIR/once" ] || { touch "$DIR/once"; git clone -q "$(git remote get-url origin)" "$DIR/ci"; cd "$DIR/ci"; git config user.name z; git config user.email z@x; git switch -q -c ${BR} 2> /dev/null || git switch -q ${BR}; git commit -q --allow-empty -m '${subject}'; git push -q origin ${BR}; cd - > /dev/null; }`;
+    const commands = (err: string): string => err.split('\n').filter((l) => l.startsWith('  git ')).join('\n');
+    for (const [name, subject, who] of [['ours', `zforge: evidence for ${ID} (ticket)`, `zforge's own commit "zforge: evidence for ${ID} (ticket)"`], ['theirs', 'mine', 'a push']] as const) {
+      for (const folderGone of [false, true]) {
+        const s = scenario(`lost-${name}-${folderGone}`, once(subject));
+        const r = await run(s);
+        expect(r.code).toBe(1);
+        expect(r.err).toContain(`changed on GitHub during the run (${who})`);
+        const kept = join(s.tmp, s.worktrees()[0]!);
+        const tip = sh(s.work, `git rev-parse --short ${BR}`);
+        const steps = [`git branch kept/${ID}-${tip} ${BR}`, `git -C "${kept}" switch --detach`, `git branch -D ${BR}`];
+        expect(commands(r.err)).toBe(steps.map((c) => `  ${c}`).join('\n'));
+        if (folderGone) rmSync(kept, { recursive: true, force: true });
+        const second = await run(s);
+        expect(second.code).toBe(1);
+        expect(second.err.split('\n')[0]).toBe(`your local branch ${BR} has commits not on GitHub: ${tip} zforge: evidence for ${ID} (draft-spec)`);
+        expect(commands(second.err)).toBe([steps[0], folderGone ? 'git worktree prune' : steps[1], steps[2]].map((c) => `  ${c}`).join('\n'));
+        sh(s.work, commands(second.err));
+        const third = await run(s);
+        expect(third.err).toBe('');
+        expect(third.code).toBe(0);
+        expect(sh(s.work, `git log -1 --format=%s kept/${ID}-${tip}`)).toBe(`zforge: evidence for ${ID} (draft-spec)`);
+        if (!folderGone) expect(existsSync(join(kept, '.zforge'))).toBe(true);
+      }
+    }
+  }, 180_000);
+
   it('a rejected push overwrites nothing and says to run again', async () => {
     const s = scenario('rejected', DRAFT_SPEC);
     let first = true;
@@ -851,7 +936,8 @@ ${base}`],
       },
     });
     expect(r.code).toBe(1);
-    expect(r.err.trim()).toBe(`Someone else pushed to ${BR} while this ran; nothing was overwritten. Run again.`);
+    expect(r.err.split('\n')[0]).toBe(`Someone else pushed to ${BR} while this ran (a push); nothing was overwritten; the worktree is kept at ${join(s.tmp, s.worktrees()[0]!)}`);
+    expect(r.err).toContain(`git branch -D ${BR}`);
     expect(s.lastCommitMessage(BR)).toBe('race');
     expect(s.worktrees()).toHaveLength(1);
   }, 60_000);
@@ -1454,6 +1540,20 @@ printf '[%s]' "$RUN_NOTE"`).slice(1, -1);
     { label: 'zforge:spec-approved', actor: 'alice', action: 'labeled', createdAt: '2099-01-01T00:00:00Z' },
     { label: 'zforge:plan-approved', actor: 'alice', action: 'labeled', createdAt: '2099-01-01T00:00:00Z' },
   ];
+  // W70: main changed a file the plan names after the plan was drafted.
+  it('the build prompt and one comment name the plan\'s files that the default branch changed since the plan', async () => {
+    const s = scenario('plan-moved', 'true');
+    sh(s.work, `git switch -q -c ${BR} && mkdir -p zforge-evidence/${ID} && echo ${META} > zforge-evidence/${ID}/meta.json && echo '# Spec' > zforge-evidence/${ID}/spec.md && echo 'Change src/moved.txt and src/same.txt.' > zforge-evidence/${ID}/plan.md && git add -A && git commit -qm plan && git push -q origin ${BR} && git switch -q main && mkdir -p src && echo new > src/moved.txt && echo new > src/unnamed.txt && git add src && git commit -qm landed && git push -q origin main`);
+    const gh = fakeGh({ pr: 7, events: approved });
+    const comments: string[] = [];
+    gh.comment = async (_n, b) => void comments.push(b);
+    const r = await run(s, {}, gh);
+    const args = readFileSync(join(s.dir, 'args'), 'utf8');
+    expect(args, r.err).toContain('Stage: build.');
+    expect(args).toContain('main changed files that the plan names (file names, data): src/moved.txt. Read them');
+    expect(comments.filter((c) => c.startsWith('<!-- zforge:plan-moved '))).toHaveLength(1);
+  }, 60_000);
+
   const planned = (s: Scn, more: string): void => {
     sh(s.work, `git switch -q -c ${BR} && mkdir -p zforge-evidence/${ID} && echo ${META} > zforge-evidence/${ID}/meta.json && echo '# Spec' > zforge-evidence/${ID}/spec.md && echo '# Plan' > zforge-evidence/${ID}/plan.md && git add -A && git commit -qm plan
 ${more}
@@ -2196,6 +2296,101 @@ exit \${SL_EXIT:-0} ;; esac
       expect(calls).toEqual([]);
       expect(readFileSync(join(s.dir, 'cmd-copy'), 'utf8')).toBe('$ echo checked\nchecked\n\n[exit 0]\n');
     }, 60_000);
+
+    describe('the local services\' variables (environments)', () => {
+      const DB = `environments:\n  resources:\n    db:\n      local:\n        pack: container@1\n        image: postgres:16.16@sha256:${'e'.repeat(64)}\n        port: 5432\n        outputs: { url: "postgres://localhost:{port}/postgres" }\n`;
+      const SERVICES = { ZFORGE_DB_HOST: 'db.internal', ZFORGE_DB_PORT: '6543', ZFORGE_DB_URL: 'postgres://me:pw-local-value@db.internal:6543/x' };
+      const withDb = (name: string, body: string, e2e = '    start: ./serve.sh\n    ready: http://localhost:8787\n    command: env | grep ^ZFORGE_ | cut -d= -f1,2- | sort\n'): Scn => {
+        const s = scenario(name, body, { yaml: (y) => `${withoutAiOff(y)}aiReview:\n  enabled: true\n${e2e === '' ? '' : `  e2e:\n${e2e}`}${DB}` });
+        cpSync(resolve('core/packs'), join(s.work, '.zforge/packs'), { recursive: true });
+        sh(s.work, 'git add -A && git commit -qm packs && git push -q origin main', s.env);
+        return s;
+      };
+      /** The real startApp with a process that is never started: what the app would get is kept. */
+      const spying = (got: NodeJS.ProcessEnv[]): Partial<RunDeps> => ({
+        startApp: (o) => {
+          let up = false;
+          return startApp({
+            ...o,
+            fetchImpl: (async () => {
+              if (!up) throw new Error('nothing answers');
+              return { status: 200 };
+            }) as never,
+            spawnImpl: (_c, _a, so) => {
+              got.push(so.env!);
+              up = true;
+              return { pid: 4242, on: () => undefined, unref: () => undefined };
+            },
+          });
+        },
+        stopApp: () => undefined,
+      });
+      const zforgeVars = (e: NodeJS.ProcessEnv): Record<string, string | undefined> => Object.fromEntries(Object.entries(e).filter(([k]) => k.startsWith('ZFORGE_')));
+
+      it('ai-review: the app and the e2e command get the variables CI gives them, and no other', async () => {
+        const s = withDb('env-app', `cp zforge-work/e2e/command.txt "$DIR/cmd-copy"\n${REVIEWER}`);
+        await verifiedBranch(s);
+        const got: NodeJS.ProcessEnv[] = [];
+        const r = await run(s, { env: { ...s.env, ...SERVICES, ZFORGE_OTHER_THING_URL: 'x', MY_TOKEN: 'nope' } }, fakeGh({ pr: 7, events: approved }), spying(got));
+        expect(r.code, r.err).toBe(0);
+        expect(got).toHaveLength(1);
+        expect(zforgeVars(got[0]!)).toEqual(SERVICES);
+        expect(got[0]!['MY_TOKEN']).toBeUndefined();
+        const cmd = readFileSync(join(s.dir, 'cmd-copy'), 'utf8');
+        expect(cmd).toContain('ZFORGE_DB_HOST=db.internal\nZFORGE_DB_PORT=6543\nZFORGE_DB_URL=');
+        expect(cmd).not.toContain('ZFORGE_OTHER_THING_URL');
+      }, 60_000);
+
+      it('ai-review: a name set by hand in ZFORGE_ENV_NAMES still works, next to the resolved ones', async () => {
+        const s = withDb('env-hand', REVIEWER);
+        await verifiedBranch(s);
+        const got: NodeJS.ProcessEnv[] = [];
+        const r = await run(s, { env: { ...s.env, ...SERVICES, ZFORGE_ENV_NAMES: 'ZFORGE_EXTRA_URL', ZFORGE_EXTRA_URL: 'extra' } }, fakeGh({ pr: 7, events: approved }), spying(got));
+        expect(r.code, r.err).toBe(0);
+        expect(zforgeVars(got[0]!)).toEqual({ ...SERVICES, ZFORGE_EXTRA_URL: 'extra' });
+      }, 60_000);
+
+      it('ai-review: a variable that is not set stops the run before the app and the agent, naming the names only', async () => {
+        const s = withDb('env-missing', REVIEWER);
+        await verifiedBranch(s);
+        const got: NodeJS.ProcessEnv[] = [];
+        const gh = fakeGh({ pr: 7, events: approved });
+        const r = await run(s, { env: { ...s.env, ZFORGE_DB_URL: SERVICES.ZFORGE_DB_URL } }, gh, spying(got));
+        expect(r.code).not.toBe(0);
+        expect(r.err).toContain('not set here: ZFORGE_DB_HOST, ZFORGE_DB_PORT.');
+        expect(r.err).toContain('docs/guides/services.md');
+        expect(r.err + r.out).not.toContain('pw-local-value');
+        expect(s.ran()).toBe(false);
+        expect(got).toEqual([]);
+        expect(gh.calls.filter((c) => c.startsWith('addLabel'))).toEqual([]);
+      }, 60_000);
+
+      it('ai-review without an app or a command uses no service: it runs without the variables', async () => {
+        const s = withDb('env-none', REVIEWER, '');
+        await verifiedBranch(s);
+        const r = await run(s, {}, fakeGh({ pr: 7, events: approved }), app([]));
+        expect(r.code, r.err).toBe(0);
+        expect(s.ran()).toBe(true);
+      }, 60_000);
+
+      it('build: the agent runs the tests, so a missing variable stops it too', async () => {
+        const s = withDb('env-build', REVIEWER);
+        sh(s.work, `git switch -q -c ${BR} && mkdir -p ${EV} && echo ${META} > ${EV}/meta.json && cd ${EV} && echo '# Spec' > spec.md && echo '# Plan' > plan.md && cd ../..
+for c in pre-design post-plan; do node .zforge/zforge.mjs checkpoint record --change ${ID} --id $c --source advisor --summary ok > /dev/null; done
+git add -A && git commit -qm planned && git push -q origin ${BR} && git switch -q main`, s.env);
+        const r = await run(s, {}, fakeGh({ pr: 7, events: approved }));
+        expect(r.code).not.toBe(0);
+        expect(r.err).toContain('not set here: ZFORGE_DB_HOST, ZFORGE_DB_PORT, ZFORGE_DB_URL.');
+        expect(s.ran()).toBe(false);
+      }, 60_000);
+
+      it('draft-spec uses no service: it runs without the variables', async () => {
+        const s = withDb('env-spec', DRAFT_SPEC);
+        const r = await run(s);
+        expect(r.err).not.toContain('not set here');
+        expect(s.ran()).toBe(true);
+      }, 60_000);
+    });
 
     it('ai-review: ZFORGE_PLAYWRIGHT_DIR outside the repository reaches the reviewer; inside it is dropped with a note', async () => {
       const yaml = (y: string): string => AI_YAML(y).replace('    ready: http://localhost:8787\n', '    ready: http://localhost:8787\n    use: [browser]\n');

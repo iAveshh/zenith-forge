@@ -132,7 +132,7 @@ export async function checkpointStops(argv: string[], gh?: ReviewClient): Promis
   if (blocking.length === 0) return 0;
   const marker = stopMarker(blocking);
   const posted = pr !== null && (await api().issueComments(pr)).some((c) => isZforge(c, who) && c.body.includes(marker));
-  if (typeof v['note-out'] === 'string') writeFileSync(v['note-out'], posted ? '' : stopNote(blocking, secrets), { mode: 0o600 });
+  if (typeof v['note-out'] === 'string') writeFileSync(v['note-out'], posted ? '' : stopNote(blocking, secrets, config(v).codeHost.defaultBranch), { mode: 0o600 });
   process.stdout.write(`stop: ${blocking.map((s) => s.id).join(', ')}\n`);
   return 3;
 }

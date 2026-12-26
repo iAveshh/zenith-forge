@@ -14,7 +14,7 @@ A ticket is a GitHub issue. Use the **Zforge change** form, or write free text.
 
 Several people can work on different changes at once; each has its own branch, evidence and run queue.
 
-Keep one ticket to one change. If you edit the title or description after the spec, you must approve the spec again. For tickets from Jira, see [Jira](guides/jira.md).
+Keep one ticket to one change. If you edit the title or description after the spec, you must approve the spec again. The comment on the pull request links what changed and says which command takes the new point in. For tickets from Jira, see [Jira](guides/jira.md).
 
 ## Approve, or ask for changes
 
@@ -34,7 +34,7 @@ A reviewer's approval counts only for the code it was given on. After new code, 
 
 Labels on the issue do nothing. Labels from a bot, or from a person without write access, do not count.
 
-To change a spec or plan, comment `/zforge revise` with what you want. You can also edit the file on the branch. Its approval then no longer counts, so add the label again. zforge compares the time of the label with the time the file last changed. It uses the trusted persisted commit date: a date zforge sets itself when it saves the file.
+To change a spec or plan, comment `/zforge revise` with what you want. You can also edit the file on the branch. An approval from before your push then no longer counts: zforge removes the label and says so, and you add it again. A label added after the push can stay. zforge compares the time of the label with the time the file last changed. It uses the trusted persisted commit date: a date zforge sets itself when it saves the file.
 
 The spec and plan comments quote "Open questions". Answer them in a comment, then comment `/zforge revise`. Or approve, if they can stay open.
 

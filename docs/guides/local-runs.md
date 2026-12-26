@@ -96,6 +96,8 @@ zforge pushes nothing, and keeps the temporary copy, when:
 - history was rewritten, or the branch moved on GitHub
 - the agent changed records only CI may write
 
+A baseline that CI records during your run (and, with `network.mode` on, its network record) does not stop the push. When something else moved the branch, the message says whether it was zforge's own commit or a push. Your commits stay in the kept folder and on your local branch. zforge does not push them, and the next run does the stage again. The message, and the next start, print the commands that save the commits as `kept/<id>-<commit>` and free the branch. They do not delete the folder.
+
 When the run stopped at your Claude usage limit, zforge says so and when the limit resets. The limit is what stopped it, not this change. Run the same command again after the reset. The temporary copy is removed only when the agent changed nothing. It is kept when there is a commit or any uncommitted file outside `zforge-work/` (ignored files do not count), also a half-written document under `zforge-evidence/`. Copy what you want to keep, then remove it as the message says before you run again.
 
 It also refuses to start when your `zforge.yaml` differs from the default branch. Pull first.

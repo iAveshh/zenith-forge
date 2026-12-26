@@ -6,6 +6,7 @@ import { costRecord, costShow, factsCmd } from './facts.js';
 import { deployCmd } from './deploy.js';
 import { deployGateCmd } from './deploy-gate.js';
 import { deployWaitingCmd } from './deploy-waiting.js';
+import { staleLabelsCmd } from './stale-labels.js';
 import { installCmd } from './install.js';
 import { profileAddCmd } from './profile.js';
 import { hookPreDeploy, hookStop } from './hook.js';
@@ -31,12 +32,15 @@ import { settingsCmd } from './settings.js';
 import { usageLimitCmd } from './usage-limit.js';
 import { agentSummaryCmd } from './agent-summary.js';
 import { sayCmd } from './say.js';
+import { deployNoteCmd, verifyNoteCmd } from './stop-notes.js';
 
 type Handler = (argv: string[]) => Promise<number>;
 
 const HANDLERS: Record<(typeof SUBCOMMANDS)[number], Handler> = {
   'agent-summary': agentSummaryCmd,
   say: sayCmd,
+  'verify-note': verifyNoteCmd,
+  'deploy-note': deployNoteCmd,
   'validate-config': validateConfig,
   classify,
   'next-stage': nextStageCmd,
@@ -62,6 +66,7 @@ const HANDLERS: Record<(typeof SUBCOMMANDS)[number], Handler> = {
   'run-format': runFormatCmd,
   'deploy-gate': deployGateCmd,
   'deploy-waiting': (argv: string[]) => deployWaitingCmd(argv),
+  'stale-labels': (argv: string[]) => staleLabelsCmd(argv),
   'sign-in-check': signInCheckCmd,
   'agent-model': agentModelCmd,
   run: runCmd,
