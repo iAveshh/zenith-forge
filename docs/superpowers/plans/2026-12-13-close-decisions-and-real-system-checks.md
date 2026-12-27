@@ -448,7 +448,7 @@ Not adopted: shared sessions from Slack or the web (needs a hosted service, whic
 
 Team trial points T2 and T3. The owner chose that zforge merges after a person comments `/zforge merge`. Design: `docs/superpowers/specs/2026-12-24-merge-line-design.md`; plan: `docs/superpowers/plans/2026-12-24-merge-line.md`.
 
-- [x] Built: the line, the turns, conflicts solved by the builder, docs. Tested against stand-ins only.
+- [x] Built: the line, the turns, conflicts solved by the builder, docs. Tested against stand-ins; partly seen on real GitHub (`acceptance/merge-line.md`).
 - [x] Merge into `main` (PR 73). The release is open: 2.2.0.
 - [ ] Run `acceptance/merge-line.md` on real GitHub, with the four points to confirm there.
 

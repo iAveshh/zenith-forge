@@ -113,7 +113,8 @@ describe('startApp', () => {
 
   it('really runs the app without the tokens', async () => {
     const out = join(dir, 'env.txt');
-    const fetchImpl: FetchFn = async () => { if (!existsSync(out)) throw new Error('refused'); return { status: 200 }; };
+    // The shell makes the file before it writes the line: wait for the line.
+    const fetchImpl: FetchFn = async () => { if (!existsSync(out) || readFileSync(out, 'utf8') === '') throw new Error('refused'); return { status: 200 }; };
     const r = await startApp({
       cmd: `echo "[$GH_TOKEN][$GITHUB_TOKEN][$ANTHROPIC_API_KEY]" > ${out}; sleep 60`, ready: 'http://localhost:9/', timeoutMs: 5000, cwd: dir,
       env: { ...process.env, GH_TOKEN: 'a', GITHUB_TOKEN: 'b', ANTHROPIC_API_KEY: 'c' }, fetchImpl, pollMs: 20,
