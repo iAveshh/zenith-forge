@@ -133,7 +133,7 @@ export async function memberMain(argv: string[], deps: Partial<Omit<Deps, 'run'>
       return 0;
     };
     if (command === '--help' || command === '-h') return showHelp(rest.includes('--all'));
-    if (command === 'help' && (rest[0] === undefined || rest[0] === '--all')) return showHelp(rest.includes('--all'));
+    if (command === 'help' && [undefined, '--all', '--help', '-h'].includes(rest[0])) return showHelp(rest.includes('--all'));
     // Before anything is started, so that it works anywhere.
     const own = command === 'help' ? helpFor(rest[0]!) : wantsHelp(rest) ? helpFor(command ?? '') : undefined;
     if (own !== undefined) {

@@ -25,7 +25,7 @@ const PNPM = 'npx --yes pnpm@10';
 /** Yarn 2 or later: the runner's yarn is 1.x, and npx runs corepack whether or not Node ships it. */
 const COREPACK_YARN = 'npx --yes corepack yarn';
 const DEV_REQUIREMENTS = ['requirements-dev.txt', 'dev-requirements.txt', 'requirements-test.txt'];
-const NO_TEST_WARNING = 'package.json has no test script that works: add one, or give the command that runs your tests';
+export const NO_TEST_WARNING = 'package.json has no test script that works: add one, or give the command that runs your tests';
 const RUBY_WARNING = "this is a Ruby project, and GitHub's runner has no Bundler and stack.tools does not cover Ruby yet, so no commands were written";
 
 /** Packages that bring pytest: itself, and common plugins that require it (not every `pytest-*` does). */
@@ -203,6 +203,9 @@ export function detectStack(root: string): DetectedStack | null {
     has('Gemfile') ? { language: 'ruby', testCommand: TEST_COMMAND_UNSET, from: 'Gemfile', warning: RUBY_WARNING } : undefined,
     simple(first('composer.json'), 'php', 'composer test', 'composer install --no-interaction'),
   ].filter((c): c is Commands => c !== undefined);
+  // A package.json without a test script, beside a type with a test command, is likely there for tooling only.
+  const tested = found[0]?.warning === NO_TEST_WARNING ? found.findIndex((c) => c.testCommand !== TEST_COMMAND_UNSET) : -1;
+  if (tested > 0) found.unshift(...found.splice(tested, 1));
   const [chosen, ...others] = found;
   if (chosen === undefined) return null;
 

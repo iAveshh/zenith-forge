@@ -55,6 +55,15 @@ describe('help of a command', () => {
     expect(r).toMatchObject({ code: 2, out: '' });
   });
 
+  it.each(['--help', '-h'])('help %s prints the general help', async (flag) => {
+    expect(await member(['help', flag])).toEqual(await member(['--help']));
+  });
+
+  it('the settings help names --config, and the update help that --yes can start paid runs', () => {
+    expect(helpFor('settings')).toContain('  --config <file>');
+    expect(helpFor('update')).toMatch(/--yes [^]{0,90}--open-changes[^]{0,80}paid runs/);
+  });
+
   it('the setup help names every flag, its groups and two examples', () => {
     const help = helpFor('setup')!;
     for (const flag of SETUP_USAGE.match(/--[a-z-]+/g)!) expect(help, flag).toContain(`  ${flag}`);
@@ -75,8 +84,8 @@ describe('help of a command', () => {
   });
 
   it('settings set client -- --help is not answered with help', async () => {
-    const r = await member(['settings', 'set', 'client', '--', '--help']);
-    expect(r.out).not.toBe(helpFor('settings'));
+    // It goes to `settings set`, which looks for the repository first.
+    expect(await member(['settings', 'set', 'client', '--', '--help'])).toEqual({ code: 1, out: '', err: 'error: started git\n' });
   });
 });
 

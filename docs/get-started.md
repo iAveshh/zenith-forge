@@ -70,7 +70,7 @@ A test command must be one plain command, without `;`, `|`, `&`, `$` or redirect
 5. You see `zforge is set up` and the address for your first ticket.
 6. Run `zforge check`. Each line should say `ok`. Fix every `missing` line that is not marked optional. Read each `warning` and run its fix if it applies to you. `unknown` means your login or plan could not read it.
 
-zforge also runs by itself for a moment every day, without an AI agent: it looks after its merge line and, once a week, checks its own settings (with `mergeLine.enabled: false`, once a week only).
+zforge also runs by itself for a moment every day: it starts a change that still waits to be merged, if there is one, and checks its own settings once a week. Without such a change no AI agent runs. With `mergeLine.enabled: false` it runs once a week only, without an AI agent: it checks its own settings.
 
 zforge's pull requests and comments show `github-actions[bot]` as their author. To give them zforge's name and logo, see [zforge's name and logo](guides/identity.md).
 

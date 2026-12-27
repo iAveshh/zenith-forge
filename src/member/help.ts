@@ -54,7 +54,7 @@ usage: zforge check [--repo <owner>/<name>]
 `,
   settings: `zforge settings shows the settings of zforge.yaml, or changes them with a pull request.
 
-usage: zforge settings [--all] [--markdown] [--remote] [--repo <owner>/<name>]
+usage: zforge settings [--all] [--markdown] [--remote] [--repo <owner>/<name>] [--config <file>]
        zforge settings set <name> <value> [<name> <value> ...] [--repo <owner>/<name>]
                        [--dry-run] [--replace <file>]
        zforge settings unset <name> ... [--repo <owner>/<name>] [--dry-run] [--replace <file>]
@@ -63,6 +63,7 @@ usage: zforge settings [--all] [--markdown] [--remote] [--repo <owner>/<name>]
   --markdown               print docs/settings.md, which lists every setting
   --remote                 also check what GitHub holds (reads only)
   --repo <owner>/<name>    the repository (default: that of origin)
+  --config <file>          show the settings of this file, not of the project's zforge.yaml
   --dry-run                print the change, and open nothing
   --replace <file>         overwrite a zforge file that was edited by hand
 `,
@@ -73,7 +74,8 @@ usage: zforge update [--version <v>] [--yes] [--replace <file>] [--owner <@owner
        zforge update --open-changes [--yes] [--repo <owner>/<name>]
 
   --version <v>            the version to move to (default: the newest release)
-  --yes                    answer the question about downloading a version
+  --yes                    say yes: to downloading a version, and with --open-changes to updating
+                           the open changes, which starts paid runs
   --replace <file>         overwrite a zforge file that was edited by hand
   --owner <@owner>         who owns zforge's files in CODEOWNERS
   --allow-older            allow an older version; 2.0.0 is the oldest

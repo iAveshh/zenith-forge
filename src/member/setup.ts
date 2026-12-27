@@ -7,7 +7,7 @@ import { onTerminal, type FullRunner } from '../cli/runner.js';
 import { plain, shownProblem } from '../cli/settings.js';
 import { agentSecretName, hasCiAgent, specPlanApprovers } from '../config/schema.js';
 import { GhCliClient } from '../github/client.js';
-import { detectStack, TEST_COMMAND_UNSET, type DetectedStack } from '../install/detect.js';
+import { detectStack, NO_TEST_WARNING, TEST_COMMAND_UNSET, type DetectedStack } from '../install/detect.js';
 import { FORM_WARNING } from '../install/github-files.js';
 import { validEnvironment } from '../install/install.js';
 import { OWNER_RE } from '../install/remembered.js';
@@ -176,16 +176,20 @@ async function first(x: Context): Promise<number> {
       done.made = [...made, ...done.made];
     }
     if (done.failed !== undefined) sayFailed(done.failed, done.left);
+    // An admin's secret that could not be read when the list was made was not asked for, so it is not known to be there.
+    if (x.admin) done.unreadSecret = [...new Set([...settings.unreadSecrets, ...done.unreadSecret])];
 
     // Secrets that are still not there, as far as this login can tell.
     const needed = hasCiAgent(prepared.cfg) ? agentSecretName(prepared.cfg.agents[0]!) : null;
     const unread = !x.admin && needed !== null && settings.unknown.some((u) => u.startsWith(`secret ${needed}`));
     const missing = x.admin ? done.noSecret : [];
     // A warning about the detected install command is not true of another one.
+    // Nor is the lack of a test script, once a test command was given.
+    const answered = stack !== undefined && found?.warning === NO_TEST_WARNING;
     const fixed = stack?.installCommand !== undefined && found?.testCommand !== TEST_COMMAND_UNSET && stack.installCommand !== found?.installCommand;
     // The installer cannot see the owner's shared forms: without any, its warning is left out.
     const installed = shared ? prepared.installed : { ...prepared.installed, warnings: prepared.installed.warnings.filter((w) => w !== FORM_WARNING) };
-    const body = pullText({ warning: fixed ? undefined : lacks(found), answers, cfg: prepared.cfg, installed, owner, paths, missing, unread, found: settings, done, admin: x.admin });
+    const body = pullText({ warning: fixed || answered ? undefined : lacks(found), answers, cfg: prepared.cfg, installed, owner, paths, missing, unread, found: settings, done, admin: x.admin });
     const progress = writing(x);
     // The label may have been chosen after GitHub refused the reviewers, which a next run does not ask.
     const flag = answers.deploy?.approval === 'label' ? ' with --deploy-approval label' : '';
@@ -209,11 +213,14 @@ async function first(x: Context): Promise<number> {
     say(`\nOpened pull request${number === undefined ? '' : ` #${number}`}: ${url}`);
     await sayChecks(x);
     say(`\nNext: read zforge.yaml in the pull request (the other files are zforge's own, and lines it adds to yours), merge it and press "Delete branch" there, then ${finish(x)}.`);
-    if (missing.length === 0 && (done.failed !== undefined || done.refused.length > 0)) say('That run also tries again what was not done above.');
     if (untested(prepared.cfg)) say(UNTESTED);
+    if (done.failed !== undefined || done.refused.length > 0) say('That run also tries again what was not done above.');
     // Last, as they are why the run did not finish. `missing` is empty for a login that is not an admin.
-    const set = settings.changes.filter((c) => c.kind === 'secret' && missing.includes(c.name!)).map((c) => c.line!);
-    if (missing.length > 0) say(notSet(missing, prepared.cfg, set));
+    const set = settings.changes.filter((c) => c.kind === 'secret' && missing.includes(c.name!));
+    // gh cannot set a secret in an environment that was not made, so then no command is given.
+    const unmade = done.failed !== undefined && settings.changes.some((c) => c.kind === 'environment'
+      && !done.made.some((m) => m.kind === 'environment' && m.name === c.name) && set.some((s) => s.environment === c.name));
+    if (missing.length > 0) say(notSet(missing, prepared.cfg, unmade ? [] : set.map((c) => c.line!)));
     if (done.unreadSecret.length > 0) say(`Not finished: ${unreadSecrets(done.unreadSecret).replace(/^W/, 'w')}. Run \`zforge setup\` again after the merge: it looks again.`);
     return done.failed === undefined && done.refused.length === 0 && missing.length === 0 && done.unreadSecret.length === 0 ? 0 : 1;
   } finally {
@@ -237,7 +244,10 @@ async function again(x: Context): Promise<number> {
     const wrong = (await inspect(p, x.run, new Date(), ownCliHash(x.deps.cli ?? ownCli()))).lines.filter((l) => l.group === 'Settings' && l.mark !== 'ok');
     say(`zforge.yaml on ${plain(p.defaultBranch)} needs a change, which setup does not make:`);
     for (const l of wrong) say(`  ${l.what}${l.fix === undefined ? '' : `\n    fix: ${l.fix}`}`);
-    if (cfg === undefined) return 1;
+    if (cfg === undefined) {
+      await sayLeftBranch(x);
+      return 1;
+    }
   }
   say(`zforge's files are on ${plain(p.defaultBranch)} of ${p.repo}. Checking what GitHub still needs.`);
   const owner = (manifest as { owner?: string }).owner;
@@ -245,21 +255,30 @@ async function again(x: Context): Promise<number> {
   const go = await goAhead(x, settings, 'Ask an admin to run `zforge setup`.', false, specPlanApprovers(cfg));
   if (x.flags['dry-run'] === true) {
     say('\n--dry-run: nothing was changed.');
+    await sayLeftBranch(x);
     return 0;
   }
   if (go === 'no') {
     say('Nothing was changed.');
+    await sayLeftBranch(x);
     return 1;
   }
-  if (go === 'admin') return 0;
+  if (go === 'admin') {
+    await sayLeftBranch(x);
+    return 0;
+  }
   const done = go === 'make' ? await apply(x, settings.changes) : nothingDone();
+  done.unreadSecret = [...new Set([...settings.unreadSecrets, ...done.unreadSecret])];
   if (done.failed !== undefined) {
+    await sayLeftBranch(x);
     sayFailed(done.failed, done.left);
     if (done.failed.error instanceof ReviewersRefused) say('To approve deploys with a label instead (weaker): zforge settings set deploy.approval label');
     say('\nThe rest is done when you run `zforge setup` again.');
     return 1;
   }
   await sayChecks(x);
+  // Before the last lines: the first ticket, or why the run is not finished.
+  await sayLeftBranch(x);
   if (done.noSecret.length > 0) {
     say(`\nNot finished: ${missingSecrets(done.noSecret).replace(/^The/, 'the')}, so ${stops(done.noSecret, cfg)} yet. Run \`zforge setup\` again to set it.`);
     return 1;
@@ -351,9 +370,7 @@ export async function setup(argv: string[], cwd: string, run: FullRunner, deps: 
   }
   try {
     if (!yaml && !manifest) return await first(x);
-    const code = await again(x);
-    await sayLeftBranch(x);
-    return code;
+    return await again(x);
   } finally {
     x.progress.release?.();
   }

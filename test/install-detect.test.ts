@@ -150,7 +150,7 @@ describe('detectStack', () => {
   });
 
   it('two project types: the first of the table wins and the others are named', () => {
-    const found = detectStack(project({ 'package.json': '{}', 'pyproject.toml': '', 'pom.xml': '' }))!;
+    const found = detectStack(project({ 'package.json': PKG, 'pyproject.toml': '', 'pom.xml': '' }))!;
     expect(found.language).toBe('javascript');
     expect(found.also).toEqual(['pyproject.toml', 'pom.xml']);
   });
@@ -221,5 +221,28 @@ describe('detectStack', () => {
     expect(MIN_NODE_TOOL).toBe(22);
     expect(TOOL_VERSION_RE.test('3.12')).toBe(true);
     expect(TOOL_VERSION_RE.test('3.12-dev')).toBe(false);
+  });
+});
+
+describe('a package.json without a test script beside another project type', () => {
+  it('the other type with a test command is chosen, and package.json is in also', () => {
+    expect(detectStack(project({ 'package.json': '{"devDependencies":{}}', 'requirements.txt': '' }))).toEqual({
+      language: 'python', installCommand: 'python3 -m pip install -r requirements.txt', testCommand: 'python3 -m pytest', from: 'requirements.txt', also: ['package.json'],
+    });
+  });
+
+  it('the first type with a test command wins, the others keep their order', () => {
+    const found = detectStack(project({ 'package.json': '{}', Gemfile: '', 'composer.json': '{}', 'go.mod': '' }))!;
+    expect(found.from).toBe('go.mod');
+    expect(found.also).toEqual(['package.json', 'Gemfile', 'composer.json']);
+  });
+
+  it('with no other test command package.json stays', () => {
+    const found = detectStack(project({ 'package.json': '{}', Gemfile: '' }))!;
+    expect(found).toMatchObject({ from: 'package.json', testCommand: TEST_COMMAND_UNSET, also: ['Gemfile'] });
+  });
+
+  it('a package.json with a test script still wins', () => {
+    expect(detectStack(project({ 'package.json': PKG, 'go.mod': '' }))).toMatchObject({ from: 'package.json', also: ['go.mod'] });
   });
 });

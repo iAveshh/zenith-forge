@@ -25,15 +25,16 @@ export const unreadSecrets = (names: string[]): string => (names.length === 1 ? 
 export const stops = (names: string[], cfg: ZforgeConfig): string =>
   (hasCiAgent(cfg) && names.includes(agentSecretName(cfg.agents[0]!) ?? '') ? 'no change can run' : 'no deploy can run');
 
-/** The end of a run that leaves an admin's secrets unset; `commands` set them. */
+/** The end of a run that leaves an admin's secrets unset; `commands` set them, none when they cannot work yet. */
 export const notSet = (names: string[], cfg: ZforgeConfig, commands: string[]): string => {
   const [them, asks] = names.length === 1 ? ['it', 'it'] : ['them', 'them'];
-  return `Not finished: ${missingSecrets(names).replace(/^The/, 'the')}, so ${stops(names, cfg)} yet. Set ${them} with ${commands.map((c) => `\`${c}\``).join(' and ')}, or run \`zforge setup\` again after the merge: it asks for ${asks}.`;
+  const how = commands.length === 0 ? 'Run' : `Set ${them} with ${commands.map((c) => `\`${c}\``).join(' and ')}, or run`;
+  return `Not finished: ${missingSecrets(names).replace(/^The/, 'the')}, so ${stops(names, cfg)} yet. ${how} \`zforge setup\` again after the merge: it asks for ${asks}.`;
 };
 
 /** zforge's workflow has a schedule, which a new user would else find in the Actions tab without a word. */
 export const scheduled = (cfg: ZforgeConfig): string => `zforge also runs by itself for a moment ${cfg.mergeLine.enabled
-  ? 'every day, without an AI agent: it looks after its merge line and, once a week, checks its own settings.'
+  ? 'every day: it starts a change that still waits to be merged, if there is one, and checks its own settings once a week. Without such a change no AI agent runs.'
   : 'once a week, without an AI agent: it checks its own settings.'}`;
 
 /** Said before the go-ahead when the owner has issue forms for all its projects. */

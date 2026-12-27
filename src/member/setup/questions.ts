@@ -3,7 +3,7 @@ import picomatch from 'picomatch';
 import { stackCommandPrefixes } from '../../ci/prefixes.js';
 import { plain, shownProblem } from '../../cli/settings.js';
 import type { ZforgeConfig } from '../../config/schema.js';
-import { TEST_COMMAND_UNSET, type DetectedStack } from '../../install/detect.js';
+import { NO_TEST_WARNING, TEST_COMMAND_UNSET, type DetectedStack } from '../../install/detect.js';
 import { highRiskPaths } from '../../install/risk.js';
 import { askLine } from '../ask.js';
 import { api, WrongUse } from '../project.js';
@@ -95,6 +95,10 @@ export const lacks = (found: DetectedStack | null): string | undefined => found?
 
 const askInstall = (x: Context, suggestion?: string): Promise<string | undefined> => typedCommand(x, 'Command that installs its dependencies first', 'installCommand', suggestion, '--install <command|none>');
 
+function sayAlso(found: DetectedStack | null): void {
+  if (found !== null && found.also.length > 0) say(`Also found: ${plain(found.also.join(', '))}. These commands do not cover that part: if it has tests, give one command that runs everything.`);
+}
+
 /** The commands: the flags, else what was detected and the member accepted or typed. undefined: the detected ones as they are. */
 export async function commands(x: Context, found: DetectedStack | null): Promise<Stack | undefined> {
   const detected = found === null || found.testCommand === TEST_COMMAND_UNSET ? undefined : found;
@@ -107,10 +111,12 @@ export async function commands(x: Context, found: DetectedStack | null): Promise
     let command = test;
     const why = lacks(found);
     const warned = why === undefined ? '' : `  ! ${plain(why)}`;
-    if (command !== undefined && warned !== '') say(warned);
+    // A given command answers the lack of a test script, and nothing else.
+    if (command !== undefined && warned !== '' && found?.warning !== NO_TEST_WARNING) say(warned);
     if (command === undefined) {
       if (taken(x) !== undefined) throw new WrongUse("I could not tell how this project's tests are run: add --test <command>");
       say(`I could not tell how this project's tests are run.${warned === '' ? '' : `\n${warned}`}`);
+      sayAlso(found);
       command = (await typedCommand(x, 'Command that runs all its tests', 'testCommand', undefined, '--test <command>'))!;
     }
     const asked = test === undefined && install === undefined && taken(x) === undefined;
@@ -120,7 +126,7 @@ export async function commands(x: Context, found: DetectedStack | null): Promise
   const rows: [string, string | undefined][] = [['Install', given(install, detected.installCommand)], ['Tests', given(test, detected.testCommand)], ['Build', given(build, detected.buildCommand)]];
   say(`Commands for this project, guessed from ${plain(detected.from)}. Check them:`);
   for (const [name, command] of rows) if (command !== undefined) say(`  ${`${name}:`.padEnd(9)}${plain(command)}`);
-  if (detected.also.length > 0) say(`Also found: ${plain(detected.also.join(', '))}. These commands do not cover that part: if it has tests, give one command that runs everything.`);
+  sayAlso(detected);
   const why = lacks(detected);
   if (why !== undefined) say(`  ! ${plain(why)}`);
   if (flagged) return stack(given(test, detected.testCommand)!, given(install, detected.installCommand), given(build, detected.buildCommand));
