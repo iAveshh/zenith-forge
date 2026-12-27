@@ -648,7 +648,7 @@ Design: `docs/superpowers/specs/2026-12-25-github-text-design.md`; plan: `docs/s
 
 - [x] Built: one layout for the pull request description, comments, reviews and stops; writing rules in the agents' skills; docs. Tested against stand-ins only.
 - [x] Merge, with the owner's yes (PR 91, 2026-12-27).
-- [ ] Run `acceptance/github-text.md` on real GitHub. Begun on 2026-12-27: GT1 to GT3 in part, GT9 passed.
+- [ ] Run `acceptance/github-text.md` on real GitHub. Begun on 2026-12-27: GT3, GT4 and GT9 passed; GT1, GT2, GT5 and GT8 in part.
 - [ ] After the release: a status app must be built again to know the new texts.
 
 ## Not in this plan
