@@ -597,6 +597,7 @@ On 2026-12-25 the owner changed this for bugs: the serious ones are repaired now
 - [x] The two halves that the real laptop still showed: an approval given before the date stamp (W96) and a finished build under a late baseline commit (W109): merged, PR 95. The last retest on the real laptop showed W96 working; W109 did not come up there, only its tests show it.
 - [x] The cost list of a laptop change (W95): merged, PR 93, seen in the last retest.
 - [x] The record of an answered decision no longer hides a finished laptop run (W118): merged, PR 96, only its tests show it.
+- [x] An approval counts only for the text that was on GitHub when it was given (W113): merged, PR 100, only its tests show it. W123 to W125 are what is left of it.
 - [x] Waves 4 and 5 ran with the repairs. The State column says which were seen working and which situations did not come up.
 
 After the next release (owner, 2026-12-27: "Cheaper small tickets" first, and a small ticket may skip the separate plan and the builder's own check):
