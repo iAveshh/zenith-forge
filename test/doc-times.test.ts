@@ -247,13 +247,78 @@ describe('zforge doc-times', () => {
     expect(reads).toBe(5);
   });
 
-  it('a newest entry that is not behind the tip (another push since), no time and no answer are refused', async () => {
+  it('a push of code after the tip does not stop; no time and no answer are refused', async () => {
     const a = push(10, { 'spec.md': 'A' });
     push(20, { code: 'x' });
-    expect(await times(a)).toBe(1);
+    expect(await times(a)).toBe(`,${at(10)},`);
     log = [{ before: ZERO, after: git('rev-parse', 'HEAD'), at: 'soon' }];
     expect(await times()).toBe(1);
     expect(await times(undefined, async (cmd, args) => (cmd === 'gh' ? { exitCode: 1, stdout: '' } : spawnRunner(cmd, args)))).toBe(1);
+  });
+
+  /** Pushed after the job fetched the tip: a commit that is not in the repository, its files known to GitHub only. */
+  const unfetched = (s: number, before: string, files: Record<string, string> = {}, name = 'e'): string => {
+    const after = name.repeat(40);
+    for (const [f, blob] of Object.entries(files)) remote[`${f} ${after}`] = blob;
+    log.push({ before, after, at: s });
+    return after;
+  };
+  const blobOf = (commit: string, f: string): string => git('rev-parse', `${commit}:zforge-evidence/issue-1/${f}`);
+  /** What doc-times says on stderr when it stops. */
+  const why = (): string => vi.mocked(process.stderr.write).mock.calls.map((c) => String(c[0])).join('');
+
+  it('pushes of code only between the fetch and the log: the times of the tip, read through GitHub, at once', async () => {
+    const tip = push(10, { 'spec.md': 'A' });
+    const b = unfetched(20, tip, { 'spec.md': blobOf(tip, 'spec.md') }, 'b');
+    unfetched(30, b, { 'spec.md': blobOf(tip, 'spec.md') }, 'c');
+    expect(await times(tip)).toBe(`,${at(10)},`);
+    expect(asked).toContain(`spec.md ${b}`);
+    expect(reads).toBe(1);
+  });
+
+  it('a push with another, a new or an unreadable document after the tip stops', async () => {
+    const tip = push(10, { 'spec.md': 'A', 'plan.md': 'p' });
+    const spec = blobOf(tip, 'spec.md');
+    const plan = blobOf(tip, 'plan.md');
+    const newer: [string, Record<string, string | 500>][] = [
+      ['another plan', { 'spec.md': spec, 'plan.md': 'f'.repeat(40) }],
+      ['a new ticket', { 'spec.md': spec, 'plan.md': plan, 'ticket.md': 'f'.repeat(40) }],
+      ['no plan', { 'spec.md': spec }],
+      ['unreadable', { 'spec.md': spec, 'plan.md': 500 }],
+    ];
+    for (const [name, files] of newer) {
+      const b = 'b'.repeat(40);
+      log.length = 1;
+      log.push({ before: tip, after: b, at: 20 });
+      remote = Object.fromEntries(Object.entries(files).map(([f, v]) => [`${f} ${b}`, v]));
+      vi.mocked(process.stderr.write).mockClear();
+      expect(await times(tip), name).toBe(1);
+      expect(why(), name).toContain('a later push of zforge/issue-1 changed a document, or its documents cannot be read');
+    }
+  });
+
+  it('a gap between the tip and the newest entry stops', async () => {
+    const tip = push(10, { 'spec.md': 'A' });
+    unfetched(30, 'a'.repeat(40), { 'spec.md': blobOf(tip, 'spec.md') });
+    expect(await times(tip)).toBe(1);
+    expect(why()).toContain('has a gap after');
+  });
+
+  it('a tip that is twice in the log: the newest entry with it, so the time it came back', async () => {
+    const tip = push(10, { 'spec.md': 'A' });
+    const b = unfetched(20, tip, { 'spec.md': 'f'.repeat(40) }, 'b');
+    log.push({ before: b, after: tip, at: 30 });
+    unfetched(40, tip, { 'spec.md': blobOf(tip, 'spec.md') }, 'c');
+    expect(await times(tip)).toBe(`,${at(30)},`);
+  });
+
+  it('a tip the log holds only from before a changed push is read again: the log may not show the way back yet', async () => {
+    const tip = push(10, { 'spec.md': 'A' });
+    const b = unfetched(20, tip, { 'spec.md': 'f'.repeat(40) }, 'b');
+    log.push({ before: b, after: tip, at: 30 });
+    late = 1;
+    expect(await times(tip)).toBe(`,${at(30)},`);
+    expect(reads).toBe(2);
   });
 });
 

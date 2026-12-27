@@ -123,6 +123,22 @@ describe('when the text reached GitHub', { timeout: 600_000 }, () => {
     expect(k.out).toContain('stage await-plan-approval');
   });
 
+  it('a push of code between the fetch and the reading of the log stops nothing', () => {
+    const p = drafted('ar-mid');
+    wait();
+    p.approve('spec');
+    wait();
+    const at = 'if ! at="$(tcli doc-times';
+    const push = `if [ ! -e "$LOG.mid" ]; then touch "$LOG.mid"; git clone -q -b zforge/issue-1 "$ORIGIN_PATH" "$LOG.d" && (cd "$LOG.d" && git config user.email m@m && git config user.name member && echo 1 > code.txt && git add code.txt && git commit -qm code && git push -q origin HEAD) > /dev/null 2>&1; fi; `;
+    const j = p.job('run', LABELED, {}, (r) => {
+      expect(r).toContain(at);
+      return r.replace(at, () => push + at);
+    });
+    expect(p.remoteFile('code.txt')).toBe('1');
+    expect(comments(p)).not.toContain('GitHub did not say when the text');
+    expect(j.out).toContain('stage draft-plan');
+  });
+
   /** CI mode with spec and plan approved; the next job builds. */
   const approved = (name: string): Pipe => {
     const p = drafted(name);

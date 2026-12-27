@@ -231,8 +231,10 @@ type Times = Record<DocFile, string | null>;
  * earlier one). A commit of the log that is not in this repository (a rewind dropped it) is read from GitHub. The log
  * may lag: its newest entry dates a document when it is `tip`, or a commit behind it that has the text, as every commit
  * from it to `tip` does; after the retries a document changed since then (all of them when the log has no entry yet)
- * is dated now, when it was certainly on GitHub.
- * Every document that `tip` has gets an `at`. Throws when the log cannot be read or its newest entry is not behind `tip`.
+ * is dated now, when it was certainly on GitHub. When the log has `tip` and pushes after it (made since the fetch), the
+ * newest entry with `tip` is used as the newest one, if every later push leaves the three documents as `tip` has them.
+ * Every document that `tip` has gets an `at`. Throws when the log cannot be read, when a later push changed a document or
+ * cannot be followed, or when the log does not have `tip` and its newest entry is not behind `tip`.
  */
 export async function docTimes(o: { git: Git; gh: ActivityClient; tip: string; base: string; changeId: string; sleep?: (ms: number) => Promise<void> }):
   Promise<{ at: Times; written: Times }> {
@@ -267,18 +269,37 @@ export async function docTimes(o: { git: Git; gh: ActivityClient; tip: string; b
       return null;
     }
   };
+  /** The blobs of all three documents at a commit, '' for one that is not there. */
+  const docsAt = async (commit: string): Promise<string> => (await Promise.all(DOC_FILES.map((f) => blobAt(f, commit)))).join();
+  /**
+   * Why the entries newer than pushes[k] (the tip's) stop the run; null when none does. Each follows on the one before
+   * and leaves every document as the tip has it, so no approval can be for another text.
+   */
+  const newer = async (pushes: BranchPush[], k: number): Promise<string | null> => {
+    for (let i = k - 1; i >= 0; i--) {
+      if (pushes[i]!.before !== pushes[i + 1]!.after) return `the activity log of zforge/${o.changeId} has a gap after this run's commit`;
+      const same = await docsAt(pushes[i]!.after).then(async (d) => d === await docsAt(o.tip), () => false);
+      if (!same) return `a later push of zforge/${o.changeId} changed a document, or its documents cannot be read`;
+    }
+    return null;
+  };
   const log = await readAgain(sleep, async () => {
     const pushes = await o.gh.branchActivity(`zforge/${o.changeId}`);
+    // Pushes since the fetch: walk from the newest entry of the tip. A stop is read again, as the log may not show
+    // the way back to the tip yet.
+    const k = pushes.findIndex((p) => p.after === o.tip);
+    if (k >= 0) return { pushes: pushes.slice(k), commits: [] as string[], late: new Set<DocFile>(), stop: await newer(pushes, k) };
     // No entry: the push that made the branch is not listed yet.
     const commits = pushes[0] === undefined ? [] : await since(pushes[0].after);
     /** The documents that are not the same from the newest entry to the tip: the log does not show their text yet. */
     const late = new Set<DocFile>();
     if (pushes[0] === undefined) for (const [f] of present) late.add(f);
     for (const c of commits ?? []) for (const [f, blob] of present) if ((await blobAt(f, c)) !== blob) late.add(f);
-    return { pushes, commits, late };
-  }, (l) => l.commits === null || l.late.size > 0).catch((e: unknown) => {
+    return { pushes, commits, late, stop: null };
+  }, (l) => l.stop !== null || l.commits === null || l.late.size > 0).catch((e: unknown) => {
     throw new Error(`when the documents reached GitHub could not be read from the activity log of zforge/${o.changeId}: ${(e as Error).message.split('\n', 1)[0]}`);
   });
+  if (log.stop !== null) throw new Error(log.stop);
   if (log.commits === null) throw new Error(`the activity log of zforge/${o.changeId} does not show its present documents yet`);
   for (const [f, blob] of present) {
     // A text the log does not show yet was fetched before now.
