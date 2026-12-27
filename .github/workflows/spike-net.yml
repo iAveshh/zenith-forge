@@ -5,9 +5,9 @@ jobs:
   m:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy: { fail-fast: false, matrix: { v: [ro, rowarm], n: [1, 2, 3] } }
+    strategy: { fail-fast: false, matrix: { v: [a, b], n: [1, 2, 3] } }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with: { node-version: 24 }
-      - run: node --experimental-strip-types spike/dump.mjs "$RUNNER_TEMP/net.sh" && bash spike/run.sh ${{ matrix.v }} "$RUNNER_TEMP/net.sh"
+      - run: bash spike/user.sh ${{ matrix.v }}
