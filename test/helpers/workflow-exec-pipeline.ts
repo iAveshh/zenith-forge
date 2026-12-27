@@ -532,8 +532,10 @@ case "$ZFORGE_STAGE" in
       markers) git commit -q --allow-empty -m "fix: left as it is" ;;
       nothing) ;;
       mine) git checkout -q HEAD^1 -- src && git commit -qam "fix: keep mine" ;;
-      both | extra)
+      both | extra | grow)
         git ls-files -z -- src | while IFS= read -r -d '' f; do sed -i '/^<<<<<<< /d;/^=======$/d;/^>>>>>>> /d' "$f"; done
+        # grow: one line more in the conflicted file than both sides have.
+        if [ "\${AGENT_RESOLVE:-}" = grow ]; then echo "// also" >> src/page.js; fi
         if [ "\${AGENT_RESOLVE:-}" = extra ]; then echo "// also" >> test.js; fi
         git commit -qam "fix: keep both sides"
         ;;

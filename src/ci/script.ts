@@ -1346,12 +1346,14 @@ ckpt_confirm() {
 /** The short road for small tickets. In the prelude: the workflow file has a size limit. */
 const ROAD_FUNCTIONS = `ROAD_ARGS=()
 ROAD_STOP=""
+ROAD_DIFF=""
 ROAD_FORMAT=""
 # Sets ROAD_ARGS, what \`facts\` decides the road from, out of the fresh repo's refs/remotes/tip: the Zforge-Road lines of
 # the change's own commits, whether any commit of the branch ever touched the plan, the time of the newest record that the
 # present code was stopped as too large (ROAD_STOP), and the diff of a change built short. 1: a read failed.
 road_read() {
   local log planned mb diff
+  ROAD_DIFF=""
   log="$(own_log refs/remotes/tip --not "$BASE_SHA")" || return 1
   planned="$(fgit log --full-history -1 --format=%H refs/remotes/tip --not "$BASE_SHA" -- "$EV/plan.md")" || return 1
   if [ -n "$planned" ]; then planned=yes; else planned=no; fi
@@ -1362,6 +1364,7 @@ road_read() {
     mb="$(fgit merge-base "$BASE_SHA" refs/remotes/tip)" && diff="$(mktemp "$RUNNER_TEMP/road.XXXXXX")" \\
       && fgit ${ROAD_DIFF_ARGS.map(shellQuote).join(' ')} "$mb" refs/remotes/tip > "$diff" || return 1
     ROAD_ARGS+=(--road-line short --road-diff "$diff")
+    ROAD_DIFF="$diff"
   fi
   ROAD_STOP="$(fgit log -E --all-match --date-order -1 --format=%cI --grep="$(own_re)" --grep="^Zforge-Road: stopped $TIP_CODE\\$" refs/remotes/tip --not "$BASE_SHA")" || return 1
   [ -z "$ROAD_STOP" ] || ROAD_ARGS+=(--road-stop "$ROAD_STOP")
@@ -1396,19 +1399,46 @@ road_commit() {
   tgit update-ref "refs/remotes/origin/zforge/$ID" "$commit" || return 1
   tgit reset -q --mixed "$commit"
 }
-# Once per code: what a person is asked about a change that grew past a small one. The names in it are the branch's, so
-# only plain characters of a path are printed.
+# Once per code (its marker): what a person is asked about a change that no longer fits the short road.
 road_stop_say() {
-  local n text
-  n="$(gh pr view "$PR" --json comments --jq "[.comments[].body | select(contains(\\"<!-- zforge:road-stop $1 -->\\"))] | length" || echo 0)"
-  [ "\${n:-0}" = 0 ] || return 0
-  text="$(node -e 'const r=JSON.parse(process.argv[1]).road,q=(x,w)=>x+" "+w+(x===1?"":"s"),l=[];
-l.push("**This change no longer fits the short road"+(r.lines===undefined?"":": "+q(r.lines,"line")+" in "+q(r.files,"file")+" (limit "+q(r.maxLines,"line")+" in "+q(r.maxFiles,"file")+")")+".**");
-if(r.path!==undefined)l.push("This file is not part of a small change: \\u0060"+String(r.path).replace(/[^A-Za-z0-9._/-]/g,"?")+"\\u0060");
-l.push("Nothing is lost. Look at the change, then choose:\\n1. Add \\u0060zforge:plan-approved\\u0060 to accept it as built. The full check then runs.\\n2. Comment \\u0060/zforge fix\\u0060 and say what to leave out.");
-process.stdout.write(l.join("\\n\\n"))' "$FACTS")" || return 0
-  comment "<!-- zforge:road-stop $1 -->
-$text"
+  tcli gate --repo "$GITHUB_REPOSITORY" --pr "$PR" --requesters "\${REQUESTERS:-}" --id "$ID" --tier "$TIER" --config "$ZFORGE_CONFIG" --kind road-stop --code "$1" --facts "$FACTS" || echo "::warning::the comment about the short road could not be posted"
+}
+# The AI review on the short road: what is missing on purpose, what it checks besides, and what was merged in.
+road_note() {
+  local n
+  fetch_tip && base_full && n="$(tcli update road-note --git-dir "$FR" --tip "$RTIP" --base "$BASE_SHA" --change "$ID" --road-diff "$ROAD_DIFF" --config "$ZFORGE_CONFIG")" && [ -n "$n" ] || return 1
+  ZFORGE_PROMPT+="$n"
+}
+# What the agent of stage $1 is told of the road; the skills say what it changes. The note of the AI review lists what
+# was merged in itself, so a turn of the merge line adds no second list.
+road_prompt() {
+  case "$1/$ZFORGE_ROAD" in
+    build/short | verify/short | ai-fix/short | ai-fix/over) ZFORGE_PROMPT+=" Road: short." ;;
+    build/full | verify/full | ai-fix/full) ZFORGE_PROMPT+=" Road: full." ;;
+    ai-review/short) road_note || return 1 ;;
+  esac
+}
+# A change waiting at the stop has no plan document, so no text may ask to approve one: the name of its wait instead of $1.
+road_wait() {
+  if [ "$1" = await-plan-approval ] && [ "$ZFORGE_ROAD" = over ]; then echo await-road; else echo "$1"; fi
+}
+# The deploy job on the short road: zforge's record stands in for the agent's pre-deploy checkpoint. It is saved on the
+# branch before the deploy job reads the tip it deploys.
+small_saved() {
+  [ "$ZFORGE_ROAD" = short ] || return 0
+  [ "\${ZFORGE_LOCAL:-0}" != 1 ] || EV_AT="$(tgit rev-parse -q --verify HEAD)"
+  small_deploy && persist_evidence deploy "" && return 0
+  ${stopCall('the record before the deploy could not be saved, so nothing was deployed', TRY, `\${RUN_LOG}`)}
+  return 1
+}
+# A label that came too late or sits on a high-risk change is told once; the CLI says whether this is one.
+road_late() {
+  [ -z "$PR" ] || [[ "$FACTS" != *'"asked":true'* ]] || gate road-ignored --facts "$FACTS"
+}
+# The deploy on the short road asks for zforge's own record: only for this code, with its tests and AI review green.
+small_deploy() {
+  [ "$CODE_OK" = yes ] && [ "$(node -e 'process.stdout.write(String(JSON.parse(process.argv[1]).aiReview?.green===true))' "$FACTS")" = true ] || return 1
+  tcli checkpoint small-deploy --change "$ID" --code "$TIP_CODE" --config "$ZFORGE_CONFIG" > /dev/null
 }
 # Stage await-plan-approval of a change that grew (road over), before anything else touches the branch. 0: accepted and
 # recorded (read the branch again); 1: it waits for a person; 2: the record could not be saved.
@@ -3325,7 +3355,9 @@ ${line ? '  if [ "$stage" = resolve ]; then cp -- "$CONFLICTS" zforge-work/confl
   if [ "$stage" = build ] && fetch_tip && branch_has_code; then RUN_NOTE="$RUN_NOTE${EARLIER_NOTE}"; fi
   ZFORGE_PROMPT="${SHELL_PROMPT}$PNOTE"
   if [ "$stage" = verify ]; then ZFORGE_PROMPT="$ZFORGE_PROMPT${TEST_RESULTS_NOTE}"; fi
+  road_prompt "$stage" || return 1
 ${line ? `  # A turn of the merge line: verify and the AI review hear which changes were merged in.
+  [ "$stage/$ZFORGE_ROAD" != ai-review/short ] || TURN_NOTE=""
   if [ -n "\${TURN_ON:-}" ] && { [ "$stage" = verify ] || [ "$stage" = ai-review ]; }; then ZFORGE_PROMPT="$ZFORGE_PROMPT\${TURN_NOTE:-}"; fi
 ` : ''}${net ? '  net_prompt\n' : ''}${rv === null ? '' : `  if [ "$stage" = ai-review ] || [ "$stage" = ai-fix ]; then
     RD="$RUNS/review-$ITER"
@@ -4848,6 +4880,8 @@ ${ai === null ? `  echo "::error::iteration cap reached"
 # cannot start. A wait for conflicts ends the loop with the stage it had.
 PR_STAGE="\${PR_AT:-\${STAGE:-}}"
 [ "\${UPD:-}" != wait ] || PR_STAGE=await-conflict-help
+PR_STAGE="$(road_wait "$PR_STAGE")"
+road_late
 if [[ "\${ZFORGE_TICKET_STOP:-}" =~ ^(blocked|parts)$ ]]; then PR_STAGE=none; fi
 if [ "$PR_STAGE" = deploy ] && ! protected_as_default refs/remotes/tip; then PR_STAGE=none; fi
 PR_FLAGS=()
@@ -4973,6 +5007,7 @@ line_out() {
   if [[ "\${TIP_CODE:-}" =~ ^[0-9a-f]{64}$ ]] && [ "$TIP_CODE" = "$OWN_VERIFIED" ]; then verified="$TIP_CODE"; fi
   # A change held by a STOP is not finished: the merge line must not merge it.
   [ "\${STAGE:-}" != done ] || ! ckpt_blocked done || STAGE=stopped
+  STAGE="$(road_wait "\${STAGE:-}")"
   if [ -n "$TURN" ]; then line=turn
   elif [ -n "$MERGE_RUN" ]; then line=command
   elif [ "\${STAGE:-}" = done ] && [ -n "$PR" ]; then
@@ -5241,6 +5276,8 @@ if [ "$STAGE" = done ] && [ -n "\${PREDEPLOY:-}" ]; then
 fi
 if [ "$STAGE" != deploy ]; then
   echo "::error::next-stage is $STAGE, not deploy; refusing"
+  # A label taken off starts no run.
+  [ "$(road_wait "$STAGE")" != await-road ] || road_over || :
   # "Request changes", or an approval that no longer counts, while the deploy waited: say so, once per case.
   case "$STAGE" in await-review) tcli gate --repo "$GITHUB_REPOSITORY" --pr "$PR" --requesters "" --id "$ID" --tier "$TIER" --config "$ZFORGE_CONFIG" --kind await-review --code "\${TIP_CODE:-unknown}" --facts "$FACTS" || echo "::warning::the await-review comment could not be posted" ;; esac
 ${ci ? `  # The client's CI is the reason: say so on the pull request, once per code and case. This job never waits: with
@@ -5277,6 +5314,7 @@ if ! protected_as_default refs/remotes/tip; then
   merge_default_stop
   exit 1
 fi
+small_saved || exit 1
 # The VERIFIED tip: the remote zforge/<id> commit these checks passed on. The deploy step accepts only this commit
 # plus evidence-only commits on top of it, and the work tree must equal the remote tip exactly.
 fresh_repo
@@ -5340,6 +5378,7 @@ export function deployStepScript(secretNames: string[] = [], ai: AiReviewRender 
   const unset = secretNames.filter((n) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(n)).join(' ');
   return `${prelude('false', '', [], false, ai, false, false, [], false, net)}
 ${deployChecks(ci)}[ "\${ZFORGE_LOCAL:-0}" != 1 ] || EV_AT="$(tgit rev-parse -q --verify HEAD)"
+small_saved || exit 1
 tcli checkpoint check --change "$ID" --before deploy --config "$ZFORGE_CONFIG"
 if ! deploy_tree_ok; then
   [ -n "$COMMENTED" ] || ${stopCall('the code to deploy differs from the verified commit', TRY, 'Something changed after the verification, or the work folder is not clean. Nothing was deployed.')}
