@@ -225,6 +225,12 @@ describe('effortWarnings', () => {
     expect(said(parse({ model: H, agents: [cc], aiReview: { enabled: false, effort: 'high' } }))).toEqual([]);
   });
 
+  it('knows that Sonnet 4.0 takes no effort', () => {
+    for (const model of ['claude-sonnet-4-20250514', 'claude-sonnet-4-0', 'claude-sonnet-4']) {
+      expect(said(parse({ model, agents: [cc], effort: 'low' }))).toEqual([no('effort', 'low', model)]);
+    }
+  });
+
   it('says how a value runs that the model lowers', () => {
     expect(said(parse({ model: 'claude-opus-4-5', agents: [cc], effort: 'max' }))).toEqual(['effort: max has no effect with claude-opus-4-5: it runs as high']);
     expect(said(parse({ model: 'claude-sonnet-4-6', agents: [cc], effort: 'xhigh' }))).toEqual(['effort: xhigh has no effect with claude-sonnet-4-6: it runs as high']);

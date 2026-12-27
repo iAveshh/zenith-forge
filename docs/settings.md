@@ -156,8 +156,8 @@ stack:
 | `smallTickets.enabled` | Lets a person send a small ticket down a shorter road with the label `zforge:small`, added before the spec is approved; `false` gives the label no effect. | true | no |
 | `smallTickets.maxLines` | The most added and removed lines a small change may have (1 to 500). | 25 | no |
 | `smallTickets.maxFiles` | The most files a small change may have (1 to 50). | 3 | no |
-| `smallTickets.notCounted` | File patterns whose changes do not count towards these two limits; your list replaces the whole default. | test folders and test files, `docs/` and `*.md` | no |
-| `smallTickets.never` | File patterns that make a change not small however few lines it has, also when `notCounted` matches them; your list replaces the whole default. | migrations, package and lock files, Dockerfiles and `.github/` | no |
+| `smallTickets.notCounted` | File patterns whose changes do not count towards these two limits, matched without regard to upper and lower case; your list replaces the whole default. | test folders and test files, `docs/` and `*.md` | no |
+| `smallTickets.never` | File patterns that make a change not small however few lines it has, also when `notCounted` matches them, matched without regard to upper and lower case; your list replaces the whole default. | migrations, package and lock files, Dockerfiles, `.github/` and the files that steer the agents | no |
 
 ## Deploy
 

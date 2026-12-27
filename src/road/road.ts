@@ -66,7 +66,8 @@ export function measureChange(diff: string | null, config: ZforgeConfig['smallTi
   }
   if (modes.size !== counts.size || [...modes.keys()].some((p) => !counts.has(p))) return null;
   const own = `zforge-evidence/${changeId}/`;
-  const matches = (path: string, patterns: string[]): boolean => patterns.length > 0 && picomatch.isMatch(path, patterns, { dot: true });
+  // Without regard to case: frameworks write `Migrations/` and `migrations/`, and a file system may not tell them apart.
+  const matches = (path: string, patterns: string[]): boolean => patterns.length > 0 && picomatch.isMatch(path, patterns, { dot: true, nocase: true });
   const out: ChangeSize = { lines: 0, files: 0 };
   for (const [path, both] of modes) {
     // Only what the CODE SIG leaves out: a regular, not executable record directly in this change's folder.

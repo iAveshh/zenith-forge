@@ -1458,6 +1458,16 @@ env > "$DIR/env"`);
       expect((await run(t)).code).toBe(0);
       expect(effortArg(t)).toBeNull();
     }, 120_000);
+    // Claude Code takes the variable over --effort.
+    it.each([
+      ['effort set: the member\'s own variable is not passed on', 'effort: high\n', 'unset'],
+      ['effort not set: the member\'s own variable stays', '', 'low'],
+    ])('%s', async (_n, extra, seen) => {
+      const s = scenario(`e-env-${seen}`, `printf '%s' "\${CLAUDE_CODE_EFFORT_LEVEL-unset}" > "$DIR/level"\n${DRAFT_SPEC}`, { yaml: (y) => y + extra });
+      const r = await run(s, { env: { ...s.env, CLAUDE_CODE_EFFORT_LEVEL: 'low' } });
+      expect(r.code, r.err).toBe(0);
+      expect(readFileSync(join(s.dir, 'level'), 'utf8')).toBe(seen);
+    }, 100_000);
   });
 
   describe('the local model', () => {
@@ -2011,10 +2021,11 @@ exit \${SL_EXIT:-0} ;; esac
     }, 60_000);
     it('ai-review with effort and aiReview.effort: the reviewer and the second look get the reviewer\'s only', async () => {
       // aiReview is the last block of SL_YAML, so the indented line belongs to it.
-      const s = scenario('ai-effort', SECOND_LOCAL.replace('cp zforge-work', 'printf \'%s\\n\' "$@" > "$DIR/sl-args"\ncp zforge-work') + REVIEWER, { yaml: (y) => `${SL_YAML(y)}  effort: low\neffort: max\n` });
+      const s = scenario('ai-effort', `echo "\${CLAUDE_CODE_EFFORT_LEVEL-unset}" >> "$DIR/levels"\n` + SECOND_LOCAL.replace('cp zforge-work', 'printf \'%s\\n\' "$@" > "$DIR/sl-args"\ncp zforge-work') + REVIEWER, { yaml: (y) => `${SL_YAML(y)}  effort: low\neffort: max\n` });
       await verifiedBranch(s);
-      const r = await run(s, {}, fakeGh({ pr: 7, events: approved }), app([]));
+      const r = await run(s, { env: { ...s.env, CLAUDE_CODE_EFFORT_LEVEL: 'high' } }, fakeGh({ pr: 7, events: approved }), app([]));
       expect(r.code, r.err).toBe(0);
+      expect(readFileSync(join(s.dir, 'levels'), 'utf8')).toMatch(/^(unset\n)+$/);
       // `args` holds every run's arguments in turn; `sl-args` the second look's alone.
       const efforts = (file: string) => [...readFileSync(join(s.dir, file), 'utf8').matchAll(/^--effort\n(.*)$/gm)].map((m) => m[1]);
       expect(efforts('sl-args')).toEqual(['low']);

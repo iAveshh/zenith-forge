@@ -1556,10 +1556,11 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-26 (the stamp of a local change is dated when its text reached GitHub): only local_records, and the prelude's sha256 where it moved (render diff checked).
       // Re-pinned 2026-12-27 (W113): evidence_times reads doc-times (path_time is gone), compute_facts passes commit and arrival times (render diff checked).
       // Re-pinned 2026-12-27 (effort setting): read_agent moved into the prelude (its sha256), run_harness calls it, and the builder's command takes ${AGENT_EFFORT} (render diff checked).
+      // Re-pinned 2026-12-27 (the effort message names an older installed zforge too): only the prelude's sha256 (all old pins hold with it put back).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '53ad973cb7d7ebbfb5a218b327188fbb0fe5c88fcb16f0cdcbed4cd36bafb710'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '29a5cee56a01f28bb5c67aa2c815df8e01d99e72fb21e3a541c8979918da7ac1'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', 'b3d09d0f65b1d85c21e8eb6e29bc92db3524e579777d3d2768881d1128315a20'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', 'd996ffb22698af4e28fa85541e3e61c007166696effc57ae57ea84674ca8e8dd'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '4d164e1084b0835458c2ceebae20be06b90631a963e59d9b58540037ad8d26fc'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', 'ff81e901fb9c06264de9060aaee3c74d68fef077c5dcef136dd5ab0cd08af56d'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -1711,10 +1712,11 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-26 (the stamp of a local change is dated when its text reached GitHub): only local_records, and the prelude's sha256 where it moved (render diff checked).
       // Re-pinned 2026-12-27 (W113): evidence_times reads doc-times (path_time is gone), compute_facts passes commit and arrival times (render diff checked).
       // Re-pinned 2026-12-27 (effort setting): read_agent moved into the prelude (its sha256), run_harness calls it, and the builder's command takes ${AGENT_EFFORT} (render diff checked).
+      // Re-pinned 2026-12-27 (the effort message names an older installed zforge too): only the prelude's sha256 (all old pins hold with it put back).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', 'eaacaa98fc007b07d792a7fe7e1a36b994fb7689383b072e2b6c02ff4e648b39'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '23cfbe2ae5476ff6a70133c655dcf0926a8dc1afd6589a592862ca7c50f04c39'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '57351711d58d2b2929be8a23c65ecf7e2fe6ea21eaa9d1c4deb504c4811dfaca'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '44ee612376f5259f92421ed21652cbb3941e7347872f282717a052340da0bf50'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', 'edaaf23508814c8f624173b2a31eeb47cb39e5bef0b24dfd4a5459d82da9ca4e'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '98026f266359c4a7e9c7cc1ac9513f221e6109e3a235b5b57b97cf2b5a6c4f87'],
     ];
     for (const [c, h, want] of cases) {
       const a = getAdapter(h as never);
@@ -2244,6 +2246,7 @@ describe('off render pin (Batch B, network limits)', () => {
   // Re-pinned 2026-12-26 (the stamp of a local change is dated when its text reached GitHub): only local_records, and the prelude's sha256 where it moved (render diff checked).
       // Re-pinned 2026-12-27 (W113): evidence_times reads doc-times (path_time is gone), compute_facts passes commit and arrival times (render diff checked).
       // Re-pinned 2026-12-27 (effort setting): read_agent moved into the prelude (its sha256), run_harness calls it, and the builder's command takes ${AGENT_EFFORT} (render diff checked).
+      // Re-pinned 2026-12-27 (the effort message names an older installed zforge too): only the prelude's sha256 (all old pins hold with it put back).
   const PINNED: Record<string, string> = {
     'anthropic-key': 'a616a6aaf265976b173e43139d1f3921eda0541caf95bfa2888e7cc3b0b2b994',
     'claude-licence': '763a6992dda40b35335510338c5e83c8357ff0db55d49bd2ac2d5d142ced26ad',
@@ -3297,6 +3300,7 @@ esac
     // Re-pinned 2026-12-26 (the stamp of a local change is dated when its text reached GitHub): only local_records, and the prelude's sha256 where it moved (render diff checked).
       // Re-pinned 2026-12-27 (W113): evidence_times reads doc-times (path_time is gone), compute_facts passes commit and arrival times (render diff checked).
       // Re-pinned 2026-12-27 (effort setting): read_agent moved into the prelude (its sha256), run_harness calls it, and the builder's command takes ${AGENT_EFFORT} (render diff checked).
+      // Re-pinned 2026-12-27 (the effort message names an older installed zforge too): only the prelude's sha256 (all old pins hold with it put back).
     const text = renderWorkflow(zforgeConfigSchema.parse({ client: 'c', harness: 'claude-code', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' } }), adapter);
     expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('eae25a337aa1abeafc23d4d172029a00ec21f373d30947d010800adb9c4ccc0a');
   });

@@ -1221,6 +1221,8 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
     const harnessEnv: NodeJS.ProcessEnv = { ...env, ...h.env, ZFORGE_CHANGE_ID: id, ZFORGE_STAGE: stage };
     // The member's Jira credentials never reach the agent either.
     for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'JIRA_API_TOKEN', 'JIRA_EMAIL']) delete harnessEnv[k];
+    // Claude Code takes this variable over --effort: the member's own would replace the project's setting.
+    if (h.args.includes('--effort')) delete harnessEnv['CLAUDE_CODE_EFFORT_LEVEL'];
     if (reviewing) {
       // The trusted e2e log: a file next to the worktree (outside it, so the reviewer's tools cannot write it); the wrappers
       // and the e2e command below append to it, and it is committed as review-e2e-log.jsonl for CI to read.

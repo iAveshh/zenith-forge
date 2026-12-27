@@ -1738,7 +1738,7 @@ const READ_AGENT = `read_agent() {
   AGENT_MODEL="\${AGENT_MODEL#model=}"
   if ! { AGENT_EFFORT="$(tcli agent-model --effort --config "$ZFORGE_CONFIG")" \\
     && case "$AGENT_EFFORT" in ${['', ...EFFORTS].map((e) => `effort=${e}`).join(' | ')}) ;; *) false ;; esac; }; then
-    echo "::error::the agent's effort could not be read from zforge.yaml on the default branch; check effort in zforge.yaml there, then comment /zforge"
+    echo "::error::the agent's effort could not be read from zforge.yaml on the default branch; check effort in zforge.yaml there, or the installed zforge is older than the workflow (run zforge update), then comment /zforge"
     return 1
   fi
   AGENT_EFFORT="\${AGENT_EFFORT#effort=}"

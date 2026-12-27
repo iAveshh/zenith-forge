@@ -27,6 +27,8 @@ export function modelNeeds(model: string | undefined): string | undefined {
  */
 const EFFORTS_TAKEN: readonly [model: string, taken: readonly Effort[]][] = [
   ['claude-haiku-4-5', []],
+  ['claude-sonnet-4', []],
+  ['claude-sonnet-4-0', []],
   ['claude-sonnet-4-5', []],
   ['claude-opus-4-5', ['low', 'medium', 'high']],
   ['claude-opus-4-6', ['low', 'medium', 'high', 'max']],

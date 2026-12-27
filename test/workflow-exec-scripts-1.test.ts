@@ -113,6 +113,8 @@ describe('executed workflow scripts', { timeout: 120_000 }, () => {
       const s = scenario(`effort-${name}`, 'fake', LOG_EFFORT + 'cat "$FIXTURE"', { STUB_PR: '42', STAGES: 'draft-spec', EFFORT_OUT: out });
       expect(s.run('run'), name).not.toBe(0);
       expect(s.out(), name).toContain("::error::the agent's effort could not be read from zforge.yaml on the default branch");
+      // An older installed CLI does not know the flag; the person must learn of that cause too.
+      expect(s.out(), name).toContain('or the installed zforge is older than the workflow');
       expect(logOf(s), name).not.toContain('AGENT-LAUNCHED');
     }
   });

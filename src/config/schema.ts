@@ -120,23 +120,28 @@ const effort = z.enum(EFFORTS, { error: 'must be low, medium, high, xhigh or max
 
 /**
  * `smallTickets.notCounted` when zforge.yaml does not set it: files whose lines do not make a change larger
- * (docs/superpowers/specs/2026-12-27-small-tickets-design.md). Matched with `dot: true`.
+ * (docs/superpowers/specs/2026-12-27-small-tickets-design.md). Matched as measureChange does: dot files too, upper and
+ * lower case alike.
  */
 export const SMALL_NOT_COUNTED: readonly string[] = [
   '**/test/**', '**/tests/**', '**/__tests__/**', '**/*.test.*', '**/*.spec.*', '**/test_*.py', '**/*_test.py', '**/*_test.go', 'src/test/**',
   'docs/**', '**/*.md',
 ];
 
-/** `smallTickets.never`: migrations, package and lock files, Dockerfiles and `.github/`. Wins over `notCounted`. */
+/**
+ * `smallTickets.never`: migrations, package and lock files, Dockerfiles, `.github/`, and the files that steer the agents,
+ * where a few lines change what every later run does. Wins over `notCounted`.
+ */
 export const SMALL_NEVER: readonly string[] = [
-  '**/migrations/**', '**/migration/**', '**/*.sql',
+  '**/migrations/**', '**/migration/**', '**/*.sql', '**/db/migrate/**', '**/db/schema.rb', '**/alembic/versions/**',
   '**/package.json', '**/package-lock.json', '**/npm-shrinkwrap.json', '**/pnpm-lock.yaml', '**/yarn.lock', '**/bun.lock', '**/bun.lockb',
-  '**/requirements*.txt', '**/pyproject.toml', '**/Pipfile', '**/Pipfile.lock', '**/poetry.lock', '**/uv.lock',
-  '**/go.mod', '**/go.sum', '**/Cargo.toml', '**/Cargo.lock', '**/Gemfile', '**/Gemfile.lock', '**/composer.json', '**/composer.lock',
+  '**/requirements*.txt', '**/requirements/**/*.{txt,in}', '**/setup.py', '**/setup.cfg', '**/pdm.lock', '**/pyproject.toml', '**/Pipfile', '**/Pipfile.lock', '**/poetry.lock', '**/uv.lock',
+  '**/deno.lock', '**/pnpm-workspace.yaml', '**/*.gemspec', '**/mix.exs', '**/mix.lock', '**/pubspec.yaml', '**/pubspec.lock',
+  '**/go.work', '**/go.work.sum', '**/go.mod', '**/go.sum', '**/Cargo.toml', '**/Cargo.lock', '**/Gemfile', '**/Gemfile.lock', '**/composer.json', '**/composer.lock',
   '**/pom.xml', '**/*.gradle', '**/*.gradle.kts', '**/gradle.properties', '**/gradle.lockfile', '**/libs.versions.toml',
-  '**/*.csproj', '**/packages.config', '**/packages.lock.json', '**/Directory.Packages.props',
-  '**/Dockerfile*', '**/docker-compose*',
-  '.github/**',
+  '**/gradle-wrapper.properties', '**/*.csproj', '**/*.fsproj', '**/packages.config', '**/packages.lock.json', '**/Directory.Packages.props',
+  '**/Dockerfile*', '**/*.Dockerfile', '**/Containerfile', '**/docker-compose*', '**/compose.{yml,yaml}', '**/compose.*.{yml,yaml}',
+  '.github/**', '**/CLAUDE.md', '**/AGENTS.md', '**/.claude/**', '**/zforge.yaml',
 ];
 
 const filePatterns = z.array(z.string().min(1, 'must be a file pattern such as "docs/**"'));

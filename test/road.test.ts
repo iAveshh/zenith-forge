@@ -250,3 +250,34 @@ describe('roadFromEnv', () => {
     expect(roadFromEnv({})).toBe('normal');
   });
 });
+
+describe('the default lists, as measureChange applies them', () => {
+  const kind = (path: string): string => {
+    const size = measureChange(`:100644 100644 aaa bbb M\0${path}\x001\t1\t${path}\0`, small, 'c1')!;
+    return size.never !== undefined ? 'never' : size.files === 0 ? 'not counted' : 'counted';
+  };
+
+  it.each([
+    // Migrations of the common frameworks
+    ['db/migrate/20260101_add.rb', 'never'], ['engines/x/db/migrate/1_a.rb', 'never'], ['db/schema.rb', 'never'],
+    ['Data/Migrations/2026_Init.cs', 'never'], ['alembic/versions/ab12_add.py', 'never'], ['api/alembic/versions/ab12_add.py', 'never'],
+    ['src/main/resources/db/migration/V1__init.sql', 'never'], ['src/main/java/db/migration/V2__Seed.java', 'never'],
+    ['prisma/migrations/2026_init/migration.sql', 'never'], ['shop/migrations/0001_initial.py', 'never'], ['database/migrations/2026_create_users.php', 'never'],
+    // Packages, lock files, images and builds
+    ['compose.yaml', 'never'], ['deploy/compose.yml', 'never'], ['compose.override.yaml', 'never'], ['api.Dockerfile', 'never'], ['Containerfile', 'never'],
+    ['dockerfile', 'never'], ['requirements/base.txt', 'never'], ['requirements/prod/web.in', 'never'], ['setup.py', 'never'], ['setup.cfg', 'never'],
+    ['pdm.lock', 'never'], ['deno.lock', 'never'], ['go.work', 'never'], ['go.work.sum', 'never'], ['pnpm-workspace.yaml', 'never'],
+    ['gradle/wrapper/gradle-wrapper.properties', 'never'], ['src/App/App.fsproj', 'never'], ['my.gemspec', 'never'], ['mix.exs', 'never'], ['mix.lock', 'never'],
+    ['pubspec.yaml', 'never'], ['pubspec.lock', 'never'],
+    // What steers the agents
+    ['CLAUDE.md', 'never'], ['web/CLAUDE.md', 'never'], ['AGENTS.md', 'never'], ['pkg/AGENTS.md', 'never'],
+    ['.claude/settings.json', 'never'], ['web/.claude/agents/a.md', 'never'], ['zforge.yaml', 'never'], ['sub/zforge.yaml', 'never'],
+    // Tests and documentation
+    ['test/a.ts', 'not counted'], ['app/Tests/FooTests.cs', 'not counted'], ['docs/a.txt', 'not counted'], ['README.md', 'not counted'],
+    // Ordinary code
+    ['src/versions/x.py', 'counted'], ['src/migrate.ts', 'counted'], ['src/setup.ts', 'counted'], ['src/schema.rb', 'counted'],
+    ['src/requirements/check.ts', 'counted'], ['src/compose.ts', 'counted'], ['composer.yml', 'counted'], ['src/claude.ts', 'counted'],
+  ])('%s: %s', (path, expected) => {
+    expect(kind(path)).toBe(expected);
+  });
+});
