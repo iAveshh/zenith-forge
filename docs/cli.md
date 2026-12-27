@@ -16,6 +16,8 @@ The `zforge` command from the package is the one you type. It has these commands
 
 `zforge --version` prints the version. `zforge --help --all` lists every other command.
 
+`zforge <command> --help`, `-h` and `zforge help <command>` print the help of `setup`, `check`, `settings`, `update`, `run` or `identity`. It works anywhere and starts no program. A wrong option of `setup` or `check` is named in one line, with exit code 2.
+
 ## `zforge` without a command: the assistant (the member's program only)
 
 `zforge [--repo <owner>/<name>] [--model <model>]`, in a terminal, in a clone of the project, starts your own Claude Code (2.1.248 or later) with fixed limits, three tools that read files and zforge's tool server. You ask in plain words, for example "what is missing?", "why is change 31 stuck?" or "use Sonnet 5.6 for reviews". Without a terminal it prints the help.
@@ -39,9 +41,11 @@ It exits with Claude Code's exit code; 1 when it cannot start, 2 for wrong use. 
 - `--reviewer <login>` (repeatable, at most six): who approves high-risk changes and deploys.
 - `--high-risk <path|none>` (repeatable): the files or folders where every change needs a person's approval.
 - `--yes`: take the suggested answer of each question; it also opens the pull request when there is no GitHub setting to change. It does not accept GitHub changes. `--yes-github`: make the listed GitHub changes without asking. Without a terminal a missing answer stops the command and names its flag.
-- `--dry-run`: show `zforge.yaml` and the list, and change nothing, on GitHub or in the repository.
+- `--dry-run`: show `zforge.yaml` and the list, and change nothing, on GitHub or in the repository. Without a terminal on both sides (for example `zforge setup --dry-run | less`) it takes the suggested answers and marks each `(suggested)`; a test command that could not be found still needs `--test`.
 
-Secrets are asked by `gh secret set` on your terminal; without a terminal on both sides the command to run is printed. Exit codes: 0 done (also when a pull request is already open), 1 refused or not finished, 2 wrong use, 130 stopped with Ctrl-C at a question. A login that is not an admin gets 0 while GitHub settings are still missing: `zforge check` names them.
+Before the list, setup warns when your project has no issue form of its own and the repository owner shares forms with all its projects (`.github` repository). It never deletes on GitHub: a branch `zforge-setup/install` that is left after the merge is named.
+
+Secrets are asked by `gh secret set` on your terminal; without a terminal on both sides the command to run is printed. Exit codes: 0 done (also when a pull request is already open), 1 refused or not finished, 2 wrong use, 130 stopped with Ctrl-C at a question. A run that opened the pull request but left a secret of yours unset, or could not read it, ends with 1 and says `Not finished:`. A login that is not an admin gets 0 while GitHub settings are still missing: `zforge check` names them.
 
 ## `zforge check` (the member's program only)
 

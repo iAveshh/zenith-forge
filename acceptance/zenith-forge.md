@@ -1,4 +1,4 @@
-# Under the new name: rows Z1 to Z8
+# Under the new name: rows Z1 to Z9
 
 What was tried on real GitHub after the rename to zenith-forge (design: `docs/superpowers/specs/2026-12-23-zenith-forge-rename-design.md`, section 8). A row counts only when it was seen; "not run" says why.
 
@@ -7,6 +7,8 @@ Release [2.0.0](https://github.com/iAveshh/zenith-forge/releases/tag/v2.0.0): ta
 Release [2.0.1](https://github.com/iAveshh/zenith-forge/releases/tag/v2.0.1): tag on `0807028`, 2026-12-24, [release run 51515302593](https://github.com/iAveshh/zenith-forge/actions/runs/51515302593), immutable. The full `ci` on that commit: [run 51511844863](https://github.com/iAveshh/zenith-forge/actions/runs/51511844863), green. It repairs a fault of 2.0.0: with the network limit on and an install command, every deploy was refused.
 
 Release [2.1.0](https://github.com/iAveshh/zenith-forge/releases/tag/v2.1.0): tag on `8424c74`, 2026-12-24, [release run 51530686164](https://github.com/iAveshh/zenith-forge/actions/runs/51530686164), immutable. The full `ci` on that commit: [run 51527050429](https://github.com/iAveshh/zenith-forge/actions/runs/51527050429), green. Checksum, `gh attestation verify`, install and `--version` on Windows; checksum, install and `--version` on Linux.
+
+Release [2.2.0](https://github.com/iAveshh/zenith-forge/releases/tag/v2.2.0): tag on `f584c8a`, 2026-12-27, [release run 52128981817](https://github.com/iAveshh/zenith-forge/actions/runs/52128981817), immutable. The full `ci` on that commit: [run 52121429229](https://github.com/iAveshh/zenith-forge/actions/runs/52121429229), green. Checksum, `gh attestation verify`, install and `--version` on Windows; checksum, install and `--version` on Linux.
 
 | Row | What | State | Seen |
 |---|---|---|---|
@@ -18,18 +20,23 @@ Release [2.1.0](https://github.com/iAveshh/zenith-forge/releases/tag/v2.1.0): ta
 | Z6 | `zforge update` from 2.0.0 to the next version | pass | 2026-12-24, on Windows, Python trial: the published 2.0.0 found 2.0.1, downloaded and checked it, handed over to it and opened [PR 5](https://github.com/iAveshh/factory-trial-python/pull/5). Two files (`.zforge/zforge.mjs`, `.zforge/MANIFEST.json`); the bundle there is the one of the published package; `zforge.yaml` is unchanged |
 | Z7 | The assistant with the API key | not run | needs API credit |
 | Z8 | Install, `check` and signature check on Windows | pass | 2.0.0 on 2026-12-23 and 2.0.1 on 2026-12-24: checksum, `gh attestation verify`, install, `--version`. `zforge check` of 2.0.1 on the Python trial, 2026-12-24: 12 ok, 0 missing, 3 warnings (one of them: the project is on 2.0.0), 1 unknown |
+| Z9 | One ticket on 2.2.0, before its release | pass | 2026-12-27, pastebin trial, moved from 2.0.0 to 2.2.0 built from f584c8a ([PR 166](https://github.com/iAveshh/zforge-trial-pastebin/pull/166)), licence, Sonnet 5.6: issue 167, [PR 168](https://github.com/iAveshh/zforge-trial-pastebin/pull/168). Spec, plan, build, verify, one AI review round (8 of 8 points met), the project's own tests (started by closing and reopening the pull request, as zforge asked), sandbox deploy (a dry-run build); 2.03 USD at API prices, 6 agent runs. The verify agent found and repaired a slow case (long runs of backslashes) that the plan had missed; its repair had to be formatted, so the change was verified a second time (0.38 USD), as designed. The spec and plan approvals were given within 30 seconds of the push, the first while the job still worked, and both counted. The owner let Claude give the approvals, approved the finished pull request and merged it by hand as 01f2073, just after the release; the issue closed |
 
 Links with the old repository names lead to the new ones.
 
 ## What a new user stumbles over in `zforge setup`
 
-Seen in row Z5. None of these is repaired yet.
+The first eight were seen in row Z5, the others on 2026-12-27 in a walk through setup in a Linux terminal against a stand-in for GitHub. Repairs: plan `docs/superpowers/plans/2026-12-27-setup-for-newcomers.md`. They are tested offline and walked through in that terminal only, **not seen on real GitHub or on Windows**; rows FS1 to FS5 in [`front-door.md`](front-door.md) will show them.
 
-- `--help` is one usage line and ends with exit code 2.
-- Without an `origin`, the message does not say that the project must be on GitHub first.
-- Without a terminal, `--dry-run` needs `--yes`.
-- Without the secret, the first run ends with 0 and the second with 1.
-- Three warnings stand only in the pull request: the commands were guessed; use the token of a dedicated account; the organisation's own issue forms stop showing.
-- The branch `zforge-setup/install` stays after the merge.
-- The weekly scheduled job is not mentioned.
-- The step that installs dependencies took four minutes for an app without packages.
+| Seen | Now |
+|---|---|
+| `--help` is one usage line and ends with exit code 2 | repaired: `zforge <command> --help`, `-h` and `zforge help <command>` explain each option, exit code 0 |
+| Without an `origin`, the message does not say that the project must be on GitHub first | repaired: it says so, with the `gh repo create` command |
+| Without a terminal, `--dry-run` needs `--yes` | repaired: it takes the suggested answers and marks them |
+| Without the secret, the first run ends with 0 and the second with 1 | repaired: both end with 1 and `Not finished: ...` |
+| Three warnings stand only in the pull request | repaired: the guessed commands and the account for the token are named at their question; the shared issue forms are named before the go-ahead, only when the owner has some |
+| The branch `zforge-setup/install` stays after the merge | setup says to press "Delete branch", and a later run names a branch that is left. It deletes nothing itself: setup only adds on GitHub |
+| The weekly scheduled job is not mentioned | repaired: named in the pull request and at the end (with the merge line it runs every day) |
+| "The step that installs dependencies took four minutes" | this was wrong. In the three agent runs of that ticket (2026-12-24) the slow step was "Set up the network limit", 177 to 243 seconds; the install took under 13. It is W21 in [`stress-test.md`](stress-test.md), and `docs/superpowers/specs/2026-12-27-less-waiting-design.md` covers it |
+| `npm test` is suggested for a `package.json` without a test script, or with the failing one that `npm init` writes: every change would fail its tests | repaired: setup asks for the command. A Python project with a `package.json` only for tooling gets its Python commands |
+| A wrong option prints the whole usage line and does not name the option | repaired for `setup` and `check` |

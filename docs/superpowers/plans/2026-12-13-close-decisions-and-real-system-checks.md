@@ -413,6 +413,7 @@ Four commands (`setup`, `check`, `settings`, `update`) and an assistant hide the
 - [x] Batch 3: `factory update` and `factory settings set` (plan: `docs/superpowers/plans/2026-12-22-front-door-update-and-set.md`; merged, factory PR 40, 2026-12-22; rows FU1 to FU6 not run)
 - [x] Batch 4: `factory setup` (plan: `docs/superpowers/plans/2026-12-22-front-door-setup.md`; merged, factory PR 43, 2026-12-23; tested offline only, rows FS1 to FS5 not run)
 - [x] Batch 5: the assistant (plan: `docs/superpowers/plans/2026-12-23-front-door-assistant.md`; merged, factory PR 45, 2026-12-23; rows FA2 to FA5 passed with a real model and the licence on 2026-12-23; FA1 not run, the API key account has no credit; FA6, Windows, passed on 2026-12-23 with published 1.4.0 and a licence sign-in, trial pull request 159, closed unmerged; 1.4.0 released: the owner accepted on 2026-12-23, decision card "Merge, then release 1.4.0", that it is released with FA1 open and named as open)
+- [x] Repair what a new user stumbles over in `zforge setup` (plan: `docs/superpowers/plans/2026-12-27-setup-for-newcomers.md`; tested offline and in a Linux terminal, 2026-12-27)
 - [ ] Real GitHub rows with the API key and the licence, and a set-up by someone new to the factory
 - [ ] Small: `factory check` on a project with a newer version names the address of that version's release without looking if it exists (seen 2026-12-23 with a test build of 1.4.0: the address gave 404)
 
@@ -449,15 +450,15 @@ Not adopted: shared sessions from Slack or the web (needs a hosted service, whic
 Team trial points T2 and T3. The owner chose that zforge merges after a person comments `/zforge merge`. Design: `docs/superpowers/specs/2026-12-24-merge-line-design.md`; plan: `docs/superpowers/plans/2026-12-24-merge-line.md`.
 
 - [x] Built: the line, the turns, conflicts solved by the builder, docs. Tested against stand-ins; partly seen on real GitHub (`acceptance/merge-line.md`).
-- [x] Merge into `main` (PR 73). The release is open: 2.2.0.
+- [x] Merge into `main` (PR 73). Released in 2.2.0.
 - [ ] Run `acceptance/merge-line.md` on real GitHub, with the four points to confirm there.
 
 ## Next: zforge's own name and logo on GitHub (owner, 2026-12-24)
 
 Design: `docs/superpowers/specs/2026-12-24-github-identity-design.md`; plan: `docs/superpowers/plans/2026-12-24-github-identity.md`.
 
-- [x] Built: the zforge line, the agent's `say.md`, the App's voice and commit author, `zforge identity`, `zforge check`, docs. Tested against stand-ins only; not yet seen on real GitHub.
-- [x] Merge into `main`. The release is open: 2.2.0.
+- [x] Built: the zforge line, the agent's `say.md`, the App's voice and commit author, `zforge identity`, `zforge check`, docs. Tested against stand-ins. The zforge line and the agent summary (`say.md`) were seen on real GitHub on 2026-12-27; `zforge identity` and the App were not.
+- [x] Merge into `main`. Released in 2.2.0.
 - [ ] The owner runs `zforge identity` in the pastebin trial; then run `acceptance/github-identity.md` there.
 
 ## Global Constraints
@@ -600,15 +601,23 @@ On 2026-12-25 the owner changed this for bugs: the serious ones are repaired now
 - [x] An approval counts only for the text that was on GitHub when it was given (W113): merged, PR 100, only its tests show it. W123 to W125 are what is left of it.
 - [x] Waves 4 and 5 ran with the repairs. The State column says which were seen working and which situations did not come up.
 
-After the next release (owner, 2026-12-27: "Cheaper small tickets" first, and a small ticket may skip the separate plan and the builder's own check):
+After release 2.2.0 (owner, 2026-12-27: "Cheaper small tickets" first, and a small ticket may skip the separate plan and the builder's own check):
 
 - [x] The owner approved the design `superpowers/specs/2026-12-27-small-tickets-design.md` on 2026-12-27.
 - [ ] The short road for small tickets (W74) and the setting for the thinking effort.
 - [ ] A trial with six small tickets on real GitHub, two of them with a planted trap; the owner is asked before it, because of the cost.
 - [ ] The cheaper round after an answer (W112), a pull request of its own.
-- [ ] Later, in an order the owner chooses: changes that meet, learning from zforge's own runs.
+- [x] The owner approved the design for changes that meet (W5, W43, W58, W59, W61, W67) on 2026-12-27, all four parts: `superpowers/specs/2026-12-27-changes-that-meet-design.md`.
+- [ ] Changes that meet, in three pull requests after the short road and less waiting are merged: repairs and accepted criteria, numbered files, the comment after a merge by hand.
+- [x] Learning from zforge's own runs: designed, see "Repeated mistakes" below.
 
-Less waiting (owner, 2026-12-27: design now, build after the release):
+Repeated mistakes (the owner picked changes that meet on a card on 2026-12-27; its text said that this design follows):
+
+- [x] Why specs and plans were sent back, counted from all 67 comments of the stress test (W20, W23, W32, W78, W88).
+- [x] The owner approved the design `superpowers/specs/2026-12-27-repeated-mistakes-design.md` on 2026-12-27, all three parts. No agent writes lessons; the branch `lessons` stays parked.
+- [ ] Then two pull requests, after the short road, less waiting and changes that meet: an approval answers the questions; checks and project notes, with a trial the owner is asked about.
+
+Less waiting (owner, 2026-12-27: design now, build after release 2.2.0):
 
 - [x] The owner approved the design `superpowers/specs/2026-12-27-less-waiting-design.md` (2026-12-27), all three parts.
 - [ ] Read-only system folders and small home folders for the network limit (W21, W101), then the reaction on a comment (part 3).
@@ -632,7 +641,7 @@ Two changes that break main together (W5) are what the merge line (`/zforge merg
 
 A gap that stops a wave is brought to the owner at once and does not wait for the end.
 
-**Release 2.2.0 (2026-12-27):** prepared (version and changelog), not published.
+**Release 2.2.0 (2026-12-27):** published, after one real ticket on it (`acceptance/zenith-forge.md`, Z9).
 
 ## Next: clearer text on GitHub (owner, 2026-12-25)
 
@@ -640,7 +649,7 @@ Design: `docs/superpowers/specs/2026-12-25-github-text-design.md`; plan: `docs/s
 
 - [x] Built: one layout for the pull request description, comments, reviews and stops; writing rules in the agents' skills; docs. Tested against stand-ins only.
 - [x] Merge, with the owner's yes (PR 91, 2026-12-27).
-- [ ] Run `acceptance/github-text.md` on real GitHub. Not yet seen there.
+- [ ] Run `acceptance/github-text.md` on real GitHub. Begun on 2026-12-27: GT3, GT4 and GT9 passed; GT1, GT2, GT5 and GT8 in part.
 - [ ] After the release: a status app must be built again to know the new texts.
 
 ## Not in this plan

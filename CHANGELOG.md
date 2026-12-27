@@ -4,15 +4,13 @@ Each release has a section here. Read "Needs your attention" before you update a
 
 ## Unreleased
 
-### New
-
-- **Faster start with network limits.** The set-up step is expected to take 15 to 25 seconds in place of about 200 (longer for Rust or .NET projects).
-- **A sign that zforge saw your comment.** A comment that starts a run gets 👀 within seconds.
-
-### Needs your attention
-
-- `zforge update` changes the workflow: the `gate` job now has `issues: write` and `pull-requests: write`.
-- With network limits on, a later step cannot install into `/usr` or `/opt` before the deploy command.
+- **Faster start with network limits.** The step that sets them up reads far less of the runner's disk: about 200 seconds before, 15 to 25 expected (longer for Rust or .NET projects). **Needs your attention:** with network limits on, nothing can be installed into `/usr` or `/opt` between the set-up and the deploy command.
+- **A sign that zforge saw your comment.** A comment that starts a run gets 👀 within seconds. **Needs your attention:** for this the `gate` job of the workflow gets `issues: write` and `pull-requests: write`.
+- **Help for each command.** `zforge <command> --help`, `-h` and `zforge help <command>` work anywhere. A wrong option of `setup` or `check` is named in one line.
+- Fixed: `zforge setup` suggested `npm test` for a `package.json` without a test script that works, so every change would have failed its tests. It now asks for the command. `zforge install` now writes a placeholder there, which `validate-config` refuses until you set `stack.testCommand`. When another project type has a test command and nothing to warn about, such as a Python project with a `package.json` only for tooling, that one is chosen.
+- Fixed: a project that is not on GitHub, or has another `origin`, is told what to do.
+- `zforge setup` says more to a newcomer: the guessed commands are to be checked, a subscription wants an account kept for this, the branch of setup can be deleted, and zforge runs by itself each day. The warning about shared issue forms shows only when the owner has some. `--dry-run` without a terminal takes the suggested answers. **Needs your attention:** a first run that leaves a secret unset now ends with 1, so a script that runs setup sees it.
+- A table that zforge writes on GitHub now shows a backslash before a `|` once in code, not twice.
 
 ## 2.2.0 (2026-12-27)
 

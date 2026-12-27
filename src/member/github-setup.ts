@@ -25,7 +25,8 @@ export interface Change {
   make(run: FullRunner, terminal: OnTerminal): Promise<void>;
 }
 /** `stops`: what a person must do first, or tickets or deploys fail. */
-export interface Look { changes: Change[]; differs: { what: string; link: string; stops?: string }[]; unknown: string[]; admin: boolean }
+/** `unreadSecrets`: the names of needed secrets that are among `unknown`. */
+export interface Look { changes: Change[]; differs: { what: string; link: string; stops?: string }[]; unknown: string[]; unreadSecrets: string[]; admin: boolean }
 export interface Made {
   made: Change[];
   /** The first failure; `left` was not tried. */
@@ -298,7 +299,7 @@ export async function look(p: Project, cfg: ZforgeConfig, run: FullRunner, o: { 
   const gh = new GhCliClient(run, p.repo);
   const repository = await gh.repository();
   if (repository === null) throw new ProjectError(`could not read ${p.repo} with gh`);
-  const out: Look = { changes: [], differs: [], unknown: [], admin: repository.admin };
+  const out: Look = { changes: [], differs: [], unknown: [], unreadSecrets: [], admin: repository.admin };
   const deploys = Object.values(cfg.gates).some((g) => g.includes('deploy'));
   // Without a deploy its secrets and their environment are not needed.
   const list = needs(cfg, p.repo, repository.organisation).filter((n) => deploys || n.environment === undefined);
@@ -312,6 +313,7 @@ export async function look(p: Project, cfg: ZforgeConfig, run: FullRunner, o: { 
     if (status === 'ok') continue;
     if (status !== 'missing') {
       out.unknown.push(`${need.what}  ->  ${need.how}`);
+      if (need.kind === 'secret' && need.keepsRunning !== true) out.unreadSecrets.push(need.name);
     } else if (need.keepsRunning === true) {
       out.differs.push({ what: `${need.what} is not there, so zforge posts as github-actions: ${need.how}`, link: `https://github.com/${p.repo}/settings/secrets/actions` });
     } else if (need.kind === 'label') {
