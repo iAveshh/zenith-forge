@@ -632,6 +632,8 @@ Two changes that break main together (W5) are what the merge line (`/zforge merg
 
 A gap that stops a wave is brought to the owner at once and does not wait for the end.
 
+**Release 2.2.0 (2026-12-27):** prepared (version and changelog), not published.
+
 ## Next: clearer text on GitHub (owner, 2026-12-25)
 
 Design: `docs/superpowers/specs/2026-12-25-github-text-design.md`; plan: `docs/superpowers/plans/2026-12-25-github-text.md`. The owner chose layout A ("A. box is good") on 2026-12-25.

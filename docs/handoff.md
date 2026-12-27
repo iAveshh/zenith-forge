@@ -1,6 +1,6 @@
 # Handoff: zenith-forge
 
-This page brings a new session up to speed: what the project is, where it stands, what is pending and how to work here. It describes `main` at 2992348 (version 2.1.0).
+This page brings a new session up to speed: what the project is, where it stands, what is pending and how to work here. It describes `main` at 566a0a5 (version 2.2.0). 2.2.0 is prepared, not published: the last published release is 2.1.0.
 
 Where this page and another disagree, trust the code first, then [`status.md`](status.md) and the master plan (`superpowers/plans/2026-12-13-close-decisions-and-real-system-checks.md`, called "the plan" below).
 
@@ -48,7 +48,7 @@ One ticket is one branch (`zforge/<change-id>`, for example `zforge/issue-12`), 
 | 9. Review (high risk only) | named person | approves the pull request on GitHub |
 | 10. Approve deploy | person | approves the GitHub environment, or adds `zforge:deploy-approved` |
 | 11. Deploy | workflow | deploys the verified code to staging or a sandbox, **before** merge |
-| 12. Merge | person, or zforge after `/zforge merge` | merges; `Closes #n` closes the ticket (not yet seen for a merge by zforge) |
+| 12. Merge | person, or zforge after `/zforge merge` | merges; `Closes #n` closes the ticket (after a merge by zforge, zforge closes a GitHub issue itself) |
 
 **Risk tiers** (from paths and labels; the agent can raise a tier, never lower it):
 
@@ -86,7 +86,7 @@ Everything here is merged into `main`.
 | Your CI in the loop, outside services, network limits | checks of your own CI, service containers, limits on where agents can connect | [your CI](guides/your-ci.md), [services](guides/services.md), [network](guides/network.md) |
 | Any project by configuration | language detection, `stack.tools`, one `model` setting | [settings](settings.md) |
 | Status app | read-only cards: the changes in flight, spend for each pull request and each agent, 14-day figures; the board with spend (2026-12-24) is not yet seen in a host | [`status-app.md`](status-app.md) |
-| Merge line | finished changes land one after another, tested together; the builder solves text conflicts. Tested against stand-ins, partly seen on real GitHub on 2026-12-25 (`acceptance/merge-line.md`) | [merge line](daily-use.md#the-merge-line), design `superpowers/specs/2026-12-24-merge-line-design.md` |
+| Merge line | finished changes land one after another, tested together; the builder solves text conflicts. Tested against stand-ins, partly seen on real GitHub on 2026-12-25 and 26 (`acceptance/merge-line.md`) | [merge line](daily-use.md#the-merge-line), design `superpowers/specs/2026-12-24-merge-line-design.md` |
 | zforge's own name | the zforge line on every post; optionally your own GitHub App as author (`zforge identity`). Tested against stand-ins only, not yet on real GitHub | [guide](guides/identity.md) |
 | Tokens and spend | what each agent used, on every pull request and in the status app; checked against real agents on a licence, and seen on a real pull request | [what a change used](daily-use.md#what-a-change-used) |
 | Evaluation | a known-bug set for the reviewer and a test-ticket bench | [maintainers](maintainers.md) |
@@ -122,7 +122,7 @@ The docs rewrite is merged (PR 57). It carries out the docs reminder (added 2026
 - Clearer text on GitHub (design `superpowers/specs/2026-12-25-github-text-design.md`): one layout for everything zforge writes, chosen by the owner on 2026-12-25. Built (PR 91), not yet seen on real GitHub (`acceptance/github-text.md`). A status app must be built again to know the new texts.
 - The learnings of the stress test (`acceptance/stress-test.md`, W1 to W125, all five waves are done). Owner, 2026-12-24: run all waves first, then decide on the repairs together; since 2026-12-25 bugs are repaired before the next release, and new features come after it. Owner, 2026-12-27: the first is cheaper small tickets (design: `superpowers/specs/2026-12-27-small-tickets-design.md`, approved by the owner on 2026-12-27, built only after the release). The State column says which repairs were seen working on real GitHub. The last retest on the real laptop (2026-12-27 IST, main 33ac14a) showed the repairs of W90, W95 and W96 working. W109 (PR 95) did not come up there; only its tests show it. W113 (an approval counted for a text the person had not seen) is repaired in PR 100; only its tests show it. See "Stress test: learnings and repairs" in the plan.
 - Less waiting in the GitHub runs: designed, not built (`superpowers/specs/2026-12-27-less-waiting-design.md`). The owner approved the design on 2026-12-27; it is built after the next release.
-- The open points T1 to T13 of the team trial (`acceptance/team-trial.md`). T1 (a clear message at the usage limit), T8 (missed questions) and T9 (a second deploy request) are built and wait for the next release; T8 and T9 were seen working on real GitHub on 2026-12-24. T2 and T3 are built too (the merge line) and were seen on real GitHub in wave 3 of the stress test (`acceptance/merge-line.md`).
+- The open points T1 to T13 of the team trial (`acceptance/team-trial.md`). T1 (a clear message at the usage limit), T8 (missed questions) and T9 (a second deploy request) are in 2.2.0, which is not published yet; T8 and T9 were seen working on real GitHub on 2026-12-24. T2 and T3 are built too (the merge line) and were seen on real GitHub in wave 3 of the stress test (`acceptance/merge-line.md`).
 - A local run posts no "spec ready" notice on a Jira ticket.
 - `zforge setup`: repair what a new user stumbles over (`acceptance/zenith-forge.md`, "What a new user stumbles over").
 - A second user account for untrusted code would close the last gap of the trusted copy: a process that outlives its run could swap a file between the check and its use.
@@ -249,5 +249,6 @@ Also: [`cli.md`](cli.md) (every command), `superpowers/specs/` (designs), `accep
 - 2026-12-25 to 26: waves 1 to 3 of the stress test, and the repairs of the serious bugs they and an independent review found.
 - 2026-12-26: wave 4 of the stress test (unclear tickets, planted bugs, faults on purpose), the first with Sonnet 5.6 as builder and Opus 5.6 as reviewer.
 - 2026-12-26 to 27: wave 5 of the stress test (a second real account, a real laptop, an update of zforge under open changes), and the first repairs of the serious bugs it found (W95 in PR 93, W96 and W109 in PR 95), with one last retest on the laptop.
+- 2026-12-27: version 2.2.0 prepared (merge line, proof in the AI review, zforge's own name, repairs); not published.
 
 Pull requests and test results for each step are in git, the plan and the files under `superpowers/`.
