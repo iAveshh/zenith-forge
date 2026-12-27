@@ -1,6 +1,6 @@
 # Less waiting in the GitHub runs
 
-Status: design, not built. The owner approved it on 2026-12-27; building starts after release 2.2.0, which is out since that day.
+Status: design, not built. The owner approved it on 2026-12-27; building starts after release 2.2.0, which has been out since that day.
 
 ## Why
 
