@@ -608,6 +608,12 @@ After release 2.2.0 (owner, 2026-12-27: "Cheaper small tickets" first, and a sma
 - [ ] The cheaper round after an answer (W112), a pull request of its own.
 - [ ] Later, in an order the owner chooses: changes that meet, learning from zforge's own runs.
 
+Repeated mistakes (the owner picked changes that meet on a card on 2026-12-27; its text said that this design follows):
+
+- [x] Why specs and plans were sent back, counted from all 67 comments of the stress test (W20, W23, W32, W78, W88).
+- [ ] The owner approves the design `superpowers/specs/2026-12-27-repeated-mistakes-design.md`. No agent writes lessons; the branch `lessons` stays parked.
+- [ ] Then two pull requests, after the short road, less waiting and changes that meet: an approval answers the questions; checks and project notes, with a trial the owner is asked about.
+
 Less waiting (owner, 2026-12-27: design now, build after release 2.2.0):
 
 - [x] The owner approved the design `superpowers/specs/2026-12-27-less-waiting-design.md` (2026-12-27), all three parts.
