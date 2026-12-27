@@ -60,7 +60,7 @@ As one example, a small trial ticket with an API key cost about 2 US dollars. Wi
 
 ## Status
 
-zenith-forge is early. Earlier versions ran whole tickets on real GitHub; version 2 has so far done so in two trial repositories. `zforge setup` and Copilot have been tested offline only. [What has been tried for real](docs/status.md).
+zenith-forge is early. Version 2 has run whole tickets on real GitHub in trial repositories, not yet for a client. `zforge setup` has been run for real only without a terminal, and Copilot has been tested offline only. [What has been tried for real](docs/status.md).
 
 ## Limits and safety
 

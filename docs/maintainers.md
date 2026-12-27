@@ -129,7 +129,7 @@ For a maintainer of zforge.
 1. In one pull request, set the new version in `package.json`, `package-lock.json` and `src/version.ts`. Add `## <version> (<date>)` to `CHANGELOG.md` with a "### Needs your attention" part. Every `reviewedAt` in `third-party.json` and `core/action-pins.json` must be at most 90 days old. `node scripts/release-check.mjs v<version>` lists what is missing.
 2. After the merge, start the `ci` workflow by hand on `main` (it then runs all tests) and wait until it is green.
 3. Tag that commit `v<version>`. Push the tag from an admin's own computer; a cloud session is refused. The `release` workflow checks the same things, tests, packs, attests the file and publishes the release. It never overwrites a release.
-4. When the release is there, put its version into the install line of the README and into `PUBLISHED` in `test/doc-setup.test.ts`.
+4. When the release is there, put its version into the install lines of the README, `docs/get-started.md` and `docs/guides/set-up-by-hand.md`, and into `PUBLISHED` in `test/doc-setup.test.ts`.
 
 A tag runs the release workflow of its own commit, so only the repository's settings stop a person who may push tags. So a tag rule for `v*` (only repository admins create, move or delete) and immutable releases are on since 2026-12-23. Do not tag while one of them is off.
 

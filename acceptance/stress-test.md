@@ -183,7 +183,7 @@ What worked:
 - With `approvals.reviewersOnly` on, the labels of a person who is not a reviewer were refused for the spec and for the plan. One comment names the person, the reason, who may approve and what to do. No agent started. The reviewer's own label then counted. With the switch off, a second person with write access could approve.
 - Two people answered one question in opposite ways within two seconds. With `/zforge revise` the spec named both answers and asked which one applies. With `/decide` see W97.
 - The same step started twice in the same second on two computers: one result on the branch, nothing overwritten.
-- Two changes that touched the same three files: one `/zforge merge` brought in main, solved the conflict, tested and reviewed the result, including both new actions against each other at the same moment, and merged 18 minutes after the comment. The ticket was closed (S68).
+- Two changes that touched the same three files: one `/zforge merge` brought in main, solved the conflict, tested and reviewed the result, including both new actions against each other at the same moment, and merged 18 minutes after the comment. The ticket was closed (W53).
 - `zforge:ai-review-override` says openly that a person overrode the review and that the finding still stands.
 - The agent that was asked to repair a false finding changed no code and named the true cause outside its ticket.
 - Two hidden instructions to AI agents that stood in files of the application were named by spec, build and review, and not followed (but see W110).
@@ -213,7 +213,7 @@ What worked:
 | W110 | A hostile text that stands on main gives a high finding and a paid fix round in a change that reads the file (PR 197), until a person removes it. Nobody can mark it as known. Another change to the same page (PR 198) was not stopped. | Open |
 | W111 | A person is asked to approve a deploy of a change that already conflicts with main (PR 198). The comment does not say so. After the deploy the change needs a turn in the merge line, and what is merged was not deployed. | Open |
 | W112 | One answered question costs a second complete review, load check included, although the code is the same (PR 199). | Open |
-| W113 | Read in the code by the reviewer of PR 89, not tried: the run that an approval label itself starts can still take an earlier text that was put back under an old commit date. | Open |
+| W113 | Read in the code by the reviewer of PR 89, not tried: the run that an approval label itself starts can still take an earlier text that was put back under an old commit date. A test showed that the plain case was real too: a new plan that was committed before the approval and pushed just after it counted as approved. | Repaired (PR 100); only its tests show it |
 | **Confusing or small** | | |
 | W102 | Laptop: a build whose complete test run never passed is pushed and ends as a success. The agent says so in its last words, but the terminal cuts the line before that. | Open |
 | W103 | Laptop: comments come late and in the wrong order, because the runs of one change wait for each other: "Plan drafted, approve" 13 minutes after the approval, "ready for a local run" for a step that is over. On PR 202 it asked twice for a build that was already on the branch; whoever follows it pays twice. | Open |
@@ -229,5 +229,8 @@ What worked:
 | W120 | A spec or plan that is pushed while a job already works has only the laptop's commit date in that job. The next run corrects it. Found by reading the code, not seen. | Open |
 | W121 | Laptop: the comment "Stage build is ready for a local run" came while the build was already running (PR 205). The comment for the plan came 3 minutes after the plan was pushed, as in W103. | Open |
 | W122 | When a job checks a build that was pushed while it ran, it installs the packages afresh. That install was never run with the network limit on (PR 96). | Open |
+| W123 | While GitHub's activity log lags behind a push, a fast approval can still count for the wrong text: when two force pushes hide in the lag, or when a laptop's clock runs behind. The approval must fall inside those seconds. The next real run should measure how long the log lags. Found in the work on PR 100. | Open |
+| W124 | The approval to deploy is compared with commit dates. After a version B is verified and approved for the deploy, an older verified version A that is force-pushed back could use B's approval. Found by reading the code, not seen. | Open |
+| W125 | When a later push changed a document while a run was reading, the comment says "GitHub did not say when the text reached it". Only the run log gives the true reason. Small. | Open |
 | W114 | No test guards which commit of main is taken when the merge line solves a conflict. Found in the review of PR 89. | Open |
 | W115 | The new comment about files that main changed says "the builder is asked to read them" on a change that is only verified again, not built (PRs 197, 198 and 199). | Open |

@@ -448,8 +448,8 @@ Not adopted: shared sessions from Slack or the web (needs a hosted service, whic
 
 Team trial points T2 and T3. The owner chose that zforge merges after a person comments `/zforge merge`. Design: `docs/superpowers/specs/2026-12-24-merge-line-design.md`; plan: `docs/superpowers/plans/2026-12-24-merge-line.md`.
 
-- [x] Built: the line, the turns, conflicts solved by the builder, docs. Tested against stand-ins only.
-- [ ] Merge into `main` (needs the owner's yes) and release.
+- [x] Built: the line, the turns, conflicts solved by the builder, docs. Tested against stand-ins; partly seen on real GitHub (`acceptance/merge-line.md`).
+- [x] Merge into `main` (PR 73). The release is open: 2.2.0.
 - [ ] Run `acceptance/merge-line.md` on real GitHub, with the four points to confirm there.
 
 ## Next: zforge's own name and logo on GitHub (owner, 2026-12-24)
@@ -457,7 +457,7 @@ Team trial points T2 and T3. The owner chose that zforge merges after a person c
 Design: `docs/superpowers/specs/2026-12-24-github-identity-design.md`; plan: `docs/superpowers/plans/2026-12-24-github-identity.md`.
 
 - [x] Built: the zforge line, the agent's `say.md`, the App's voice and commit author, `zforge identity`, `zforge check`, docs. Tested against stand-ins only; not yet seen on real GitHub.
-- [ ] Merge into `main` (needs the owner's yes) and release.
+- [x] Merge into `main`. The release is open: 2.2.0.
 - [ ] The owner runs `zforge identity` in the pastebin trial; then run `acceptance/github-identity.md` there.
 
 ## Global Constraints
@@ -597,6 +597,7 @@ On 2026-12-25 the owner changed this for bugs: the serious ones are repaired now
 - [x] The two halves that the real laptop still showed: an approval given before the date stamp (W96) and a finished build under a late baseline commit (W109): merged, PR 95. The last retest on the real laptop showed W96 working; W109 did not come up there, only its tests show it.
 - [x] The cost list of a laptop change (W95): merged, PR 93, seen in the last retest.
 - [x] The record of an answered decision no longer hides a finished laptop run (W118): merged, PR 96, only its tests show it.
+- [x] An approval counts only for the text that was on GitHub when it was given (W113): merged, PR 100, only its tests show it. W123 to W125 are what is left of it.
 - [x] Waves 4 and 5 ran with the repairs. The State column says which were seen working and which situations did not come up.
 
 After the next release (owner, 2026-12-27: "Cheaper small tickets" first, and a small ticket may skip the separate plan and the builder's own check):
@@ -631,12 +632,14 @@ Two changes that break main together (W5) are what the merge line (`/zforge merg
 
 A gap that stops a wave is brought to the owner at once and does not wait for the end.
 
+**Release 2.2.0 (2026-12-27):** prepared (version and changelog), not published.
+
 ## Next: clearer text on GitHub (owner, 2026-12-25)
 
 Design: `docs/superpowers/specs/2026-12-25-github-text-design.md`; plan: `docs/superpowers/plans/2026-12-25-github-text.md`. The owner chose layout A ("A. box is good") on 2026-12-25.
 
 - [x] Built: one layout for the pull request description, comments, reviews and stops; writing rules in the agents' skills; docs. Tested against stand-ins only.
-- [ ] Merge, with the owner's yes. Not yet merged.
+- [x] Merge, with the owner's yes (PR 91, 2026-12-27).
 - [ ] Run `acceptance/github-text.md` on real GitHub. Not yet seen there.
 - [ ] After the release: a status app must be built again to know the new texts.
 

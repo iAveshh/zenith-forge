@@ -2,7 +2,7 @@
 
 Up to 1.4.0 the product was called adaptive-software-factory and its command `factory`; this page uses the new name throughout.
 
-This page says what was seen on real GitHub, what is untested and why, and what is proven only offline. It describes `main` at 2992348 (version 2.1.0). **New to this project?** Start with [`handoff.md`](handoff.md).
+This page says what was seen on real GitHub, what is untested and why, and what is proven only offline. It describes `main` at 566a0a5 plus the version change to 2.2.0. 2.2.0 is prepared, not published: the last published release is 2.1.0. **New to this project?** Start with [`handoff.md`](handoff.md).
 
 **Read this first:** most runs below were made before the rename. For version 2 the releases, the move of our three repositories to 2.0.0, `zforge check`, a `zforge update` from 2.0.0 to 2.0.1, two tickets from start to merge, one from Jira, and on 2.1.0 the setup of a new repository with its first ticket, are seen; the team trial reports more (`acceptance/zenith-forge.md`). The details of each run are in the files under `acceptance/`.
 
@@ -71,13 +71,13 @@ The known-bug set has planted bugs in a toy app, so it is easier than real work.
 | Features in several pull requests and the `/zforge` commands | partly seen (`acceptance/workflow-gaps.md`) |
 | A whole change in a project whose agent files are links; a project whose own title check judges zforge's title | not run |
 | Windows: timeouts and Ctrl-C of a local run | unit tests with fakes only |
-| The merge line (`/zforge merge`, conflicts solved by the builder) | built, tested against stand-ins, partly seen on real GitHub on 2026-12-25 (`acceptance/merge-line.md`) |
+| The merge line (`/zforge merge`, conflicts solved by the builder) | built, tested against stand-ins, partly seen on real GitHub on 2026-12-25 and 26 (`acceptance/merge-line.md`) |
 | Real cloud accounts (sandbox, deploy, promotion) | put off; not built |
 
 ## Known gaps and open defects
 
 - GitHub does not start your own CI on zforge's pushes. A person pushes to the branch or closes and reopens the pull request. GitHub also lists those pushes as runs that never start.
-- With "dismiss stale approvals" on, a high-risk change needs one more approval after the deploy.
+- With "dismiss stale approvals" on, zforge's own push after a deploy dismisses the approval of a high-risk change. zforge still counts it for the same code, but a GitHub rule that requires an approval needs a new one.
 - A local run posts no "spec ready" notice on a Jira ticket. CI mode does.
 - On Windows, a process left behind by the app, the install or the agent can survive if it names neither the run folder nor the ready port.
 - Redaction has small gaps: a command killed while writing a secret records the part already written, and two error texts are cut after only a partial scrub (`describeRun` in `src/cli/facts.ts`, the GitHub client).
