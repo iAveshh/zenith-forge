@@ -50,7 +50,7 @@ describe('a closed or merged pull request', { timeout: 120_000 }, () => {
     const closed = withState(scenario('cl-deploy', 'fake', AGENT, { ...PUSH, PR_STATE: 'closed', CLASSIFY: 'real', REAL_CLI: bundle, STAGES: 'deploy' }, { setup: WITH_SPEC(), wf: wfAi }));
     expect(closed.run('deploy', { GITHUB_JOB: 'deploy' })).not.toBe(0);
     expect(resolveOut(closed)).toContain('nothing was deployed');
-    expect(logOf(closed)).toContain('nothing was deployed: this pull request was merged or closed');
+    expect(logOf(closed)).toContain('**Nothing was deployed: this pull request was merged or closed before its deploy ran.**');
     expect(logOf(closed)).not.toContain('run failed');
     const run = withState(scenario('cl-deploy-run', 'fake', AGENT, { ...PUSH, PR_STATE: 'closed', CLASSIFY: 'real', REAL_CLI: bundle, STAGES: 'deploy' }, { setup: WITH_SPEC(), wf: wfAi }));
     expect(run.run('run', { GITHUB_JOB: 'run' })).toBe(0);
@@ -62,6 +62,8 @@ describe('a closed or merged pull request', { timeout: 120_000 }, () => {
     expect(agents(s)).toBe(1);
     expect(logOf(s)).toContain('cli command classify --repo o/r --pr 42 --event run');
     expect(logOf(s)).not.toContain('gh pr comment');
+    // The description keeps what it says: only the edit before the agent ran.
+    expect(logOf(s).split('\n').filter((l) => l.startsWith('cli pr-body')), logOf(s)).toHaveLength(1);
   });
   it('merged during an AI review: the round is not posted and nothing says a person decides', () => {
     const s = withState(scenario('cl-mid-review', 'fake', `${REVIEW}; touch "$RUNNER_TEMP/merged"`, { ...PUSH, PR_GONE: '1', STAGES: 'ai-review,await-decision' }, { setup: WITH_SPEC(), wf: wfAi }));
@@ -82,5 +84,6 @@ describe('a closed or merged pull request', { timeout: 120_000 }, () => {
     expect(s.run('run', {}, (x) => x.replace('  compute_facts\n  compute_stage\n  echo "iteration', '  touch "$RUNNER_TEMP/merged"\n  compute_facts\n  compute_stage\n  echo "iteration')), s.out()).toBe(0);
     expect(logOf(s)).not.toContain('cli review post');
     expect(logOf(s)).not.toContain('cli review waiting');
+    expect(logOf(s)).not.toContain('cli pr-body');
   });
 });

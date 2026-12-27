@@ -38,11 +38,11 @@ export function planNote(m: PlanMoved, defaultBranch: string): string {
 /** The comment for people, once per plan version (its first line is the marker). */
 export function planMovedComment(m: PlanMoved, change: string, defaultBranch: string): string {
   return [
-    `<!-- zforge:plan-moved ${m.plan} -->`,
-    `Zforge: since the plan of zforge/${change} was drafted, ${defaultBranch} changed these files that the plan names:`,
+    `<!-- zforge:plan-moved ${m.plan} -->\n**\`${defaultBranch}\` changed files that the plan of \`zforge/${change}\` names, since the plan was drafted.**`,
+    'Nothing is needed from you now, and nothing stops. Look at these files when you review the change.',
     fenced(m.files),
-    'The builder is asked to read them as they are now and to keep what the other changes brought. Look at these files when you review.',
-  ].join('\n');
+    'zforge asks the builder to read them as they are now and to keep what the other changes brought.',
+  ].join('\n\n');
 }
 
 const moved = (plan: string, text: string, changed: string[]): PlanMoved | null => {

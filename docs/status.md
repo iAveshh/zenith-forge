@@ -48,6 +48,7 @@ The known-bug set has planted bugs in a toy app, so it is easier than real work.
 | What | Why |
 |---|---|
 | zforge's own name and logo: the zforge line, `say.md`, `zforge identity`, `github.app` | built, tested against stand-ins only; the real rows are in `acceptance/github-identity.md` |
+| Clearer text on GitHub (the layout the owner chose on 2026-12-25) | built (PR 91), tested against stand-ins only, not yet seen on real GitHub; the rows are in `acceptance/github-text.md`. A status app must be built again to know the new texts |
 | Whole tickets with the API key since the rename | not run; the API key account has no credit |
 | Tokens and spend on the pull request and in the status app | built after 2.0.1; one small ticket with real agents on a Claude licence: tokens and dollars equal to what Claude Code reported, subagents included (trial run 51480328552; GitHub itself was a stand-in). Seen on a real pull request with a licence (`zforge-trial-setup` PR 3: spend per agent, 5 runs, 1.02 USD). Not seen yet: these figures in the status app for a real pull request, an API key, a whole `zforge run` on a machine, a failed run |
 | Copilot, every sign-in (`copilot-licence`, `copilot-org`, `openrouter-key`, `openai-compatible`) | no Copilot licence |

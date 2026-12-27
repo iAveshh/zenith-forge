@@ -20,7 +20,7 @@ export function agentSummaryText(raw: string, secrets: string[]): string {
   // Defanged text grows (`<` becomes `&lt;`), so it is cut again.
   const safe = sliceSafe(unmention(defang(cut)), AGENT_SUMMARY_CAP);
   const note = cut.length < all.length || safe.length === AGENT_SUMMARY_CAP ? '\n\n(cut to keep this comment short)' : '';
-  return signed(`Agent summary (the agent's own words, not checked by zforge):\n\n${safe}${note}`);
+  return signed(`**Agent summary.** These are the agent's own words. zforge did not check them.\n\n${safe}${note}`);
 }
 
 export async function agentSummaryCmd(argv: string[]): Promise<number> {

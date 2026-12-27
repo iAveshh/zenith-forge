@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { usePipelineBundle, STACK_KEYS, EV, ISSUE, LABELED, comments, formatCommits, git, mode, pipeline, sh, tested, toVerified } from './helpers/workflow-exec-pipeline.js';
-import { signed } from '../src/github/signature.js';
+import { signed, unsigned } from '../src/github/signature.js';
 
 usePipelineBundle();
 
@@ -62,7 +62,7 @@ describe('trusted format step (stack.formatCommand)', { timeout: 600_000 }, () =
     const j3 = toVerified(p, { AGENT_EXIT_FAIL_AT: 'verify' });
     expect(j3.rc, j3.out).not.toBe(0);
     expect(formatCommits(p)).toHaveLength(1);
-    expect(comments(p)).toContainEqual(signed('Zforge: the verification of stage verify was not recorded: the verify agent run did not finish.'));
+    expect(comments(p)).toContainEqual(signed('**Not marked as verified yet.**\n\nThe verification was not recorded: the verify agent run did not finish.'));
     expect(comments(p).join('\n')).not.toContain('after the verify run reviewed the code');
   });
   it('a failing formatter gives a warning and no commit; the run goes on with the unformatted code', () => {
@@ -103,7 +103,7 @@ describe('trusted format step (stack.formatCommand)', { timeout: 600_000 }, () =
     expect(formatCommits(p)).toHaveLength(1);
     expect(j3.out).toContain('format: a format commit was made after the verify run reviewed the code; no verification is recorded for this run');
     expect(j3.out).toContain('format: stage verify runs again, on the formatted code');
-    expect((p.gh()['comments'] as string[]).some((c) => c.startsWith("Zforge: the verification of stage verify was not recorded: zforge's format step committed formatting changes after the verify run reviewed the code"))).toBe(true);
+    expect((p.gh()['comments'] as string[]).some((c) => unsigned(c).startsWith("**Not marked as verified yet.**\n\nThe verification was not recorded: zforge's format step committed formatting changes after the verify run reviewed the code"))).toBe(true);
     expect(readFileSync(p.log, 'utf8').match(/claude stage=verify/g)).toHaveLength(2);
     // The persist after the formatting verify run recorded none; the second verify recorded the formatted code.
     const c = git(p, "log --format=%H --grep='^format: ' refs/heads/zforge/issue-1");

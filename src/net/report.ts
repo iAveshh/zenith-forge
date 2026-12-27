@@ -104,8 +104,12 @@ export function networkFactLine(r: NetworkRecord | null, mode: string): string |
     if (names.length > 0) parts.push(`${kind}: ${names.join(', ')}`);
   }
   const detail = total === 0 ? '' : ` (${parts.join('; ')}${more > 0 ? `${parts.length > 0 ? ', ' : ''}and ${more} more` : ''})`;
-  const count = total === 0 ? 'no call refused' : `${total} ${total === 1 ? 'call' : 'calls'} refused${detail}`;
-  return `Network: ${count}${mode === 'report' ? ' (reported, not enforced)' : ''}\nDeploy network: reported, not enforced`;
+  const calls = `${total} ${total === 1 ? 'call' : 'calls'}`;
+  // In report mode nothing was blocked, so the line must not say "refused".
+  const count = mode === 'report'
+    ? `${total === 0 ? 'no call to a host' : `${calls} to ${total === 1 ? 'a host' : 'hosts'}`} outside the allowed list${detail}. Only reported, not blocked`
+    : `${total === 0 ? 'no call' : calls} refused${detail}`;
+  return `Network: ${count}\nDeploy network: reported, not enforced`;
 }
 
 /** What `selfcheck` does: direct calls (IPv4 and IPv6) that must be refused and a proxy request for a host that must be refused. */

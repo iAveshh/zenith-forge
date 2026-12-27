@@ -1,3 +1,4 @@
+import { signed } from '../src/github/signature.js';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -99,7 +100,7 @@ class Hub implements LineClient {
     return [...(this.comments.get(pr) ?? [])];
   }
   async comment(pr: number, body: string): Promise<void> {
-    this.say(pr, BOT, body);
+    this.say(pr, BOT, signed(body));
   }
   say(pr: number, login: string, body: string): number {
     const at = stamp();
@@ -284,7 +285,7 @@ describe('lineStep', () => {
     expect(store.state.turn).toMatchObject({ change: 'issue-2', token: TOKEN1 });
     expect(Object.keys(store.state.entries)).toEqual(['issue-2']);
     expect(hub.told(1)).toHaveLength(1);
-    expect(hub.told(1)[0]).toContain('Zforge: merging zforge/issue-1 into main');
+    expect(hub.told(1)[0]).toContain('**zforge is merging `zforge/issue-1` into main.**');
     expect(hub.told(2)).toEqual([]);
   });
 
@@ -516,7 +517,7 @@ describe('lineStep', () => {
     expect(hub.merges).toEqual([]);
     expect(store.state.entries).toEqual({});
     expect(hub.told(1)).toHaveLength(1);
-    expect(hub.told(1)[0]).toContain('pushed to zforge/issue-1 after');
+    expect(hub.told(1)[0]).toContain('pushed to `zforge/issue-1` after');
   });
 
   it('a merge command on a change that is not finished: one comment with the stage, no entry, and it never counts later', async () => {
@@ -527,7 +528,7 @@ describe('lineStep', () => {
     await step(r);
     expect(store.state.entries).toEqual({});
     expect(hub.told(1)).toHaveLength(1);
-    expect(hub.told(1)[0]).toContain('not finished yet (stage await-plan-approval)');
+    expect(hub.told(1)[0]).toContain("not finished yet** (zforge's current step: `await-plan-approval`)");
     await step(ended('issue-1'));
     await step(ended('issue-1'));
     expect(store.state.entries).toEqual({});
@@ -559,7 +560,7 @@ describe('lineStep', () => {
     await step(ended('issue-1', { command: again, stage: 'verify' }));
     expect(store.state.entries).toEqual({});
     expect(hub.told(1)).toHaveLength(1);
-    expect(hub.told(1)[0]).toContain('not finished yet (stage verify)');
+    expect(hub.told(1)[0]).toContain("not finished yet** (zforge's current step: `verify`)");
     expect(hub.told(1)[0]).toContain('comment `/zforge`');
     // The run that `/zforge` started ends finished.
     await step(ended('issue-1'));
@@ -574,16 +575,16 @@ describe('lineStep', () => {
     ['build', 'comment `/zforge`'],
     ['ai-review', 'comment `/zforge`'],
     ['deploy', 'comment `/zforge`'],
-    ['await-spec-approval', 'label zforge:spec-approved'],
-    ['await-plan-approval', 'label zforge:plan-approved'],
+    ['await-spec-approval', 'label `zforge:spec-approved`'],
+    ['await-plan-approval', 'label `zforge:plan-approved`'],
     ['await-decision', '`/decide`'],
     ['await-review', 'a named reviewer approves this pull request, then comment `/zforge`'],
-    ['await-deploy-approval', 'label zforge:deploy-approved'],
+    ['await-deploy-approval', 'label `zforge:deploy-approved`'],
     ['await-conflict-help', 'solve the conflicts and push, then comment `/zforge`'],
     ['await-ai-review-help', "zforge's last comment"],
   ])('"not finished" at %s names the next step', (stage, next) => {
     const text = notFinishedComment({ id: 1, stage });
-    expect(text).toContain(`(stage ${stage})`);
+    expect(text).toContain(`(zforge's current step: \`${stage}\`)`);
     expect(text).toContain(next);
     expect(text).toContain('comment `/zforge merge` again');
   });
@@ -973,7 +974,7 @@ describe('lineStep', () => {
     expect(hub.merges).toEqual([]);
     expect(dispatched).toEqual([]);
     expect(store.state.entries['issue-1']).toEqual({ request: id, state: 'queued' });
-    expect(hub.told(1)).toEqual([expect.stringContaining('who pushed, and when')]);
+    expect(hub.told(1)).toEqual([expect.stringContaining('did not show what is needed (who pushed, and when)')]);
   });
 
   it('a lost lease redoes the step, at most 3 times, and merges nothing before the state is saved', async () => {
@@ -1051,7 +1052,7 @@ describe('lineStep: the verification of the code that lands', () => {
     const id = ask(1);
     store.state = { turn: { change: 'a', request: id, since: new Date(clock).toISOString(), token: TOKEN1, dispatched: true }, entries: { a: { request: id, state: 'queued' } } };
     await step(ended('a', { token: TOKEN1, stage: 'await-conflict-help' }));
-    expect(hub.told(1).join()).toContain('its run stopped at stage await-conflict-help');
+    expect(hub.told(1).join()).toContain("its run stopped at zforge's step `await-conflict-help`");
   });
 });
 

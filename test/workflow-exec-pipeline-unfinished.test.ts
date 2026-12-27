@@ -11,7 +11,7 @@ usePipelineBundle();
 const BR = 'refs/heads/zforge/issue-1';
 const git = (p: Pipe, args: string): string => sh(p.dir, `git --git-dir="${p.origin}" ${args}`);
 const all = (p: Pipe): string[] => [...comments(p), ...((p.gh()['issueComments'] ?? []) as string[])];
-const failed = (p: Pipe): string => all(p).filter((c) => c.includes('Zforge run failed')).join('\n');
+const failed = (p: Pipe): string => all(p).filter((c) => c.includes('**zforge stopped: the run failed while ')).join('\n');
 const subjects = (p: Pipe): string[] => git(p, `log --format=%s main..${BR}`).split('\n');
 const files = (p: Pipe): string[] => git(p, `ls-tree -r --name-only ${BR}`).split('\n');
 const WIP = 'zforge: unfinished work of a stopped build run';
@@ -44,7 +44,9 @@ describe('a build or fix run stopped at a limit keeps its work', { timeout: 600_
     expect(p.remoteFile('test.js')).toContain('// more');
     const wip = git(p, `log -1 --format=%H --grep='^${WIP}$' ${BR}`);
     expect(git(p, `log -1 --format=%an%n%B ${wip}`)).toBe(`zforge-bot\n${WIP}`);
-    expect(failed(p)).toContain(`the agent was stopped after 0 minutes, before it finished. The unfinished work is on zforge/issue-1 (commit ${wip.slice(0, 10)}). It is not counted as built: the next build run goes on from it. Comment /zforge to try the stage again.`);
+    expect(failed(p)).toContain('the agent was stopped after 0 minutes, before it finished.**');
+    expect(failed(p)).toContain('**What to do:** comment `/zforge` to try this step again.');
+    expect(failed(p)).toContain(`The unfinished work is on \`zforge/issue-1\` (commit ${wip.slice(0, 10)}). It is not counted as built: the next build run goes on from it.`);
     expect(files(p)).not.toContain('zforge-evidence/issue-1/test-result.json');
     expect(git(p, `log -1 --format=%B --grep='^Zforge-Verified-Code: ' ${BR}`)).toContain('Zforge-Verified-Code: none');
     const baseline = p.remoteFile('zforge-evidence/issue-1/baseline.json');
@@ -78,7 +80,7 @@ describe('a build or fix run stopped at a limit keeps its work', { timeout: 600_
     expect(subjects(p), j.out).toContain(WIP);
     expect(p.remoteFile('src/helper.js')).toBe('module.exports = 2;');
     expect(failed(p)).toContain('limit of steps before it finished.');
-    expect(failed(p)).toContain('The unfinished work is on zforge/issue-1 (commit ');
+    expect(failed(p)).toContain('The unfinished work is on `zforge/issue-1` (commit ');
     expect(files(p).filter((f) => f.startsWith('nested'))).toEqual([]);
   });
 
@@ -93,7 +95,7 @@ describe('a build or fix run stopped at a limit keeps its work', { timeout: 600_
     const { p, j } = stopped('kept-env-names', stop('mkdir -p src && echo "A=" > .env.example && echo "B=" > src/.env.sample && echo "C=" > .env.template && echo "A=1" > .env.local && echo k > "src/@team <b>.key"', STEPS));
     expect(files(p), j.out).toEqual(expect.arrayContaining(['.env.example', 'src/.env.sample', '.env.template']));
     expect(files(p).filter((f) => f === '.env.local' || f.endsWith('.key'))).toEqual([]);
-    expect(failed(p)).toContain('Left out, as such a file can hold a credential: .env.local, src/?team??b?.key.');
+    expect(failed(p)).toContain('Left out, as such a file can hold a credential: `.env.local, src/?team??b?.key`.');
   });
 
   it('a run that fails for another reason saves nothing', () => {
@@ -127,7 +129,7 @@ describe('a build or fix run stopped at a limit keeps its work', { timeout: 600_
     const { p, j } = stopped(`kept-no-${name.replace(/[^a-z]+/g, '-')}`, stop(todo, STEPS));
     expect(subjects(p)).not.toContain(WIP);
     expect(subjects(p)).not.toContain('feat: task 1');
-    expect(failed(p), j.out).toContain('The unfinished work was not saved to zforge/issue-1: ');
+    expect(failed(p), j.out).toContain('The unfinished work was not saved to `zforge/issue-1`: ');
     expect(failed(p)).toContain(why);
     expect(files(p)).not.toContain('src/token.txt');
   });
@@ -144,7 +146,7 @@ describe('a build or fix run stopped at a limit keeps its work', { timeout: 600_
     expect(git(p, `show --format= --name-only ${saved}`).split('\n').sort()).toEqual(['src/feature.js', 'src/helper.js', 'test.js']);
     expect(git(p, `log --format=%s main..${BR}`)).not.toContain('AGENT-EVIDENCE');
     expect(files(p).filter((f) => f.startsWith('zforge-work'))).toEqual([]);
-    expect(failed(p)).toContain('Its commits were saved as one, without what they changed in zforge-evidence/ and zforge-work/.');
+    expect(failed(p)).toContain('Its commits were saved as one, without what they changed in `zforge-evidence/` and `zforge-work/`.');
   });
 
   it('a run that was not contained saves nothing', () => {
@@ -172,7 +174,8 @@ describe('a build or fix run stopped at a limit keeps its work', { timeout: 600_
     expect(j.rc, j.out).not.toBe(0);
     expect(subjects(p), j.out).toContain('zforge: unfinished work of a stopped ai-fix run');
     expect(p.remoteFile('src/feature.js')).toBe('module.exports = 4;');
-    expect(failed(p)).toContain('It is not verified or reviewed. Comment /zforge to go on from it.');
+    expect(failed(p)).toContain('It is not verified or reviewed.');
+    expect(failed(p)).toContain('**What to do:** comment `/zforge` to go on from the saved work.');
     expect(failed(p)).not.toContain('/zforge fix <what to do>');
     expect(git(p, `log -1 --format=%B --grep='^Zforge-Verified-Code: ' ${BR}`)).toContain('Zforge-Verified-Code: none');
     expect(prompt(p, 'ai-fix')).toContain(' Time limit: zforge stops this run after ');

@@ -399,7 +399,7 @@ describe('guard_after and .git/config', { timeout: 60_000 }, () => {
     writeFileSync(outside, 'outside\n');
     if (how === 'link') symlinkSync(outside, cfg);
     else writeFileSync(cfg, how === 'changed' ? '[core]\n\tfsmonitor = x\n' : '[core]\n');
-    const stubs = 'chmod_protected() { :; }; rm_locks() { :; }; scrub_git() { :; }; no_replace_refs() { :; }; fresh_repo() { :; }; fetch_base() { :; }; worktree_clean() { :; }; remote_check() { :; }; comment() { :; }; rewind() { echo REWOUND; }; tgit() { echo refs/heads/zforge/c1; }\n';
+    const stubs = 'chmod_protected() { :; }; rm_locks() { :; }; scrub_git() { :; }; no_replace_refs() { :; }; fresh_repo() { :; }; fetch_base() { :; }; worktree_clean() { :; }; remote_check() { :; }; comment() { :; }; stopped() { :; }; revoke_comment() { :; }; RUN_URL=u; rewind() { echo REWOUND; }; tgit() { echo refs/heads/zforge/c1; }\n';
     const r = spawnSync('bash', ['-c', `set -uo pipefail\nRUNNER_TEMP="${dir}"; GITDIR="${dir}/.git"; ID=c1; OWN_BAD=0; REMOTE_UNREADABLE=0; REF_REPORT=""; LOCKED=""; REWIND_DROPPED=""\nAGENT_GIT_BAD="${how === 'agent' ? '1' : ''}"\nSNAP_CFG="$(printf '[core]\\n'; echo x)"\n${stubs}${fn('config_restore')}${fn('guard_after')}guard_after; echo "rc=$?"`], { encoding: 'utf8' });
     return { out: r.stdout + r.stderr, cfg: lstatSync(cfg).isFile() ? readFileSync(cfg, 'utf8') : 'not a file', outside: readFileSync(outside, 'utf8') };
   };

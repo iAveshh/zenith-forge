@@ -217,11 +217,11 @@ export const BASELINE_TAIL = 4000;
  * durationMs, at}. A failing test command (not a timeout) runs once more when stack.testRetries is 1: the record then
  * has both exits (`exitCodes`) and `flaky: true` when the retry passed; the build command is never retried.
  * `--baseline`: the same run before the first build, recorded as baseline.json {measured: true, ..., outputTail}
- * instead of the test records. `--redact-fd <n>`: further values to mask, see readRedactions. Exit 0 iff every command
+ * instead of the test records. `--code <sig>`: the CODE SIG of the tested code, recorded as `codeSig`. `--redact-fd <n>`: further values to mask, see readRedactions. Exit 0 iff every command
  * passed.
  */
 export async function runTestsCmd(argv: string[]): Promise<number> {
-  const v = parse(argv, { ...COMMON_OPTS, 'timeout-ms': { type: 'string' }, 'redact-fd': { type: 'string' }, baseline: { type: 'boolean' }, install: { type: 'boolean' }, as: { type: 'string' }, proxy: { type: 'string' } });
+  const v = parse(argv, { ...COMMON_OPTS, 'timeout-ms': { type: 'string' }, 'redact-fd': { type: 'string' }, baseline: { type: 'boolean' }, install: { type: 'boolean' }, code: { type: 'string' }, as: { type: 'string' }, proxy: { type: 'string' } });
   const as = runAsFrom(v);
   const removed = typeof v['redact-fd'] === 'string' ? readRedactions(v['redact-fd'], v['install'] === true ? 'nothing was installed' : undefined) : [];
   const folder = folderFor(v);
@@ -285,6 +285,8 @@ export async function runTestsCmd(argv: string[]): Promise<number> {
     // flaky: the first run failed and the retry passed (a retry that fails differently is a failure, not flakiness).
     ...(exitCodes === undefined ? {} : { exitCodes, ...(exitCodes[1] === 0 ? { flaky: true } : {}) }),
     durationMs: Date.now() - started, at: new Date().toISOString(),
+    // The CODE SIG the caller says these tests ran on, so the description can tell an earlier version's result.
+    ...(typeof v['code'] === 'string' && /^[0-9a-f]{64}$/.test(v['code']) ? { codeSig: v['code'] } : {}),
   };
   if (v['baseline'] === true) {
     writeEvidence(folder, 'baseline.json', JSON.stringify({ measured: true, ...rec, outputTail: text.slice(-BASELINE_TAIL) }, null, 2), secrets);

@@ -99,7 +99,7 @@ describe('a laptop pushes while CI works on a local change', { timeout: 600_000 
     expect(j.rc, j.out).toBe(0);
     const tip = remoteTip(p);
     expect(sh(p.dir, `git --git-dir="${p.origin}" log -1 --format=%s ${tip}`)).toBe('zforge: evidence for issue-1 (baseline)');
-    const ready = readyComments(p).filter((c) => c.includes('Stage build is ready'));
-    expect(ready.at(-1)).toContain(`Branch tip: ${tip}.`);
+    const ready = readyComments(p).filter((c) => c.includes('<!-- zforge:local-step build -->'));
+    expect(ready.at(-1)).toContain(`It is for commit \`${tip}\` of the branch.`);
   });
 });

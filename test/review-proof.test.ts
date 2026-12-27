@@ -174,8 +174,8 @@ describe('a met needs proof zforge can check', () => {
   });
   it('the posted table shows the kind, and an old record without it still loads and renders', async () => {
     const t = criteriaTable([{ criterion: 1, verdict: 'met', evidence: 'e', by: 'test' }, { criterion: 2, verdict: 'met', evidence: 'f' }]).full;
-    expect(t).toContain('| 1 | met (test) | e |');
-    expect(t).toContain('| 2 | met | f |');
+    expect(t).toContain('| 1 | Met (shown by a test) | e |');
+    expect(t).toContain('| 2 | Met | f |');
     await one(met({ by: 'live', request: 'screenshot 2' }));
     expect(rec().criteria![0]!.by).toBe('live');
     const old = JSON.parse(readFileSync(join(ev, ID, 'ai-review.json'), 'utf8')) as { criteria: unknown[] };
@@ -386,7 +386,7 @@ describe('a live proof reads the logged status', () => {
   });
   it('the posted table shows the status', async () => {
     await one(live(), { log: ask(200, 404) });
-    expect(criteriaTable(rec().criteria!).full).toContain('| 1 | met (live, answered 200, 404) | seen |');
+    expect(criteriaTable(rec().criteria!).full).toContain('| 1 | Met (shown live, answered 200, 404) | seen |');
   });
 });
 

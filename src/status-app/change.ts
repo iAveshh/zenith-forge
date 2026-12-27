@@ -1,4 +1,5 @@
 import { isJiraChange } from '../change-id.js';
+import { unsigned } from '../github/signature.js';
 import { REVIEW_RUN_JOB_MINUTES } from '../ci/timeouts.js';
 import { parseCost, type CostRecord } from '../evidence/cost.js';
 import { nothingReported, summarize, totalOf, type Spend } from '../evidence/spend.js';
@@ -248,9 +249,10 @@ export const newestMarked = (comments: RawComment[], marker: string, author?: st
     .sort((a, b) => Date.parse(a) - Date.parse(b))
     .pop() ?? null;
 
-/** The two sentences of limitComment (src/harness/usage-limit.ts) the app reads, each on its own line. */
-const LIMIT_NAME = /^Zforge paused at stage [a-z-]{1,40}: the Claude (?:licence|account) reached its ([A-Za-z0-9][A-Za-z0-9 -]{0,30}) limit\. The limit is what stopped it, not this change\.$/;
-const LIMIT_RESETS = /^The limit resets (?:at|on) ((?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}, (?:\d{4}, )?)?\d{1,2}(?::\d{2})?(?:am|pm) \([A-Za-z0-9_+:/-]{1,40}\))\. After that, /;
+/** The two sentences of limitComment (src/harness/usage-limit.ts) the app reads, each on its own line; 2.x wrote them plain. */
+const LIMIT = String.raw`the Claude (?:licence|account) reached its ([A-Za-z0-9][A-Za-z0-9 -]{0,30}) limit`;
+const LIMIT_NAME = new RegExp(String.raw`^(?:Zforge paused at stage [a-z-]{1,40}: ${LIMIT}\. The limit is what stopped it, not this change\.|\*\*zforge stopped: ${LIMIT}\.\*\*)$`);
+const LIMIT_RESETS = /^(?:> \*\*What to do:\*\* )?The limit resets (?:at|on) ((?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}, (?:\d{4}, )?)?\d{1,2}(?::\d{2})?(?:am|pm) \([A-Za-z0-9_+:/-]{1,40}\))\. After that, /;
 
 /**
  * What the workflow's comment says about `run` pausing at a usage limit; null when it did not. Only the workflow bot's
@@ -266,10 +268,12 @@ export function usageLimitOf(comments: RawComment[], who: Identity, run: RawRun)
 
 /** The limit's name and reset time, as a usage limit comment words them. */
 function limitIn(body: string): UsageLimit {
-  const lines = body.split(/\r?\n/);
-  const name = LIMIT_NAME.exec(lines[1] ?? '')?.[1] ?? null;
+  const lines = unsigned(body).split(/\r?\n/);
+  // Line 1 names the limit; the reset time is on line 3 of a 2.x comment and on line 4 inside the box of a newer one.
+  const m = LIMIT_NAME.exec(lines[1] ?? '');
+  const name = m?.[1] ?? m?.[2] ?? null;
   // "usage limit" is what the comment says without a name.
-  return { name: name === 'usage' ? null : name, resets: LIMIT_RESETS.exec(lines[3] ?? '')?.[1] ?? null };
+  return { name: name === 'usage' ? null : name, resets: LIMIT_RESETS.exec(lines[3] ?? '')?.[1] ?? LIMIT_RESETS.exec(lines[4] ?? '')?.[1] ?? null };
 }
 
 /** A state a comment gives the change: `since` is that comment's time. `limit` is set only with `limited`. */
@@ -282,19 +286,22 @@ export interface Stop {
 const LIMIT_COMMENT = /^<!-- zforge:usage-limit \d+ -->/;
 /** The hidden marker lines some of the workflow's comments start with. */
 const MARKER_LINES = /^(?:<!-- zforge:[^\n]*-->\r?\n)+/;
-/** The comment on the command a failed run had claimed (src/github/command.ts). */
-const COMMAND_FAILED = 'Zforge: the run for the `/zforge';
+/** The comment on the command a failed run had claimed (src/github/command.ts), as 2.x and as now. */
+const COMMAND_FAILED = ['Zforge: the run for the `/zforge', '**zforge stopped: the run for `/zforge'];
+/** Stops that wait for a person but are no failed run: a conflict, a paused AI review or a gate the run got to. */
+const NO_FAILURE = /<!-- zforge:(?:conflict-help|resolve-help|await-deploy-approval|await-ci|ai-review-paused) /;
 /** How the workflow's comments start when a run ended without success and a person has to act (src/ci, src/git, src/github). */
 const RUN_FAILED = [
   'Zforge run failed',
   'Zforge stopped',
+  '**zforge stopped',
   'Zforge iteration cap reached',
-  COMMAND_FAILED,
+  ...COMMAND_FAILED,
   'Zforge: the deploy failed',
   'Zforge: the deploy ran',
 ];
 /** The fallback text of a second stop at a usage limit, which has no marker (src/ci/script.ts). */
-const PAUSED_UNMARKED = 'Zforge paused at stage';
+const PAUSED_UNMARKED = ['Zforge paused at stage', '**zforge stopped: the usage limit was reached.**'];
 /** The workflow's comments that show a run got as far as a gate (src/github/gate.ts), or to a merge conflict. */
 const MOVED_ON = [...Object.values(MARKERS), '<!-- zforge:spec-ready', '<!-- zforge:plan-ready', '<!-- zforge:conflict-help'];
 /** Who the workflow starts a run for (src/ci/workflow.ts). */
@@ -323,14 +330,14 @@ export function stopOf(comments: RawComment[], who: Identity, runs: RawRun[], ne
     const since = m.created_at;
     const at = Date.parse(since);
     if (isZforge(authorOf(m), who)) {
-      const text = body.replace(MARKER_LINES, '');
+      const text = unsigned(body).replace(MARKER_LINES, '');
       let stop: Stop | null = null;
       if (LIMIT_COMMENT.test(body)) stop = { status: 'limited', since, limit: limitIn(body) };
       // Nothing counts before the first pause.
       else if (last === null) continue;
-      else if (text.startsWith(PAUSED_UNMARKED)) stop = { status: 'limited', since, limit: { name: null, resets: null } };
+      else if (PAUSED_UNMARKED.some((start) => text.startsWith(start))) stop = { status: 'limited', since, limit: { name: null, resets: null } };
       // The run that paused may also say that its command failed: that is the same stop.
-      else if (RUN_FAILED.some((start) => text.startsWith(start)) && !(text.startsWith(COMMAND_FAILED) && at - paused <= GRACE)) stop = { status: 'failed', since, limit: null };
+      else if (!NO_FAILURE.test(body) && RUN_FAILED.some((start) => text.startsWith(start)) && !(COMMAND_FAILED.some((start) => text.startsWith(start)) && at - paused <= GRACE)) stop = { status: 'failed', since, limit: null };
       if (stop === null) {
         moved ||= MOVED_ON.some((mark) => body.includes(mark));
         continue;
@@ -646,7 +653,7 @@ function reviewOf(ai: AiRead, facts: AiReviewFacts, issueComments: RawComment[],
     }
     if (kind === 'zforge' && findingId !== undefined && inReplyTo === undefined) threadOf.set(raw.id, findingId);
     const findingKey = findingId === undefined ? undefined : keyOf.get(findingId);
-    comments.push({ id: raw.id, author, at: raw.created_at, body, kind, url: raw.html_url, ...(findingKey === undefined ? {} : { findingKey }) });
+    comments.push({ id: raw.id, author, at: raw.created_at, body: unsigned(body), kind, url: raw.html_url, ...(findingKey === undefined ? {} : { findingKey }) });
   };
   // Thread roots before their replies, so a reply finds the finding of its root.
   const lines = [...ai.lineComments].sort((a, b) => Number(a.in_reply_to_id !== undefined) - Number(b.in_reply_to_id !== undefined));

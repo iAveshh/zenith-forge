@@ -220,10 +220,10 @@ own_sha() { if [ -e "$RUNNER_TEMP/moved" ]; then rm "$RUNNER_TEMP/moved"; echo 0
     const s = post('app-revoke', 'cat "$FIXTURE"', {}, {
       mutate: (x) => {
         const viol = '  if [ "$viol" -eq 0 ]; then\n    return $soft';
-        const rw = '  if rewind; then\n    comment "Zforge stopped: the agent modified';
+        const rw = '  if rewind; then\n    if [ -z "$REWIND_DROPPED" ]; then';
         expect(x).toContain(viol);
         expect(x).toContain(rw);
-        return x.replace(viol, `  viol=1\n${viol}`).replace(rw, '  if false; then\n    comment "Zforge stopped: the agent modified');
+        return x.replace(viol, `  viol=1\n${viol}`).replace(rw, '  if false; then\n    if [ -z "$REWIND_DROPPED" ]; then');
       },
     });
     const revoked = writes(s).filter((w) => w.body.includes('zforge:revoke-approvals'));
@@ -232,7 +232,7 @@ own_sha() { if [ -e "$RUNNER_TEMP/moved" ]; then rm "$RUNNER_TEMP/moved"; echo 0
   });
   it("the config and resolve comments after the token exists are the App's", () => {
     const s = post('app-guard', 'cat "$FIXTURE"', { PERM: 'read' });
-    const [w] = writes(s).filter((x) => x.body.includes('does not have write access'));
+    const [w] = writes(s).filter((x) => x.body.includes('do not have write access'));
     expect(w, readFileSync(`${s.dir}/resolve.out`, 'utf8')).toMatchObject({ who: 'app', call: 'api -X POST repos/o/r/issues/1/comments' });
   });
 });

@@ -49,7 +49,7 @@ describe('an open "Request changes" holds the deploy (F12)', () => {
     expect(await postGate(client, g)).toBe('posted');
     expect(await postGate(client, g)).toBe('skipped');
     expect(bodies).toHaveLength(1);
-    expect(bodies[0]).toContain('Zforge holds the deploy: `bob` requests changes.');
+    expect(bodies[0]).toContain('**zforge holds the deploy: `bob` requests changes.**');
     expect(bodies[0]).not.toContain('High-risk');
     expect(asked).toEqual([]);
   });

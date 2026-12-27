@@ -4,11 +4,12 @@ import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { usePipelineBundle, COMMENT, ISSUE, LABELED, comments, localPush, pipeline, toLocalBuild, toVerified, zforgeYaml } from './helpers/workflow-exec-pipeline.js';
 import type { Pipe } from './helpers/workflow-exec-pipeline.js';
+import { unsigned } from '../src/github/signature.js';
 
 usePipelineBundle();
 
 const failDeploy = (p: Pipe): void => writeFileSync(join(p.dir, 'DEPLOY_FAIL'), '');
-const failed = (p: Pipe): string[] => comments(p).filter((c) => c.startsWith('Zforge: the deploy failed'));
+const failed = (p: Pipe): string[] => comments(p).filter((c) => unsigned(c).startsWith('**zforge stopped: the deploy failed.**'));
 const unrecorded = (p: Pipe): string[] => comments(p).filter((c) => c.includes('was not recorded') || c.includes('did not advance'));
 
 describe('W84: a failed deploy says why and what to do', { timeout: 600_000 }, () => {
@@ -20,7 +21,7 @@ describe('W84: a failed deploy says why and what to do', { timeout: 600_000 }, (
     failDeploy(p);
     expect(p.job('deploy', LABELED).rc).not.toBe(0);
     expect(failed(p)).toHaveLength(1);
-    expect(failed(p)[0]).toContain('Zforge: the deploy failed (exit 3); see zforge-evidence/issue-1/deploy.json.');
+    expect(failed(p)[0]).toContain('The deploy command ended with exit code 3. See `zforge-evidence/issue-1/deploy.json`');
     expect(failed(p)[0]).toMatch(/```text\n[^`]*release refused: quota used up\n[^`]*```/);
     expect(failed(p)[0]).not.toContain('dep-secret-value');
     expect(failed(p)[0]).toContain('comment `/zforge` to deploy the same code again');
@@ -29,7 +30,7 @@ describe('W84: a failed deploy says why and what to do', { timeout: 600_000 }, (
     expect(again.stage, again.out).toBe('deploy');
     const d = p.job('deploy', LABELED);
     expect(d.rc, d.out).toBe(0);
-    expect(comments(p).some((c) => c.startsWith('Zforge: deployed'))).toBe(true);
+    expect(comments(p).some((c) => unsigned(c).startsWith('**Deployed.**'))).toBe(true);
   });
   it('the call fails: the sentence of before is posted', () => {
     const p = pipeline('why-deploy-fallback', { deployApproval: 'label' });
@@ -38,7 +39,8 @@ describe('W84: a failed deploy says why and what to do', { timeout: 600_000 }, (
     p.job('run', LABELED);
     failDeploy(p);
     p.job('deploy', LABELED, { MUTATE_DEPLOY_STEP: '1' }, (r) => r.replace('tcli deploy-note', 'false'));
-    expect(failed(p)[0]).toContain('Zforge: the deploy failed (exit 1); see zforge-evidence/issue-1/deploy.json.');
+    expect(failed(p)[0]).toContain('The deploy command ended with exit code 1.');
+    expect(failed(p)[0]).toContain('zforge-evidence/issue-1/deploy.json');
   });
   it('W72: a branch that requires checks: the deployed comment says they have not run and how to start them', () => {
     const p = pipeline('why-checks', { deployApproval: 'label' });
@@ -48,7 +50,7 @@ describe('W84: a failed deploy says why and what to do', { timeout: 600_000 }, (
     p.setGh((s) => { s.required = ['build']; });
     const d = p.job('deploy', LABELED);
     expect(d.rc, d.out).toBe(0);
-    expect(comments(p).find((c) => c.startsWith('Zforge: deployed'))).toContain('`main` requires status checks');
+    expect(comments(p).find((c) => unsigned(c).startsWith('**Deployed.**'))).toContain('`main` requires status checks');
   });
 });
 
@@ -58,7 +60,8 @@ describe('W83: a verify whose tests fail stops with one comment', { timeout: 600
     const j = toVerified(p, { AGENT_BREAK_TESTS: '1' });
     expect(j.rc).not.toBe(0);
     expect(unrecorded(p), j.out).toHaveLength(1);
-    expect(unrecorded(p)[0]).toContain('Zforge stopped: the verification of stage verify was not recorded: the trusted tests failed');
+    expect(unrecorded(p)[0]).toContain('**zforge stopped: the trusted tests failed, so the change is not marked as verified.**');
+    expect(unrecorded(p)[0]).toContain('The verification was not recorded: the trusted tests failed');
     expect(unrecorded(p)[0]).toMatch(/```text\n[^`]*\n1 failing\n[^`]*```/);
     expect(unrecorded(p)[0]).toContain('push a fix to `zforge/issue-1` and comment `/zforge`');
     expect(j.out).toContain('repeated without progress');
@@ -67,14 +70,15 @@ describe('W83: a verify whose tests fail stops with one comment', { timeout: 600
     const p = pipeline('why-tests-unposted');
     const j = toVerified(p, { AGENT_BREAK_TESTS: '1', GH_FAIL_COMMENT: 'was not recorded' });
     expect(unrecorded(p), j.out).toHaveLength(1);
-    expect(unrecorded(p)[0]).toContain('Zforge stopped: stage verify did not advance after a run.');
+    expect(unsigned(unrecorded(p)[0]!).startsWith('**zforge stopped: ')).toBe(true);
+    expect(unrecorded(p)[0]).toContain('Step `verify` did not advance after a run.');
   });
   it('the call fails: both sentences of before are posted', () => {
     const p = pipeline('why-tests-fallback');
     const j = toVerified(p, { AGENT_BREAK_TESTS: '1' }, (r) => r.replace('tcli verify-note', 'false'));
     expect(unrecorded(p), j.out).toHaveLength(2);
-    expect(unrecorded(p)[0]).toContain('Zforge: the verification of stage verify was not recorded: the trusted tests failed (see zforge-evidence/issue-1/test-output.txt).');
-    expect(unrecorded(p)[1]).toContain('Zforge stopped: stage verify did not advance after a run.');
+    expect(unrecorded(p)[0]).toContain('The verification was not recorded: the trusted tests failed (see zforge-evidence/issue-1/test-output.txt).');
+    expect(unrecorded(p)[1]).toContain('Step `verify` did not advance after a run.');
   });
 });
 
@@ -83,7 +87,7 @@ describe('W83: a local run whose tests fail names them too', { timeout: 600_000 
     const p = pipeline('why-local');
     toLocalBuild(p);
     const j = localPush(p, 'build', { 'src/feature.js': 'module.exports = 1;\n', FAIL_TESTS: '' });
-    const said = comments(p).find((c) => c.startsWith('Zforge stopped: the trusted tests failed on the code of the local build run'));
+    const said = comments(p).find((c) => unsigned(c).startsWith('**zforge stopped: the trusted tests failed on the code of your local run.**'));
     expect(said, j.out).toMatch(/```text\n[^`]*\n1 failing\n[^`]*```/);
     expect(said).toContain('node .zforge/zforge.mjs run issue-1');
   });
@@ -97,7 +101,7 @@ describe('W72: the ready comment on a branch that requires checks', { timeout: 6
     p.approve('spec');
     const j = p.job('run', LABELED);
     const ready = comments(p).find((c) => c.includes('<!-- zforge:review-ready '));
-    expect(ready, j.out).toContain('Nothing else waits on zforge');
+    expect(ready, j.out).toContain('**Your turn: review and merge this change.**');
     expect(ready).toContain('`main` requires status checks');
   });
 });

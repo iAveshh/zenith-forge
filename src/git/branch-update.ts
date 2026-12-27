@@ -13,6 +13,7 @@
 import { spawn } from 'node:child_process';
 import { toolPath } from '../cli/runner.js';
 import { sliceSafe } from '../cli/pr-body.js';
+import { stopText } from '../github/layout.js';
 
 /** git with these arguments; resolves with stdout and the exit code (a non-zero exit does not reject: merge-tree exits 1 on conflicts). */
 export type RunGit = (args: string[]) => Promise<{ stdout: string; code: number }>;
@@ -237,21 +238,26 @@ export function conflictComment(o: { changeId: string; defaultBranch: string; ti
   const k = o.facts.conflicts.length;
   return [
     `<!-- zforge:${o.why === undefined ? 'conflict-help' : 'resolve-help'} ${o.tip} ${o.base} -->${o.command === undefined ? '' : `\n${handledMarker(o.command.id)}`}`,
-    `Zforge: zforge/${o.changeId} is ${o.facts.behind} commit${o.facts.behind === 1 ? '' : 's'} behind ${o.defaultBranch}, and merging ${o.defaultBranch} into it conflicts in ${k} file${k === 1 ? '' : 's'}:`,
-    fenced(o.facts.conflicts),
-    o.why === undefined ? 'No agent was run (stage await-conflict-help).' : `The builder did not solve them:\n${fenced([o.why])}`,
-    `A person merges ${o.defaultBranch} into zforge/${o.changeId}, resolves the conflicts and pushes (a merge, never a rebase: the approvals and records of the change are in its history); the next run goes on from there. Once ${o.defaultBranch} has changed again, \`/zforge update\` tries the merge again.`,
+    stopText({
+      why: `merging ${o.defaultBranch} into this change conflicts in ${k} file${k === 1 ? '' : 's'}`,
+      todo: `merge ${o.defaultBranch} into \`zforge/${o.changeId}\`, solve the conflicts and push. Use a merge, never a rebase: the approvals and records of the change are in its history. The next run goes on from there.`,
+      more: [
+        `\`zforge/${o.changeId}\` is ${o.facts.behind} commit${o.facts.behind === 1 ? '' : 's'} behind ${o.defaultBranch}. The files that conflict:`,
+        fenced(o.facts.conflicts),
+        o.why === undefined ? 'No agent was run.' : `The builder did not solve them:\n${fenced([o.why])}`,
+        `Once ${o.defaultBranch} has changed again, \`/zforge update\` tries the merge again.`,
+      ].join('\n\n'),
+    }),
   ].join('\n');
 }
 
 /** The comment that zforge merged the default branch in (posted after the push). */
 export function updatedComment(o: { changeId: string; defaultBranch: string; commit: string; reason: 'command' | 'turn' | 'protected' | 'behind'; behind: number; verified: boolean }): string {
-  const why = o.reason === 'command' ? 'for `/zforge update`' : o.reason === 'turn' ? 'at its turn in the merge line' : o.reason === 'protected' ? `because the protected files (zforge's own: workflows, zforge.yaml, ...) changed on ${o.defaultBranch}` : `before the next stage`;
+  const why = o.reason === 'command' ? 'for `/zforge update`' : o.reason === 'turn' ? 'at its turn in the merge line' : o.reason === 'protected' ? `because zforge's protected files (workflows, zforge.yaml, ...) changed on ${o.defaultBranch}` : 'before the next step';
   return [
-    `<!-- zforge:updated ${o.commit} -->`,
-    `Zforge: merged ${o.defaultBranch} (${o.behind} commit${o.behind === 1 ? '' : 's'}) into zforge/${o.changeId} ${why}: commit ${o.commit}. The merged code is tested and verified again before it can deploy.`,
-    ...(o.verified ? ['The change was verified before: a review or deploy approval given for the earlier code no longer counts, so it is given again once the new code is verified. Spec and plan approvals stay.'] : []),
-  ].join('\n');
+    `<!-- zforge:updated ${o.commit} -->\nzforge merged ${o.defaultBranch} (${o.behind} commit${o.behind === 1 ? '' : 's'}) into \`zforge/${o.changeId}\` ${why}: commit ${o.commit}. The merged code is tested and verified again before it can deploy.`,
+    ...(o.verified ? ['**The change was verified before.** A review or deploy approval given for the earlier code no longer counts: it is given again once the new code is verified. Spec and plan approvals stay.'] : []),
+  ].join('\n\n');
 }
 
 /** True when the merge result changes a file under .github/workflows/ (the job token may not push that, c1). */
@@ -268,7 +274,11 @@ export async function touchesWorkflows(git: RunGit, tip: string, tree: string): 
 export function workflowsComment(o: { changeId: string; defaultBranch: string; base: string; pr: number | null; command?: { id: number } }): string {
   return [
     `<!-- zforge:update-workflows ${o.base} -->${o.command === undefined ? '' : `\n${handledMarker(o.command.id)}`}`,
-    `Zforge stopped: zforge/${o.changeId} needs ${o.defaultBranch} merged in, and the merge changes workflow files (.github/workflows), which GitHub does not let zforge's job token push. Nothing was run. A person with write access updates the branch once: \`gh pr update-branch ${o.pr ?? '<pull request>'}\` (a merge), or merges ${o.defaultBranch} into zforge/${o.changeId} and pushes; the merged code is verified again.`,
+    stopText({
+      why: `${o.defaultBranch} must be merged into this change, and that merge changes workflow files`,
+      todo: `a person with write access updates the branch once: \`gh pr update-branch ${o.pr ?? '<pull request>'}\` (a merge). Or merge ${o.defaultBranch} into \`zforge/${o.changeId}\` yourself and push.`,
+      more: "GitHub does not let zforge's job token push workflow files (`.github/workflows`). Nothing was run. The merged code is verified again.",
+    }),
   ].join('\n');
 }
 
@@ -276,7 +286,11 @@ export function workflowsComment(o: { changeId: string; defaultBranch: string; b
 export function autoOffComment(o: { changeId: string; defaultBranch: string; tip: string; base: string; pr: number | null }): string {
   return [
     `<!-- zforge:update-off ${o.tip} ${o.base} -->`,
-    `Zforge stopped: the protected files on zforge/${o.changeId} differ from ${o.defaultBranch}, which changed them after the branch was cut, and automatic updates are off (branchUpdate.auto: false). Nothing was run. Comment \`/zforge update\` to merge ${o.defaultBranch} in (when the merge brings workflow files, run \`gh pr update-branch ${o.pr ?? '<pull request>'}\` instead, or merge it yourself).`,
+    stopText({
+      why: `zforge's protected files on this change differ from ${o.defaultBranch}, and automatic updates are off`,
+      todo: `comment \`/zforge update\` to merge ${o.defaultBranch} in. If the merge brings workflow files, run \`gh pr update-branch ${o.pr ?? '<pull request>'}\` instead, or merge it yourself.`,
+      more: `${o.defaultBranch} changed these files after \`zforge/${o.changeId}\` was cut from it (\`branchUpdate.auto: false\`). Nothing was run.`,
+    }),
   ].join('\n');
 }
 
@@ -284,18 +298,22 @@ export function autoOffComment(o: { changeId: string; defaultBranch: string; tip
 export function refusedComment(o: { changeId: string; defaultBranch: string; tip: string; base: string; why: string; command?: { id: number } }): string {
   return [
     `<!-- zforge:update-refused ${o.tip} ${o.base} -->${o.command === undefined ? '' : `\n${handledMarker(o.command.id)}`}`,
-    `Zforge stopped: zforge/${o.changeId} was not updated with ${o.defaultBranch}: ${o.why}. Nothing was run. The protected files (.zforge, .claude, workflows, zforge.yaml, CODEOWNERS, npm/git config, ...) of a change must equal ${o.defaultBranch}'s: revert the branch's own changes to them on zforge/${o.changeId}, then comment \`/zforge\`.`,
+    stopText({
+      why: `\`zforge/${o.changeId}\` was not updated with ${o.defaultBranch}`,
+      todo: `if the branch changed zforge's protected files, undo those changes on \`zforge/${o.changeId}\`. Then comment \`/zforge\`.`,
+      more: `Why: ${o.why}.\n\nNothing was run. The protected files (.zforge, .claude, workflows, zforge.yaml, CODEOWNERS, npm/git config, ...) of a change must equal ${o.defaultBranch}'s.`,
+    }),
   ].join('\n');
 }
 
 /** The answer to a /zforge update with nothing to merge. */
 export function upToDateComment(o: { changeId: string; defaultBranch: string; id: number }): string {
-  return `${handledMarker(o.id)}\nZforge: zforge/${o.changeId} already has everything on ${o.defaultBranch}; nothing was merged (comment ${o.id}).`;
+  return `${handledMarker(o.id)}\n\`zforge/${o.changeId}\` already has everything on ${o.defaultBranch}, so nothing was merged (comment ${o.id}).`;
 }
 
 /** The answer to a /zforge update that could not be computed (read error, Git too old). */
 export function failedUpdateComment(o: { changeId: string; defaultBranch: string; id: number }): string {
-  return `${handledMarker(o.id)}\nZforge: the \`/zforge update\` (comment ${o.id}) could not merge ${o.defaultBranch} into zforge/${o.changeId} (see the workflow logs). Comment it again to retry, or merge ${o.defaultBranch} yourself.`;
+  return `${handledMarker(o.id)}\n**Nothing was merged:** the \`/zforge update\` (comment ${o.id}) could not merge ${o.defaultBranch} into \`zforge/${o.changeId}\` (see the workflow logs). Comment \`/zforge update\` again to retry, or merge ${o.defaultBranch} yourself.`;
 }
 
 // The merge line's turn with text conflicts (design part 6): the merge is committed with its markers, the builder solves

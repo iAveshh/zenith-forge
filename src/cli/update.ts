@@ -22,6 +22,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { GhCliClient, WORKFLOW_BOT, type BranchPush } from '../github/client.js';
 import { voiceFromEnv } from '../github/voice.js';
+import { stopText } from '../github/layout.js';
 import { readAgain } from '../line/step.js';
 import {
   autoOffComment, bareGit, conflictComment, conflictsFile, fenced, markerMerge, mergedChanges, mergedNote, resolveProblem, solvable, unfinishedMerge, type RunGit, failedUpdateComment, measure, mergeCommit, mergeProblem, refusedComment, touchesWorkflows, updatedComment, updateReason, upToDateComment,
@@ -227,7 +228,11 @@ export async function updateResolveCheck(argv: string[]): Promise<number> {
   await once(gh, pr, facts !== null
     ? conflictComment({ changeId: id, defaultBranch, tip, base, facts, why: `${why}.${kept}` })
     // Git could not even measure the merge, so there are no files to name.
-    : `<!-- zforge:resolve-help ${tip} ${base} -->\nZforge: ${why}.${kept} A person merges ${defaultBranch} into zforge/${id}, resolves the conflicts and pushes (a merge, never a rebase); the next run goes on from there.`);
+    : `<!-- zforge:resolve-help ${tip} ${base} -->\n${stopText({
+      why: `merging ${defaultBranch} into this change needs a person`,
+      todo: `merge ${defaultBranch} into \`zforge/${id}\`, solve the conflicts and push (a merge, never a rebase). The next run goes on from there.`,
+      more: `Why: ${why}.${kept}`,
+    })}`);
   process.stdout.write(`${back ? 'back' : 'keep'}\n`);
   return 0;
 }
@@ -249,9 +254,11 @@ export async function updateResolveLeft(argv: string[]): Promise<number> {
   if (left === null) return say('none');
   await once(gh, pr, [
     `<!-- zforge:resolve-left ${left.marker} -->`,
-    `Zforge stopped: zforge/${id} holds a merge of ${defaultBranch} with conflict markers that are still in:`,
-    fenced(left.files),
-    'No agent was run (stage await-conflict-help), and zforge does not move the branch back. A person solves the markers, commits and pushes; then comment `/zforge`.',
+    stopText({
+      why: `the branch holds a merge of ${defaultBranch} with conflict markers still in it`,
+      todo: `solve the markers on \`zforge/${id}\`, commit and push. Then comment \`/zforge\`.`,
+      more: `The files with markers:\n\n${fenced(left.files)}\n\nNo agent was run, and zforge does not move the branch back.`,
+    }),
   ].join('\n'));
   return say('keep');
 }
