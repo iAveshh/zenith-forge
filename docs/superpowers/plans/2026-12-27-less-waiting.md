@@ -106,4 +106,4 @@
 ### Task 7: real GitHub (after the review, asked for by the coordinator of the work)
 
 - [x] The set-up step on real runners with the built shell: seconds per part, three runs; a write as each account into `/usr`, `/opt` and an open folder below them is refused; pipes under both folders are listed; the deploy's opening works and `apt-get install` works after it.
-- [ ] The rows of the design's test 4 in a trial repository, with the owner's yes for the merge of the update there.
+- [ ] The rows of the design's test 4 in a trial repository, with the owner's yes for the merge of the update there. Partly done on 2026-12-27 (`zforge-trial-pastebin` PR 174): ticket to deploy, the end of the job, the reaction on a comment. Writes and `apt-get install` were tried on bare runners. Open: a reply in a review thread, a mount that fails on purpose (unit tests only), whole runs in Rust and .NET.
