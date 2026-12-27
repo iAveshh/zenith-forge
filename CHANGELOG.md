@@ -2,6 +2,13 @@
 
 Each release has a section here. Read "Needs your attention" before you update a project.
 
+## Unreleased
+
+- **Help for each command.** `zforge <command> --help`, `-h` and `zforge help <command>` work anywhere. A wrong option of `setup` or `check` is named in one line.
+- Fixed: `zforge setup` suggested `npm test` for a `package.json` without a test script that works, so every change would have failed its tests. It now asks for the command.
+- Fixed: a project that is not on GitHub, or has another `origin`, is told what to do.
+- `zforge setup` says more to a newcomer: the guessed commands are to be checked, a subscription wants an account kept for this, the branch of setup can be deleted, and zforge runs by itself each day. The warning about shared issue forms shows only when the owner has some. `--dry-run` without a terminal takes the suggested answers. **Needs your attention:** a first run that leaves a secret unset now ends with 1, so a script that runs setup sees it.
+
 ## 2.2.0 (2026-12-27)
 
 This release lets zforge merge finished changes itself, one after another, when a person asks. The AI review must now show proof, and zforge can post under its own name. Most other items repair what trials on real GitHub and on a real laptop showed: lost work, lost approvals and stops without a word. Read "Needs your attention" before you update.
