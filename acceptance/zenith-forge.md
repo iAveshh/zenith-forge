@@ -26,7 +26,7 @@ Links with the old repository names lead to the new ones.
 
 ## What a new user stumbles over in `zforge setup`
 
-The first eight were seen in row Z5, the others on 2026-12-27 in a walk through setup in a Linux terminal against a stand-in for GitHub. Repairs: plan `docs/superpowers/plans/2026-12-27-setup-for-newcomers.md`. The last three came up on 2026-12-27 on real GitHub in a Windows terminal, where the owner typed the answers (rows FS1 to FS5 in [`front-door.md`](front-door.md)). That run also showed the guessed commands, the line about the left branch and `Not finished`; the other repairs are tested offline and in the Linux terminal only, those of the last three offline only.
+The first eight were seen in row Z5, the others on 2026-12-27 in a walk through setup in a Linux terminal against a stand-in for GitHub. Repairs: plan `docs/superpowers/plans/2026-12-27-setup-for-newcomers.md`. The last three came up on 2026-12-27 on real GitHub in a Windows terminal, where the owner typed the answers (rows FS1 to FS5 in [`front-door.md`](front-door.md)). That run also showed the guessed commands, the line about the left branch and `Not finished`; the other repairs are tested offline and in the Linux terminal only, of the last three, the first two were seen on real GitHub in a dry run, the third offline only.
 
 | Seen | Now |
 |---|---|
