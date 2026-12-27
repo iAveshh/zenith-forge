@@ -86,7 +86,7 @@ type Stack = NonNullable<Answers['stack']>;
 /** What the project lacks, which makes the first run fail. */
 export const lacks = (found: DetectedStack | null): string | undefined => found?.warning?.replace(/, so no commands were written$/, '');
 
-const askInstall = (x: Context): Promise<string | undefined> => typedCommand(x, 'Command that installs its dependencies first', 'installCommand', undefined, '--install <command|none>');
+const askInstall = (x: Context, suggestion?: string): Promise<string | undefined> => typedCommand(x, 'Command that installs its dependencies first', 'installCommand', suggestion, '--install <command|none>');
 
 /** The commands: the flags, else what was detected and the member accepted or typed. undefined: the detected ones as they are. */
 export async function commands(x: Context, found: DetectedStack | null): Promise<Stack | undefined> {
@@ -107,7 +107,8 @@ export async function commands(x: Context, found: DetectedStack | null): Promise
       command = (await typedCommand(x, 'Command that runs all its tests', 'testCommand', undefined, '--test <command>'))!;
     }
     const asked = test === undefined && install === undefined && x.flags.yes !== true;
-    return stack(command, asked ? await askInstall(x) : given(install, undefined), given(build, undefined));
+    // A project whose test script is missing still has its install and build commands.
+    return stack(command, asked ? await askInstall(x, found?.installCommand) : given(install, found?.installCommand), given(build, found?.buildCommand));
   }
   const rows: [string, string | undefined][] = [['Install', given(install, detected.installCommand)], ['Tests', given(test, detected.testCommand)], ['Build', given(build, detected.buildCommand)]];
   say(`Commands for this project, read from ${plain(detected.from)}:`);

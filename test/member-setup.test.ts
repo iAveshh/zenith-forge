@@ -1301,3 +1301,34 @@ describe('zforge setup, the final review', () => {
     expect(done.out).toContain('zforge is set up');
   });
 });
+
+describe('zforge setup, a package.json without a test script that works', () => {
+  const NO_SCRIPT = 'package.json has no test script that works: add one, or give the command that runs your tests';
+  const INIT = { ...NODE, 'package.json': JSON.stringify({ scripts: { test: 'echo "Error: no test specified" && exit 1', build: 'tsc' } }) };
+  const stack = (s: Scene): unknown => (parse(s.show(BRANCH, 'zforge.yaml')) as Record<string, unknown>)['stack'];
+
+  it('the test command is asked without a suggestion, the install command with the detected one, the build command is kept', async () => {
+    const s = scene(INIT);
+    const r = await setup(s, [], { say: ['make test', '', '', '', 'y'] });
+    expect(r, r.err).toMatchObject({ code: 0 });
+    expect(r.out.slice(0, r.out.indexOf('Command that runs all its tests'))).toContain(NO_SCRIPT);
+    expect(r.asked[0]).toBe('Command that runs all its tests: ');
+    expect(r.asked[1]).toBe('Command that installs its dependencies first [npm ci] (- for none): ');
+    expect(stack(s)).toMatchObject({ testCommand: 'make test', installCommand: 'npm ci', buildCommand: 'npm run build' });
+  });
+
+  it('`true` still works', async () => {
+    const s = scene(INIT);
+    expect((await setup(s, [], { say: ['true', '', '', '', 'y'] })).code).toBe(0);
+    expect(stack(s)).toMatchObject({ testCommand: 'true', installCommand: 'npm ci' });
+  });
+
+  it('--yes alone is refused and names --test; with --test the detected install and build commands are kept', async () => {
+    const s = scene(INIT);
+    refused(s, await setup(s, ['--yes']), 2, /--test/);
+    const u = scene(INIT);
+    const r = await setup(u, [...AGENT.slice(0, 2), '--test', 'true', '--yes', '--yes-github']);
+    expect(r, r.err).toMatchObject({ code: 0, asked: [] });
+    expect(stack(u)).toMatchObject({ testCommand: 'true', installCommand: 'npm ci', buildCommand: 'npm run build' });
+  });
+});

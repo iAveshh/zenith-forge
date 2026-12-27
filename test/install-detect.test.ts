@@ -34,11 +34,11 @@ const ROWS: Row[] = [
     { language: 'typescript', installCommand: `${PNPM} install --frozen-lockfile`, testCommand: `${PNPM} test`, buildCommand: `${PNPM} run build`, from: 'package.json and pnpm-lock.yaml' }],
   ['yarn 1', { 'package.json': PKG, 'yarn.lock': '' },
     { language: 'javascript', installCommand: 'yarn install --frozen-lockfile', testCommand: 'yarn test', buildCommand: 'yarn build', from: 'package.json and yarn.lock' }],
-  ['yarn 1 named by packageManager', { 'package.json': '{"packageManager":"yarn@1.22.22"}', 'yarn.lock': '' },
+  ['yarn 1 named by packageManager', { 'package.json': '{"packageManager":"yarn@1.22.22","scripts":{"test":"x"}}', 'yarn.lock': '' },
     { language: 'javascript', installCommand: 'yarn install --frozen-lockfile', testCommand: 'yarn test', from: 'package.json and yarn.lock' }],
-  ['yarn 4 goes through corepack', { 'package.json': '{"packageManager":"yarn@4.5.1+sha224.abc","scripts":{"build":"y"}}', 'yarn.lock': '' },
+  ['yarn 4 goes through corepack', { 'package.json': '{"packageManager":"yarn@4.5.1+sha224.abc","scripts":{"test":"x","build":"y"}}', 'yarn.lock': '' },
     { language: 'javascript', installCommand: `${YARN} install --immutable`, testCommand: `${YARN} test`, buildCommand: `${YARN} run build`, from: 'package.json and yarn.lock' }],
-  ['npm with a lock file', { 'package.json': '{}', 'package-lock.json': '{}' },
+  ['npm with a lock file', { 'package.json': '{"scripts":{"test":"x"}}', 'package-lock.json': '{}' },
     { language: 'javascript', installCommand: 'npm ci', testCommand: 'npm test', from: 'package.json and package-lock.json' }],
   ['npm without a lock file', { 'package.json': PKG, 'tsconfig.json': '{}' },
     { language: 'typescript', installCommand: 'npm install', testCommand: 'npm test', buildCommand: 'npm run build', from: 'package.json' }],
@@ -165,6 +165,28 @@ describe('detectStack', () => {
     const big = detectStack(project({ 'package.json': `{"scripts":{"build":"y"},"x":"${'a'.repeat(1_048_576)}"}` }))!;
     expect(big.testCommand).toBe('npm test');
     expect(big.buildCommand).toBeUndefined();
+  });
+
+  const NO_SCRIPT = 'package.json has no test script that works: add one, or give the command that runs your tests';
+  const NPM_INIT = String.raw`{"scripts":{"test":"echo \"Error: no test specified\" && exit 1","build":"y"}}`;
+
+  it.each([
+    ['no scripts', '{}'], ['no test script', '{"scripts":{"build":"y"}}'], ['an empty one', '{"scripts":{"test":"  ","build":"y"}}'],
+    ['the one npm init writes', NPM_INIT], ['one that is no text', '{"scripts":{"test":5}}'],
+  ])('package.json with %s: no test command is guessed, the other commands are', (_name, pkg) => {
+    for (const [lock, run, install] of [['package-lock.json', 'npm', 'npm ci'], ['pnpm-lock.yaml', PNPM, `${PNPM} install --frozen-lockfile`], ['yarn.lock', 'yarn', 'yarn install --frozen-lockfile']] as const) {
+      const found = detectStack(project({ 'package.json': pkg, [lock]: '' }))!;
+      expect(found, run).toMatchObject({ testCommand: TEST_COMMAND_UNSET, installCommand: install, warning: NO_SCRIPT, from: `package.json and ${lock}` });
+      expect(found.buildCommand !== undefined).toBe(pkg.includes('build'));
+    }
+  });
+
+  it('a package.json whose scripts is no object is as before', () => {
+    for (const pkg of ['{ nope', '{"scripts":"x"}', '{"scripts":["x"]}', '{"scripts":null}', 'null', '[]', '"x"', '5']) {
+      const found = detectStack(project({ 'package.json': pkg }))!;
+      expect(found, pkg).toMatchObject({ testCommand: 'npm test', installCommand: 'npm install' });
+      expect(found.warning, pkg).toBeUndefined();
+    }
   });
 
   it('a symlink or a folder of a marker name is not a marker', () => {

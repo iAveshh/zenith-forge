@@ -2106,7 +2106,7 @@ describe('installZforge: zforge.yaml without answers', () => {
 
   it('is written byte for byte as before answers existed', () => {
     const node = repo('same-node');
-    writeFileSync(join(node, 'package.json'), JSON.stringify({ scripts: { build: 'tsc' } }));
+    writeFileSync(join(node, 'package.json'), JSON.stringify({ scripts: { test: 'node --test', build: 'tsc' } }));
     writeFileSync(join(node, '.nvmrc'), '22\n');
     installZforge({ ...base(node), defaultBranch: 'main' });
     expect(scaffolded(node)).toMatchSnapshot('claude-code, a node project');

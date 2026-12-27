@@ -25,6 +25,7 @@ const PNPM = 'npx --yes pnpm@10';
 /** Yarn 2 or later: the runner's yarn is 1.x, and npx runs corepack whether or not Node ships it. */
 const COREPACK_YARN = 'npx --yes corepack yarn';
 const DEV_REQUIREMENTS = ['requirements-dev.txt', 'dev-requirements.txt', 'requirements-test.txt'];
+const NO_TEST_WARNING = 'package.json has no test script that works: add one, or give the command that runs your tests';
 const RUBY_WARNING = "this is a Ruby project, and GitHub's runner has no Bundler and stack.tools does not cover Ruby yet, so no commands were written";
 
 /** Packages that bring pytest: itself, and common plugins that require it (not every `pytest-*` does). */
@@ -102,6 +103,15 @@ function pytestIn(toml: string): { project: boolean; extra?: string; group?: str
 
 type Commands = Omit<DetectedStack, 'tools' | 'also'>;
 
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** A test script that can pass: `npm init` writes one that always fails. A package.json that cannot be read is not judged. */
+function lacksTest(pkg: unknown): boolean {
+  if (!isObject(pkg) || (pkg['scripts'] !== undefined && !isObject(pkg['scripts']))) return false;
+  const test = (pkg['scripts'] as { test?: unknown } | undefined)?.test;
+  return typeof test !== 'string' || test.trim() === '' || test.includes('no test specified');
+}
+
 /** Root folder only. Symlinks are never followed: a marker is a regular file. */
 export function detectStack(root: string): DetectedStack | null {
   const stat = (name: string): Stats | undefined => {
@@ -131,16 +141,19 @@ export function detectStack(root: string): DetectedStack | null {
     if (!has('package.json')) return undefined;
     let script = false;
     let berry = false;
+    let untested = false;
     try {
       const pkg = JSON.parse(text('package.json') ?? '') as { scripts?: { build?: unknown }; packageManager?: unknown } | null;
       script = typeof pkg?.scripts?.build === 'string';
       berry = Number(/^yarn@(\d+)/.exec(String(pkg?.packageManager))?.[1] ?? 0) >= 2;
+      untested = lacksTest(pkg);
     } catch {
       /* present, without details */
     }
     const language = has('tsconfig.json') ? 'typescript' : 'javascript';
     const of = (lock: string | undefined, run: string, install: string, build: string): Commands => ({
-      language, testCommand: `${run} test`, installCommand: install, ...(script && { buildCommand: build }),
+      language, testCommand: untested ? TEST_COMMAND_UNSET : `${run} test`, installCommand: install, ...(script && { buildCommand: build }),
+      ...(untested && { warning: NO_TEST_WARNING }),
       from: lock === undefined ? 'package.json' : `package.json and ${lock}`,
     });
     if (has('pnpm-lock.yaml')) return of('pnpm-lock.yaml', PNPM, `${PNPM} install --frozen-lockfile`, `${PNPM} run build`);
