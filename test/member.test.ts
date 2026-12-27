@@ -202,6 +202,8 @@ describe('zforge: the subcommands of .zforge/zforge.mjs', () => {
   });
 });
 
+const NO_GIT = 'this folder is not in a git repository: go to your project, clone it with `gh repo clone <owner>/<name>`, or pass --repo <owner>/<name>';
+
 describe('findProject', () => {
   let s: Scene;
   beforeEach(() => {
@@ -229,9 +231,14 @@ describe('findProject', () => {
     for (const repo of ['a', 'a/b/c', '../b', 'a/..', 'a b/c']) await expect(find({ repo }), repo).rejects.toThrow('--repo must be owner/name');
   });
 
-  it('says what to do outside a repository, and for an origin that is not GitHub', async () => {
-    await expect(find({ cwd: s.dir })).rejects.toThrow(/^this folder is not in a git repository; go to your project, or pass --repo <owner>\/<name>$/);
-    await expect(find()).rejects.toThrow(/^origin is not a GitHub repository: pass --repo <owner>\/<name>$/);
+  it('says what to do outside a repository, without an origin, and for an origin that is not GitHub', async () => {
+    await expect(find({ cwd: s.dir })).rejects.toThrow(new RegExp(`^${NO_GIT}$`));
+    // The address of the scene's origin is a local path, which is not printed.
+    await expect(find()).rejects.toThrow(/^origin is not a GitHub repository, and zforge works only with github\.com: pass --repo <owner>\/<name>$/);
+    git(s.work, 'remote', 'set-url', 'origin', 'https://u:hunter2abc@gitlab.example.com/o/r.git');
+    await expect(find()).rejects.toThrow(/^origin is not a GitHub repository, and zforge works only with github\.com: pass --repo <owner>\/<name>$/);
+    git(s.work, 'remote', 'remove', 'origin');
+    await expect(find()).rejects.toThrow('this project is not on GitHub yet (it has no `origin`): commit it, put it there with `gh repo create --source . --private --push`, then run this again. If it is there already, pass --repo <owner>/<name>');
   });
 
   it('says what to do when gh is not installed, not signed in, or cannot read the repository', async () => {
@@ -253,7 +260,7 @@ describe('findProject', () => {
 
   it('prints each of these as one line and exits 1', async () => {
     const r = await member(['run', 'issue-1'], { cwd: s.dir });
-    expect(r).toEqual({ code: 1, out: '', err: 'this folder is not in a git repository; go to your project, or pass --repo <owner>/<name>\n' });
+    expect(r).toEqual({ code: 1, out: '', err: 'this folder is not in a git repository: go to your project, clone it with `gh repo clone <owner>/<name>`, or pass --repo <owner>/<name>\n' });
   });
 
   it('trustedFile reads a file of the default branch, not of the checkout', async () => {

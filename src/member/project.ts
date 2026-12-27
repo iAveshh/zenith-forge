@@ -37,8 +37,10 @@ export async function checkoutRoot(cwd: string, run: Runner): Promise<string | u
 /** The GitHub repository of `origin` of the checkout at `top`. */
 export async function originRepo(top: string, run: Runner): Promise<string> {
   // The address itself is never printed: it may hold a token.
-  const repo = repoFromUrl((await run('git', ['-C', top, 'remote', 'get-url', 'origin'])).stdout);
-  if (repo === null) throw new ProjectError('origin is not a GitHub repository: pass --repo <owner>/<name>');
+  const origin = await run('git', ['-C', top, 'remote', 'get-url', 'origin']);
+  if (origin.exitCode !== 0) throw new ProjectError('this project is not on GitHub yet (it has no `origin`): commit it, put it there with `gh repo create --source . --private --push`, then run this again. If it is there already, pass --repo <owner>/<name>');
+  const repo = repoFromUrl(origin.stdout);
+  if (repo === null) throw new ProjectError('origin is not a GitHub repository, and zforge works only with github.com: pass --repo <owner>/<name>');
   return repo;
 }
 
@@ -68,7 +70,7 @@ export async function findProject(o: { cwd: string; repo?: string; run: Runner }
   const top = await checkoutRoot(o.cwd, o.run);
   let repo = o.repo;
   if (repo === undefined) {
-    if (top === undefined) throw new ProjectError('this folder is not in a git repository; go to your project, or pass --repo <owner>/<name>');
+    if (top === undefined) throw new ProjectError('this folder is not in a git repository: go to your project, clone it with `gh repo clone <owner>/<name>`, or pass --repo <owner>/<name>');
     repo = await originRepo(top, o.run);
   }
   const missing = new ProjectError(`${repo} does not exist or your login cannot read it`);
