@@ -50,15 +50,63 @@ export function fold(summary: string, body: string): string {
   return `<details>\n<summary>${summary}</summary>\n\n${tameFences(body.trim())}\n\n</details>`;
 }
 
+/** Pipes escaped, the backslashes before each doubled. The lookbehind keeps a long run of backslashes from being slow. */
+const escapePipes = (s: string): string => s.replace(/(?<!\\)(\\*)\|/g, (_, slashes: string) => `${slashes}${slashes}\\|`);
+
+/** Every ASCII punctuation character as a decimal entity: nothing is left to read as HTML, Markdown, a mention or a pipe. */
+const entities = (s: string): string => s.replace(/[!-/:-@[-`{-~]/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/**
+ * The code spans of `s` whose content has a backslash before a pipe, as GitHub finds them: a run of backticks, not
+ * escaped, up to the next run of the same length; one space at both ends of the content is not part of it.
+ */
+function slashPipeSpans(s: string): { start: number; end: number; content: string }[] {
+  const runs = [...s.matchAll(/`+/g)];
+  const byLength = new Map<number, { at: number[]; next: number }>();
+  runs.forEach((run, i) => {
+    const same = byLength.get(run[0].length) ?? { at: [], next: 0 };
+    same.at.push(i);
+    byLength.set(run[0].length, same);
+  });
+  const spans: { start: number; end: number; content: string }[] = [];
+  for (let i = 0; i < runs.length; i++) {
+    let start = runs[i]!.index;
+    let length = runs[i]![0].length;
+    let slashes = 0;
+    while (s[start - slashes - 1] === '\\') slashes++;
+    // An odd number of backslashes makes the first backtick plain text.
+    if (slashes % 2 === 1) {
+      start++;
+      length--;
+    }
+    const same = byLength.get(length);
+    if (same === undefined) continue;
+    while (same.next < same.at.length && same.at[same.next]! <= i) same.next++;
+    const close = same.at[same.next];
+    if (close === undefined) continue;
+    let content = s.slice(start + length, runs[close]!.index);
+    if (content.startsWith(' ') && content.endsWith(' ')) content = content.slice(1, -1);
+    if (content.includes('\\|')) spans.push({ start, end: runs[close]!.index + length, content });
+    i = close;
+  }
+  return spans;
+}
+
 /**
  * A table cell's text: one line, every `|` escaped (GitHub splits on it also inside a code span). Backslashes before a
- * pipe or at the end are doubled, so they cannot undo an escape or take the cell's closing pipe.
+ * pipe or at the end are doubled, so they cannot undo an escape or take the cell's closing pipe. In a code span GitHub
+ * shows doubled backslashes as two, so a span with a backslash before a pipe is written as HTML instead.
  */
-export const cell = (s: string): string =>
-  s
-    .replace(/[\s\u0000-\u001f\u007f]+/g, ' ')
-    .trim()
-    .replace(/(\\*)(\||$)/g, (_, slashes: string, pipe: string) => `${slashes}${slashes}${pipe && '\\|'}`);
+export function cell(s: string): string {
+  const line = s.replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim();
+  let out = '';
+  let done = 0;
+  for (const { start, end, content } of slashPipeSpans(line)) {
+    out += `${escapePipes(line.slice(done, start))}<code>${entities(content)}</code>`;
+    done = end;
+  }
+  return out + escapePipes(line.slice(done)).replace(/(?<!\\)\\+$/, '$&$&');
+}
 
 /** Why zforge stopped, what to do about it, and anything more. */
 export const stopText = (o: { why: string; todo: string; more?: string }): string =>

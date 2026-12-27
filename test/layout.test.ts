@@ -49,6 +49,47 @@ describe('layout', () => {
     expect(cell('a\\b')).toBe('a\\b');
   });
 
+  it('cell: a code span with a backslash before a pipe is written as HTML, so the backslash shows once', () => {
+    expect(cell('`a\\|b`')).toBe('<code>a&#92;&#124;b</code>');
+    expect(cell('`a\\\\|b`')).toBe('<code>a&#92;&#92;&#124;b</code>');
+    // As GitHub does, one space at both ends goes; a longer run of backticks may hold a backtick.
+    expect(cell('`` `\\| ``')).toBe('<code>&#96;&#92;&#124;</code>');
+    expect(cell('`  a\\|b  `')).toBe('<code>a&#92;&#124;b</code>');
+    expect(cell('` a\\|b `')).toBe('<code>a&#92;&#124;b</code>');
+    expect(cell('` a\\|b`')).toBe('<code> a&#92;&#124;b</code>');
+    expect(cell('see `a\\|b` and `x` | y\\')).toBe('see <code>a&#92;&#124;b</code> and `x` \\| y\\\\');
+    // Backslashes before the span stay as they are; an escaped backtick does not open one.
+    expect(cell('c:\\\\`a\\|b`')).toBe('c:\\\\<code>a&#92;&#124;b</code>');
+    expect(cell('\\``a\\|b`')).toBe('\\`<code>a&#92;&#124;b</code>');
+  });
+
+  it('cell: nothing inside that HTML is read as HTML, a mention, a link or Markdown', () => {
+    const out = cell('`<img src=x onerror=a()> @name </code> &lt; #1 www.a.de **b** \\|`');
+    const inner = /^<code>(.*)<\/code>$/.exec(out)![1]!;
+    // Only letters, digits, spaces and decimal entities are left.
+    expect(inner.replace(/&#\d+;/g, '')).toMatch(/^[A-Za-z0-9 ]*$/);
+    expect(inner.replace(/&#(\d+);/g, (_, n: string) => String.fromCharCode(Number(n)))).toBe('<img src=x onerror=a()> @name </code> &lt; #1 www.a.de **b** \\|');
+  });
+
+  it('cell: without a closed code span holding a backslash before a pipe, the text is escaped as before', () => {
+    expect(cell('`a\\|b')).toBe('`a\\\\\\|b');
+    expect(cell('``a\\|b`')).toBe('``a\\\\\\|b`');
+    expect(cell('\\`a\\|b`')).toBe('\\`a\\\\\\|b`');
+    expect(cell('`a\\b` a\\|b `c|d\\`')).toBe('`a\\b` a\\\\\\|b `c\\|d\\`');
+    expect(cell('a\\`')).toBe('a\\`');
+  });
+
+  it('cell: long hostile text takes well under a second', () => {
+    const n = 100_000;
+    const texts = ['`'.repeat(n), `${'\\'.repeat(n)}a`, `\`${'\\'.repeat(n)}a\``, `${'\\'.repeat(n)}\``, '`a``a'.repeat(n / 5), '\\`'.repeat(n / 2),
+      Array.from({ length: 440 }, (_, i) => '`'.repeat(i + 1)).join('a')];
+    for (const t of texts) {
+      const start = performance.now();
+      cell(t);
+      expect(performance.now() - start, t.slice(0, 20)).toBeLessThan(500);
+    }
+  });
+
   it('stopText: why, what to do, the rest', () => {
     expect(stopText({ why: 'the tests failed', todo: 'Comment `/zforge retry`.' })).toBe(
       '**zforge stopped: the tests failed.**\n\n> [!WARNING]\n> **What to do:** Comment `/zforge retry`.',
