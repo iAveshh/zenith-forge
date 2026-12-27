@@ -606,7 +606,8 @@ After release 2.2.0 (owner, 2026-12-27: "Cheaper small tickets" first, and a sma
 - [ ] The short road for small tickets (W74) and the setting for the thinking effort.
 - [ ] A trial with six small tickets on real GitHub, two of them with a planted trap; the owner is asked before it, because of the cost.
 - [ ] The cheaper round after an answer (W112), a pull request of its own.
-- [ ] Later, in an order the owner chooses: changes that meet, learning from zforge's own runs.
+- [ ] Changes that meet (W5, W43, W58, W59, W61, W67; the owner asked for a design on 2026-12-27): designed in `superpowers/specs/2026-12-27-changes-that-meet-design.md`, waits for the owner's answer. Building starts after the short road and less waiting are merged.
+- [ ] Learning from zforge's own runs: its design follows after that one.
 
 Less waiting (owner, 2026-12-27: design now, build after release 2.2.0):
 
