@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { addRuns, parseCost, type Billing, type CostRecord, type RunCost } from '../evidence/cost.js';
 import { writeEvidence } from '../evidence/folder.js';
@@ -11,6 +11,7 @@ import { MAX_INPUT, MAX_RUN_OUTPUT, readFromFile } from './input.js';
 import { lastResultLine } from '../harness/claude-code.js';
 import { spawnRunner } from './runner.js';
 import { raiseOnly } from '../risk/tier.js';
+import { DIFF_TOO_LARGE } from '../road/road.js';
 import { deriveFacts, later, type FactsInput } from '../gates/facts.js';
 import { ghClient as ghClientFor } from './stage.js';
 import { parseCommits } from './ci.js';
@@ -52,12 +53,25 @@ function parseIssue(x: string): number {
   return Number(x);
 }
 
-/** The diff the workflow wrote; null when it is not a readable file of a sane size. */
+/** Whether the file's last byte is NUL: a diff of ROAD_DIFF_ARGS that is not cut off. */
+function endsWithNul(path: string, size: number): boolean {
+  const fd = openSync(path, 'r');
+  try {
+    const last = Buffer.alloc(1);
+    return readSync(fd, last, 0, 1, size - 1) === 1 && last[0] === 0;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** The diff the workflow wrote; null when it is not a readable file, or one that is too large and cut off. */
 function readDiff(path: unknown): string | null {
   if (typeof path !== 'string') return null;
   try {
     const st = statSync(path);
-    return st.isFile() && st.size <= MAX_INPUT ? readFileSync(path, 'utf8') : null;
+    if (!st.isFile()) return null;
+    if (st.size <= MAX_INPUT) return readFileSync(path, 'utf8');
+    return endsWithNul(path, st.size) ? DIFF_TOO_LARGE : null;
   } catch {
     return null;
   }

@@ -91,26 +91,35 @@ export interface RoadInput {
  */
 async function roadFacts(o: FactsInput, road: RoadInput, facts: RunFacts): Promise<RoadFacts> {
   const approvers = specPlanApprovers(o.config);
-  const permission = (login: string): Promise<string | null> => road.gh!.permissionStrict(login);
   const full = road.lines.includes('full');
   const built = !full && road.lines.includes('short');
   let label: SmallLabel = { on: false, adds: [] };
   let approval: { at?: string | undefined } | undefined;
   let planApprovedAt: (string | undefined)[] = [];
-  // With the setting off or the line full no label and no approval can change the road.
-  if (!full && o.config.smallTickets.enabled && road.gh !== undefined) {
-    const pr = road.pr === undefined ? [] : await road.gh.labelEvents(road.pr);
-    const issue = road.issue === undefined ? [] : await road.gh.labelEvents(road.issue);
-    label = await smallLabel([pr, issue], permission, approvers);
-    // As for the stage: approvals are the pull request's. Only those that count by their time are looked up.
+  const planned = road.planned !== false || existsSync(join(o.folder.root, 'plan.md'));
+  const gates = requiredGates(o.config, o.tier);
+  // With the line full nothing can change the road. With the setting off only a change built short still needs its
+  // labels read: a plan approval accepts it.
+  const gh = !full && (o.config.smallTickets.enabled || built) ? road.gh : undefined;
+  if (gh !== undefined) {
+    // Where the road is closed whatever GitHub says, the label only words a comment: a failed read is then no error.
+    const decided = !built && (planned || o.tier === 'high' || !o.config.aiReview.enabled || !gates.includes('spec'));
+    const events = async (n: number | undefined): Promise<LabelEvent[]> =>
+      n === undefined ? [] : decided ? gh.labelEvents(n).catch(() => []) : gh.labelEvents(n);
+    const permission = (login: string): Promise<string | null> =>
+      decided ? gh.permissionStrict(login).catch(() => null) : gh.permissionStrict(login);
+    const pr = await events(road.pr);
+    label = await smallLabel([pr, await events(road.issue)], permission, approvers);
+    // As for the stage: approvals are the pull request's. Only those that count by their time are looked up, and only
+    // where one can change the road: a change without the label looks nobody up.
     const approvals = approvalsFromEvents(pr);
     const counting = (gate: 'spec' | 'plan'): Promise<Approval[]> => authorisedOrThrow(countingApprovals(gate, approvals, [WORKFLOW_BOT], facts), permission, approvers);
-    approval = (await counting('spec'))[0];
+    if (label.adds.length > 0) approval = (await counting('spec'))[0];
     if (built) planApprovedAt = (await counting('plan')).map((a) => a.at);
   }
   return decideRoad({
-    config: o.config.smallTickets, aiReview: o.config.aiReview.enabled, tier: o.tier, gates: requiredGates(o.config, o.tier),
-    lines: road.lines, label, approval, planDrafted: road.planned !== false || existsSync(join(o.folder.root, 'plan.md')),
+    config: o.config.smallTickets, aiReview: o.config.aiReview.enabled, tier: o.tier, gates,
+    lines: road.lines, label, approval, planDrafted: planned,
     change: built ? measureChange(road.diff, o.config.smallTickets, o.folder.changeId) : null,
     planApprovedAt, stopAt: road.stopAt,
   });

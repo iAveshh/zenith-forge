@@ -13,7 +13,7 @@ import type { ReviewClient } from '../github/client.js';
 import { scrubSecrets } from '../evidence/scrub.js';
 import { secretValuesFrom } from '../evidence/secrets.js';
 import { missingBefore } from './checkpoints-shared.js';
-import { roadFromEnv } from '../road/road.js';
+import { roadFromEnv, stopRoadFromEnv } from '../road/road.js';
 import { MAX_RUN_OUTPUT, readFromFile } from './input.js';
 import { ghClient } from './stage.js';
 import { Blocked, COMMON_OPTS, config, folderFor, identityFrom, parse, parsePr, required, requireInitialised, tierFromMeta, UsageError } from './context.js';
@@ -113,7 +113,7 @@ export async function checkpointConfirm(argv: string[]): Promise<number> {
   const before = typeof v['before'] === 'string' && existsSync(v['before']) ? read(v['before']) : null;
   const r = confirmRecords({
     folder, before, output: read(required(v, 'from')), confirmable: getAdapter(cfg.harness).showsToolCalls === true, stage: required(v, 'stage'),
-    tier: tierFromMeta(folder), road: roadFromEnv(), code: required(v, 'code'), now: new Date(), secrets: secretValuesFrom(),
+    tier: tierFromMeta(folder), road: stopRoadFromEnv(), code: required(v, 'code'), now: new Date(), secrets: secretValuesFrom(),
   });
   if (typeof v['note-out'] === 'string' && r.note !== '') writeFileSync(v['note-out'], r.note, { mode: 0o600 });
   process.stdout.write(`${r.status}\n`);
@@ -136,7 +136,7 @@ export async function checkpointStops(argv: string[], gh?: ReviewClient): Promis
   requireInitialised(folder);
   const list = loadCheckpoints(folder);
   const was = JSON.stringify(list);
-  const road = roadFromEnv();
+  const road = stopRoadFromEnv();
   refreshStops(folder, list, code, road);
   const secrets = secretValuesFrom();
   const pr = typeof v['pr'] === 'string' ? parsePr(v['pr']) : null;

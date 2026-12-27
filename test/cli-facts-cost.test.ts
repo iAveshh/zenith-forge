@@ -892,6 +892,8 @@ esac
   const np = ['--road-planned', 'no'];
   const approved = [label('zforge:small', '2099-01-01T00:00:00Z'), label('zforge:spec-approved', spec)];
   const max = { maxLines: 25, maxFiles: 3 };
+  const bobs = [label('zforge:small', '2099-01-03T00:00:00Z'), label('zforge:spec-approved', spec, 'bob')];
+  const addedByBob = [label('zforge:small', '2099-01-01T00:00:00Z', 'bob'), approved[1]!];
   beforeEach(() => {
     // The AI review on: the short road needs it.
     writeFileSync(join(dir, 'zforge.yaml'), withoutAiOff(readFileSync(FIXTURE, 'utf8')));
@@ -925,7 +927,7 @@ esac
   });
   it.each([
     ['no flag', null], ['a file that is not there', 'none'], ['an empty file', ''], ['a cut file', ':100644 100644 aaaaaaa bbbbbbb M\0src/a.ts\0'],
-    ['a file that is too large', 'x'.repeat(5 * 1024 * 1024 + 1) + '\0'],
+    ['a cut file that is too large', 'x'.repeat(5 * 1024 * 1024 + 1)],
   ])('built short, %s for the diff: an error, not a road', (_n, text) => {
     const args = text === null ? [] : text === 'none' ? ['--road-diff', 'none.diff'] : diffFile(text);
     const r = exec(fakeGh(approved), ['--road-line', 'short', ...args]);
@@ -933,12 +935,36 @@ esac
     expect(r.stdout).toBe('');
     expect(r.stderr).toContain('diff of the change');
   });
+  it('a whole diff over the size limit is too large to be small', () => {
+    const args = ['--road-line', 'short', ...diffFile('x'.repeat(5 * 1024 * 1024 + 1) + '\0')];
+    expect(read(fakeGh(approved), args).road).toEqual({ road: 'over', why: 'size', by: 'alice', accepted: false, ...max });
+  });
+  it('the setting switched off after a short build: a later plan approval still accepts the change', () => {
+    writeFileSync(join(dir, 'zforge.yaml'), `${readFileSync(join(dir, 'zforge.yaml'), 'utf8')}\nsmallTickets:\n  enabled: false\n`);
+    const env = fakeGh([...approved, label('zforge:plan-approved', '2099-01-04T00:00:00Z')]);
+    const args = ['--road-line', 'short', ...diffFile(small), '--road-stop', '2099-01-03T00:00:00Z'];
+    expect(read(env, args).road).toMatchObject({ road: 'over', why: 'disabled', accepted: true });
+  });
+  it('a change without the label looks nobody up', () => {
+    const unlabelled = [label('zforge:spec-approved', spec, 'bob')];
+    expect(read(fakeGh(unlabelled, [], false, 'exit 1'), ['--issue', '5', ...np]).road).toEqual({ road: 'normal', why: 'no-label', ...max });
+    expect(readFileSync(join(dir, 'gh.log'), 'utf8')).not.toContain('/permission');
+  });
+  it.each([
+    ['a plan was drafted', [] as string[], ['--road-planned', 'yes']],
+    ['the tier is high', ['--tier', 'high'], ['--road-planned', 'no']],
+  ])('the road is closed (%s): a failed read for the label or an approval is no error', (_n, tier, planned) => {
+    const noTicket = fakeGh([approved[1]!], [], false);
+    writeFileSync(join(dir, 'issue.json'), 'not json');
+    expect(read(noTicket, ['--issue', '5', ...tier, ...planned]).road).toMatchObject({ road: 'normal' });
+    expect(read(fakeGh(addedByBob, [], false, 'exit 1'), [...tier, ...planned]).road).toMatchObject({ road: 'normal', asked: true });
+    expect(read(fakeGh(bobs, [], false, 'exit 1'), [...tier, ...planned]).road).toMatchObject({ road: 'normal', asked: true });
+    expect(read(fakeGh(approved, [], true), [...tier, ...planned]).road).toMatchObject({ road: 'normal' });
+  });
   it('the diff is not read before the build', () => {
     expect(read(fakeGh(approved), [...np, '--road-diff', 'none.diff']).road).toMatchObject({ road: 'short' });
   });
   const down = 'exit 1';
-  const bobs = [label('zforge:small', '2099-01-03T00:00:00Z'), label('zforge:spec-approved', spec, 'bob')];
-  const addedByBob = [label('zforge:small', '2099-01-01T00:00:00Z', 'bob'), approved[1]!];
   it.each([
     ['the label events', () => fakeGh(approved, [], true)],
     ['the permission of who added the label', () => fakeGh(addedByBob, [], false, down)],

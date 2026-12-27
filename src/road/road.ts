@@ -40,6 +40,8 @@ export interface ChangeSize {
   never?: string;
   /** A file that is too large by itself. */
   big?: string;
+  /** Too many files to measure: the diff is whole and over the size limit. */
+  huge?: true;
 }
 
 const RECORD_RE = new RegExp(`^(?:${RECORD_PATTERNS.join('|')})$`);
@@ -54,6 +56,9 @@ export const ROAD_DIFF_ARGS: readonly string[] = [
   '--no-textconv', '--ignore-submodules=none',
 ];
 
+/** In place of a diff that is whole but over the size limit for reading it (no diff is a text without a NUL). */
+export const DIFF_TOO_LARGE = 'too large';
+
 const cutDiff = (): Error => new Error('the diff of the change cannot be read: missing, empty or cut off');
 
 /**
@@ -61,6 +66,7 @@ const cutDiff = (): Error => new Error('the diff of the change cannot be read: m
  * pick a road); null when it is whole but cannot be judged (a name that is not UTF-8).
  */
 export function measureChange(diff: string | null, config: ZforgeConfig['smallTickets'], changeId: string): ChangeSize | null {
+  if (diff === DIFF_TOO_LARGE) return { lines: 0, files: 0, huge: true };
   // A change that was built always differs from its base, so an empty diff is a failed one.
   if (diff === null || !diff.endsWith('\0')) throw cutDiff();
   const tokens = diff.slice(0, -1).split('\0');
@@ -187,10 +193,10 @@ export function decideRoad(o: {
     return { road: 'normal', why: closed ?? 'plan-exists', ...who, ...asked, ...max };
   }
   const size = o.change;
-  const measured = size === null ? {} : { lines: size.lines, files: size.files };
+  const measured = size === null || size.huge ? {} : { lines: size.lines, files: size.files };
   const why: RoadWhy | undefined = closed ?? (size === null ? 'unreadable'
     : size.never !== undefined ? 'never-path'
-      : size.big !== undefined || size.lines > o.config.maxLines || size.files > o.config.maxFiles ? 'size' : undefined);
+      : size.huge || size.big !== undefined || size.lines > o.config.maxLines || size.files > o.config.maxFiles ? 'size' : undefined);
   if (why === undefined) return { road: 'short', ...who, ...measured, ...max };
   const path = why === 'never-path' ? size!.never : why === 'size' ? size!.big : undefined;
   const stop = Date.parse(o.stopAt ?? '');
@@ -199,6 +205,11 @@ export function decideRoad(o: {
     // An approval given before the stop was not given for this code.
     accepted: o.planApprovedAt.some((at) => Date.parse(at ?? '') > stop),
   };
+}
+
+/** For the STOPs: a STOP given while a change waits as too large is about its code, as on any road without a plan. */
+export function stopRoadFromEnv(env: NodeJS.ProcessEnv = process.env): Road {
+  return env['ZFORGE_ROAD'] === 'over' ? 'over' : roadFromEnv(env);
 }
 
 /** From the environment, for the trusted commands: anything but short or full is normal. */

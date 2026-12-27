@@ -146,7 +146,7 @@ describe('checkpoints on the roads', () => {
     expect(list[1]!.reason).toContain('b'.repeat(64));
     expect(missingCheckpoints(folder, ['pre-deploy'], true, 'short')).toEqual(['pre-deploy']);
   });
-  it.each(['short', 'full'] as const)('%s: a STOP at post-plan holds back finished code until the code changes', (road) => {
+  it.each(['short', 'full', 'over'] as const)('%s: a STOP at post-plan holds back finished code until the code changes', (road) => {
     const need = requiredCheckpointsBefore('done', 'medium', road);
     const held = (): string[] => blockingStops(folder, need, undefined, true, road).map((r) => r.id);
     recordCheckpoint(folder, rec({ id: 'post-plan', source: 'reviewer-subagent', verdict: 'stop' }));
@@ -158,7 +158,8 @@ describe('checkpoints on the roads', () => {
     // A plan written later does not end it: on these roads no one approves a plan.
     writeFileSync(join(folder.root, 'plan.md'), 'new');
     expect(held()).toEqual(['post-plan']);
-    expect(blockingStops(folder, need, undefined, false, road)).toEqual([]);
+    // While the change is over, post-plan is a checkpoint it needs, so the STOP holds everywhere anyway.
+    if (road !== 'over') expect(blockingStops(folder, need, undefined, false, road)).toEqual([]);
     refreshStops(folder, list, 'b'.repeat(64), road);
     saveCheckpoints(folder, list);
     expect(held()).toEqual([]);

@@ -402,6 +402,18 @@ describe('confirm on the short road', () => {
     record('stuck', 'advisor', 'stop');
     expect(confirmShort(stream(advisor(), recordCall('stuck', 'advisor')))).toBe('stop');
   });
+  it('a STOP at post-plan given while the change waits as too large is about the code: the next change of the code ends it', () => {
+    init('medium');
+    before();
+    record('post-plan', 'advisor', 'stop');
+    writeFileSync(join(dir, 'run.json'), stream(advisor(), recordCall('post-plan', 'advisor')));
+    const over = (args: string[]) => spawnSync(process.execPath, [CLI, ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, ZFORGE_ROAD: 'over' } });
+    expect(over(['checkpoint', 'confirm', '--change', 'c1', '--from', 'run.json', '--before', 'before.json', '--stage', 'ai-fix', '--code', CODE]).status).toBe(0);
+    expect(records()[0].subject).toBe(`code:${CODE}`);
+    const later = spawnSync(process.execPath, [CLI, 'checkpoint', 'stops', '--change', 'c1', '--code', 'e'.repeat(64), '--before', 'done'],
+      { cwd: dir, encoding: 'utf8', env: { ...process.env, ZFORGE_ROAD: 'short' } });
+    expect(later.status, later.stderr + later.stdout).toBe(0);
+  });
   it('drops a record of zforge that an agent run wrote', () => {
     init();
     before();
