@@ -1546,10 +1546,11 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-27 (less waiting): with the limit off the renders differ only in the prelude's sha256, the gate job (its rights
     // and the 👀 on a comment) and work_open and work_close, which moved from the harness steps to the prelude for the size limit
     // (checked by diffing 24 renders against main).
+    // Re-pinned 2026-12-27 (less waiting, review repairs): only the prelude's sha256 changed in these renders (diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '1089ec2999e9e131f81bd7285ba26f824f277d61321bb357a8c05fb24fd5f9cd'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', 'b5500b5a6d68f651ecbd064492a2aacb7171a98ffb746e5e90d233c42dc97f02'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '90292a9b7f1d14d8506dcb039f00435e5fc277e9915638574948cfb55336d1a7'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', 'b0423018723f29b21573fd1b4094fad31530e1cc40f605c32ea5e622d4f0ab3b'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '96f6c54f0e1d3e45862ae82df56eddd56d5beb36f2b24647e7b4141898de3fb9'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', 'a74b38e0ee2be07259962eebc05f81072010d06142df27406418cf633f833edf'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -1703,10 +1704,11 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-27 (less waiting): with the limit off the renders differ only in the prelude's sha256, the gate job (its rights
     // and the 👀 on a comment) and work_open and work_close, which moved from the harness steps to the prelude for the size limit
     // (checked by diffing 24 renders against main).
+    // Re-pinned 2026-12-27 (less waiting, review repairs): only the prelude's sha256 changed in these renders (diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '5debf876866c7fffa82792ee2a79d1ed1fb0b11ad71c34daf41811c84f2559b2'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '819d3b119d0c1ca9554ef9435099f46e0a642e7895b4aad421cf81390906dec9'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', 'c551cfe9877c465920d16206eb308bb9d08434ec6e749cab398fa30d271793ab'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '1b0476484f0599963e29eb4b080d86ca4c95911927179904b507ab80cecb04eb'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '6b9a832cfa48a7897f06c286a259ddafcade32541b4968b8892d02a664293274'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '4f7892902e27a7bfa4ea578e78c8079a1586cc4b8a5a892b22f9cd96f5551f5e'],
     ];
     for (const [c, h, want] of cases) {
       const a = getAdapter(h as never);
@@ -3290,9 +3292,6 @@ esac
     // Re-pinned 2026-12-26 (a local change's records follow the laptop's pushes): EV_AT in the run loop and the deploy step, local_ready asks the remote, and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-26 (the stamp of a local change is dated when its text reached GitHub): only local_records, and the prelude's sha256 where it moved (render diff checked).
       // Re-pinned 2026-12-27 (W113): evidence_times reads doc-times (path_time is gone), compute_facts passes commit and arrival times (render diff checked).
-    // Re-pinned 2026-12-27 (less waiting): with the limit off the renders differ only in the prelude's sha256, the gate job (its rights
-    // and the 👀 on a comment) and work_open and work_close, which moved from the harness steps to the prelude for the size limit
-    // (checked by diffing 24 renders against main).
     // Re-pinned 2026-12-27 (less waiting): with the limit off the renders differ only in the prelude's sha256, the gate job (its rights
     // and the 👀 on a comment) and work_open and work_close, which moved from the harness steps to the prelude for the size limit
     // (checked by diffing 24 renders against main).

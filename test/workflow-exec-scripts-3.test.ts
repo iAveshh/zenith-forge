@@ -583,6 +583,17 @@ ${body}
     expect(systemFile(b)).toBe('/usr\n/opt\n');
   });
 
+  it('net_close_system: a folder that cannot be written down warns and is not made read-only', () => {
+    const b = box('system-unwritten');
+    // After the bind, the list is a folder, so the line cannot be added.
+    const fake = 'sudo() { echo "sudo $*" >> "$LOG"; case "$*" in *--rbind*) rm -rf "$NETD/system"; mkdir "$NETD/system" ;; esac; }';
+    const r = b.run(`${fake}\nmkdir -p "$NETD"; net_close_system\necho AFTER`, SETUP_ENV);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain('AFTER');
+    expect(r.out.match(/::warning::.* could not be written down/g)).toHaveLength(2);
+    expect(b.calls().filter((l) => / remount/.test(l))).toEqual([]);
+  });
+
   // Small home folders (design 2026-12-27-less-waiting, part 2). Here sudo really makes, fills and removes the template, and
   // useradd records what the template holds when it is called.
   const SKEL_SUDO = `#!/bin/bash
@@ -590,7 +601,7 @@ echo "sudo cwd=$PWD $*" >> "$LOG"
 case " $* " in *" \${FAKE_FAIL:-@@@} "*) exit 1 ;; esac
 case "$*" in *FXDONE*) echo FXDONE; exit 0 ;; esac
 case "$2" in
-  mkdir | rm) shift; exec "$@" ;;
+  mkdir | rm | ln) shift; exec "$@" ;;
   find) if [ "$3" = "$SKEL" ]; then shift; exec "$@"; fi ;;
   useradd) if [ "$4" = -k ]; then echo "template $(cd "$5" && find . -type f | sort | tr '\\n' ' ')" >> "$LOG"; fi ;;
 esac
@@ -639,7 +650,7 @@ exit 0
     stopProxy(b);
     expect(r.status, r.out).toBe(0);
     expect(users(b)).toEqual(['zforge-agent', 'zforge-code'].map((u) => `sudo cwd=${b.work} -n useradd -m -k ${b.rt}/zforge-skel -d ${b.rt}/home-${u} -s /usr/sbin/nologin ${u}`));
-    expect(b.calls().filter((l) => l.startsWith('template '))).toEqual(Array(2).fill('template ./.nvm/x ./.profile '));
+    expect(b.calls().filter((l) => l.startsWith('template '))).toEqual(Array(2).fill('template ./.cargo/x ./.nvm/x ./.profile '));
     expect(existsSync(join(b.rt, 'zforge-skel'))).toBe(false);
   });
 
@@ -657,7 +668,36 @@ exit 0
     const r = b.run(`${pre}${ASK}`, env);
     expect(r.out).toContain('SMALL');
     expect(existsSync(join(made(b), '.profile'))).toBe(true);
-    expect(existsSync(join(made(b), '.cargo'))).toBe(false);
+    expect(existsSync(join(made(b), '.cargo'))).toBe(true);
+  });
+
+  it('net_skel: the small template copies .cargo, links .rustup to the image and leaves out .dotnet', () => {
+    const { b, pre, env } = skelBox('link');
+    const r = b.run(`${pre}${ASK}`, env);
+    expect(r.out).toContain('SMALL');
+    expect(readlinkSync(join(made(b), '.rustup'))).toBe(join(b.dir, 'skel/.rustup'));
+    expect(lstatSync(join(made(b), '.cargo')).isDirectory()).toBe(true);
+    expect(existsSync(join(made(b), '.cargo/x'))).toBe(true);
+    expect(existsSync(join(made(b), '.dotnet'))).toBe(false);
+  });
+
+  it('net_skel: no link when the image has no .rustup; a link that fails gives the whole template', () => {
+    const none = skelBox('nolink');
+    rmSync(join(none.b.dir, 'skel/.rustup'), { recursive: true });
+    const r = none.b.run(`${none.pre}${ASK}`, none.env);
+    expect(r.out).toContain('SMALL');
+    expect(() => lstatSync(join(made(none.b), '.rustup'))).toThrow();
+    const bad = skelBox('badlink');
+    const r2 = bad.b.run(`${bad.pre}${ASK}`, { ...bad.env, FAKE_FAIL: 'ln' });
+    expect(r2.out).toContain('WHOLE');
+    expect(existsSync(made(bad.b))).toBe(false);
+  });
+
+  it('net_skel: a grep that cannot tell (status 2) gives the whole template', () => {
+    const { b, pre, env } = skelBox('greperr');
+    const r = b.run(`${pre}grep() { return 2; }\n${ASK}`, env);
+    expect(r.out).toContain('WHOLE');
+    expect(existsSync(made(b))).toBe(false);
   });
 
   it('net_setup: the whole template, without -k, when the names cannot be read or the copy fails', () => {
@@ -1191,6 +1231,14 @@ exit 0
     const f = box('open-fail');
     const r2 = f.run(`${openPre(f, '/usr\n/opt\n', RO)}${OPEN}`, { FAKE_FAIL: 'remount,bind,rw' });
     expect(r2.out).toMatch(/CLOSED rc=1$/m);
+  });
+
+  it('net_open_system: with no list of mounted folders the accounts are still closed for the rest of the job', () => {
+    const b = box('open-nolist');
+    const r = b.run(`${openPre(b, '', RO)}rm "$NETD/system"\n${OPEN}\nnet_give zforge-code && echo RAN || echo "REFUSED rc=$?"`);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain('OPEN');
+    expect(r.out).toContain('REFUSED rc=1');
   });
 
   it('net_open_system: after it nothing is handed to an account, and no review starts', () => {

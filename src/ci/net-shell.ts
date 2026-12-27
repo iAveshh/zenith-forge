@@ -728,7 +728,8 @@ net_close_system() {
     # A mount of its own that zforge did not make is left as it is.
     [ -z "$there" ] || continue
     sudo -n mount --rbind "$d" "$d" || { echo "$warn $d"; continue; }
-    printf '%s\\n' "$d" >> "$NETD/system" || echo "::warning::$d could not be written down"
+    # Not written down: not made read-only, or the deploy job would never open it again.
+    printf '%s\\n' "$d" >> "$NETD/system" || { echo "::warning::$d could not be written down"; continue; }
     sudo -n mount -o remount,bind,ro "$d" || echo "$warn $d"
   done
 }
@@ -752,9 +753,10 @@ net_open_system() {
     sudo -n mount -o remount,bind,rw "$d" || return 1
   done
 }
-# The accounts' home template without Rust and .NET, which are most of its size: made in the new folder $1 (root's). 1 when
+# The accounts' home template without the Rust toolchain and .NET, which are most of its size: made in the new folder $1
+# (root's). .rustup is a link to the image's, which the accounts cannot write through (a dependency may compile Rust). 1 when
 # the whole template must be used: a file name on the branch or on the default branch shows Rust or .NET, or the names
-# cannot be read, or the copy failed. Only names are read (-z: git quotes no name).
+# cannot be read, or the copy or the link failed. Only names are read (-z: git quotes no name).
 NET_SKEL=/etc/skel
 net_skel() {
   local to="$1" names rc=0
@@ -765,7 +767,8 @@ net_skel() {
   # 1: no such name. 0: one was found. Anything else: grep could not tell.
   [ "$rc" -eq 1 ] || return 1
   sudo -n mkdir -m 755 -- "$to" || return 1
-  sudo -n find "$NET_SKEL" -mindepth 1 -maxdepth 1 ! -name .rustup ! -name .cargo ! -name .dotnet -exec cp -a -t "$to" -- {} + && return 0
+  sudo -n find "$NET_SKEL" -mindepth 1 -maxdepth 1 ! -name .rustup ! -name .dotnet -exec cp -a -t "$to" -- {} + &&
+    { [ ! -d "$NET_SKEL/.rustup" ] || sudo -n ln -s "$NET_SKEL/.rustup" "$to/.rustup"; } && return 0
   sudo -n rm -rf -- "$to" || true
   return 1
 }
