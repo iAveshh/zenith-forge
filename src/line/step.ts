@@ -11,7 +11,8 @@ import { isGateRecord } from '../github/identity.js';
 import { APPROVER_ROLES, isBotLogin, type BranchPull, type BranchPush, type IssueComment, type MergeMethod } from '../github/client.js';
 import { newestCommand, openFixes, parseCommand } from '../github/command.js';
 import { LOGIN_RE } from '../github/ticket.js';
-import { earlyComment, failedMergeComment, gaveUpComment, lostTurnComment, mergingComment, movedComment, notFinishedComment, outComment, placeComment, refusedMergeComment, reviewComment, scopeComment } from './comments.js';
+import { earlyComment, failedMergeComment, gaveUpComment, lostTurnComment, mergingComment, movedComment, notFinishedComment, outComment, placeComment, refusedMergeComment, reviewComment, roadComment, scopeComment } from './comments.js';
+import { offShortRoad } from './road.js';
 import { issueNumberOf } from '../change-id.js';
 import type { ZforgeConfig } from '../config/schema.js';
 import { objection, type ReviewClientOfLine } from './reviews.js';
@@ -354,14 +355,21 @@ async function attempt(d: LineDeps, o: StepInput, log: (m: string) => void): Pro
   /**
    * The reviewers allow it: else the change is held and told why, also when they cannot be read.
    */
-  async function reviewed(change: string, key: { id: number; tip: string; pr: number }): Promise<boolean> {
+  async function reviewed(change: string, key: { id: number; tip: string; pr: number; base?: string }): Promise<boolean> {
     const about = { id: key.id, tip: key.tip, changeId: change };
     let text: string;
     try {
-      const found = await readAgain(d.sleep, () => objection(d, { pr: key.pr, change, tip: key.tip, config: o.config }), () => false);
-      if (found === null) return true;
-      text = reviewComment({ ...about, objection: found });
-      log(`${change}: not merged, held (${found.why === 'changes' ? 'changes requested' : 'no approval'})`);
+      // A label taken off, or a setting changed, starts no run that would see it.
+      const { base } = key;
+      if (base !== undefined && (await readAgain(d.sleep, () => offShortRoad(d, { pr: key.pr, change, tip: key.tip, base, config: o.config }), () => false))) {
+        text = roadComment(about);
+        log(`${change}: not merged, held (no longer on the short road)`);
+      } else {
+        const found = await readAgain(d.sleep, () => objection(d, { pr: key.pr, change, tip: key.tip, config: o.config }), () => false);
+        if (found === null) return true;
+        text = reviewComment({ ...about, objection: found });
+        log(`${change}: not merged, held (${found.why === 'changes' ? 'changes requested' : 'no approval'})`);
+      }
     } catch (e) {
       text = failedMergeComment(about);
       log(`${change}: the reviews could not be read (${why(e)}); held`);
@@ -396,7 +404,7 @@ async function attempt(d: LineDeps, o: StepInput, log: (m: string) => void): Pro
         log(`${change}: this run did not verify the code that came after the request; it gets a turn`);
         return;
       }
-      const review = { id: request.id, tip: r.tip, pr: v.pull.number };
+      const review = { id: request.id, tip: r.tip, pr: v.pull.number, base };
       if (!(await reviewed(change, review))) return;
       const allowed = await readAgain(d.sleep, () => d.gh.mergeMethods(), () => false);
       // Each is safe (no change holds another open one) but for a rebase after solved conflicts. Null: GitHub did not say.

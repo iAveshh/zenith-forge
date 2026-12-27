@@ -66,6 +66,11 @@ export function outComment(o: { why: 'off' | 'edited' | 'fix-after' | 'fix-open'
   return say(marker(what, o.id ?? o.tip), head, todo, ...(more === null ? [] : [more]));
 }
 
+export function roadComment(o: { id: number; tip: string; changeId: string }): string {
+  return say(marker('road', `${o.tip} ${o.id}`), '**This change was not merged: it no longer fits the short road.**',
+    'comment `/zforge`. zforge then says why and what you can choose. When it is finished again, comment `/zforge merge` again.**');
+}
+
 /** The turn's run did not get the change finished with the default branch in it. */
 export function gaveUpComment(o: { token: string; changeId: string; outcome: string; stage: string; defaultBranch: string; unverified?: boolean }): string {
   const stage = named(o.stage);
