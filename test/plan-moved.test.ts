@@ -73,6 +73,7 @@ describe('zforge command people says which files of the plan changed (W70)', () 
     await people(g, 'build');
     expect(g.posted).toHaveLength(1);
     expect(g.posted[0]!.split('\n')[0]).toBe(`<!-- zforge:plan-moved ${PLAN_AT} -->`);
+    expect(g.posted[0]).not.toContain('Your turn');
     expect(g.posted[0]).toContain('src/a.ts');
     const again = fake({ comments: [g.posted[0]!] });
     expect(await people(again, 'verify')).toContain('src/a.ts');

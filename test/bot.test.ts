@@ -17,7 +17,7 @@ describe('the committing bot', () => {
     const config = freshFixture(tmp);
     writeFileSync(config, `${readFileSync(config, 'utf8')}localHarnesses:\n  - claude-code\n`);
     const cfg = loadConfig(config);
-    const workflow = renderWorkflow(cfg, getAdapter('claude-code'));
+    const workflow = renderWorkflow(cfg, getAdapter('claude-code'), { inlinePrelude: true });
     const pattern = /--committer='([^']+)'/.exec(workflow)?.[1];
     expect(pattern).toBeDefined();
 

@@ -18,7 +18,7 @@ describe('D1 multi-job pipeline (skills followed literally)', { timeout: 600_000
     // The run's pushes were rewound: the remote plan is the APPROVED one, not the backdated swap.
     expect(p.remoteFile(`${EV}/plan.md`)).toBe(original);
     expect(sh(p.dir, `git --git-dir="${p.origin}" log --format=%s refs/heads/zforge/issue-1`)).not.toContain('backdated plan');
-    expect(p.gh()['comments'].some((c: string) => c.includes('rewound'))).toBe(true);
+    expect(p.gh()['comments'].some((c: string) => c.includes('put the branch back'))).toBe(true);
     // N-1: the dropped commits are named, so a human can restore them.
     expect(p.gh()['comments'].some((c: string) => /Dropped commits: [0-9a-f]{12}/.test(c))).toBe(true);
     // The next job never sees the swapped plan as approved.

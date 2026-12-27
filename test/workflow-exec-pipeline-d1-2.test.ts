@@ -19,7 +19,7 @@ describe('D1 multi-job pipeline (skills followed literally)', { timeout: 600_000
     expect(p.gh()['comments'].filter((c: string) => c.includes('<!-- zforge:await-review -->'))).toHaveLength(1);
     // Environment mode (default): the deploy step of the comment names the protected environment.
     const asked = (p.gh()['comments'] as string[]).find((c) => c.includes('<!-- zforge:await-review -->'));
-    expect(asked).toContain('(2) comment /zforge to resume; (3) approve the protected environment for the deploy. An approval counts only');
+    expect(asked).toContain('2. Comment `/zforge`, so zforge goes on.\n> 3. Approve the protected environment for the deploy.\n\nAn approval counts only');
     expect(asked).not.toContain('zforge:deploy-approved');
     // A non-reviewer approval does not count; a second trigger does not comment again.
     p.review('alice', 'APPROVED');
@@ -56,7 +56,7 @@ describe('D1 multi-job pipeline (skills followed literally)', { timeout: 600_000
     // The baseline is never retried (m12): one run, no exitCodes pair.
     expect(base.exitCodes).toBeUndefined();
     expect(base.outputTail).toContain('1 failing');
-    expect((p.gh()['comments'] as string[]).filter((c) => c.includes('the tests fail on zforge/issue-1 before the build changed anything'))).toHaveLength(1);
+    expect((p.gh()['comments'] as string[]).filter((c) => c.includes('The tests already fail before the build changes anything'))).toHaveLength(1);
     expect(JSON.parse(p.remoteFile(`${EV}/test-result.json`))).toMatchObject({ exitCode: 0 });
     // A record: it does not move the CODE SIG, so the verification stands for the tip.
     expect(sh(p.dir, `git --git-dir="${p.origin}" log -1 --format=%B refs/heads/zforge/issue-1`)).toContain(`Zforge-Verified-Code: ${p.codeSig(p.tip())}`);
@@ -94,7 +94,7 @@ describe('D1 multi-job pipeline (skills followed literally)', { timeout: 600_000
     expect(d.rc, d.out).not.toBe(0);
     expect(existsSync(join(p.dir, 'deployed.json'))).toBe(false);
     expect(JSON.parse(p.remoteFile(`${EV}/test-result.json`))).toMatchObject({ exitCode: 1 });
-    expect(p.gh()['comments'].some((c: string) => c.includes('nothing was deployed'))).toBe(true);
+    expect(p.gh()['comments'].some((c: string) => c.includes('Nothing was deployed'))).toBe(true);
   });
   it('D: an install script writing BASH_ENV to $GITHUB_ENV and a PATH entry to $GITHUB_PATH does not alter later steps', () => {
     const p = pipeline('hostiledeps', { hostileInstall: true });

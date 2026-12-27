@@ -18,6 +18,8 @@ const git = (p: Pipe, args: string): string => sh(p.dir, `git --git-dir="${p.ori
 const claimCommits = (p: Pipe): string[] => git(p, "log --format=%H main..refs/heads/zforge/issue-1 --grep='^Zforge-Ci-Fix: '").split('\n').filter(Boolean);
 const ciComments = (p: Pipe): string[] => [...(p.gh()['comments'] as string[]), ...((p.gh()['issueComments'] ?? []) as string[])].filter((c) => c.includes('<!-- zforge:await-ci '));
 const caseOf = (c: string): string => /<!-- zforge:await-ci [0-9a-f]{64} ([a-z0-9-]+) -->/.exec(c)![1]!;
+/** The description after a run that ends at the client's CI: it must not say that an agent works. */
+const waitsForChecks = (p: Pipe): void => expect(p.gh()['prBody']).toContain('**Your turn: comment `/zforge` when your own checks have finished.**');
 const fixRuns = (p: Pipe): number => readdirSync(p.dir).filter((f) => f.startsWith('log.aifix-')).length;
 const deployed = (p: Pipe): boolean => existsSync(join(p.dir, 'deployed.json'));
 const setChecks = (p: Pipe, checks: Obj, more: Obj = {}): void => p.setGh((s) => { s.checks = checks; Object.assign(s, more); });
@@ -49,7 +51,7 @@ describe('client CI in the loop', { timeout: 600_000 }, () => {
     expect(j.out).toContain('stage await-ci');
     expect(j.stage).toBe('');
     expect(ciComments(p).map(caseOf)).toEqual(['not-started']);
-    expect(ciComments(p)[0]).toContain('push an empty commit');
+    expect(ciComments(p)[0]).toContain('Push an empty commit');
     const again = p.job('run', COMMENT, {}, FAST);
     expect(again.rc, again.out).toBe(0);
     expect(again.out).toContain('stage await-ci');
@@ -155,7 +157,7 @@ describe('client CI in the loop', { timeout: 600_000 }, () => {
     expect(subjects.indexOf('fix: failed checks (0)')).toBeLessThan(subjects.indexOf('start CI'));
     expect(subjects.indexOf('start CI')).toBeGreaterThan(-1);
     expect(git(p, "log -1 --format=%an --grep='^fix: failed checks' refs/heads/zforge/issue-1")).not.toBe('zforge-bot');
-    expect(p.gh()['comments'].join('\n')).not.toContain('are not on zforge/issue-1');
+    expect(p.gh()['comments'].join('\n')).not.toContain('are not on `zforge/issue-1`');
   });
 
   it('a commit with other files pushed while the fix run works: the fix is not kept, and a comment says that', () => {
@@ -165,7 +167,7 @@ describe('client CI in the loop', { timeout: 600_000 }, () => {
     expect(j.rc, j.out).toBe(0);
     expect(git(p, 'log --format=%s main..refs/heads/zforge/issue-1')).not.toContain('fix: failed checks (0)');
     expect(git(p, 'log --format=%s main..refs/heads/zforge/issue-1')).toContain('by hand');
-    expect((p.gh()['comments'] as string[]).join('\n')).toContain('are not on zforge/issue-1');
+    expect((p.gh()['comments'] as string[]).join('\n')).toContain('are not on `zforge/issue-1`');
   });
 
   it('still running after the wait: await-ci, "running" comment', () => {
@@ -177,6 +179,7 @@ describe('client CI in the loop', { timeout: 600_000 }, () => {
     expect(ciComments(p).map(caseOf)).toEqual(['running']);
     expect(ciComments(p)[0]).toContain('have not finished (zforge\'s run waits at most 1 minutes for them)');
     expect(deployed(p)).toBe(false);
+    waitsForChecks(p);
   });
 
   it('a failed fix round: the comment names /zforge fix <what to do>, which is accepted; /zforge only ends at await-ci', () => {
@@ -184,10 +187,10 @@ describe('client CI in the loop', { timeout: 600_000 }, () => {
     setChecks(p, { tip: [run('build', 'failure')] });
     const j = toCi(p, { AGENT_ERROR_AT: 'ai-fix', ERROR_FIXTURE: resolve('test/fixtures/claude-run-max-turns.json') });
     expect(j.rc, j.out).not.toBe(0);
-    const failed = [...(p.gh()['comments'] as string[]), ...((p.gh()['issueComments'] ?? []) as string[])].filter((x) => x.includes('Zforge run failed'));
+    const failed = [...(p.gh()['comments'] as string[]), ...((p.gh()['issueComments'] ?? []) as string[])].filter((x) => x.includes('zforge stopped: the run failed while'));
     expect(failed).toHaveLength(1);
     // The client's checks are red: no word that the change is fine.
-    expect(failed[0]).toContain('the agent reached its limit of steps before it finished. Comment `/zforge fix <what to do>` to try the stage again. See ');
+    expect(failed[0]).toContain('the agent reached its limit of steps before it finished.**\n\n> [!WARNING]\n> **What to do:** comment `/zforge fix <what to do>` to try this step again. ');
     expect(failed[0]).not.toContain('nothing is wrong');
     const again = p.job('run', COMMENT, {}, FAST);
     expect(again.out).toContain('stage await-ci');
@@ -231,7 +234,7 @@ describe('client CI in the loop', { timeout: 600_000 }, () => {
     expect(given).not.toContain('RAW SUMMARY');
     expect(readFileSync(`${p.log}.prompt-ai-fix`, 'utf8')).toContain("CI fix: the client's own checks failed on the verified code.");
     expect(ciComments(p).map(caseOf)).toEqual(['fix-1']);
-    expect(ciComments(p)[0]).toContain('fix round 1 of 2');
+    expect(ciComments(p)[0]).toContain('round 1 of 2');
     // The fix was verified again before the checks on the new code were read.
     expect(readFileSync(p.log, 'utf8').split('\n').filter((l) => l.startsWith('claude stage=')).map((l) => l.slice(13))).toEqual(['draft-spec', 'draft-plan', 'build', 'verify', 'ai-fix', 'verify']);
   });
@@ -263,9 +266,10 @@ describe('client CI in the loop', { timeout: 600_000 }, () => {
     expect(claimCommits(p)).toHaveLength(1);
     expect(fixRuns(p)).toBe(1);
     expect(ciComments(p).map(caseOf)).toEqual(['fix-1', 'failed']);
-    expect(ciComments(p)[1]).toContain('does not try again by itself');
+    expect(ciComments(p)[1]).toContain('will not try again by itself');
     expect(j.out).toContain('stage await-ci');
     expect(deployed(p)).toBe(false);
+    waitsForChecks(p);
   });
 
   it('after a no-op round the next run on the same code makes no claim, starts no agent and posts nothing more', () => {
@@ -331,7 +335,7 @@ describe('client CI in the loop', { timeout: 600_000 }, () => {
     expect(d.out).toContain('next-stage is ci-fix, not deploy');
     // The refusal says why on the pull request (one comment per code).
     expect(ciComments(p).map(caseOf)).toEqual(['failed']);
-    expect(ciComments(p)[0]).toContain('Your CI failed on the verified code: build: failure');
+    expect(ciComments(p)[0]).toContain('Failed checks: build: failure');
     expect(claimCommits(p)).toHaveLength(0);
     const again = p.job('deploy', LABELED);
     refusedDeploy(p, again);
@@ -502,6 +506,7 @@ describe('client CI in the loop', { timeout: 600_000 }, () => {
     expect(claimCommits(p)).toEqual([]);
     expect(fixRuns(p)).toBe(0);
     expect(ciComments(p).map(caseOf)).toEqual(['fix-later']);
+    waitsForChecks(p);
     // The next run, with time, fixes: round 1 of 2.
     const next = p.job('run', COMMENT, { AGENT_FIX_CODE: '1' }, FAST);
     expect(next.rc, next.out).toBe(0);

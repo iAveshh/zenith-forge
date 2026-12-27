@@ -601,7 +601,7 @@ On 2026-12-25 the owner changed this for bugs: the serious ones are repaired now
 
 After the next release (owner, 2026-12-27: "Cheaper small tickets" first, and a small ticket may skip the separate plan and the builder's own check):
 
-- [ ] The owner approves the design `superpowers/specs/2026-12-27-small-tickets-design.md`. Nothing is built before that.
+- [x] The owner approved the design `superpowers/specs/2026-12-27-small-tickets-design.md` on 2026-12-27.
 - [ ] The short road for small tickets (W74) and the setting for the thinking effort.
 - [ ] A trial with six small tickets on real GitHub, two of them with a planted trap; the owner is asked before it, because of the cost.
 - [ ] The cheaper round after an answer (W112), a pull request of its own.
@@ -624,6 +624,15 @@ Three learnings of wave 3 wait for the talk after the last wave: the step that s
 Two changes that break main together (W5) are what the merge line (`/zforge merge`, PR 73) is meant to prevent. In wave 3 it did: nothing broken reached main. The price is people's time, see the numbers there.
 
 A gap that stops a wave is brought to the owner at once and does not wait for the end.
+
+## Next: clearer text on GitHub (owner, 2026-12-25)
+
+Design: `docs/superpowers/specs/2026-12-25-github-text-design.md`; plan: `docs/superpowers/plans/2026-12-25-github-text.md`. The owner chose layout A ("A. box is good") on 2026-12-25.
+
+- [x] Built: one layout for the pull request description, comments, reviews and stops; writing rules in the agents' skills; docs. Tested against stand-ins only.
+- [ ] Merge, with the owner's yes. Not yet merged.
+- [ ] Run `acceptance/github-text.md` on real GitHub. Not yet seen there.
+- [ ] After the release: a status app must be built again to know the new texts.
 
 ## Not in this plan
 

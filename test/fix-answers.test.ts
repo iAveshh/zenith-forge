@@ -125,7 +125,7 @@ describe('answers of an earlier try are kept', () => {
     const c = client([{ id: 14, login: 'alice', body: `/zforge fix ${text}`, at, updatedAt: at }]);
     const r = await pendingCommand(c.gh, { pr: 7, issue: 1, changeId: 'issue-1', log, who: {}, stage: 'done', facts: { specDrafted: true, planDrafted: true, built: true, verified: true, deployed: false } });
     expect(r.ids).toEqual(['h2']);
-    expect(c.posted[0]).toContain('1 item passed on');
+    expect(c.posted[0]).toContain('It got 1 item');
     expect(c.posted[0]).toContain('1 answered in an earlier try is not asked again');
   });
 });
@@ -236,7 +236,7 @@ describe('commandDone of a judged fix', () => {
     expect(c.posted[0]).toMatch(/^<!-- zforge:fix-answers 14 -->\n/);
     for (const bad of ['hunter2secret', '<!-- x', '<!-- zforge:command-handled', '@bob', '@root', 'fixes #4']) expect(c.posted[0]!.slice(30), bad).not.toContain(bad);
     expect(c.posted[0]).toContain('the agent\'s own words');
-    expect(c.posted[0]).toContain(sha);
+    expect(c.posted[0]).toContain(sha.slice(0, 12));
     expect(c.posted[0]).toContain('h2, Review thread of alice');
     expect(c.posted[0]!.length).toBeLessThan(2500);
     expect(c.replies[0]!.body).toContain('not fixed');

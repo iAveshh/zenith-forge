@@ -10,7 +10,7 @@ const BASELINE = 'zforge: evidence for issue-1 (baseline)';
 const withBaseline = (): string => zforgeYaml().replace('baselineTests: false', 'baselineTests: true');
 const subject = (p: Pipe, rev = ''): string => sh(p.dir, `git --git-dir="${p.origin}" log -1 --format=%s refs/heads/zforge/issue-1${rev}`);
 const AWAIT = 'zforge: evidence for issue-1 (await-decision)';
-const readyFor = (p: Pipe, stage: string): number => readyComments(p).filter((c) => c.includes(`Stage ${stage} is ready`)).length;
+const readyFor = (p: Pipe, stage: string): number => readyComments(p).filter((c) => c.includes(`<!-- zforge:local-step ${stage} -->`)).length;
 /** A baseline commit on top of the branch, as an older CI run pushes one (anyone with write access can make the same). */
 const baselineOnTop = (p: Pipe, message = BASELINE): void => {
   sh(p.dir, `rm -rf top && git clone -q -b zforge/issue-1 "${p.origin}" top && cd top && git config user.email h@h && git config user.name human && git commit -q --allow-empty -m "${message}" -m "Zforge-Verified-Code: none" && git push -q origin HEAD`);
@@ -75,14 +75,14 @@ describe('a baseline lands on a local run', { timeout: 600_000 }, () => {
     expect(older.out).toContain('install: [exit');
     expect(older.out).not.toContain('is checked (trusted tests');
     expect(subject(p, '~1')).toBe('zforge: evidence for issue-1 (build)');
-    expect(said(p)).not.toContain('Zforge stopped');
+    expect(said(p)).not.toContain('zforge stopped');
     expect(readyFor(p, 'build')).toBe(0);
   });
   it('a build pushed mid-job that changes a protected file is refused before anything of it is installed', () => {
     let mark = '';
     const { p, older } = buildWithDependency('mid-protected', (pipe) => { mark = `${pipe.log}.installed`; return `${ADD_DEP} && echo 'audit=false' > .npmrc && ${postinstall(`node -e "require(String.fromCharCode(102,115)).writeFileSync(process.argv[1],String())" ${mark}`)} && rm -f ${mark}`; });
     expect(older.rc, older.out).not.toBe(0);
-    expect(said(p)).toContain('the protected files on zforge/issue-1 (.npmrc)');
+    expect(said(p)).toContain('**zforge stopped: protected files on `zforge/issue-1` differ from `main`.**');
     expect(existsSync(mark), older.out).toBe(false);
   });
   it('a baseline commit on top of a local build and of a local verify hides neither', () => {

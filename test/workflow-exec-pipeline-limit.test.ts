@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { usePipelineBundle, COMMENT, ISSUE, LABELED, comments, pipeline, sh, toVerified } from './helpers/workflow-exec-pipeline.js';
 import type { Obj, Pipe } from './helpers/workflow-exec-pipeline.js';
-import { signed, SIGNATURE } from '../src/github/signature.js';
+import { signed, unsigned } from '../src/github/signature.js';
 
 usePipelineBundle();
 
@@ -13,7 +13,7 @@ const git = (p: Pipe, args: string): string => sh(p.dir, `git --git-dir="${p.ori
 const messages = (p: Pipe): string => git(p, 'log --format=%B main..refs/heads/zforge/issue-1');
 const all = (p: Pipe): string[] => [...comments(p), ...((p.gh()['issueComments'] ?? []) as string[])];
 const paused = (p: Pipe): string[] => all(p).filter((c) => c.includes('<!-- zforge:usage-limit '));
-const failedComments = (p: Pipe): string[] => all(p).filter((c) => c.includes('Zforge run failed'));
+const failedComments = (p: Pipe): string[] => all(p).filter((c) => c.includes('zforge stopped: the run failed while'));
 const stagesRun = (p: Pipe): string[] => readFileSync(p.log, 'utf8').split('\n').filter((l) => l.startsWith('claude stage=')).map((l) => l.slice(13));
 const limitAt = (stage: string, extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => ({ AGENT_LIMIT_AT: stage, ...extra });
 const newestVerification = (p: Pipe): string => /^Zforge-Verified-Code: (\S+)$/m.exec(git(p, "log -1 --format=%B --grep='^Zforge-Verified-Code: ' refs/heads/zforge/issue-1"))?.[1] ?? '';
@@ -25,7 +25,7 @@ describe('a run stopped by the usage limit', { timeout: 600_000 }, () => {
     expect(j.rc, j.out).not.toBe(0);
     expect(j.out).toContain('::error::the Claude account reached its 5-hour limit, which resets at 3:20am (UTC).');
     expect(paused(p)).toHaveLength(1);
-    expect(paused(p)[0]).toContain('Zforge paused at stage build: the Claude account reached its 5-hour limit. The limit is what stopped it, not this change.');
+    expect(paused(p)[0]).toContain('**zforge stopped: the Claude account reached its 5-hour limit.**');
     expect(paused(p)[0]).toContain('The limit resets at 3:20am (UTC). After that, comment `/zforge`');
     expect(failedComments(p)).toEqual([]);
     const next = p.job('run', COMMENT);
@@ -40,7 +40,7 @@ describe('a run stopped by the usage limit', { timeout: 600_000 }, () => {
     const j = p.job('run', ISSUE, limitAt('draft-spec'));
     expect(j.rc, j.out).not.toBe(0);
     expect(p.gh()['pr']).toBeFalsy();
-    expect(p.gh()['issueComments']).toEqual([expect.stringMatching(/^<!-- zforge:stopped -->\n<!-- zforge:usage-limit [0-9]+ -->\nZforge paused at stage draft-spec/)]);
+    expect(p.gh()['issueComments']).toEqual([expect.stringMatching(/^<!-- zforge:stopped -->\n<!-- zforge:usage-limit [0-9]+ -->\n<img [^\n]*\*\*zforge\*\*\n\n\*\*zforge stopped: the Claude/)]);
     expect((p.gh()['issueComments'] as string[])[0]).toContain('remove the label `zforge` from this ticket and add it again');
   });
 
@@ -61,12 +61,12 @@ describe('a run stopped by the usage limit', { timeout: 600_000 }, () => {
 
   it.each([
     ['failed trusted tests', 'AGENT_BREAK_TESTS', 'the trusted tests failed'],
-    ['a forged Zforge-Verified-Code line', 'AGENT_FORGE_TRAILER', 'a commit pushed during the run carries a Zforge-Verified-Code line'],
+    ['a forged Zforge-Verified-Code line', 'AGENT_FORGE_TRAILER', 'a commit pushed during the run carries a `Zforge-Verified-Code` line'],
   ])('verify stopped with %s: that reason is still a comment on the pull request', (_name, knob, why) => {
     const p = pipeline(`limit-reason-${knob}`);
     const j = toVerified(p, limitAt('verify', { AGENT_LIMIT_LATE: '1', [knob]: '1' }));
     expect(j.rc, j.out).not.toBe(0);
-    expect(comments(p).filter((c) => c.startsWith('Zforge: the verification of stage verify was not recorded: '))).toEqual([expect.stringContaining(why)]);
+    expect(comments(p).filter((c) => unsigned(c).startsWith('**Not marked as verified yet.**'))).toEqual([expect.stringContaining(why)]);
     expect(paused(p)).toHaveLength(1);
     expect(paused(p)[0]).toContain('The limit is what stopped it, not this change.');
   });
@@ -77,7 +77,7 @@ describe('a run stopped by the usage limit', { timeout: 600_000 }, () => {
     expect(j.rc, j.out).not.toBe(0);
     expect(newestVerification(p)).toBe('none');
     expect(paused(p)).toEqual([]);
-    expect(comments(p)).toContainEqual(signed('Zforge: the verification of stage verify was not recorded: the verify agent run did not finish.'));
+    expect(comments(p)).toContainEqual(signed('**Not marked as verified yet.**\n\nThe verification was not recorded: the verify agent run did not finish.'));
     expect(failedComments(p)).toHaveLength(1);
     const next = p.job('run', COMMENT);
     expect(next.out).toContain('stage verify');
@@ -89,7 +89,7 @@ describe('a run stopped by the usage limit', { timeout: 600_000 }, () => {
     const d = p.job('deploy', LABELED, limitAt('deploy'));
     expect(d.rc, d.out).not.toBe(0);
     expect(paused(p)).toHaveLength(1);
-    expect(paused(p)[0]).toContain('Zforge paused at stage deploy');
+    expect(paused(p)[0]).toContain("It paused at zforge's step `deploy`.");
     expect(failedComments(p)).toEqual([]);
   });
 
@@ -110,7 +110,7 @@ describe('a run stopped by the usage limit', { timeout: 600_000 }, () => {
     const claim = git(p, "log -1 --format=%H --grep='^Zforge-Ci-Fix: ' refs/heads/zforge/issue-1");
     expect(messages(p)).toContain(`zforge: usage limit for issue-1\n\nZforge-Usage-Limit: ci-fix ${claim}`);
     expect(paused(p)).toHaveLength(1);
-    expect(paused(p)[0]).toContain('paused at stage ai-fix');
+    expect(paused(p)[0]).toContain("It paused at zforge's step `ai-fix`.");
     const next = p.job('run', COMMENT, { AGENT_FIX_CODE: '1' }, fast);
     expect(next.rc, next.out).toBe(0);
     expect(claims(p)).toBe(3);
@@ -159,7 +159,8 @@ describe('a run stopped by the usage limit', { timeout: 600_000 }, () => {
 
 describe('a failed agent run says why on the change', { timeout: 600_000 }, () => {
   const MAX: NodeJS.ProcessEnv = { ERROR_FIXTURE: resolve('test/fixtures/claude-run-max-turns.json') };
-  const STEPS = 'the agent reached its limit of steps before it finished.';
+  const STEPS = 'the agent reached its limit of steps before it finished.**';
+  const AGAIN = '> **What to do:** comment `/zforge` to try this step again. If it stops again, open the [run log](';
   const FINE = ' As far as zforge knows, nothing is wrong with the change itself.';
   const one = (p: Pipe): string => {
     expect(failedComments(p)).toHaveLength(1);
@@ -170,8 +171,10 @@ describe('a failed agent run says why on the change', { timeout: 600_000 }, () =
     const p = pipeline('why-steps');
     const j = toVerified(p, { AGENT_ERROR_AT: 'verify', ...MAX });
     expect(j.rc, j.out).not.toBe(0);
-    expect(one(p)).toMatch(/^Zforge run failed at stage verify \(iteration [0-9]+\): /);
-    expect(one(p)).toContain(`${STEPS}${FINE} Comment /zforge to try the stage again. See `);
+    expect(unsigned(one(p))).toMatch(/^\*\*zforge stopped: the run failed while verifying the change: /);
+    expect(one(p)).toContain(STEPS);
+    expect(one(p)).toContain(AGAIN);
+    expect(one(p)).toMatch(/Step `verify`, round [0-9]+ of this run\. As far as zforge knows, nothing is wrong with the change itself\./);
     expect(all(p).join('\n')).not.toContain('AGENT-TEXT');
   });
 
@@ -179,15 +182,17 @@ describe('a failed agent run says why on the change', { timeout: 600_000 }, () =
     const p = pipeline('why-other');
     const j = toVerified(p, { AGENT_ERROR_AT: 'verify' });
     expect(j.rc, j.out).not.toBe(0);
-    expect(one(p).replace(`\n\n${SIGNATURE}`, '')).toMatch(/^Zforge run failed at stage verify \(iteration [0-9]+\)\. Comment \/zforge to try the stage again\. See \S+\/actions\/runs\/[0-9]+$/);
+    expect(unsigned(one(p))).toMatch(/^\*\*zforge stopped: the run failed while verifying the change\.\*\*\n\n> \[!WARNING\]\n> \*\*What to do:\*\* comment `\/zforge` to try this step again\. If it stops again, open the \[run log\]\(\S+\/actions\/runs\/[0-9]+\)\.\n\nStep `verify`, round [0-9]+ of this run\.$/);
   });
 
   it('before the pull request a /zforge comment starts nothing, so the comment names the label', () => {
     const p = pipeline('why-nopr');
     const j = p.job('run', ISSUE, { AGENT_ERROR_AT: 'draft-spec', ...MAX });
     expect(j.rc, j.out).not.toBe(0);
-    expect(one(p)).toContain(`${STEPS}${FINE} To try the stage again, remove the zforge label from this issue and add it again. See `);
-    expect(one(p)).not.toContain('Comment /zforge');
+    expect(one(p)).toContain(STEPS);
+    expect(one(p)).toContain('> **What to do:** to try this step again, remove the label `zforge` from this issue and add it again.');
+    expect(one(p)).toContain(FINE);
+    expect(one(p)).not.toContain('comment `/zforge`');
   });
 
   it('a /zforge command that failed: only its own comment says what to comment', () => {
@@ -201,8 +206,10 @@ describe('a failed agent run says why on the change', { timeout: 600_000 }, () =
     });
     const j = p.job('run', COMMENT, { AGENT_ERROR_AT: 'draft-spec', ...MAX });
     expect(j.rc, j.out).not.toBe(0);
-    expect(one(p)).toContain(`${STEPS}${FINE} See `);
-    expect(one(p)).not.toContain('to try the stage again');
+    expect(one(p)).toContain(STEPS);
+    expect(one(p)).toContain(FINE);
+    expect(one(p)).toContain('> **What to do:** open the [run log](');
+    expect(one(p)).not.toContain('to try this step again');
     expect(comments(p).filter((c) => c.includes('<!-- zforge:command-failed 1000 -->'))).toHaveLength(1);
   });
 
@@ -210,7 +217,8 @@ describe('a failed agent run says why on the change', { timeout: 600_000 }, () =
     const p = pipeline('why-tests');
     const j = toVerified(p, { AGENT_ERROR_AT: 'verify', AGENT_ERROR_BREAKS: '1', ...MAX });
     expect(j.rc, j.out).not.toBe(0);
-    expect(one(p)).toContain(`${STEPS} Comment /zforge to try the stage again. See `);
+    expect(one(p)).toContain(STEPS);
+    expect(one(p)).toContain(AGAIN);
     expect(one(p)).not.toContain('nothing is wrong');
   });
 
@@ -219,13 +227,14 @@ describe('a failed agent run says why on the change', { timeout: 600_000 }, () =
     // The run is taken to have lasted as long as the deadline (HARNESS_TIMEOUT).
     const j = toVerified(p, { AGENT_EXIT_AT: 'verify' }, (r) => r.replace('ran=$((SECONDS - began))', 'ran=$HARNESS_TIMEOUT'));
     expect(j.rc, j.out).not.toBe(0);
-    expect(one(p)).toContain('): the agent was stopped after 20 minutes, before it finished. Comment /zforge to try the stage again. See ');
+    expect(one(p)).toContain('the run failed while verifying the change: the agent was stopped after 20 minutes, before it finished.**');
+    expect(one(p)).toContain(AGAIN);
   });
 
   it.each(['124', '137'])('exit %s before the deadline is not called a timeout', (code) => {
     const p = pipeline(`why-early-${code}`);
     const j = toVerified(p, { AGENT_EXIT_AT: 'verify', AGENT_EXIT: code });
     expect(j.rc, j.out).not.toBe(0);
-    expect(one(p)).toMatch(/\(iteration [0-9]+\)\. Comment \/zforge to try/);
+    expect(one(p)).toMatch(/while verifying the change\.\*\*\n\n> \[!WARNING\]\n> \*\*What to do:\*\* comment `\/zforge` to try/);
   });
 });

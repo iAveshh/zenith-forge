@@ -115,7 +115,7 @@ describe('the loop takes a new copy after the repository\'s tests and install ra
     const s = baseline('tc-baseline-unreadable');
     expect(s.run('run', {}, unreadable)).not.toBe(0);
     const log = logOf(s.log);
-    expect(log).toContain('Zforge stopped: after the baseline tests the trusted copy of the zforge CLI could not be made again');
+    expect(log).toContain("zforge stopped: it could not prepare its own tool after the first tests.");
     expect(log).not.toContain('AGENT-LAUNCHED');
     expect(log).not.toContain('HIJACKED');
   });

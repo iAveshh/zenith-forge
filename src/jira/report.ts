@@ -138,7 +138,7 @@ export function noticesFor(s: ReportState): Notice[] {
       case 'ticket-changed': add(`Zforge: ticket changed after the spec was drafted${on} (${(value ?? 'unknown').slice(0, 12)}).`, `Any spec approval given before the change no longer counts; ${s.approvers === undefined ? 'a person' : approverWords(s.approvers)} approves the spec again on GitHub.`); break;
     }
   }
-  if (s.deployNext && s.pr !== null) addRun(`Zforge: deploy job started${on} (run ${s.runId}).`, 'It may wait for its environment approval on GitHub.');
+  if (s.deployNext && s.pr !== null) addRun(`Zforge: deploy job started${on} (run ${s.runId}).`, 'GitHub may ask a person to approve it before it runs.');
   if (s.deployedCommit !== null) add(`Zforge: deployed${on} (${s.deployedCommit.slice(0, 12)}).`, 'The verified change is deployed; a person merges the pull request on GitHub.');
   // A stop at the usage limit is no failure of the change: the notice says so.
   if (s.runFailed && s.limited === true) addRun(`Zforge: the usage limit was reached (run ${s.runId}).`, 'The limit is what stopped it, not this change. After the limit resets, a person comments /zforge on the pull request.');

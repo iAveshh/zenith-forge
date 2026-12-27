@@ -38,33 +38,35 @@ Start here: run `zforge check` in your clone. It changes nothing and prints the 
 
 ## The run stops with a comment
 
+A comment about a stop starts `zforge stopped: ...` and says in a box what to do. The table below is for more help.
+
 | The comment or log says | Fix |
 |---|---|
 | `re-run the zforge install and commit the workflow` | you changed commands, agent or sign-in by hand; run `zforge install --target .` and merge the result. `zforge settings set` does this for you |
 | `zforge was installed again on main` | comment `/zforge` |
-| `protected files differ from the default branch` | comment `/zforge update`; if workflow files changed, run `gh pr update-branch <number>` |
-| `stage ... did not advance after a run` | read the run log, correct the ticket or spec, comment `/zforge` |
-| `iteration cap reached` | comment `/zforge` |
-| `left ... points without an answer` | the fix run did not answer every point of your `/zforge fix`: read the list, then comment `/zforge` to try again (at most twice), or write a new `/zforge fix` that says it more clearly |
-| `fix` still has points without an answer (merge line) | as in the row above, then comment `/zforge merge` again |
-| `Zforge run failed at stage ...` | open the linked run, then comment `/zforge` (before the pull request exists: remove the label `zforge` from the issue and add it again; a failed `/zforge revise` or `/zforge fix`: comment that command again; a failed CI fix round: comment `/zforge fix <what to do>`) |
+| `zforge stopped: protected files ... differ from ...` | comment `/zforge update`; if workflow files changed, run `gh pr update-branch <number>` |
+| `zforge stopped: the last step made no progress ...` | read the run log, correct the ticket or spec, comment `/zforge` |
+| `zforge stopped: this run used all its rounds ...` | comment `/zforge` |
+| `zforge stopped: ... points of /zforge fix have no answer` | the fix run did not answer every point of your `/zforge fix`: read the list, then comment `/zforge` to try again (at most twice), or write a new `/zforge fix` that says it more clearly |
+| `This change was taken out of the merge line:` a `/zforge fix` still has points without an answer | as in the row above, then comment `/zforge merge` again |
+| `zforge stopped: the run failed ...`, with a link to the run | open the linked run, then comment `/zforge` (before the pull request exists: remove the label `zforge` from the issue and add it again; a failed `/zforge revise` or `/zforge fix`: comment that command again; a failed CI fix round: comment `/zforge fix <what to do>`) |
 | `... the agent reached its limit of steps before it finished` | comment `/zforge`. For a build or fix, the comment says whether the unfinished work is on the branch; the next run goes on from it. When it says the work was not saved, it names the reason. A stopped `/zforge fix` with work on the branch is given back: `/zforge` runs it again with all its points |
-| `... the agent was stopped after 20 minutes, before it finished` | try the stage again, as in the `Zforge run failed` row |
-| `Zforge paused at stage ...: the Claude licence reached its ... limit` | your change is not at fault. Wait for the reset time in the comment, then comment `/zforge` (before the pull request exists: remove the label `zforge` from the issue and add it again) |
-| `verification of stage verify was not recorded` | follow the reason and the next step that the comment names; for failing tests it names them |
-| `AI review paused after round ...` | the comment lists the ways on; see [AI review](guides/ai-review.md) |
+| `... the agent was stopped after 20 minutes, before it finished` | try the stage again, as in the failed-run row |
+| `zforge stopped: the Claude licence reached its ... limit` | your change is not at fault. Wait for the reset time in the comment, then comment `/zforge` (before the pull request exists: remove the label `zforge` from the issue and add it again) |
+| `Not marked as verified yet.` | follow the reason and the next step that the comment names; for failing tests it names them |
+| `zforge stopped: the AI review is paused after round ...` | the comment lists the ways on; see [AI review](guides/ai-review.md) |
 | `nothing was deployed` | add required reviewers to the environment, or see [deploy](guides/deploy.md) |
 
 ## The guard failed
 
-You see `the agent modified protected files or git state`. The agent changed `.zforge`, `.claude`, workflows, `zforge.yaml`, CODEOWNERS or similar. zforge reset the branch, commented and failed the run.
+The comment says `zforge stopped: the agent changed protected files or git's own state.` The agent changed `.zforge`, `.claude`, workflows, `zforge.yaml`, CODEOWNERS or similar, or git's own state (`.git`). zforge put the branch back, commented and failed the run.
 
 1. Read the comment and the run log.
 2. Decide whether the change was right.
 3. If it was, make it on your default branch through a reviewed pull request. Then comment `/zforge`, or add the label `zforge` again.
 4. If it was not, fix the ticket that led the agent there. Delete any stray branch and start again.
 
-If the comment says `the automatic rewind FAILED`, treat the branch as untrusted and check it by hand. Earlier approvals no longer count, so approve again. If it says other refs changed protected paths, the agent may have pushed them, or zforge could not tell who did (a tag, a merge, or a sign-in that hands the agent a person's token, `openai-compatible` included). zforge did not touch them; check them yourself. A branch that only person accounts pushed during the run is a notice in the job log and does not stop it.
+If the comment says `putting the branch back FAILED`, treat the branch as untrusted and check it by hand. Earlier approvals no longer count, so approve again. If it says other refs changed protected paths, the agent may have pushed them, or zforge could not tell who did (a tag, a merge, or a sign-in that hands the agent a person's token, `openai-compatible` included). zforge did not touch them; check them yourself. A branch that only person accounts pushed during the run is a notice in the job log and does not stop it.
 
 ## `/zforge merge` did not merge
 

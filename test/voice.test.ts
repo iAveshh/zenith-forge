@@ -85,16 +85,18 @@ const POSTS: [string, (c: GhCliClient, body: string) => Promise<unknown>][] = [
 const REVIEWS = POSTS.slice(2);
 
 describe("the App's token (the voice)", () => {
-  it.each(POSTS)('%s: by the App, with its own hidden id, the zforge line last', async (_name, post) => {
+  it.each(POSTS)('%s: by the App, with its own hidden id, the zforge line first', async (_name, post) => {
     const w = world();
     await post(w.client, 'hello');
     await post(w.client, 'hello');
     expect(w.tokens()).toEqual(['voice', 'voice']);
     const [a, b] = w.stored.map((c) => c.body);
-    expect(a).toMatch(/^hello\n\n<!-- zforge:post [0-9a-f]{32} -->\n\n<img width=16 alt=logo \S+ \*\*zforge\*\*$/);
+    expect(a).toMatch(/^<img width=16 alt=logo \S+ \*\*zforge\*\*\n\nhello\n\n<!-- zforge:post [0-9a-f]{32} -->$/);
     expect(a).not.toBe(b);
     expect(withoutPostId(a!)).toBe(signed('hello'));
     expect(bodyHash(a!)).toBe(bodyHash(signed('hello')));
+    // A post of 2.x carried the id before its last line.
+    expect(withoutPostId(`hello\n\n<!-- zforge:post ${'0'.repeat(32)} -->\n\nlast`)).toBe('hello\n\nlast');
   });
 
   it.each(POSTS)('%s: a record a gate reads goes by the job token', async (_name, post) => {

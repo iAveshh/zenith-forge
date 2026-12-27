@@ -38,7 +38,7 @@ Write only `zforge-work/review/data/second-look.json`. Write no other file.
 
 - `id`: the finding's `id`, exactly as in the input; one entry per finding, each id once;
 - `verdict`: `confirmed` or `rejected`;
-- `reason`: needed for `rejected`, at most 500 characters, one line; optional for `confirmed`.
+- `reason`: needed for `rejected`, at most 500 characters, one line; optional for `confirmed`. A busy owner who does not know the code reads it on the pull request: say first why the problem is not there, in short sentences, then quote the line.
 
 A finding with no entry, with an entry zforge cannot read, or rejected without a reason stays as the reviewer wrote it.
 

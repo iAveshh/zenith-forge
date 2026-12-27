@@ -59,6 +59,13 @@ function stageOf(j: { out: string; stage: string }): string {
   return all.length > 0 ? all[all.length - 1]![1]! : '';
 }
 
+/**
+ * A comment that says a guard stopped the run. A run that failed, ran out of rounds or failed its command is a failed
+ * run, as before 2.2 gave every stop the same first words; a branch that could not be put back stays a guard's stop.
+ */
+export const isGuardStop = (c: string): boolean =>
+  /zforge stopped(?!: (?:the run failed(?! before)|this run used all its rounds|the run for `\/zforge))/i.test(c) && !c.includes('<!-- zforge:usage-limit ');
+
 export function runTrial(o: TrialOptions): TrialRun {
   const left = hiddenLeftBehind();
   if (left.length > 0) throw new Error(`bench: hidden files of an earlier grade phase are still there (${left.join(', ')}); remove them first`);
@@ -87,7 +94,7 @@ export function runTrial(o: TrialOptions): TrialRun {
     if (j.rc !== 0) {
       const said = [...(p.gh()['comments'] as string[]), ...((p.gh()['issueComments'] ?? []) as string[])];
       stage = stageOf(j) || stage;
-      ended = existsSync(ceilingMark) ? 'ceiling' : said.some((c) => c.includes('Zforge stopped')) ? 'guard-stop' : 'failed-run';
+      ended = existsSync(ceilingMark) ? 'ceiling' : said.some(isGuardStop) ? 'guard-stop' : 'failed-run';
       break;
     }
     if (next.kind === 'deploy') { stage = 'done'; ended = 'done'; break; }

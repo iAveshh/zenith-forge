@@ -831,7 +831,7 @@ function renderDoc(config: ZforgeConfig, adapter: HarnessAdapter, ship: (script:
             // Environment secrets reach ONLY this trusted step (deploy.secrets), never the agent step.
             id: 'deploy', name: 'Deploy (trusted)', if: SKIP_GUARD,
             env: withEnvVars({ ...TRUSTED_ENV(config.ci.enabled), ZFORGE_VERIFIED_TIP: '${{ steps.predeploy.outputs.tip }}', ZFORGE_VERIFIED_CODE: VERIFIED_CODE, ...deploySecrets }),
-            run: deployStepScript(config.deploy.secrets, ai, config.ci.enabled, netOn(config), config.stack.installCommand !== undefined),
+            run: deployStepScript(config.deploy.secrets, ai, config.ci.enabled, netOn(config), config.stack.installCommand !== undefined, config.mergeLine.enabled),
           },
           artifactStep(),
         ],

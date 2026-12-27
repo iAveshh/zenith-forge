@@ -13,6 +13,7 @@
  */
 import { sectionOf } from '../evidence/document.js';
 import { defang, sliceSafe, unmention } from '../cli/pr-body.js';
+import { stopText } from './layout.js';
 import type { HeadPr } from './client.js';
 
 /** An issue as the relation reads give it. `sameRepo`: its repository is this one (M8); other repositories are not read. */
@@ -174,13 +175,21 @@ export function blockedStop(r: Relations, labelKey?: string): string | null {
   const others = open.length - ours.length;
   const named = [...ours.map((n) => `#${n}`), ...(others > 0 ? [`${others === 1 ? 'an issue' : `${others} issues`} in another repository`] : [])];
   const key = labelKey !== undefined && /^[A-Za-z0-9:._-]{1,64}$/.test(labelKey) ? ` label ${labelKey}` : '';
-  return `<!-- zforge:blocked ${[...ours, ...(others > 0 ? [`x${others}`] : [])].join(',')}${key} -->\nZforge stopped: this ticket is blocked by ${named.join(', ')}, not closed yet. The agent was not run. When the blocking issue${open.length === 1 ? ' is' : 's are'} closed (merged), remove the label zforge from this ticket and add it again.`;
+  return `<!-- zforge:blocked ${[...ours, ...(others > 0 ? [`x${others}`] : [])].join(',')}${key} -->\n${stopText({
+    why: `this ticket is blocked by ${named.join(', ')}, not closed yet`,
+    todo: `when the blocking issue${open.length === 1 ? ' is' : 's are'} closed (merged), remove the label \`zforge\` from this ticket and add it again.`,
+    more: 'The agent was not run.',
+  })}`;
 }
 
 /** The comment that refuses the zforge label on an issue with open parts in this repository, or null. */
 export function partsStop(r: Relations): string | null {
   if (!r.read || r.openOwnParts === 0) return null;
-  return `<!-- zforge:parts -->\nZforge stopped: this ticket has ${r.openOwnParts} open sub-issue${r.openOwnParts === 1 ? '' : 's'}: it is a feature split into parts. Label the parts with zforge, one at a time (each part is one change and one pull request), not the parent. The agent was not run.`;
+  return `<!-- zforge:parts -->\n${stopText({
+    why: `this ticket is a feature split into parts, with ${r.openOwnParts} open sub-issue${r.openOwnParts === 1 ? '' : 's'}`,
+    todo: 'add the label `zforge` to the parts, one at a time, not to this parent ticket.',
+    more: 'Each part is one change and one pull request. The agent was not run.',
+  })}`;
 }
 
 /**

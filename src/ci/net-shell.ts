@@ -8,6 +8,7 @@
  * N3 what the accounts cannot do, N4 `chmod o+x /home/runner` is the only grant they need, N5 the proxy, N7 the hand-over
  * (a planted link's target stays untouched), N8 the loopback fallback, N10 `sudo --preserve-env`.
  */
+import { RUN_LOG, stopCall, TRY } from './stop-shell.js';
 
 /** The folder (mode 700, the runner's user's) of the copy of .git/config that the steps after set-up believe. */
 export const NET_KEEP_DIR = '$RUNNER_TEMP/zforge-gitcfg';
@@ -17,14 +18,18 @@ export const NET_PORT = 8899;
 /** The agent's own proxy port on 127.0.0.1: its list is the model provider and GitHub; zforge-code may not use it, nor zforge-agent the code port. */
 export const NET_AGENT_PORT = 8898;
 
-/** The text only the failure paths say. The plan fixes it word for word. */
-export const NET_STOP_COMMENT = 'Zforge stopped: could not set the network limit. The agent was not run.';
+/** The shell that says why the network limit stopped a run. */
+export const NET_STOP = stopCall('it could not set the network limit', TRY, 'The agent was not run.');
 
 /** A failure of a trusted run's network step after the agent may have run (tests, build, format, baseline): the line above would be untrue. */
-export const NET_LATE_COMMENT = 'Zforge stopped: could not set the network limit for a trusted run. Nothing was verified.';
+export const NET_LATE_STOP = stopCall('it could not set the network limit for a trusted run', TRY, 'Nothing was verified.');
 
 /** A gitlink (mode 160000) on the change: git would look into the folder it names and run what that folder's config says. */
-export const NET_SUBMODULE_STOP = 'Zforge stopped: the branch holds a git submodule (a gitlink). zforge does not support submodules while the network limit is on. Remove it, or set network.mode to off.';
+export const NET_SUBMODULE_STOP = stopCall(
+  'the branch holds a git submodule',
+  'remove it, or set `network.mode` to `off` in `zforge.yaml` on the default branch. Then comment `/zforge`.',
+  `zforge does not support submodules (git calls the entry a gitlink) while the network limit is on. ${RUN_LOG}`,
+);
 
 export const NET_FUNCTIONS = `# Network limits. Needs the prelude's comment(), PROTECTED, WORKTREE, TDIR, trusted_ok and the trusted tool paths.
 NETD="$RUNNER_TEMP/zforge-net"
@@ -58,7 +63,7 @@ net_active() {
 net_stop() {
   NET_ARGS=()
   if [ "\${ZFORGE_NET:-}" = on ]; then net_take || true; fi
-  if [ "\${1:-}" = late ]; then comment "${NET_LATE_COMMENT}"; else comment "${NET_STOP_COMMENT}"; fi
+  if [ "\${1:-}" = late ]; then ${NET_LATE_STOP}; else ${NET_STOP}; fi
   exit 1
 }
 # Kills every process of an account (by effective and by real user, so one that left its session goes too), then checks that
@@ -148,7 +153,7 @@ net_tip_ok() {
   [ "\${ZFORGE_NET:-}" = on ] || return 0
   net_no_submodules fgit "$1" || rc=$?
   [ "$rc" -ne 0 ] || return 0
-  if [ "$rc" -eq 1 ]; then echo "::error::zforge/$ID: zforge does not support submodules while the network limit is on"; comment "${NET_SUBMODULE_STOP}"; fi
+  if [ "$rc" -eq 1 ]; then echo "::error::zforge/$ID: zforge does not support submodules while the network limit is on"; ${NET_SUBMODULE_STOP}; fi
   return 1
 }
 # No repository is left inside the work tree: a gitlink (in the index or a commit) would make a trusted git command run git
@@ -329,7 +334,7 @@ net_agent_begin() {
   if ! { net_agent_phase && net_give zforge-agent && net_check zforge-agent && net_mark agent-proxy \\
     && sudo -n --preserve-env=GH_TOKEN -u zforge-agent -- env PATH="$PATH" HOME="$ah" GH_CONFIG_DIR="$ah/.config/gh" gh auth setup-git; }; then
     net_take || true
-    comment "${NET_STOP_COMMENT}"
+    ${NET_STOP}
     return 1
   fi
   AGENT_CMD=(sudo -n --preserve-env="$names" -u zforge-agent -- env PATH="$PATH" HOME="$ah" GH_CONFIG_DIR="$ah/.config/gh" HTTPS_PROXY="$px" HTTP_PROXY="$px" https_proxy="$px" http_proxy="$px" NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1)
@@ -361,7 +366,7 @@ net_review_begin() {
   if ! declare -F review_e2e > /dev/null; then REVIEW_ENV=("\${git_env[@]}"); return 0; fi
   if ! net_review_copy; then
     net_kill zforge-code || true
-    comment "${NET_STOP_COMMENT}"
+    ${NET_STOP}
     return 1
   fi
   REVIEW_AS=(--as zforge-code --proxy "http://127.0.0.1:$NET_PORT" --tree "$REVIEW_COPY" --out "$RD/app")
@@ -730,7 +735,7 @@ net_setup() {
   case "\${ZFORGE_NET_MODE:-}" in report | enforce) ;; *) echo "::error::ZFORGE_NET_MODE is not report or enforce"; net_stop ;; esac
   local rc=0
   net_no_submodules tgit HEAD || rc=$?
-  if [ "$rc" -eq 1 ]; then echo "::error::zforge does not support submodules while the network limit is on"; comment "${NET_SUBMODULE_STOP}"; exit 1; fi
+  if [ "$rc" -eq 1 ]; then echo "::error::zforge does not support submodules while the network limit is on"; ${NET_SUBMODULE_STOP}; exit 1; fi
   [ "$rc" -eq 0 ] || net_stop
   net_keep || net_stop
   net_setup_run "$ZFORGE_NET_MODE" || net_stop

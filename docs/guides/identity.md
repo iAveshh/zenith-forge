@@ -10,7 +10,7 @@ You do nothing. Every project gets this with the update:
 
 - A pull request description starts with a small logo and **zforge**.
 - Every comment and review that zforge posts ends with the same line.
-- The agent no longer comments by itself. zforge posts its words for it, under "Agent summary".
+- The agent no longer comments by itself. zforge posts its words for it, under **Agent summary.**, and says they are the agent's own words.
 
 The author stays `github-actions[bot]`. If the picture does not load, the name still reads.
 
