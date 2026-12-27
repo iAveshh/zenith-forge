@@ -1541,9 +1541,9 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-26 (a local change's records follow the laptop's pushes): EV_AT in the run loop and the deploy step, local_ready asks the remote, and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-26 (the stamp of a local change is dated when its text reached GitHub): only local_records, and the prelude's sha256 where it moved (render diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '6d40f1199818384c213426d13f94c16e71475d93a0ba48a5c10f600ff9db271e'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '7028f4731d3a812e5ed826b32d4fec5c80182aa3e538af4ab78606922df7a28b'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '45c9f679a47be377b1ee4a1dd3467aaa015451d8d10695eea81d2d5dd7a105e4'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '3c02502c4242718f010dc5f9aa43f6db75e41b86b716039202c5022ed6840656'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '5f86910d4fbca7557c151efd5c7b5510285c89490e193e87c3c6d196d6b96910'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '2c6a07434c2eea14c8ad14a223385e16b167905a3e9b153a79bde8ab284bf901'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -1694,9 +1694,9 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-26 (a local change's records follow the laptop's pushes): EV_AT in the run loop and the deploy step, local_ready asks the remote, and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-26 (the stamp of a local change is dated when its text reached GitHub): only local_records, and the prelude's sha256 where it moved (render diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', 'cd3e4dcd5ee0c017e39c183d701b45be29deb0b5435e1dfe5ccecbbb3e4899ab'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '2328d687ee90cf9580b85bd944a5f1bdfafb40cbfaf47d59b0785564ae83800c'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', 'ed47fa26cf94b77e7a9b9a8b7bb12d97f110f37d4b5af8b13c81d19118679d28'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', 'ab0afd415f40596a55ce291b8b51f3605278a08f73c460b87df43dc969c9a378'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '0130cfc67652bcce87af8707311e08f372f372ed8751cdffc7531d6208c300c9'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '588091e969a1ce986dece9e48ad7eb14812291181ffdb6504d8ceb471388a8f6'],
     ];
     for (const [c, h, want] of cases) {
       const a = getAdapter(h as never);

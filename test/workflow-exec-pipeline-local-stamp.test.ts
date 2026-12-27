@@ -86,7 +86,7 @@ describe('local runs: when the stamp is late', { timeout: 600_000 }, () => {
     const started = Math.floor(Date.now() / 1000);
     const j = late(p);
     expect(j.rc, j.out).not.toBe(0);
-    expect((p.gh()['comments'] as string[]).join('\n')).toContain('Zforge stopped: GitHub did not say when the text of zforge/issue-1 reached it');
+    expect((p.gh()['comments'] as string[]).join('\n')).toContain('**zforge stopped: GitHub did not say when the text of zforge/issue-1 reached it.**');
     const stamp = git(p, "log -1 --grep='^zforge: stamp for issue-1$' --format='%ct %B' refs/heads/zforge/issue-1");
     expect(Number(stamp.split(' ')[0])).toBeGreaterThanOrEqual(started);
     expect(stamp).toMatch(/^Zforge-Evidence-Changed: spec\.md ticket\.md$/m);

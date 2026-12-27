@@ -180,7 +180,7 @@ describe('evidence_times when doc-times fails', () => {
     const start = script.indexOf('\nevidence_times() {\n');
     const fn = script.slice(start + 1, script.indexOf('\n}\n', start + 1) + 3);
     const stubs = 'fresh_repo() { :; }; own_sha() { echo x; }; fgit() { echo y; }; base_full() { :; }; ticket_snap() { :; }; spec_plan_ok() { :; }; code_sig() { echo s; }; verified_trailer() { :; }; review_commits() { :; }; stopped() { echo "STOPPED $1"; }; try_again() { :; }; tcli() { return 1; }';
-    const r = spawnSync('bash', ['-c', `set -euo pipefail\nID=issue-1; ORIGIN_URL=o; BASE_SHA=b; FR=f\n${stubs}\n${fn}evidence_times || true\necho WENT-ON`], { encoding: 'utf8' });
+    const r = spawnSync('bash', ['-c', `set -euo pipefail\nID=issue-1; ORIGIN_URL=o; BASE_SHA=b; FR=f; RUN_URL=u\n${stubs}\n${fn}evidence_times || true\necho WENT-ON`], { encoding: 'utf8' });
     expect(r.stdout).toContain('STOPPED GitHub did not say when the text of zforge/issue-1 reached it');
     expect(r.stdout).not.toContain('WENT-ON');
   });
