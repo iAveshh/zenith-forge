@@ -1,6 +1,6 @@
 # Changes that meet
 
-Status: design, not built. The owner reads this design before anything is built. It builds on the merge line (`2026-12-24-merge-line-design.md`) and changes one of its rules, which needs the owner's yes (part 2). Reviewed by an agent other than the author; its findings are worked in.
+Status: design, not built. The owner approved it on 2026-12-27, all four parts; building starts after the short road for small tickets and less waiting are merged. It builds on the merge line (`2026-12-24-merge-line-design.md`) and changes one of its rules, with the owner's yes (part 2). Reviewed by an agent other than the author; its findings are worked in.
 
 ## Why
 
@@ -116,7 +116,7 @@ The comment before the merge lists each repaired file with its number of lines a
 
 **The step that solves conflicts** gets the same list of files. Today the builder may touch only the files with a conflict, and zforge takes its solution off the branch when it touched another one. Now it may touch the files of the first rule too, so it can follow a function that moved. The other limits are not checked there: a larger solution is verified and reviewed, and then a person is asked about it. Its instructions also say that the same number in two migrations is no contradiction between two specs.
 
-**What this gives up:** `/zforge merge` then also covers up to 40 lines that nobody but the reviewer has read. That is why it is the owner's decision. High-risk code is not concerned: it always needs a new approval of a named reviewer, and a repair there also needs one more `/zforge merge` after it, as today.
+**What this gives up:** `/zforge merge` then also covers up to 40 lines that nobody but the reviewer has read. That is why the owner was asked, and said yes. High-risk code is not concerned: it always needs a new approval of a named reviewer, and a repair there also needs one more `/zforge merge` after it, as today.
 
 ## Part 3: what a person has accepted stays accepted
 
