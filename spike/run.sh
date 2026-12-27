@@ -15,18 +15,28 @@ nproc; df -h / | tail -1; lsblk -o NAME,SIZE,ROTA,MOUNTPOINT | head; io
 for u in zforge-agent zforge-code; do sudo useradd -m -d "$RUNNER_TEMP/home-$u" -s /usr/sbin/nologin "$u"; done
 sudo chmod o+x /home/runner
 T="$(now)"
+ro() { local d; for d in /usr /opt; do sudo mount --rbind "$d" "$d" && sudo mount -o remount,bind,ro "$d" || echo "RO FAILED $d"; done; }
+wrest() {
+  sudo find / -xdev \( -path /proc -o -path /sys -o -path /dev -o -path /usr -o -path /opt \) -prune -o -mindepth 3 -maxdepth 3 -type d -print0 |
+    sudo xargs -0 -r -P 32 -n 4 sh -c 'find "$@" -xdev -perm -o=w -printf "" 2>/dev/null; :' sh
+}
 case "$V" in
-  today) ;;
-  warm) warm; lap "warm-up, 32 readers" ;;
-  diag)
-    sudo find / -xdev -type d -printf '\n' | wc -l; lap "cold: list folders"
-    sudo find / -xdev -type d -exec getfacl -d -s -p -- {} + > /tmp/a1; lap "getfacl after listing"; io
-    sudo find / -xdev -type d -exec getfacl -d -s -p -- {} + > /tmp/a2; lap "getfacl again, warm"
-    sudo find / -xdev -type d -exec getfacl -n -d -s -p -- {} + > /tmp/a3; lap "getfacl -n, warm"
-    sudo find / -xdev ! -type d -printf '\n' | wc -l; lap "count files"
-    grep -c '^# file' /tmp/a1; grep '^# file' /tmp/a1 | head -20 ;;
-  par)
-    sudo find / -xdev -type d -print0 | sudo xargs -0 -P 32 -n 400 getfacl -d -s -p -- > /tmp/a1; lap "cold: getfacl, 32 at a time"; io ;;
+  ro) ro; lap "read-only /usr and /opt" ;;
+  rowarm) ro; lap "read-only /usr and /opt"; wrest; lap "warm-up of the rest" ;;
 esac
 io
 if [ "$V" != diag ]; then net_lock_tools; echo "RC $?"; lap "net_lock_tools as shipped"; io; fi
+
+if [ "$V" = rowarm ]; then
+  sudo find / -xdev -type d -printf '%P\n' | awk -F/ '{c[$1"/"$2]++; t[$1]++} END{for(k in t) print "TOP", t[k], k; for(k in c) if(c[k]>2000) print "SUB", c[k], k}' | sort -k1,1 -k2,2nr
+  p() { echo "PROBE $1: $(sudo -u zforge-code -- bash -c "$2" 2>&1 | tail -1)"; }
+  w="$(sudo find /opt /usr -xdev -type d -perm -o=w ! -perm -1000 2>/dev/null | head -1)"; echo "PROBE open folder in the image: $w"
+  p "write there" "touch '$w/x' && echo WROTE"
+  p "umount" "umount /opt && echo UNMOUNTED"
+  p "sudo" "sudo -n true && echo SUDO"
+  p "own namespace, umount" "unshare -Urm bash -c 'umount /opt && touch \"$w/x\" && echo WROTE'"
+  p "own namespace, remount" "unshare -Urm bash -c 'mount -o remount,bind,rw /opt && touch \"$w/x\" && echo WROTE'"
+  p "own namespace, bind elsewhere" "unshare -Urm bash -c 'mkdir -p /tmp/q; mount --rbind / /tmp/q && touch \"/tmp/q$w/x\" && echo WROTE'"
+  p "read still works" "ls /opt/hostedtoolcache | wc -l; node --version"
+  echo "PROBE runner tools: $(node --version) $(gh --version | head -1) $(git --version)"
+fi
