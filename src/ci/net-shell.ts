@@ -769,6 +769,12 @@ net_skel() {
   sudo -n rm -rf -- "$to" || true
   return 1
 }
+# The deploy step's call, before the deploy command (here, not in the workflow file, which has a size limit).
+net_open_for_deploy() {
+  net_open_system && return 0
+  ${stopCall('the system folders of the runner could not be made ready for the deploy command', TRY, 'Nothing was deployed.')}
+  exit 1
+}
 net_setup_run() {
   local m="$1" u h hosts t0 t1 skel="$RUNNER_TEMP/zforge-skel" from=()
   mkdir -p -- "$NETD" && chmod 755 "$NETD" || return 1

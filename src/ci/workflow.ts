@@ -753,14 +753,15 @@ function renderDoc(config: ZforgeConfig, adapter: HarnessAdapter, ship: (script:
       // nothing never enters a change's queue, where it could replace or delay a run.
       gate: {
         if: ai !== null ? `${RUN_IF} || ${ANSWER_IF} || ${DISPATCH_IF}` : hasDispatch(config) ? `${RUN_IF} || ${DISPATCH_IF}` : RUN_IF,
-        permissions: { 'pull-requests': 'read' },
+        // Write: the 👀 on a comment (a comment on a pull request is an issue comment; a review reply is a pull request's).
+        permissions: { issues: 'write', 'pull-requests': 'write' },
         'runs-on': 'ubuntu-latest',
         'timeout-minutes': 5,
         outputs: { change: '${{ steps.gate.outputs.change }}' },
         steps: [{
           id: 'gate', name: 'Find the change this event belongs to',
           env: {
-            ...EVENT_ENV, PR_HEAD_REF: '${{ github.event.pull_request.head.ref }}', GH_TOKEN: '${{ github.token }}',
+            ...EVENT_ENV, PR_HEAD_REF: '${{ github.event.pull_request.head.ref }}', COMMENT_ID: '${{ github.event.comment.id }}', GH_TOKEN: '${{ github.token }}',
             ...(!hasDispatch(config) ? {} : { DISPATCH_CHANGE: '${{ github.event.inputs.change }}' }),
           },
           run: gateScript(hasDispatch(config)),

@@ -1206,10 +1206,10 @@ exit 0
 
   it('the deploy step makes the folders writable between the check and the deploy command, only with the limit on', () => {
     const on = deployStepScript([], null, false, true);
-    const at = on.indexOf('if ! net_open_system; then');
+    const at = on.indexOf('\nnet_open_for_deploy\n');
     expect(at).toBeGreaterThan(on.indexOf('tcli deploy --change "$ID" --check-only'));
     expect(at).toBeLessThan(on.indexOf('\nout_dir\nhide_evidence\n'));
-    expect(deployStepScript().slice(deployStepScript().indexOf('--check-only'))).not.toContain('net_open_system');
+    expect(deployStepScript().slice(deployStepScript().indexOf('--check-only'))).not.toContain('net_open_for_deploy');
   });
 
   it('Task 13: with ZFORGE_NET unset net_agent_begin and net_agent_end do nothing and leave AGENT_CMD empty', () => {

@@ -122,15 +122,17 @@ describe('permissions, concurrency, timeouts', () => {
       }
     }
   });
-  it('the gate job only reads pull requests: one step, no checkout, no secret', () => {
+  it('the gate job may write only to issues and pull requests (for its 👀): one step, no checkout, no secret', () => {
     for (const w of [wf, wfReview]) {
       const g = w['jobs']['gate'] as Obj;
-      expect(g['permissions']).toEqual({ 'pull-requests': 'read' });
+      expect(g['permissions']).toEqual({ issues: 'write', 'pull-requests': 'write' });
       expect(g['outputs']).toEqual({ change: '${{ steps.gate.outputs.change }}' });
       expect(g['steps']).toHaveLength(1);
       expect(g['steps'][0]['uses']).toBeUndefined();
       expect(JSON.stringify(g)).not.toContain('secrets.');
       expect(JSON.stringify(g['steps'][0]['env'])).not.toContain('comment.body');
+      expect(g['steps'][0]['env']['COMMENT_ID']).toBe('${{ github.event.comment.id }}');
+      expect(g['steps'][0]['run']).toContain('timeout 20 gh api -X POST');
     }
   });
   it('every job has timeout-minutes', () => {
