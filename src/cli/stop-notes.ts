@@ -145,7 +145,10 @@ export function deployNote(o: DeployNote): string {
   const log = o.runUrl !== undefined && /^https?:\/\/[\w.:/-]+$/.test(o.runUrl) ? ` and the [run log](${o.runUrl})` : '';
   return stopText({
     why: 'the deploy failed',
-    todo: 'check whether the version from before still runs: zforge does not know. Then comment `/zforge` to deploy the same code again, or `/zforge fix <what to do>` to change the code first (zforge verifies it and deploys it).',
+    // A closed pull request refuses every zforge command.
+    todo: `check whether the version from before still runs: zforge does not know. ${o.closed === true
+      ? 'For more work, reopen the pull request or open a follow-up ticket.'
+      : 'Then comment `/zforge` to deploy the same code again, or `/zforge fix <what to do>` to change the code first (zforge verifies it and deploys it).'}`,
     more: [
       `The deploy command ${how}. See ${see}${log}.`,
       last.length === 0 ? 'The deploy command printed nothing.' : `The end of the deploy command's output:\n\n${quote(last, o.secrets)}`,

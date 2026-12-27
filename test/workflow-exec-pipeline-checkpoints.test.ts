@@ -208,12 +208,14 @@ describe('the state a run leaves in the description', { timeout: 600_000 }, () =
     const p = pipeline('ck-desc-merged');
     expect(toVerified(p).stage).toBe('deploy');
     const before = state(p);
-    // The stand-in GitHub has no read of one pull request: pr_gone says "closed or merged" here.
-    ok(p.job('deploy', LABELED, { MUTATE_DEPLOY_STEP: '1' }, (r) => r.replaceAll('pr_gone() {', 'pr_gone() { return 0;')));
+    const n = comments(p).length;
+    // Merged while the deploy ran: from here the stand-in GitHub reads the pull request as closed; pr_gone asks it for real.
+    ok(p.job('deploy', LABELED, { GITHUB_JOB: 'deploy', MUTATE_DEPLOY_STEP: '1' }, (r) => r.replaceAll('GONE=""\n', 'touch "$GHSTATE.closed"\nGONE=""\n')));
     expect(state(p)).toBe(before);
-    const last = comments(p).at(-1)!;
-    expect(last).toContain('**Deployed.**');
-    for (const not of ['merge this change', 'Before you merge', 'Your turn']) expect(last).not.toContain(not);
+    const said = comments(p).slice(n);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain('**Deployed.**');
+    for (const not of ['merge this change', 'Before you merge', 'Your turn', 'Nothing was deployed']) expect(said[0]).not.toContain(not);
   });
 });
 

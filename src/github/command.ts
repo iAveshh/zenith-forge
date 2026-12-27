@@ -967,7 +967,8 @@ const UNDEPLOYED = '<!-- zforge:not-deployed -->';
  * run reads too. A state or a newer comment that cannot be read ends nothing. `comment` and `line` are read only when
  * needed; a comment that cannot be read throws (the workflow goes on). `deploy`: this is the deploy job; a person approved
  * that deploy, so a newer answer does not end it, and on a closed pull request it is `undeployed`: one comment, and the
- * job fails (a green job would show the environment as deployed).
+ * job fails (a green job would show the environment as deployed). Event `run` is the script's own later check (pr_gone),
+ * which in the deploy job runs after the deploy: it gets `closed` and nothing is posted.
  */
 export async function runKind(
   gh: Pick<CommandClient, 'issueComments' | 'listReviewComments' | 'permission' | 'comment' | 'prOpen'> & { issueComment(id: number): Promise<{ id: number; login: string; body: string; bot: boolean }> },
@@ -979,7 +980,7 @@ export async function runKind(
   } catch {
     process.stderr.write(`::warning::whether pull request #${o.pr} is still open could not be read; the run goes on\n`);
   }
-  if (!open && o.deploy) {
+  if (!open && o.deploy && o.event !== 'run') {
     process.stderr.write(`::error::nothing was deployed: pull request #${o.pr} is closed or merged\n`);
     try {
       if (!(await gh.issueComments(o.pr)).some((x) => x.body.includes(UNDEPLOYED))) {

@@ -297,7 +297,7 @@ if (a[0] === 'api' && /^repos\\/o\\/r\\/contents\\//.test(a[1])) { const [p, ref
 if (a[0] === 'api' && /^repos\\/o\\/r\\/issues\\/\\d+$/.test(a[1])) out({ number: Number(a[1].split('/')[4]), title: S.ticketTitle ?? 'add a feature', body: S.ticketBody ?? 'please', user: { login: 'alice' }, labels: (S.issueLabels || []).map((name) => ({ name })), assignees: [{ login: 'alice' }], updated_at: '2026-01-02T00:00:00Z', state: 'open' });
 // The pull request's author (zforge gate never asks the author for a review): the workflow opened it.
 if (a[0] === 'api' && a.some((x) => x.includes('.head.repo.full_name'))) { process.stdout.write('o/r ' + BRANCH + '\\n'); process.exit(0); }
-if (a[0] === 'api' && /^repos\\/o\\/r\\/pulls\\/\\d+$/.test(a[1])) out({ user: { login: S.prCreatedBy === 'workflow' ? 'github-actions[bot]' : 'alice' } });
+if (a[0] === 'api' && /^repos\\/o\\/r\\/pulls\\/\\d+$/.test(a[1])) out({ state: fs.existsSync(MAIN + '.closed') ? 'closed' : 'open', user: { login: S.prCreatedBy === 'workflow' ? 'github-actions[bot]' : 'alice' } });
 if (a[0] === 'api' && /^repos\\/o\\/r\\/pulls\\?head=/.test(a[1])) out([[]]);
 // Item 5 (batch C): the ticket's relations by GraphQL: no parent, no sub-issues, no blockers unless S.relations says so.
 // /zforge fix reads the unresolved review threads: none.

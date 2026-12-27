@@ -662,6 +662,9 @@ describe('runKind: what a run of a pull request is', () => {
     }
     expect((await run('', { event: 'pull_request', open: 'fail', deploy: true })).kind).toBe('other');
   });
+  it('the check inside the deploy job (event run) of a closed pull request: closed, and nothing is posted', async () => {
+    expect(await run('', { event: 'run', open: false, deploy: true })).toEqual({ kind: 'closed', out: [] });
+  });
   it('an open one, or a state that cannot be read: as before; an answer with a newer one is newer', async () => {
     expect((await run('', { event: 'pull_request' })).kind).toBe('other');
     expect((await run('', { event: 'pull_request', open: 'fail' })).kind).toBe('other');

@@ -253,6 +253,13 @@ it('deploy-note of a pull request closed or merged while the deploy waited asks 
   for (const not of ['merge this change', 'Before you merge', 'Your turn', 'check']) expect(c).not.toContain(not);
 });
 
+it('deploy-note of a failed deploy on a closed or merged pull request names no command that would be refused', () => {
+  const c = deployNote({ id: 'issue-1', record: { success: false, exitCode: 3, output: 'boom\n' }, secrets: [], closed: true });
+  expect(c).toContain('**What to do:** check whether the version from before still runs: zforge does not know.');
+  expect(c).toContain('reopen the pull request or open a follow-up ticket');
+  expect(c).not.toContain('`/zforge');
+});
+
 it('verify-note starts "What to do:" in lower case', () => {
   const c = verifyNote({ id: 'issue-1', why: 'the code has a symlink', act: 'Remove the symlink, push, and comment `/zforge`.', defaultBranch: 'main', verifiedOnce: false, secrets: [] });
   expect(c).toContain('**What to do:** remove the symlink');
