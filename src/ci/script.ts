@@ -3566,15 +3566,14 @@ local_protected_ok() {
   return 1
 }
 # LOCAL_COMMIT := the newest evidence commit on refs/remotes/tip (subject "zforge: evidence for ...", topological order;
-# the ticket's records, "(ticket...)", and CI's "(baseline)" are skipped: they are no stage and must not hide a member's
-# run, N2, W109)
+# CI's "(ticket...)", "(baseline)" and "(await-decision)" records are no stage and are skipped (N2, W109)
 # when it is a local run's commit of stage $1: subject exactly "zforge: evidence for <id> ($1)", a Zforge-Local-Run line
 # and no Zforge-Verified-Code line (only the workflow's own persist commits carry one). Empty otherwise.
 local_pushed() {
   local c b
   LOCAL_COMMIT=""
   base_full || true
-  c="$({ fgit log --topo-order --format='%H %s' refs/remotes/tip --not "$BASE_SHA" 2> /dev/null || true; } | awk -v t="zforge: evidence for $ID (" '{ s = $0; sub(/^[0-9a-f]+ /, "", s); if (index(s, "zforge: evidence for ") == 1 && index(s, t "ticket") != 1 && s != t "baseline)") { print $1; exit } }')"
+  c="$({ fgit log --topo-order --format='%H %s' refs/remotes/tip --not "$BASE_SHA" 2> /dev/null || true; } | awk -v t="zforge: evidence for $ID (" '{ s = $0; sub(/^[0-9a-f]+ /, "", s); if (index(s, "zforge: evidence for ") == 1 && index(s, t "ticket") != 1 && s != t "baseline)" && s != t "await-decision)") { print $1; exit } }')"
   [[ "$c" =~ ^[0-9a-f]{40}$ ]] || return 0
   [ "$(fgit log -1 --format=%s "$c" 2> /dev/null || true)" = "zforge: evidence for $ID ($1)" ] || return 0
   b="$(fgit log -1 --format=%B "$c" 2> /dev/null || true)"
@@ -3626,11 +3625,11 @@ local_stage() {
     LOCAL_SIG="$(code_sig "$LOCAL_COMMIT" || true)"
     if [ -z "$TIP_CODE" ] || [ "$LOCAL_SIG" != "$TIP_CODE" ]; then LOCAL_COMMIT=""; fi
   fi
-${ai === null ? '' : `  # A local AI review counts only for the code it reviewed, as a verify. A local run is taken once per job: a fix that
-  # recorded nothing would otherwise be taken again on every iteration.
+${ai === null ? '' : `  # A local AI review counts only for the code it reviewed, as a verify, and the decision answers it could see. A local
+  # run is taken once per job: a fix that recorded nothing would otherwise be taken again on every iteration.
   if [ "$stage" = ai-review ] || [ "$stage" = ai-fix ]; then
     local_pushed "$stage"
-    if [ "$stage" = ai-review ] && [ -n "$LOCAL_COMMIT" ] && { [ -z "$TIP_CODE" ] || [ "$(code_sig "$LOCAL_COMMIT" || true)" != "$TIP_CODE" ]; }; then LOCAL_COMMIT=""; fi
+    if [ "$stage" = ai-review ] && [ -n "$LOCAL_COMMIT" ] && { [ -z "$TIP_CODE" ] || [ "$(code_sig "$LOCAL_COMMIT" || true)" != "$TIP_CODE" ] || ! fgit diff --quiet "$LOCAL_COMMIT" refs/remotes/tip -- "$EV/ai-review-decisions.json"; }; then LOCAL_COMMIT=""; fi
     if [ -n "$LOCAL_COMMIT" ] && [ "$LOCAL_COMMIT" = "$LOCAL_TAKEN" ]; then LOCAL_COMMIT=""; fi
     # A commit made by the workflow bot (a CI agent run, e.g. before the change was switched to local mode) is never a
     # member's local run.
@@ -3650,10 +3649,10 @@ ${ai === null ? '' : `  # A local AI review counts only for the code it reviewed
       baseline || return 1
       local_persist baseline "\${RTIP:-$BASE_SHA}" || return 1
     fi
-    # A build pushed while this job ran is checked by the run of that push: none is asked for.
+    # A build pushed mid-job is installed and gets another round (its run may never start); a failed install is left to its run.
     if [ "$stage" = build ] && fetch_tip; then
       local_pushed build
-      [ -z "$LOCAL_COMMIT" ] || return 2
+      [ -z "$LOCAL_COMMIT" ] || { local_protected_ok || return 1; sync_to_pushed && trusted_tests install && sync_to_pushed && return 0; return 2; }
     fi
     local_ready "$stage"
     return 2

@@ -222,7 +222,7 @@ describe('executed workflow scripts', { timeout: 120_000 }, () => {
     const s = scenario('person', 'real', `${FROM_CLONE(`${EVIL}; ${ACTIVITY('amy', 'User')}`)}; ${WRITE_SPEC}`);
     expect(s.run('run'), s.out()).toBe(0);
     expect(s.out()).toContain('::notice::refs/heads/evil changed protected paths during this run, but a person pushed it (amy)');
-    expect(logOf(s)).not.toContain('Zforge stopped');
+    expect(logOf(s)).not.toContain('zforge stopped');
   });
 
   it.each([

@@ -17,7 +17,7 @@ describe('the order of imports', { timeout: 120_000 }, () => {
 const r = await import(${JSON.stringify(url('src/review/records.ts'))});
 if (r.REVIEWER_OWED_IDS.some((id) => typeof id !== 'string')) throw new Error('REVIEWER_OWED_IDS holds undefined');
 process.exit(0);`;
-    await run(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', code]);
+    await run(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', code], { env: { ...process.env, GH_TOKEN: 'none' } });
   });
 
   it('every bundle declares the ids before the list of them', async () => {

@@ -711,6 +711,32 @@ exec "${join(bin, 'gh-stub')}" "$@"
         expect(sh(s.work, `git --git-dir="${s.origin}" ls-tree --name-only -r zforge/issue-1`)).not.toContain('ai-review.json');
       });
 
+      /** Commits CI puts on top of a local run: `subject`'s stage, writing evidence file `name`. */
+      const ciCommit = (stage: string, name: string): string => `&& echo '{}' > ${EVD}/${name} && git add -A && GIT_COMMITTER_NAME=zforge-bot GIT_COMMITTER_EMAIL=zforge-bot@zforge.invalid git commit -qm 'zforge: evidence for issue-1 (${stage})' -m 'Zforge-Verified-Code: none'`;
+      const reviewUnder = (name: string, after: string): Scn => {
+        const s = scenario(name, 'fake', 'echo AGENT >> "$LOG"', { STUB_PR: '42', STAGES: 'ai-review,await-decision', ANTHROPIC_API_KEY: '' },
+          { wf: wfAi, setup: localCommit('ai-review', { 'review-findings.json': '{"findings":[]}' }, after) });
+        labelLocal(s);
+        expect(s.run('run')).toBe(0);
+        return s;
+      };
+
+      it('(AIL9) a local ai-review under a CI "await-decision" record is still taken', () => {
+        const s = reviewUnder('ail-await', ciCommit('await-decision', 'ai-review-posted.json'));
+        expect(logOf(s)).toContain('cli review record --change issue-1');
+      });
+
+      it('(AIL9b) not when that record holds a decision answer the review did not see: the review is asked for again', () => {
+        const s = reviewUnder('ail-answered', ciCommit('await-decision', 'ai-review-decisions.json'));
+        expect(logOf(s)).not.toContain('cli review record');
+        expect(logOf(s)).toContain('Stage ai-review is ready for a local run');
+      });
+
+      it('(AIL9c) a local ai-review CI has already taken is not taken again under a later "await-decision"', () => {
+        const s = reviewUnder('ail-taken', `${ciCommit('ai-review', 'ai-review.json')} ${ciCommit('await-decision', 'ai-review-posted.json')}`);
+        expect(logOf(s)).not.toContain('cli review record');
+      });
+
       it('(AIL3) a local ai-review of code that changed since is not recorded', () => {
         const s = scenario('ail-moved', 'fake', 'echo AGENT >> "$LOG"', { STUB_PR: '42', STAGES: 'ai-review', ANTHROPIC_API_KEY: '' },
           { wf: wfAi, setup: localCommit('ai-review', { 'review-findings.json': '{"findings":[]}' }, '&& echo more >> legit.txt && git commit -qam more') });
