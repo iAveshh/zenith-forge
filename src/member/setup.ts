@@ -13,6 +13,7 @@ import { OWNER_RE } from '../install/remembered.js';
 import { Stopped } from './ask.js';
 import { inspect, ownCli, ownCliHash, SETUP_BRANCH as BRANCH, WORKFLOW } from './check.js';
 import { look, ReviewersRefused } from './github-setup.js';
+import { badOption } from './help.js';
 import { api, findProject, ProjectError, trustedFile, validRepo, WrongUse } from './project.js';
 import { cloneDefault, git, needWorkflowScope, openPull, openRequest, propose } from './propose.js';
 import { installedZforge, judge, say } from './rewrite.js';
@@ -289,8 +290,8 @@ export async function setup(argv: string[], cwd: string, run: FullRunner, deps: 
   let flags: Flags;
   try {
     flags = parse(argv).values;
-  } catch {
-    return undefined;
+  } catch (e) {
+    throw badOption('setup', e);
   }
   if (!checkFlags(flags)) return undefined;
   const p = await findProject({ cwd, run, ...(flags.repo === undefined ? {} : { repo: flags.repo }) });

@@ -146,7 +146,7 @@ describe('zforge: help and version', () => {
     for (const argv of [['setup', '--nothing'], ['nothing'], ['--nothing']]) {
       const r = await member(argv);
       expect(r.code, argv.join()).toBe(2);
-      expect(r.err, argv.join()).toMatch(/usage/);
+      expect(r.err, argv.join()).toMatch(argv[0] === 'setup' ? /^unknown option --nothing: zforge setup --help lists the options\n$/ : /usage/);
     }
     expect(main).not.toHaveBeenCalled();
   });

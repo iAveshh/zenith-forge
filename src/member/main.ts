@@ -12,6 +12,7 @@ import { ZFORGE_VERSION } from '../version.js';
 import { Stopped } from './ask.js';
 import { assistant, assistantOptions, ASSISTANT_USAGE, type AssistantDeps } from './assistant.js';
 import { CLI_PATH, exitCode, inspect, render } from './check.js';
+import { badOption, helpFor, wantsHelp } from './help.js';
 import { identity, IDENTITY_USAGE, type IdentityDeps } from './identity.js';
 import { updateOpenChanges } from './open-changes.js';
 import { start } from './release.js';
@@ -106,8 +107,8 @@ async function check(argv: string[], cwd: string, run: Runner): Promise<number |
   let v: { repo?: string; json?: boolean };
   try {
     v = parseArgs({ args: argv, options: { repo: { type: 'string' }, json: { type: 'boolean' } } }).values;
-  } catch {
-    return undefined;
+  } catch (e) {
+    throw badOption('check', e);
   }
   if (v.repo !== undefined && !validRepo(v.repo)) return undefined;
   const project = await findProject({ cwd, run, ...(v.repo === undefined ? {} : { repo: v.repo }) });
@@ -132,6 +133,13 @@ export async function memberMain(argv: string[], deps: Partial<Omit<Deps, 'run'>
       return 0;
     };
     if (command === '--help' || command === '-h') return showHelp(rest.includes('--all'));
+    if (command === 'help' && (rest[0] === undefined || rest[0] === '--all')) return showHelp(rest.includes('--all'));
+    // Before anything is started, so that it works anywhere.
+    const own = command === 'help' ? helpFor(rest[0]!) : wantsHelp(rest) ? helpFor(command ?? '') : undefined;
+    if (own !== undefined) {
+      process.stdout.write(own);
+      return 0;
+    }
     if (command === '--version') {
       process.stdout.write(`${ZFORGE_VERSION}\n`);
       return 0;
