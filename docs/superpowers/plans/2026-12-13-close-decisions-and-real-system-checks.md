@@ -449,7 +449,7 @@ Not adopted: shared sessions from Slack or the web (needs a hosted service, whic
 Team trial points T2 and T3. The owner chose that zforge merges after a person comments `/zforge merge`. Design: `docs/superpowers/specs/2026-12-24-merge-line-design.md`; plan: `docs/superpowers/plans/2026-12-24-merge-line.md`.
 
 - [x] Built: the line, the turns, conflicts solved by the builder, docs. Tested against stand-ins; partly seen on real GitHub (`acceptance/merge-line.md`).
-- [x] Merge into `main` (PR 73). The release is open: 2.2.0.
+- [x] Merge into `main` (PR 73). Released in 2.2.0.
 - [ ] Run `acceptance/merge-line.md` on real GitHub, with the four points to confirm there.
 
 ## Next: zforge's own name and logo on GitHub (owner, 2026-12-24)
@@ -457,7 +457,7 @@ Team trial points T2 and T3. The owner chose that zforge merges after a person c
 Design: `docs/superpowers/specs/2026-12-24-github-identity-design.md`; plan: `docs/superpowers/plans/2026-12-24-github-identity.md`.
 
 - [x] Built: the zforge line, the agent's `say.md`, the App's voice and commit author, `zforge identity`, `zforge check`, docs. Tested against stand-ins only; not yet seen on real GitHub.
-- [x] Merge into `main`. The release is open: 2.2.0.
+- [x] Merge into `main`. Released in 2.2.0.
 - [ ] The owner runs `zforge identity` in the pastebin trial; then run `acceptance/github-identity.md` there.
 
 ## Global Constraints
@@ -632,7 +632,7 @@ Two changes that break main together (W5) are what the merge line (`/zforge merg
 
 A gap that stops a wave is brought to the owner at once and does not wait for the end.
 
-**Release 2.2.0 (2026-12-27):** prepared (version and changelog), not published.
+**Release 2.2.0 (2026-12-27):** published, after one real ticket on it (`acceptance/zenith-forge.md`, Z9).
 
 ## Next: clearer text on GitHub (owner, 2026-12-25)
 
@@ -640,7 +640,7 @@ Design: `docs/superpowers/specs/2026-12-25-github-text-design.md`; plan: `docs/s
 
 - [x] Built: one layout for the pull request description, comments, reviews and stops; writing rules in the agents' skills; docs. Tested against stand-ins only.
 - [x] Merge, with the owner's yes (PR 91, 2026-12-27).
-- [ ] Run `acceptance/github-text.md` on real GitHub. Not yet seen there.
+- [ ] Run `acceptance/github-text.md` on real GitHub. Begun on 2026-12-27: GT1 to GT3 in part.
 - [ ] After the release: a status app must be built again to know the new texts.
 
 ## Not in this plan
