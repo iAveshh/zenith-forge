@@ -295,9 +295,13 @@ export async function labelApproval(x: Context): Promise<boolean> {
 export async function noReviewerPlan(x: Context, me: string): Promise<boolean> {
   if (!x.private) return false;
   const owner = x.p.repo.split('/')[0]!;
-  const path = x.ownerType === 'Organization' ? `orgs/${owner}` : owner.toLowerCase() === me.toLowerCase() ? 'user' : undefined;
-  if (path === undefined) return false;
+  const organisation = x.ownerType === 'Organization';
+  const path = organisation ? `orgs/${owner}` : owner.toLowerCase() === me.toLowerCase() ? 'user' : undefined;
   // Who may not read the plan learns it from GitHub's refusal.
-  const answer = await api(path, x.p.repo, x.run).catch(() => undefined) as { plan?: { name?: unknown } } | undefined;
-  return PLANS_WITHOUT_REVIEWERS.includes(String(answer?.plan?.name));
+  const answer = path === undefined ? undefined : await api(path, x.p.repo, x.run).catch(() => undefined) as { plan?: { name?: unknown } } | undefined;
+  const plan = answer?.plan?.name;
+  if (typeof plan === 'string') return PLANS_WITHOUT_REVIEWERS.includes(plan);
+  // A personal account is Free or Pro, and neither has them, though GitHub often does not name the plan. An account
+  // that an enterprise manages may have them: `--deploy-approval environment` still tries.
+  return !organisation && x.flags['deploy-approval'] !== 'environment';
 }

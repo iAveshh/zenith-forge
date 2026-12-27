@@ -48,6 +48,8 @@ const AGENTS: Record<Runs, string> = {
   local: "each team member's own computer",
 };
 
+export const agentsLine = (runs: Runs): string => `AI agents: ${AGENTS[runs]}`;
+
 interface Text { answers: Answers; warning: string | undefined; cfg: ZforgeConfig; installed: InstallResult; owner: string; paths: string[]; missing: string[]; unread: boolean; found: Look; done: Done; admin: boolean }
 
 export function pullText(t: Text): string {
@@ -67,7 +69,7 @@ export function pullText(t: Text): string {
     `- Tests: ${command(stack.testCommand)}`,
     ...(stack.installCommand === undefined ? [] : [`- Install: ${command(stack.installCommand)}`]),
     ...(stack.buildCommand === undefined ? [] : [`- Build: ${command(stack.buildCommand)}`]),
-    `- AI agents: ${AGENTS[a.runs]}`,
+    `- ${agentsLine(a.runs)}`,
     a.deploy === null ? '- Deploy: none' : `- Deploy: ${command(a.deploy.command)} in the GitHub environment ${command(a.deploy.environment)}, approved ${a.deploy.approval === 'label' ? 'with the label `zforge:deploy-approved` (weaker)' : 'by a reviewer'}`,
     a.highRisk.length > 0 && a.reviewers.length > 0 ? `- A person approves every change in: ${a.highRisk.map(command).join(', ')}` : '- No folder needs a person\'s approval',
     ...(a.reviewers.length === 0 ? [] : [`- Reviewers: ${a.reviewers.map(command).join(', ')}`]),

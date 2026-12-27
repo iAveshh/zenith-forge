@@ -22,7 +22,7 @@ import { apply, goAhead, nothingDone, sayFailed, type Done } from './setup/apply
 import { DOCS, FORM, LOGIN, MAX_REVIEWERS, NOTE, parse, TITLE, writing, type Answers, type Context, type Flags, type SetupDeps } from './setup/context.js';
 import { branchHead, installInto, leftCommit, onTop, otherContent, prepare, sameAsBranch, type Left } from './setup/prepare.js';
 import { commands, deployCommand, DEPLOY_PASSWORD, hasPassword, highRisk, LABEL_WARNING, labelApproval, lacks, noReviewerPlan, NONE, NOT_A_COMMAND, notPlain, reviewers, RUNS, unattended, whoRuns } from './setup/questions.js';
-import { finish, missingSecrets, notSet, pullText, sayTicket, scheduled, sharedForms, stops, UNTESTED, unreadSecrets, untested } from './setup/text.js';
+import { agentsLine, finish, missingSecrets, notSet, pullText, sayTicket, scheduled, sharedForms, stops, UNTESTED, unreadSecrets, untested } from './setup/text.js';
 
 export { SETUP_USAGE, type SetupDeps } from './setup/context.js';
 
@@ -132,6 +132,8 @@ async function first(x: Context): Promise<number> {
     if (branch !== undefined) await sameAsBranch(x, branch, prepared, 'nothing was changed');
     let settings = await look(p, prepared.cfg, x.run, { rule: false });
     say(`\nI name ${plain(owner)} as the owner of zforge's files: GitHub's CODEOWNERS file then asks for their review when those files change (--owner names someone else).`);
+    // Said before the go-ahead: a wrong pick is easy to miss.
+    say(agentsLine(answers.runs));
     if (answers.deploy !== null) say(`Deploy command: ${shownProblem(answers.deploy.command)} (GitHub environment ${plain(environment)})`);
     const blockers = prepared.installed.warnings.filter((w) => answers.deploy !== null && /^(add|commit) /.test(w));
     for (const w of blockers) say(`Before the first deploy, ${shownProblem(w)}`);
