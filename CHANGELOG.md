@@ -2,6 +2,18 @@
 
 Each release has a section here. Read "Needs your attention" before you update a project.
 
+## Unreleased
+
+### New
+
+- **Faster start with network limits.** The set-up step is expected to take 15 to 25 seconds in place of about 200 (longer for Rust or .NET projects).
+- **A sign that zforge saw your comment.** A comment that starts a run gets 👀 within seconds.
+
+### Needs your attention
+
+- `zforge update` changes the workflow: the `gate` job now has `issues: write` and `pull-requests: write`.
+- With network limits on, a later step cannot install into `/usr` or `/opt` before the deploy command.
+
 ## 2.2.0 (2026-12-27)
 
 This release lets zforge merge finished changes itself, one after another, when a person asks. The AI review must now show proof, and zforge can post under its own name. Most other items repair what trials on real GitHub and on a real laptop showed: lost work, lost approvals and stops without a word. Read "Needs your attention" before you update.

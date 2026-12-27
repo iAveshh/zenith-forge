@@ -101,7 +101,9 @@ The full record is `zforge-evidence/<id>/network.json`. A refused telemetry call
 - A repository with git submodules stops at set-up.
 - A tool that writes to a folder every user can write to fails, because that right is removed.
 - A runner without the `acl` tools (`getfacl`, `setfacl`) stops the run. GitHub runners have them.
-- The set-up step takes some minutes more, most of it to search the runner's disk. 2.5 to 5 minutes were seen before a change that made it faster; the step's log says the seconds of each part. A `/zforge merge` run skips it, and the install, because it runs no agent and nothing of your change.
+- `/usr` and `/opt` are read-only from the set-up until the deploy command. A step of yours that installs there before the deploy command fails. The deploy command can install as before.
+- The set-up step adds a short time to each run. The step's log says the seconds of each part. A project with Rust or .NET (a file such as `Cargo.toml`, `global.json` or `*.csproj`) pays more, because the two accounts also get those tools: about a minute in all is expected. If a change brings the first such file, the tools are there from its next run on.
+- A `/zforge merge` run skips the set-up and the install, because it runs no agent and nothing of your change.
 
 Some known gaps are still being checked on real runners. See [status](../status.md).
 
