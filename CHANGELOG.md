@@ -2,6 +2,10 @@
 
 Each release has a section here. Read "Needs your attention" before you update a project.
 
+## Unreleased
+
+- A table that zforge writes on GitHub now shows a backslash before a `|` once in code, not twice.
+
 ## 2.2.0 (2026-12-27)
 
 This release lets zforge merge finished changes itself, one after another, when a person asks. The AI review must now show proof, and zforge can post under its own name. Most other items repair what trials on real GitHub and on a real laptop showed: lost work, lost approvals and stops without a word. Read "Needs your attention" before you update.
