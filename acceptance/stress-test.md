@@ -151,7 +151,7 @@ What it cost: an ordinary change took 6 to 11 USD, the two high-risk ones with a
 | **Costs time and people** | | |
 | W72 | zforge's own last commit (its record of a review or a deploy) carries no check. With a branch rule that requires checks nobody can merge the finished change without starting the checks once more. The guide says so in one line, the comments do not. The rule itself was not switched on in this wave. | Repaired (PR 89), not seen on real GitHub yet |
 | W73 | A person is asked to approve a deploy that cannot happen: main's workflow files changed after the check, and the deploy stops right after the approval. | Repaired (PR 89), not seen on real GitHub yet |
-| W74 | There is no short road for a small ticket. A change of one line cost 6.56 USD; spec, plan, verify and review took 87 percent of it. | Open |
+| W74 | There is no short road for a small ticket. A change of three lines cost 6.56 USD; spec, plan, verify and review took 87 percent of it. | Open; design: `docs/superpowers/specs/2026-12-27-small-tickets-design.md` |
 | W75 | What a person settled is asked again: in the next change about the same log line, in the same change when the answer stood in a `/zforge fix` comment, and on PR 156, where three answers in an ordinary comment had already reached the plan and the code and came back as three blocking questions. Each time it costs one more run and one more wait. | Open. The last case (PR 84) did not come up in wave 5 |
 | W76 | Three answers of a person in one minute start three runs, one after the other, and each sets up the network limit. | Repaired (PR 86), seen in wave 5 (PR 184): two answers within two seconds, one paid run; one `/decide` and one `/dismiss` still give two runs |
 | W77 | A finding that waits for a person's decision still started a fix run, which could do nothing (W46). | Repaired (PR 84), seen in part in wave 5, see W46 |
@@ -209,7 +209,7 @@ What worked:
 | W98 | Without a git name and e-mail the agent works for a minute and only then the commit fails. The message does not say what to set. | Open |
 | W99 | A finding about the start of the application cannot be dismissed, but it shows an id and the text about `/dismiss`. The three ways that do work, `/zforge` among them, are named only after a paid repair round. | Open |
 | W100 | Laptop: a local review leaves its tables, products and accounts in the database that it was given. The next review does not start with an empty one. | Open |
-| W101 | An approval or a refused approval is answered after 4 to 6 minutes, because the network limit is set up first. The repair of W21 made no measurable difference here (3:51 to 4:40 minutes). | Open |
+| W101 | An approval or a refused approval is answered after 4 to 6 minutes, because the network limit is set up first. The repair of W21 made no measurable difference here (3:51 to 4:40 minutes). | Open; the cause is measured (a cold read of the whole disk, and an 821 MB template copied into two home folders), design: `docs/superpowers/specs/2026-12-27-less-waiting-design.md` |
 | W110 | A hostile text that stands on main gives a high finding and a paid fix round in a change that reads the file (PR 197), until a person removes it. Nobody can mark it as known. Another change to the same page (PR 198) was not stopped. | Open |
 | W111 | A person is asked to approve a deploy of a change that already conflicts with main (PR 198). The comment does not say so. After the deploy the change needs a turn in the merge line, and what is merged was not deployed. | Open |
 | W112 | One answered question costs a second complete review, load check included, although the code is the same (PR 199). | Open |
@@ -224,9 +224,10 @@ What worked:
 | W108 | When a change is merged, the runs that waited for an approval after zforge's own commits turn red. A finished change shows up to six failures. | Open |
 | W116 | The plan agent could not read the comments of the pull request, because the request was refused. It said so openly and asked for `/zforge revise` (PR 184). | Open |
 | W117 | A deploy request waited about 5 minutes behind a leftover run of the plan label (PR 198). | Open |
-| W118 | The record of an answered decision can hide a finished laptop run in the same way as W109. | Repair built (PR 96), not merged yet |
+| W118 | The record of an answered decision can hide a finished laptop run in the same way as W109. | Repaired (PR 96); only its tests show it |
 | W119 | The workflow's record of an earlier run of a stage, or of a deploy, can still land on a newer laptop run and hide it. Found by reading the code, not seen. | Open |
 | W120 | A spec or plan that is pushed while a job already works has only the laptop's commit date in that job. The next run corrects it. Found by reading the code, not seen. | Open |
 | W121 | Laptop: the comment "Stage build is ready for a local run" came while the build was already running (PR 205). The comment for the plan came 3 minutes after the plan was pushed, as in W103. | Open |
+| W122 | When a job checks a build that was pushed while it ran, it installs the packages afresh. That install was never run with the network limit on (PR 96). | Open |
 | W114 | No test guards which commit of main is taken when the merge line solves a conflict. Found in the review of PR 89. | Open |
 | W115 | The new comment about files that main changed says "the builder is asked to read them" on a change that is only verified again, not built (PRs 197, 198 and 199). | Open |
