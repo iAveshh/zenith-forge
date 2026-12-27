@@ -103,7 +103,7 @@ None of this has run on real GitHub yet: it is tested against stand-ins only ([s
 
 ## When the AI reviewer asks for a decision
 
-With Claude Code, an AI reviewer checks each verified change. When it cannot judge something, it posts `DECISION NEEDED` with an id. The review cannot pass until a person answers.
+With Claude Code, an AI reviewer checks each verified change. When it cannot judge something, it posts a question headed `Your decision is needed`. Each question has an id. The review cannot pass until a person answers.
 
 - Reply in that thread with `/decide <answer>`.
 - Or write a new comment: `/decide <id> <answer>`.
@@ -121,13 +121,21 @@ Each part is one change and one pull request. The agent reads the parent and the
 
 ## What the pull request description holds
 
-First comes a block of facts that zforge measures itself: the issue it closes, size, tests, what the agents used, risk tier and evidence. The agent cannot write it. A change over 400 changed lines gets a warning to split it.
+It reads from the top down, and you can stop as soon as you know enough.
 
-Then comes the agent's text: **Why**, **What changed**, **How verified**, **Risk and rollback**, and **Out of scope**. "How verified" has one line per acceptance criterion. Those lines are the agent's claims, so check them.
+1. The zforge logo and name. Every text zforge writes on GitHub starts with them.
+2. What you must do now, in a coloured box. A coloured box means zforge needs you or has stopped. Without a box nothing blocks the change.
+3. A table headed "Is it safe? | Measured by zforge": risk level, tests and build, what the ticket asked, AI review, existing tests and size. A `⚠️` marks a measured problem. A change over 400 changed lines gets a warning to split it.
+4. The ticket it closes, then **What changed** and why, and **Risk and rollback**.
+5. Folded sections: how each point was checked, what is not part of this change, and the cost and technical facts.
+
+zforge measures the table itself, and the agent cannot write it. The text below it is the agent's. "How each point was checked" lists the acceptance criteria with the agent's own claims, so check them.
+
+zforge's other comments follow the same order. When zforge stops, the comment says `zforge stopped: ...`, why, and what to do.
 
 ## What a change used
 
-The pull request description has a `Spend:` line and a table with one row for each agent: tokens (new input, cached input, output) and dollars. The deploy comment repeats the line and the table with the deploy agent in them. The status app and the assistant show the same. Nothing has to be set up.
+The "Cost and technical facts" fold of the pull request description has an "AI use" row and a table with one row for each agent: tokens (new input, cached input, output) and dollars. The deploy comment repeats the line and the table with the deploy agent in them. The status app and the assistant show the same. Nothing has to be set up.
 
 The dollars are Claude Code's estimate at API prices. With an API key that is about what you pay. With a Claude licence nothing is charged per run: the line says "worth about" and "an estimate, not a bill". "At least" means a run gave no figure (it failed or was stopped). Copilot reports no figures.
 

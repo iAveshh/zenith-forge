@@ -5,6 +5,7 @@
  * The state is only a schedule. Every merge is decided from GitHub and Git, read in this step, and every read that
  * fails means no merge. Comments are posted once each (marker), so a step that is done again says nothing twice.
  */
+import { unsigned } from '../github/signature.js';
 import type { RunGit } from '../git/branch-update.js';
 import { isGateRecord } from '../github/identity.js';
 import { APPROVER_ROLES, isBotLogin, type BranchPull, type BranchPush, type IssueComment, type MergeMethod } from '../github/client.js';
@@ -249,7 +250,7 @@ async function attempt(d: LineDeps, o: StepInput, log: (m: string) => void): Pro
       const pull = await again(() => d.gh.branchPull(branchOf(change)));
       if (pull === null) return;
       const first = text.split('\n')[0]!;
-      if ((await again(() => d.gh.issueComments(pull.number))).some((c) => isGateRecord(c) && c.body.startsWith(first))) return;
+      if ((await again(() => d.gh.issueComments(pull.number))).some((c) => isGateRecord(c) && unsigned(c.body).startsWith(first))) return;
       await d.gh.comment(pull.number, text);
     } catch (e) {
       log(`${change}: a comment could not be posted (${why(e)})`);

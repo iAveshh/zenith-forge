@@ -281,9 +281,11 @@ if (a[0] === 'pr' && a[1] === 'view' && k.includes('--json labels')) out({ label
 if (a[0] === 'issue' && a[1] === 'view' && k.includes('--json labels')) out({ labels: S.issueLabels.map((name) => ({ name })) });
 if (a[0] === 'pr' && a[1] === 'view' && k.includes('--json reviews')) out({ reviews: S.reviews });
 if (a[0] === 'api' && /\\/pulls\\/\\d+\\/reviews$/.test(a[1])) out([S.reviews.map((r) => ({ id: r.id, body: r.body, user: r.author ?? null, state: r.state, submitted_at: r.submittedAt, commit_id: r.commit_id }))]);
-// The --jq filter's contains("...") strings: a comment counts when it contains all of them.
-if (a[0] === 'pr' && a[1] === 'view' && k.includes('--json comments')) { const need = [...k.matchAll(/contains\\("([^"]*)"\\)/g)].map((m) => m[1]); out(String(S.comments.filter((c) => need.length > 0 && need.every((x) => c.includes(x))).length) + '\\n'); }
-if (a[0] === 'issue' && a[1] === 'view' && k.includes('--json comments')) { const need = [...k.matchAll(/contains\\("([^"]*)"\\)/g)].map((m) => m[1]); out(String((S.issueComments || []).filter((c) => need.length > 0 && need.every((x) => c.includes(x))).length) + '\\n'); }
+// The --jq filter's contains("...") strings: a comment counts when it contains all of them, and one of each
+// "(contains(a) or contains(b))" group.
+const counts = (k) => { const found = (t) => [...t.matchAll(/contains\\("([^"]*)"\\)/g)].map((m) => m[1]); const any = [...k.matchAll(/\\((contains\\("[^"]*"\\)(?: or contains\\("[^"]*"\\))+)\\)/g)]; const need = found(any.reduce((t, m) => t.replace(m[0], ''), k)); return (c) => need.length > 0 && need.every((x) => c.includes(x)) && any.every((m) => found(m[1]).some((x) => c.includes(x))); };
+if (a[0] === 'pr' && a[1] === 'view' && k.includes('--json comments')) { out(String(S.comments.filter(counts(k)).length) + '\\n'); }
+if (a[0] === 'issue' && a[1] === 'view' && k.includes('--json comments')) { out(String((S.issueComments || []).filter(counts(k)).length) + '\\n'); }
 if (a[0] === 'issue' && a[1] === 'comment') { (S.issueComments = S.issueComments || []).push(flag('--body')); save(); process.exit(0); }
 if (a[0] === 'pr' && a[1] === 'view' && k.includes('headRefName,isCrossRepository')) out(BRANCH + ' false\\n');
 if ((a[0] === 'pr' || a[0] === 'issue') && a[1] === 'view') out('Title: ' + (S.ticketTitle ?? 'add a feature') + '\\n\\n' + (S.ticketBody ?? 'please'));
@@ -296,7 +298,7 @@ if (a[0] === 'api' && /^repos\\/o\\/r\\/contents\\//.test(a[1])) { const [p, ref
 if (a[0] === 'api' && /^repos\\/o\\/r\\/issues\\/\\d+$/.test(a[1])) out({ number: Number(a[1].split('/')[4]), title: S.ticketTitle ?? 'add a feature', body: S.ticketBody ?? 'please', user: { login: 'alice' }, labels: (S.issueLabels || []).map((name) => ({ name })), assignees: [{ login: 'alice' }], updated_at: '2026-01-02T00:00:00Z', state: 'open' });
 // The pull request's author (zforge gate never asks the author for a review): the workflow opened it.
 if (a[0] === 'api' && a.some((x) => x.includes('.head.repo.full_name'))) { process.stdout.write('o/r ' + BRANCH + '\\n'); process.exit(0); }
-if (a[0] === 'api' && /^repos\\/o\\/r\\/pulls\\/\\d+$/.test(a[1])) out({ user: { login: S.prCreatedBy === 'workflow' ? 'github-actions[bot]' : 'alice' } });
+if (a[0] === 'api' && /^repos\\/o\\/r\\/pulls\\/\\d+$/.test(a[1])) out({ state: fs.existsSync(MAIN + '.closed') ? 'closed' : 'open', user: { login: S.prCreatedBy === 'workflow' ? 'github-actions[bot]' : 'alice' } });
 if (a[0] === 'api' && /^repos\\/o\\/r\\/pulls\\?head=/.test(a[1])) out([[]]);
 // Item 5 (batch C): the ticket's relations by GraphQL: no parent, no sub-issues, no blockers unless S.relations says so.
 // /zforge fix reads the unresolved review threads: none.

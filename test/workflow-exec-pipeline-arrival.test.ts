@@ -116,7 +116,7 @@ describe('when the text reached GitHub', { timeout: 600_000 }, () => {
     const j = p.job('run', LABELED, { GH_FAIL_ACTIVITY: '1' });
     expect(j.rc, j.out).not.toBe(0);
     expect(j.out).not.toContain('stage draft-plan');
-    expect(comments(p)).toContain('Zforge stopped: GitHub did not say when the text of zforge/issue-1 reached it');
+    expect(comments(p)).toContain('**zforge stopped: GitHub did not say when the text of zforge/issue-1 reached it.**');
     expect(unlabeled(p)).toEqual([]);
     const k = p.job('run', LABELED);
     expect(k.rc, k.out).toBe(0);

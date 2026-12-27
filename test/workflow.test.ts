@@ -931,7 +931,7 @@ describe('credentials', () => {
         expect(r.status, r.stderr).toBe(0);
         return readFileSync(join(dir, 'log'), 'utf8');
       };
-      expect(run({ PR_NUMBER: '42', ISSUE_NUMBER: '' })).toContain('issue comment 42 --body <!-- zforge:stopped -->\nZforge stopped before it reached this change');
+      expect(run({ PR_NUMBER: '42', ISSUE_NUMBER: '' })).toContain(`issue comment 42 --body <!-- zforge:stopped -->\n${SIGNATURE}\n\n**zforge stopped: a step that prepares the job failed, before zforge reached this change.**`);
       expect(run({ PR_NUMBER: '', ISSUE_NUMBER: '7' })).toContain('https://x/o/r/actions/runs/9');
       // A dispatched run (the restart job's): the pull request of the change the gate found.
       expect(run({ PR_NUMBER: '', ISSUE_NUMBER: '', GATE_CHANGE: 'issue-1' })).toContain('issue comment 42 --body');
@@ -1044,7 +1044,7 @@ describe('a zforge stop is never silent', () => {
   /** The rendered `comment` function (and `post_why`, which it calls), run with no pull request (the draft-spec case). */
   const fns = (): string => {
     const fn = /^comment\(\) \{\n[\s\S]*?\n\}$/m.exec(run)?.[0];
-    const post = /^post_why\(\) \{\n[\s\S]*?\n\}$/m.exec(run)?.[0];
+    const post = /^sign\(\) \{\n[\s\S]*?\n\}\n(?:#.*\n)*post_why\(\) \{\n[\s\S]*?\n\}$/m.exec(run)?.[0];
     expect(fn, 'comment function').toBeDefined();
     expect(post, 'post_why function').toBeDefined();
     return `${post}\n${fn}`;
@@ -1053,8 +1053,8 @@ describe('a zforge stop is never silent', () => {
   it('posts the reason on the ticket issue, with a marker, when there is no pull request', () => {
     // gh stands in as a function that prints its arguments.
     const out = say('Zforge stopped: x.', 'PR=""; ISSUE=7; gh() { printf "<%s>" "$@"; }');
-    expect(out).toBe(`zforge: Zforge stopped: x.\n<issue><comment><7><--body><<!-- zforge:stopped -->\nZforge stopped: x.\n\n${SIGNATURE}>`);
-    expect(say('y', 'PR=5; ISSUE=7; gh() { printf "<%s>" "$@"; }')).toBe(`zforge: y\n<pr><comment><5><--body><y\n\n${SIGNATURE}>`);
+    expect(out).toBe(`zforge: Zforge stopped: x.\n<issue><comment><7><--body><<!-- zforge:stopped -->\n${SIGNATURE}\n\nZforge stopped: x.>`);
+    expect(say('y', 'PR=5; ISSUE=7; gh() { printf "<%s>" "$@"; }')).toBe(`zforge: y\n<pr><comment><5><--body><${SIGNATURE}\n\ny>`);
   });
   it('writes the reason to the log when there is no pull request', () => {
     expect(say('Zforge stopped: protected files differ from the default branch.')).toBe('zforge: Zforge stopped: protected files differ from the default branch.\n');
@@ -1139,7 +1139,7 @@ describe('workflow gaps, batch A (static)', () => {
   it('m3: a baseline whose work tree cannot be brought back stops the build (no || true)', () => {
     const b = run.slice(run.indexOf('baseline() {'), run.indexOf('\n}\n', run.indexOf('baseline() {')));
     expect(b).not.toContain('sync_to_pushed || true');
-    expect(b).toContain('Zforge stopped: after the baseline tests the work tree could not be brought back');
+    expect(b).toContain('stopped "after the tests that run before the build, the work folder could not be brought back to the code pushed to');
   });
   it('N2: local_pushed takes a member\'s run under a newer ticket record (the "(ticket...)" commits are no stage)', () => {
     const fn = run.slice(run.indexOf('local_pushed() {'), run.indexOf('\n}\n', run.indexOf('local_pushed() {')) + 3);
@@ -1229,7 +1229,7 @@ describe('the pull request title and body', () => {
       expect(edit[0]!.length).toBeLessThan(200);
       // A failed update is a warning, never a stage failure; the line comes after the loop, before the exit.
       expect(edit[0]).toContain('::warning::');
-      expect(run.indexOf(edit[0]!)).toBeGreaterThan(run.lastIndexOf('done\n'));
+      expect(run.indexOf('pr_edit "$PR_STAGE"')).toBeGreaterThan(run.lastIndexOf('done\n'));
       // open_pr uses the same builder.
       const open = run.slice(run.indexOf('open_pr() {'), run.indexOf('\n}\n', run.indexOf('open_pr() {')));
       expect(open).toContain('pr_text');
@@ -1525,6 +1525,13 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-24 (merge line, fourth review: remote_check's RESOLVING exception in the shared prelude, evidence_times' NEEDS_VERIFY): with the prelude's sha256 masked, the six renders without the line are byte for byte cfa22c9's (checked by diff).
     // Re-pinned 2026-12-24 (merge line, fifth review: remote_check compares the protected files with git diff): with the prelude's
     // sha256 masked, the six renders without the line are byte for byte d4cef26's.
+    // Re-pinned 2026-12-25 (the pull request description follows the run): pr_text takes the stage and the code signature, pr_edit,
+    // the refresh before the first agent run, at the end and after a deploy, and pr_text in the deploy job; render diff checked.
+    // Re-pinned 2026-12-25 (the zforge line is the first thing in every text): post_why calls sign(), and each shell comment has the
+    // line before its text (render diff checked: only those).
+    // Re-pinned 2026-12-26 (merge of main, the merge line repairs, in the approved layout): render diff checked against this branch before the merge: only main's added lines, the two new comments in our layout.
+    // Re-pinned 2026-12-26 (all six and the pins below): main's later changes and their texts in the layout; keep_unpushed, the
+    // records, pr_text and the stamp functions moved to the prelude (the size limit).
     // Re-pinned 2026-12-25 (review proofs): the reviewer's renders gained REVIEW_HEAD and `review record --head` only (checked by
     // taking those lines out of the new renders, which gives the old hashes).
     // Re-pinned 2026-12-26 (the network set-up's three looks at once): only the prelude's sha256 changed in these renders.
@@ -1534,9 +1541,9 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-26 (a local change's records follow the laptop's pushes): EV_AT in the run loop and the deploy step, local_ready asks the remote, and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-26 (the stamp of a local change is dated when its text reached GitHub): only local_records, and the prelude's sha256 where it moved (render diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '518ef1e24b1846fa9e22d3ac4307ea5a9703302f5108e7ac57d75d9091d54620'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '8017586dd7b98842568f5f66b6ff54d647a639da4fad6ce38092700a0ad47a67'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '5e0a728b6cbebf311d176db1715b5d499ce8e5ee76a6fb708c60bd75d3bfb19e'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '6d40f1199818384c213426d13f94c16e71475d93a0ba48a5c10f600ff9db271e'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '7028f4731d3a812e5ed826b32d4fec5c80182aa3e538af4ab78606922df7a28b'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '45c9f679a47be377b1ee4a1dd3467aaa015451d8d10695eea81d2d5dd7a105e4'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -1663,6 +1670,10 @@ describe('AI review in the workflow', () => {
     // byte for byte those of the commit before.
     // Re-pinned 2026-12-24 (ci_rounds leaves out the evidence of a later /zforge fix): with the prelude's sha256 masked, all six
     // renders are byte for byte those of the commit before.
+    // Re-pinned 2026-12-25 (the pull request description follows the run): pr_text takes the stage and the code signature, pr_edit,
+    // the refresh before the first agent run, at the end and after a deploy, and pr_text in the deploy job; render diff checked.
+    // Re-pinned 2026-12-25 (the workflow's stop texts in the approved layout): only the texts of comments, the deploy job's
+    // deployed comment (merge box, spend fold) and RUN_URL; render diff checked.
     const base = { client: 'c', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' }, mergeLine: { enabled: false } };
     // Re-pinned 2026-12-24 (T9): the job deploy-check, and the deploy job's needs and if, are new (render diff checked).
     // Re-pinned 2026-12-24 (review fixes of T8 and T9): deploy-check passes the default branch (and, in the AI renders,
@@ -1673,6 +1684,9 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-24 (merge line, fourth review: remote_check's RESOLVING exception in the shared prelude, evidence_times' NEEDS_VERIFY): with the prelude's sha256 masked, the six renders without the line are byte for byte cfa22c9's (checked by diff).
     // Re-pinned 2026-12-24 (merge line, fifth review: remote_check compares the protected files with git diff): with the prelude's
     // sha256 masked, the six renders without the line are byte for byte d4cef26's.
+    // Re-pinned 2026-12-25 (the zforge line is the first thing in every text): post_why calls sign(), and each shell comment has the
+    // line before its text (render diff checked: only those).
+    // Re-pinned 2026-12-26 (merge of main, the merge line repairs, in the approved layout): render diff checked against this branch before the merge: only main's added lines, the two new comments in our layout.
     // Re-pinned 2026-12-26 (the network set-up's three looks at once): only the prelude's sha256 changed in these renders.
     // Re-pinned 2026-12-26 (closed pull requests and newer answers). Render diff read for the claude-code default and AI-off
     // renders: only the resolve step's classify call and the pull request checks before paid runs and posts changed.
@@ -1680,9 +1694,9 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-26 (a local change's records follow the laptop's pushes): EV_AT in the run loop and the deploy step, local_ready asks the remote, and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-26 (the stamp of a local change is dated when its text reached GitHub): only local_records, and the prelude's sha256 where it moved (render diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', 'e63df38e3bb8cf5c5b9baca07ab871ad6f04aa47178c271a2991e32aed587a42'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '4c278f86cb5c71746fb419af70e434b3e41a6419e974ff2b02678597ab339497'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '0a7b8486ba1ba8ab165f57ea6b784f3ebb0d33d354e991e19a2b31c14764397a'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', 'cd3e4dcd5ee0c017e39c183d701b45be29deb0b5435e1dfe5ccecbbb3e4899ab'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '2328d687ee90cf9580b85bd944a5f1bdfafb40cbfaf47d59b0785564ae83800c'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', 'ed47fa26cf94b77e7a9b9a8b7bb12d97f110f37d4b5af8b13c81d19118679d28'],
     ];
     for (const [c, h, want] of cases) {
       const a = getAdapter(h as never);
@@ -1737,7 +1751,7 @@ describe('AI review in the workflow', () => {
   it('on: with a CI agent a /dismiss run records the dismissals and ends before any stage; in local mode the loop goes on (S1)', () => {
     const run = runOf(on, 'run', 'harness');
     expect(run).toContain('if [ "${ZFORGE_DISMISS_RUN:-}" = true ]; then DISMISS_RUN=1; fi');
-    expect(run).toMatch(/if \[ "\$i" = 1 \] && \[ -n "\$DISMISS_RUN" \] && \[ -z "\$LOCAL_MODE" \]; then\s+GOES_ON=""\s+if \[ -n "\$PR" \]; then\s+before="\$\(ai_record_sig\)"\s+ai_answers \|\| \{ FAILED=1; break; \}[\s\S]*?echo "::notice::this \/dismiss run recorded the dismissals; nothing else for it to do"\s+DONE=1\s+break\s+fi\s[\s\S]*?if \[ "\$i" = 1 \] && \[ -n "\$ANSWER_RUN" \]; then\s+compute_facts/);
+    expect(run).toMatch(/if \[ "\$i" = 1 \] && \[ -n "\$DISMISS_RUN" \] && \[ -z "\$LOCAL_MODE" \]; then\s+GOES_ON=""\s+if \[ -n "\$PR" \]; then\s+before="\$\(ai_record_sig\)"\s+ai_answers \|\| \{ FAILED=1; break; \}[\s\S]*?echo "::notice::this \/dismiss run recorded the dismissals; nothing else for it to do"[\s\S]*?DONE=1\s+break\s+fi\s[\s\S]*?if \[ "\$i" = 1 \] && \[ -n "\$ANSWER_RUN" \]; then\s+compute_facts/);
     const local = render(ai({ harness: undefined, agents: [], localHarnesses: ['claude-code'] }));
     expect(runOf(local, 'run', 'harness')).toContain('[ -n "$DISMISS_RUN" ] && [ -z "$LOCAL_MODE" ]');
   });
@@ -2181,6 +2195,8 @@ describe('off render pin (Batch B, network limits)', () => {
   // against their merge base (checked for every config, and for the prelude): stack environments plus the CI model read at run time.
   // Re-pinned 2026-12-24 (usage limit review): all of these moved only by ci_rounds (a later claim's evidence is not an
   // earlier claim's) and by which verification reasons stay comments, checked by diffing the old and new renders.
+  // Re-pinned 2026-12-25 (the pull request description follows the run): pr_text takes the stage and the code signature, pr_edit,
+  // the refresh before the first agent run, at the end and after a deploy, and pr_text in the deploy job; render diff checked.
   const base = { client: 'c', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' }, mergeLine: { enabled: false } };
   const kinds: [string, Record<string, unknown>, 'claude-code' | 'copilot'][] = [
     ['anthropic-key', { ...base, harness: 'claude-code' }, 'claude-code'],
@@ -2194,6 +2210,13 @@ describe('off render pin (Batch B, network limits)', () => {
   // Re-pinned 2026-12-24 (review fixes of T8 and T9): deploy-check passes the default branch (and, in the AI renders,
   // `review waiting` takes --local); render diff checked.
   // Re-pinned 2026-12-24 (failure comment, third round): three lines of the failure comment in each copy; render diff checked.
+  // Re-pinned 2026-12-25 (the zforge line is the first thing in every text): post_why calls sign(), and each shell comment has the
+  // line before its text (render diff checked: only those).
+  // Re-pinned 2026-12-25 (the workflow's stop texts in the approved layout): only the texts of comments, the deploy job's
+  // deployed comment (merge box, spend fold) and RUN_URL; render diff checked.
+  // Re-pinned 2026-12-25 (review repairs of the GitHub text), here and above: the sign step's marker loop, stop and comment
+  // texts, the stamped comment, spec/plan ready --facts, and when the description is redrawn; render diff checked.
+  // Re-pinned 2026-12-26 (merge of main, the merge line repairs, in the approved layout): render diff checked against this branch before the merge: only main's added lines, the two new comments in our layout.
   // Re-pinned 2026-12-25 (review proofs): the reviewer's renders gained REVIEW_HEAD and `review record --head` only (checked by
   // taking those lines out of the new renders, which gives the old hashes).
   // Re-pinned 2026-12-26 (closed pull requests and newer answers). Render diff read for the claude-code default and AI-off
@@ -2202,10 +2225,10 @@ describe('off render pin (Batch B, network limits)', () => {
   // Re-pinned 2026-12-26 (a local change's records follow the laptop's pushes): EV_AT in the run loop and the deploy step, local_ready asks the remote, and the prelude's sha256 (render diff checked).
   // Re-pinned 2026-12-26 (the stamp of a local change is dated when its text reached GitHub): only local_records, and the prelude's sha256 where it moved (render diff checked).
   const PINNED: Record<string, string> = {
-    'anthropic-key': 'f91ead1608207ac0edbe5555b90af996f4b05b370b2dbf610e0ae8d22786e9e7',
-    'claude-licence': '3f0eb6a10ea7e0e317bb7316cb908ff8eae0573a8e7cc3d24cc2315158a44c3e',
-    'openrouter-key': '7694de597b11956cfb0a52f49863dd6b131e4690929e360dde50515f5f4bd222',
-    'copilot-licence': 'aa83bfbf824d17ff8b1c2318ba2c3ae7765f86f61611888469091930c603598f',
+    'anthropic-key': '50a400943baa753da5d05b043b7383c7b335e3e476c5d1569638c73ffc8b0d2d',
+    'claude-licence': 'd60fc0adb70c8cfd906649e8ba90a1bb164655f41e151cc0c25d36e2d0f1bcef',
+    'openrouter-key': '2d27cf9f0c41aee68cb82135627b6c6f4ea29415cc4c60d8982a4fc764821d33',
+    'copilot-licence': 'd8488e980578cff78c8bdbfcd28eff9ba8ada795861ad5b3c4123950c78bd852',
   };
   // Re-pinned 2026-12-24 (the builder's runs get 120 steps), here and above: only `--max-turns 60` became 120 on the builder's
   // command line in the claude-code renders (render diff against the commit before checked). copilot-licence did not move.
@@ -2883,15 +2906,13 @@ describe('network limits in the workflow (Phase 3, Tasks 11 and 12)', () => {
     expect(stepOf(w({ mode: 'off' }, {}, true), 'run', 'deps')!['run']).not.toContain('net_report');
   });
   it('Task 14: the pull-request body gets --network-file only with the limit on (a workflow rendered before still builds the body)', () => {
-    const body = (o: Obj): string => { const h = stepOf(o, 'run', 'harness')!['run'] as string; return h.slice(h.indexOf('\npr_text() {'), h.indexOf('\n}\n', h.indexOf('\npr_text() {'))); };
-    const on = body(w(NET, {}, true));
-    expect(on).toContain('--base "$BASE_SHA" --network-file "$PRT/$ID/network.json"');
-    expect(on).toMatch(/for n in [^;\n]* network\.json; do fgit cat-file blob/);
-    for (const net of [undefined, { mode: 'off' }]) {
-      const off = body(w(net, {}, true));
-      expect(off).not.toContain('network');
-      expect(off).toMatch(/--base "\$BASE_SHA"$/);
-    }
+    // pr_text is in the prelude and asks FX_NET, which only a render with the limit on sets.
+    const body = PRELUDE_CORE.slice(PRELUDE_CORE.indexOf('\npr_text() {'), PRELUDE_CORE.indexOf('\n}\n', PRELUDE_CORE.indexOf('\npr_text() {')));
+    expect(body).toContain('--base "$BASE_SHA" ${FX_NET:+--network-file "$PRT/$ID/network.json"} "${a[@]}"');
+    expect(body).toMatch(/for n in [^;\n]*\$\{FX_NET:\+ network\.json\}; do fgit cat-file blob/);
+    const run = (o: Obj): string => stepOf(o, 'run', 'harness')!['run'] as string;
+    expect(run(w(NET, {}, true))).toContain('\nFX_NET=1\n');
+    for (const net of [undefined, { mode: 'off' }]) expect(run(w(net, {}, true))).not.toContain('FX_NET=1');
   });
   it('size: the largest render with the limit on is at most 4,000 bytes larger than the same config with the mode off', () => {
     for (const a of [adapter]) {
@@ -3240,6 +3261,13 @@ esac
     // Re-pinned 2026-12-25 (W39: branch_update reads the default branch again for /zforge update; only that block differs, render diff checked).
     // Re-pinned 2026-12-24 (merge line, fourth review: line_verified, NEEDS_VERIFY, resolve_unchecked; render diff checked).
     // Re-pinned 2026-12-24 (merge line, fifth review: line_verified only from this job's own tests, always written; render diff checked).
+    // Re-pinned 2026-12-25 (the pull request description follows the run): pr_text takes the stage and the code signature, pr_edit,
+    // the refresh before the first agent run, at the end and after a deploy, and pr_text in the deploy job; render diff checked.
+    // Re-pinned 2026-12-25 (the zforge line is the first thing in every text): post_why calls sign(), and each shell comment has the
+    // line before its text (render diff checked: only those).
+    // Re-pinned 2026-12-25 (the workflow's stop texts in the approved layout): only the texts of comments, the deploy job's
+    // deployed comment (merge box, spend fold) and RUN_URL; render diff checked.
+    // Re-pinned 2026-12-26 (merge of main, the merge line repairs, in the approved layout): render diff checked against this branch before the merge: only main's added lines, the two new comments in our layout.
     // Re-pinned 2026-12-25 (the job line says on the pull request when it ends badly: one new step; render diff checked).
     // Re-pinned 2026-12-25 (the line runs daily: a second cron, and the health job takes only Monday's; render diff checked).
     // Re-pinned 2026-12-26 (closed pull requests and newer answers). Render diff read for the claude-code default and AI-off
@@ -3248,7 +3276,7 @@ esac
     // Re-pinned 2026-12-26 (a local change's records follow the laptop's pushes): EV_AT in the run loop and the deploy step, local_ready asks the remote, and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-26 (the stamp of a local change is dated when its text reached GitHub): only local_records, and the prelude's sha256 where it moved (render diff checked).
     const text = renderWorkflow(zforgeConfigSchema.parse({ client: 'c', harness: 'claude-code', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' } }), adapter);
-    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('2917257e35b06f4ad8a4b4eab20b1cc4a82b0d97d0b8c7ce01340d28a9d0fd3f');
+    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('8b100b8fd2bf33e3f5e49b7c9770ce568ae6299c6794c055d3ab1acdaa102657');
   });
 
   it('on: every script parses, and the widest render stays under 460,000 bytes', () => {

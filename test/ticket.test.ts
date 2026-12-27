@@ -163,7 +163,7 @@ describe('a re-labelled ticket (item 10)', () => {
     expect(deliveredStop({ ...base, evidenceOnDefault: true, prs: [] })).toContain('zforge-evidence/issue-7/ is on main');
   });
   it('closed without merging: reopen it and comment /zforge', () => {
-    expect(deliveredStop({ ...base, prs: [{ number: 13, state: 'closed', merged: false, headRepo: 'o/r' }] })).toContain('reopen #13 and comment /zforge there');
+    expect(deliveredStop({ ...base, prs: [{ number: 13, state: 'closed', merged: false, headRepo: 'o/r' }] })).toContain('reopen #13 and comment `/zforge` there');
   });
   it('a fork\'s pull request of the same branch name never counts; an open one of this repository lets the run go on', () => {
     expect(deliveredStop({ ...base, prs: [{ number: 14, state: 'closed', merged: true, headRepo: 'evil/r' }, { number: 15, state: 'closed', merged: false, headRepo: '' }] })).toBeNull();
@@ -181,7 +181,7 @@ describe('who may start a run with the label (Q4)', () => {
     for (const r of ['triage', 'read', null]) expect((await starterCheck(role(r), 'octo-cat')).ok).toBe(false);
     const c = await starterCheck(async () => { throw new Error('network'); }, 'octo-cat');
     expect(c.ok).toBe(false);
-    expect(c.comment).toBe('<!-- zforge:stopped -->\nZforge stopped: the `zforge` label was added by octo-cat, who does not have write access to this repository, or the check could not be made. The agent was not run. A person with write access removes the label and adds it again.');
+    expect(c.comment).toBe('<!-- zforge:stopped -->\n**zforge stopped: it could not confirm that octo-cat, who added the label `zforge`, may start it.**\n\n> [!WARNING]\n> **What to do:** a person with write access removes the label `zforge` and adds it again.\n\nThey do not have write access to this repository, or the check failed. The agent was not run.');
   });
   it('a lookup that throws is a plain no: it is asked once, never again', async () => {
     let calls = 0;
@@ -193,7 +193,7 @@ describe('who may start a run with the label (Q4)', () => {
     const c = await starterCheck(role('write'), '@evil <b>');
     expect(c.ok).toBe(false);
     expect(c.comment.startsWith('<!-- zforge:stopped -->\n')).toBe(true);
-    expect(c.comment).toContain('added by someone, who');
+    expect(c.comment).toContain('it could not confirm that someone, who added the label `zforge`, may start it');
     expect(c.comment).not.toContain('@');
     expect(c.comment).not.toContain('<b>');
   });
@@ -301,14 +301,14 @@ process.stderr.write('unexpected: ' + k + '\\n'); process.exit(9);
       const s = run(['ticket', 'starter', '--repo', 'o/r', '--login', login, '--out', f(`st-${login}.md`)], PATH);
       expect(s.code, s.err).toBe(0);
       expect(s.out).toBe('stop\n');
-      expect(readFileSync(f(`st-${login}.md`), 'utf8')).toContain(`the \`zforge\` label was added by ${login}, who does not have write access`);
+      expect(readFileSync(f(`st-${login}.md`), 'utf8')).toContain(`it could not confirm that ${login}, who added the label \`zforge\`, may start it`);
     }
     // No login (an old or odd event): an empty --login and no --login both stop.
     for (const [n, login] of [['empty', ['--login', '']], ['absent', []]] as const) {
       const s = run(['ticket', 'starter', '--repo', 'o/r', ...login, '--out', f(`st-${n}.md`)], PATH);
       expect(s.code, s.err).toBe(0);
       expect(s.out).toBe('stop\n');
-      expect(readFileSync(f(`st-${n}.md`), 'utf8')).toContain('the `zforge` label was added by someone, who does not have write access');
+      expect(readFileSync(f(`st-${n}.md`), 'utf8')).toContain('it could not confirm that someone, who added the label `zforge`, may start it');
     }
   });
 });
@@ -334,7 +334,8 @@ describe('gate comments (zforge gate)', async () => {
     const f = fake();
     expect(await postGate(f.gh, { kind: 'spec-ready', pr: 4, at: 'T1', tier: 'low', requesters: ['amy', 'bad login', 'bo'] })).toBe('posted');
     expect(f.calls).toEqual(['assign amy,bo']);
-    expect(f.posted[0]).toBe('<!-- zforge:spec-ready T1 -->\nSpec drafted (tier low). A person with write access approves it by adding the label zforge:spec-approved. Approve with the label, not with a pull request review: a review does not move zforge. To have it redrafted instead, comment `/zforge revise` with what to change.\n\ncc @amy @bo');
+    expect(f.posted[0]).toMatch(/^<!-- zforge:spec-ready T1 -->\n### Spec ready\n\n> \[!IMPORTANT\]\n> \*\*Your turn: approve the spec, or ask for a change\.\*\*\n> - \*\*Approve:\*\* add the label `zforge:spec-approved`\. Planning starts by itself\./);
+    expect(f.posted[0]!.endsWith('</details>\n\ncc @amy @bo')).toBe(true);
     expect(await postGate(f.gh, { kind: 'spec-ready', pr: 4, at: 'T1', tier: 'low', requesters: ['amy'] })).toBe('skipped');
     expect(await postGate(f.gh, { kind: 'plan-ready', pr: 4, at: 'T1', tier: 'low', requesters: ['amy'] })).toBe('posted');
     expect(f.calls).toEqual(['assign amy,bo']);
@@ -362,14 +363,14 @@ describe('gate comments (zforge gate)', async () => {
     expect(await postGate(f.gh, { ...g, lost })).toBe('skipped');
     expect(f.posted[1]).toContain('The approval of `rev1` no longer counts: the review was dismissed.');
     expect(f.posted[1]).toContain('approves this pull request again, then comment `/zforge`');
-    expect(f.posted[1]).toContain('after a push by a person comment `/zforge merge` again');
+    expect(f.posted[1]).toContain('After a push by a person, comment `/zforge merge` again');
     await postGate(f.gh, { ...g, mergeLine: false, lost: { ...lost, at: '2026-12-24T11:00:00Z', dismissed: false } });
     expect(f.posted[2]).toContain('it was given on other code');
     expect(f.posted[2]).not.toContain('/zforge merge');
     // Also the first time the change waits.
     const h = fake();
     await postGate(h.gh, { ...g, lost });
-    expect(h.posted[0]).toContain('High-risk change verified');
+    expect(h.posted[0]).toContain('### Ready for review: high-risk change');
     expect(h.posted[0]).toContain('no longer counts');
   });
 
@@ -388,11 +389,12 @@ describe('gate comments (zforge gate)', async () => {
     const code = 'c'.repeat(64);
     expect(await postGate(f.gh, { kind: 'review-ready', pr: 4, code, stage: 'done', requesters: ['amy', 'bo'] })).toBe('posted');
     expect(f.calls).toEqual(['review amy']);
-    expect(f.posted[0]).toContain(`<!-- zforge:review-ready ${code} -->\nChange verified (code ${code}). Nothing else waits on zforge`);
+    expect(f.posted[0]).toContain(`<!-- zforge:review-ready ${code} -->\n**The change is built and its checks passed.**\n\n> [!IMPORTANT]\n> **Your turn: review and merge this change.**`);
+    expect(f.posted[0]).toContain(`<sub>Checked code: \`${code}\`</sub>`);
     expect(await postGate(f.gh, { kind: 'review-ready', pr: 4, code, stage: 'done', requesters: ['amy'] })).toBe('skipped');
     const h = fake();
     expect(await postGate(h.gh, { kind: 'await-review', pr: 4, code, reviewers: ['rev1'], deployApproval: 'environment', requesters: [] })).toBe('posted');
-    expect(h.posted[0]).toMatch(/^<!-- zforge:await-review -->\n<!-- zforge:review-ready c{64} -->\nHigh-risk change verified\. Remaining human steps: \(1\) a configured reviewer \(rev1\)/);
+    expect(h.posted[0]).toMatch(/^<!-- zforge:await-review -->\n<!-- zforge:review-ready c{64} -->\n### Ready for review: high-risk change\n\n> \[!IMPORTANT\]\n> \*\*Your turn: three steps, in this order\.\*\*\n> 1\. A configured reviewer \(rev1\) approves this pull request\.\n> 2\. Comment `\/zforge`/);
     expect(await postGate(h.gh, { kind: 'await-review', pr: 4, code, reviewers: ['rev1'], deployApproval: 'environment', requesters: [] })).toBe('skipped');
     expect(h.calls).toEqual(['review rev1', 'review rev1']);
   });
@@ -400,7 +402,7 @@ describe('gate comments (zforge gate)', async () => {
     const code = 'c'.repeat(64);
     const over = fake();
     expect(await postGate(over.gh, { kind: 'review-ready', pr: 4, code, stage: 'await-deploy-approval', requesters: [], overridden: true })).toBe('posted');
-    expect(over.posted[0]).toContain('The AI review did not approve this code: a person overrode it with the label zforge:ai-review-override');
+    expect(over.posted[0]).toContain('**The AI review did not approve this code.** A person overrode it with the label `zforge:ai-review-override`');
     const plain = fake();
     expect(await postGate(plain.gh, { kind: 'review-ready', pr: 4, code, stage: 'await-deploy-approval', requesters: [] })).toBe('posted');
     expect(plain.posted[0]).not.toContain('override');
@@ -410,8 +412,9 @@ describe('gate comments (zforge gate)', async () => {
     const code = 'c'.repeat(64);
     const f = fake();
     expect(await postGate(f.gh, { kind: 'review-ready', pr: 4, code, stage: 'done', requesters: [], deployed: 'a'.repeat(40) })).toBe('posted');
-    expect(f.posted[0]).toContain(`<!-- zforge:review-ready ${code} -->\nChange verified (code ${code}). It is ready for review and merge. The deployed code is older: commit aaaaaaaaaaaa was deployed, and the code changed after that (a fix, or a merge of the default branch). A change deploys once, so the code verified here is not deployed. If a fix made after the deploy must be deployed, open a follow-up ticket.`);
-    expect(f.posted[0]).not.toContain('Nothing else waits');
+    expect(f.posted[0]).toContain('**The deployed code is older.** Commit aaaaaaaaaaaa was deployed, and the code changed after that (a fix, or a merge of the main branch). A change deploys once, so the code checked here is not deployed. If a fix made after the deploy must be deployed, open a follow-up ticket.');
+    expect(f.posted[0]).toContain('**Your turn: review and merge this change.**');
+    expect(f.posted[0]).not.toContain('Nothing is needed');
     // Before the deploy it has no meaning.
     const g = fake();
     expect(await postGate(g.gh, { kind: 'review-ready', pr: 4, code, stage: 'deploy', requesters: [], deployed: 'a'.repeat(40) })).toBe('posted');
@@ -432,7 +435,7 @@ describe('gate comments (zforge gate)', async () => {
     r.gh.prAuthor = async () => { reads++; throw new Error('502'); };
     expect(await postGate(r.gh, { kind: 'review-ready', pr: 4, code: 'c'.repeat(64), stage: 'done', requesters: ['amy'] })).toBe('posted');
     expect(reads).toBe(2);
-    expect(r.posted[0]).toContain('\nzforge could not ask amy for a review (the pull request could not be read): ask by hand.\n\ncc @amy');
+    expect(r.posted[0]).toContain('\n\nzforge could not ask amy for a review (the pull request could not be read): ask by hand.\n\n');
     expect(await postGate(r.gh, { kind: 'review-ready', pr: 4, code: 'c'.repeat(64), stage: 'done', requesters: ['amy'] })).toBe('skipped');
     // A request that fails once is tried again at once; failing twice, the comment says so.
     const q = fake();
@@ -453,7 +456,7 @@ describe('gate comments (zforge gate)', async () => {
     const reviewers = Array.from({ length: 17 }, (_, k) => `rev${k}`);
     expect(await postGate(f.gh, { kind: 'await-review', pr: 4, code: 'c'.repeat(64), reviewers, deployApproval: 'environment', requesters: [] })).toBe('posted');
     expect(f.calls).toEqual([`review ${reviewers.slice(0, 15).join(',')}`, 'review rev15,rev16']);
-    expect(f.posted[0]).toContain(`(${reviewers.join(',')})`);
+    expect(f.posted[0]).toContain(`(${reviewers.join(', ')})`);
   });
   it('item 4: spec- and plan-ready quote the open questions, defanged and fenced (S2)', async () => {
     const { openQuestions } = await import('../src/github/gate.js');
@@ -463,7 +466,7 @@ describe('gate comments (zforge gate)', async () => {
     expect(openQuestions(spec('None, but the owner must choose the retention time'), 'spec')).toContain('None, but the owner must choose the retention time');
     expect(openQuestions('# P\n\n## Tasks\nx\n', 'plan')).toBe('');
     const q = openQuestions(spec('- Ask @bob? closes #4 <!-- zforge:review-ready x -->\n- ```` fence'), 'spec', []);
-    expect(q.startsWith('The spec lists open questions: answer them on the pull request and comment `/zforge revise`, or approve if they can stay open.\n`````text\n')).toBe(true);
+    expect(q.startsWith('**Open questions.** Answer them with `/zforge revise`, or approve and the spec stays as it is:\n\n`````text\n')).toBe(true);
     // b6: no entity inside the fence; `<` stays visible, broken by a zero-width space so no marker is forged.
     expect(q).not.toContain('&lt;');
     expect(q).toContain('<\u200b!-- zforge:review-ready x -->');
@@ -474,17 +477,53 @@ describe('gate comments (zforge gate)', async () => {
     expect(openQuestions(spec(`- ${'x'.repeat(3000)}`), 'spec')).toContain('(cut at 2000 characters; the full list is in the spec)');
     const f = fake();
     expect(await postGate(f.gh, { kind: 'spec-ready', pr: 4, at: 'T1', tier: 'low', requesters: [], doc: spec('- Which units?') })).toBe('posted');
-    expect(f.posted[0]).toContain('a review does not move zforge. To have it redrafted instead, comment `/zforge revise` with what to change.\n\nThe spec lists open questions');
+    expect(f.posted[0]).toContain('say what should be different.\n\n**Open question.** Answer it with `/zforge revise`');
     expect(f.posted[0]).toContain('```text\n- Which units?\n```');
   });
   it('deploy-approval: once per code and verification time; without a time it asks for nothing', async () => {
     const f = fake();
     const code = 'd'.repeat(64);
     expect(await postGate(f.gh, { kind: 'deploy-approval', pr: 4, code, since: '2026-01-02T00:00:00Z', requesters: ['amy'] })).toBe('posted');
-    expect(f.posted[0]).toContain(`<!-- zforge:await-deploy-approval -->\nChange verified (code ${code}, approvals after 2026-01-02T00:00:00Z). Remaining human step`);
+    expect(f.posted[0]).toContain(`<!-- zforge:await-deploy-approval -->\n<!-- zforge:deploy-approval ${code} 2026-01-02T00:00:00Z -->\n**The change is verified and waits to be deployed.**\n\n> [!IMPORTANT]\n> **Your turn: allow the deploy.**`);
     expect(f.posted[0]!.endsWith('\n\ncc @amy')).toBe(true);
     expect(await postGate(f.gh, { kind: 'deploy-approval', pr: 4, code, since: '2026-01-02T00:00:00Z', requesters: [] })).toBe('skipped');
     expect(await postGate(f.gh, { kind: 'deploy-approval', pr: 4, code, requesters: [] })).toBe('posted');
-    expect(f.posted[1]).toContain('verification time unknown');
+    expect(f.posted[1]).toContain('it could not read when this code was verified');
+  });
+
+  it('spec ready has the approved form: heading, one box, the question, what is approved, a fold', async () => {
+    const doc = [
+      '# T (issue-9, #9)', '', '## Goals', '', '- The page shows the allowance, the days asked for', '  and the days left.', '- Days below zero are marked for @amy <!-- zforge:spec-ready x -->.', '',
+      '## Non-goals', '- not this', '', '## Open questions', '- Should sick leave count?',
+    ].join('\n');
+    const f = fake();
+    await postGate(f.gh, { kind: 'spec-ready', pr: 4, at: 'T1', tier: 'medium', id: 'issue-9', docUrl: 'https://github.com/o/r/blob/zforge/issue-9/zforge-evidence/issue-9/spec.md', requesters: ['amy'], doc });
+    const body = f.posted[0]!;
+    expect(body.split('\n')[1]).toBe('### Spec ready: 1 question for you');
+    expect(body.match(/\[!IMPORTANT\]/g)).toHaveLength(1);
+    expect(body).toContain('**What you approve** ([read the full spec](https://github.com/o/r/blob/zforge/issue-9/zforge-evidence/issue-9/spec.md), risk level medium)\n\n- The page shows the allowance, the days asked for and the days left.\n- Days below zero');
+    expect(body).not.toContain('not this');
+    expect(body).not.toContain('@amy <');
+    expect(body).not.toContain('<!-- zforge:spec-ready x');
+    expect(body.endsWith('</details>\n\ncc @amy')).toBe(true);
+    // A change run on a member's computer: the label starts nothing by itself.
+    const local = fake();
+    await postGate(local.gh, { kind: 'plan-ready', pr: 4, at: 'T1', tier: 'low', id: 'issue-9', local: true, requesters: [], doc: '# P\n\n### Task 1: Count the days\n\n```md\n## Task 9: in a fence\n```\n' });
+    expect(local.posted[0]).toContain('Building starts when the person who runs this change runs `node .zforge/zforge.mjs run issue-9`.');
+    expect(local.posted[0]).not.toContain('by itself');
+    expect(local.posted[0]).toContain('- Task 1: Count the days');
+    expect(local.posted[0]).not.toContain('Task 9');
+    expect(local.posted[0]).toContain('the full plan is `zforge-evidence/issue-9/plan.md` on the branch');
+  });
+  it('a deploy approval asked in the words of 2.x is not asked again', async () => {
+    const code = 'd'.repeat(64);
+    const old = `<!-- zforge:await-deploy-approval -->\nChange verified (code ${code}, approvals after 2026-01-02T00:00:00Z). Remaining human step: a person with write access adds the label zforge:deploy-approved (zforge resumes on it). An approval counts only when it was given after this verification: if the label is already on this pull request it is stale, so remove it and add it again.`;
+    const f = fake({ comments: [old] });
+    expect(await postGate(f.gh, { kind: 'deploy-approval', pr: 4, code, since: '2026-01-02T00:00:00Z', requesters: [] })).toBe('skipped');
+    const unknown = `<!-- zforge:await-deploy-approval -->\nChange verified (code ${code}, verification time unknown), but the time of that verification could not be read from zforge/issue-1, so no deploy approval can count and nothing will be deployed. Adding zforge:deploy-approved does not help yet: comment /zforge to read it again, and if this persists check the workflow logs and the commit dates on that branch.`;
+    const g = fake({ comments: [unknown] });
+    expect(await postGate(g.gh, { kind: 'deploy-approval', pr: 4, code, requesters: [] })).toBe('skipped');
+    // Another time of verification is another question.
+    expect(await postGate(f.gh, { kind: 'deploy-approval', pr: 4, code, since: '2026-01-03T00:00:00Z', requesters: [] })).toBe('posted');
   });
 });

@@ -41,15 +41,13 @@ export function voiceFromEnv(env: NodeJS.ProcessEnv = process.env, now: () => nu
 /** A body that a gate reads (approvals revoked, the stamp, the merge line): written by the job token only. */
 export const isGateBody = (body: string): boolean => /<!-- zforge:(revoke-approvals -->|stamped |line-)/.test(body);
 
-const POST_ID = /<!-- zforge:post [0-9a-f]{32} -->\n\n/g;
+/** Last in a body; 2.x put it before the last line. */
+const POST_ID = /\n\n<!-- zforge:post [0-9a-f]{32} -->$|<!-- zforge:post [0-9a-f]{32} -->\n\n/g;
 
 export const newPostId = (): string => `<!-- zforge:post ${randomBytes(16).toString('hex')} -->`;
 
-/** A signed body with the post's own id before its last line (the zforge line stays last). */
-export function withPostId(body: string, id: string): string {
-  const last = body.lastIndexOf('\n') + 1;
-  return `${body.slice(0, last)}${id}\n\n${body.slice(last)}`;
-}
+/** A signed body with the post's own id at its end: the start stays as readers know it. */
+export const withPostId = (body: string, id: string): string => `${body}\n\n${id}`;
 
 export const withoutPostId = (body: string): string => body.replace(POST_ID, '');
 

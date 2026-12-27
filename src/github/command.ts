@@ -12,6 +12,7 @@
 import { createHash } from 'node:crypto';
 import { isZforge, type Identity } from './identity.js';
 import { approvalsFromEvents, approverCheck, isBotLogin, unedited, type IssueComment, type LabelEvent, type ReviewComment, type ReviewThread, latestDecisive } from './client.js';
+import { box, stopText } from './layout.js';
 import { LOGIN_RE } from './ticket.js';
 import { clean, oneLine as flat } from '../review/findings.js';
 import type { RunFacts, Stage } from '../gates/gates.js';
@@ -107,17 +108,23 @@ const localMarker = (id: number): string => `<!-- zforge:command-local ${id} -->
 const failedMarker = (id: number): string => `<!-- zforge:command-failed ${id} -->`;
 
 const HELP = [
-  'The zforge commands (a person with write access, on the pull request, as the first line of a comment):',
-  '- `/zforge`: run zforge again (and resume a paused AI review);',
-  '- `/zforge revise [what to change]`: redraft the spec or plan that waits for approval, with this comment and the comments since it was drafted;',
-  '- `/zforge fix`: after verification, one fix run for the unresolved review threads and change requests of people with write access;',
-  '- `/zforge update`: merge the default branch into the change\'s branch now (the code is verified again afterwards).',
-  '- `/zforge merge`: once the change is finished, put it in the merge line: zforge tests it with everything before it and merges it;',
-  '- `/zforge merge off`: take the change out of the merge line.',
+  '**zforge commands.** A person with write access writes one as the first line of a comment on the pull request.',
+  '',
+  '| Command | What it does |',
+  '|---|---|',
+  '| `/zforge` | Runs zforge again. It also resumes a paused AI review. |',
+  '| `/zforge revise [what to change]` | Writes the spec or plan that waits for approval again, using this comment and the comments since it was written. |',
+  '| `/zforge fix` | After the change is verified: one fix run for the unresolved review threads and change requests of people with write access. |',
+  "| `/zforge update` | Merges the main branch into the change's branch now. The code is verified again afterwards. |",
+  '| `/zforge merge` | Once the change is finished, puts it in the merge line: zforge tests it with everything before it and merges it. |',
+  '| `/zforge merge off` | Takes the change out of the merge line. |',
 ];
 export const COMMANDS_HELP = HELP.join('\n');
 /** Without the merge line (mergeLine.enabled: false) its commands are not offered. */
-const commandsHelp = (line: boolean): string => (line ? COMMANDS_HELP : HELP.filter((h) => !h.startsWith('- `/zforge merge')).join('\n'));
+const commandsHelp = (line: boolean): string => (line ? COMMANDS_HELP : HELP.filter((h) => !h.startsWith('| `/zforge merge')).join('\n'));
+
+/** A command that was not run: what was not done and why first, then what to do. */
+const notRun = (cmd: { kind: string; login: string }, why: string): string => `**\`/zforge ${cmd.kind}\` of @${cmd.login} was not run:** ${why}`;
 
 /** The lines that give a claimed command back: a usage limit, or a fix that left points without an answer. */
 const GIVEN_RE = /^Zforge-(?:Usage-Limit|Fix-Unanswered): command ([1-9][0-9]{0,18})$/;
@@ -224,29 +231,30 @@ export type Verdict =
  */
 export function decide(cmd: CommandComment, o: { stage: Stage; facts: Pick<RunFacts, 'planDrafted' | 'built' | 'verified'>; changeId: string; revisions: { spec: number; plan: number }; verifiedOnce: boolean }): Verdict {
   const id = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(o.changeId) ? o.changeId : 'the change';
-  const refuse = (why: string): Verdict => ({ action: 'refuse', cmd, text: `${handledMarker(cmd.id)}\nZforge: the \`/zforge ${cmd.kind}\` of @${cmd.login} was not run: ${why}` });
+  const refuse = (why: string): Verdict => ({ action: 'refuse', cmd, text: `${handledMarker(cmd.id)}\n${notRun(cmd, why)}` });
   const later = 'Use `/zforge fix` for the code once it is verified, or close this change and open a follow-up ticket.';
+  const now = `(zforge's current step: \`${o.stage}\`)`;
   if (cmd.kind === 'fix') {
     // b2: never new code under a spec or plan whose approval is stale (a changed ticket, an edited document).
     if (o.stage === 'await-spec-approval' || o.stage === 'await-plan-approval') {
       const doc = o.stage === 'await-spec-approval' ? 'spec' : 'plan';
-      return refuse(`the ${doc} waits for approval again (stage ${o.stage}). Approve the ${doc} first, then comment it again.`);
+      return refuse(`the ${doc} waits for approval again ${now}. Approve the ${doc} first, then write the command again.`);
     }
     if (o.facts.built && (o.facts.verified || o.verifiedOnce)) return { action: 'fix', cmd };
-    return refuse(`the change is not built and verified yet (stage ${o.stage}). It fixes review comments on verified code: comment it again once the change is verified.`);
+    return refuse(`the change is not built and verified yet ${now}. This command fixes review comments on verified code. Write it again once the change is verified.`);
   }
   if (o.stage === 'await-spec-approval') {
-    if (o.facts.planDrafted) return refuse(`a plan already exists for this spec, so a new spec would leave the plan (and any code) built for the old one. Approve the spec as it is (re-approving says the plan and code still fit it), or close this change and open a follow-up ticket.`);
-    if (o.revisions.spec >= REVISE_CAP) return refuse(`a redraft of the spec was started ${REVISE_CAP} times already for this change (the limit; runs that failed count too). Edit zforge-evidence/${id}/spec.md on the branch yourself, or approve it as it is.`);
+    if (o.facts.planDrafted) return refuse(`a plan already exists for this spec, so a new spec would leave the plan (and any code) built for the old one. Approve the spec as it is (approving it again says the plan and code still fit it), or close this change and open a follow-up ticket.`);
+    if (o.revisions.spec >= REVISE_CAP) return refuse(`the spec was already written again ${REVISE_CAP} times for this change (that is the limit, and runs that failed count too). Edit \`zforge-evidence/${id}/spec.md\` on the branch yourself, or approve it as it is.`);
     return { action: 'revise', doc: 'spec', cmd };
   }
   if (o.stage === 'await-plan-approval') {
     if (o.facts.built) return refuse(`code was already built for this plan. ${later}`);
-    if (o.revisions.plan >= REVISE_CAP) return refuse(`a redraft of the plan was started ${REVISE_CAP} times already for this change (the limit; runs that failed count too). Edit zforge-evidence/${id}/plan.md on the branch yourself, or approve it as it is.`);
+    if (o.revisions.plan >= REVISE_CAP) return refuse(`the plan was already written again ${REVISE_CAP} times for this change (that is the limit, and runs that failed count too). Edit \`zforge-evidence/${id}/plan.md\` on the branch yourself, or approve it as it is.`);
     return { action: 'revise', doc: 'plan', cmd };
   }
-  if (o.stage === 'draft-spec' || o.stage === 'draft-plan') return refuse(`nothing waits for approval now (stage ${o.stage}). Comment it again when the spec or plan is ready for approval.`);
-  return refuse(`the change is past the spec and plan approvals (stage ${o.stage}). ${later}`);
+  if (o.stage === 'draft-spec' || o.stage === 'draft-plan') return refuse(`nothing waits for approval now ${now}. Write the command again when the spec or plan is ready for approval.`);
+  return refuse(`the change is past the spec and plan approvals ${now}. ${later}`);
 }
 
 /** At most `n` UTF-16 units, never ending on half a surrogate pair, with a note when cut. */
@@ -622,7 +630,7 @@ export interface PendingResult {
 
 /** m8: the one answer to a command on a closed or merged pull request. */
 const closedRefusal = (cmd: { id: number; kind: string; login: string }): string =>
-  `${handledMarker(cmd.id)}\nZforge: the \`/zforge ${cmd.kind}\` of @${cmd.login} was not run: this pull request is closed or merged. Open a follow-up ticket for more work (or reopen the pull request and comment it again).`;
+  `${handledMarker(cmd.id)}\n${notRun(cmd, 'this pull request is closed or merged. Open a follow-up ticket for more work, or reopen the pull request and write the command again.')}`;
 
 /**
  * The command that started a run on a closed or merged pull request: one short answer, once, to a person with write
@@ -633,7 +641,7 @@ export async function answerClosed(gh: Pick<CommandClient, 'issueComments' | 'pe
   if (c.bot || (kind !== 'resume' && kind !== 'revise' && kind !== 'fix' && kind !== 'update')) return;
   if (!(await personOf((l) => gh.permission(l))(c.login))) return;
   const text = kind === 'resume'
-    ? `${answeredMarker(c.id)}\nZforge: nothing was run: this pull request is closed or merged. For more work, open a follow-up ticket.`
+    ? `${answeredMarker(c.id)}\n**Nothing was run: this pull request is closed or merged.** For more work, open a follow-up ticket.`
     : closedRefusal({ id: c.id, kind, login: c.login });
   const marker = text.split('\n')[0]!;
   if (!(await gh.issueComments(c.pr)).some((x) => x.body.includes(marker))) await gh.comment(c.pr, text);
@@ -707,7 +715,11 @@ export async function pendingCommand(gh: CommandClient, o: { pr: number; issue: 
     if (!bodies.some((b) => b.includes(marker))) {
       const who = [...new Set(o.local.mention.filter((l) => LOGIN_RE.test(l)))].slice(0, 5);
       const id = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(o.changeId) ? o.changeId : '<id>';
-      await gh.comment(o.pr, `${marker}\nZforge: this change is run locally (zforge:local): the \`/zforge ${cmd.kind}\` of @${cmd.login} (comment ${cmd.id}) is answered when the member who runs it runs \`node .zforge/zforge.mjs run ${id}\`.${who.length === 0 ? '' : `\n\ncc ${who.map((l) => `@${l}`).join(' ')}`}`);
+      await gh.comment(o.pr, [
+        `${marker}\n**GitHub did not run the \`/zforge ${cmd.kind}\` of @${cmd.login}:** this change is run on a member's computer (label \`zforge:local\`).`,
+        box('IMPORTANT', `**Your turn: the member who runs this change runs \`node .zforge/zforge.mjs run ${id}\`.** That run answers the command (comment ${cmd.id}).`),
+        ...(who.length === 0 ? [] : [`cc ${who.map((l) => `@${l}`).join(' ')}`]),
+      ].join('\n\n'));
     }
     return { line: 'none' };
   }
@@ -724,13 +736,13 @@ export async function pendingCommand(gh: CommandClient, o: { pr: number; issue: 
   if (cmd.kind === 'update') return { line: `update ${cmd.id}` };
   // B5: the text of a revise or fix goes to an agent; an edited one is refused once (the check and the text come from this read).
   if (cmd.edited) {
-    await refuseOnce(`${handledMarker(cmd.id)}\nZforge: the \`/zforge ${cmd.kind}\` of @${cmd.login} was not run: the comment was edited after it was written. Write the command again as a new comment.`);
+    await refuseOnce(`${handledMarker(cmd.id)}\n${notRun(cmd, 'the comment was edited after it was written. Write the command again as a new comment.')}`);
     return { line: `refused ${cmd.id}` };
   }
   // c4: a ticket stopped before the agent (blocked, or a feature's parent) runs no revise or fix: one refusal, no "started".
   if (o.blocked !== undefined) {
-    const why = o.blocked === 'blocked' ? 'the ticket is blocked by an issue that is not closed (see the comment on the ticket)' : 'the ticket is a feature with open parts (label the parts, not the parent)';
-    await refuseOnce(`${handledMarker(cmd.id)}\nZforge: the \`/zforge ${cmd.kind}\` of @${cmd.login} was not run: ${why}. Comment it again once the ticket runs.`);
+    const why = o.blocked === 'blocked' ? 'the ticket is blocked by an issue that is not closed (see the comment on the ticket)' : 'the ticket is a feature with open parts (add the label `zforge` to the parts, not to the parent)';
+    await refuseOnce(`${handledMarker(cmd.id)}\n${notRun(cmd, `${why}. Write the command again once the ticket runs.`)}`);
     return { line: `refused ${cmd.id}` };
   }
   const v = decide(cmd, {
@@ -758,7 +770,7 @@ export async function pendingCommand(gh: CommandClient, o: { pr: number; issue: 
     let issueComments: IssueComment[] = [];
     if (o.issue !== null) issueComments = await gh.issueComments(o.issue).catch(() => []);
     const f = await feedbackFile({ cmd, earlier, doc: v.doc, since, prComments: comments, issueComments, reviewComments, reviews, isPerson });
-    await once(startedMarker(cmd.id), `Zforge: redrafting the ${v.doc} for the \`/zforge revise\` of @${cmd.login} (with ${f.count} comment${f.count === 1 ? '' : 's'} posted since it was drafted). If no result follows, comment the command again.${cutNote(f.commandCut, f.textsCut)}${f.left > 0 ? ` ${f.left} older or unchecked comment${f.left === 1 ? ' was' : 's were'} left out.` : ''}${earlierNote}`);
+    await once(startedMarker(cmd.id), `zforge is writing the ${v.doc} again for the \`/zforge revise\` of @${cmd.login}, with ${f.count} comment${f.count === 1 ? '' : 's'} posted since it was written. If no result follows, write the command again.${cutNote(f.commandCut, f.textsCut)}${f.left > 0 ? ` ${f.left} older or unchecked comment${f.left === 1 ? ' was' : 's were'} left out.` : ''}${earlierNote}`);
     return { line: `revise-${v.doc} ${cmd.id}`, feedback: f.text, ...also };
   }
   const h = await humanFindings({ cmd, earlier, threads: await gh.listReviewThreads(o.pr), reviewComments, reviews, isPerson, who: o.who, log: o.log });
@@ -766,10 +778,10 @@ export async function pendingCommand(gh: CommandClient, o: { pr: number; issue: 
   const answeredNote = h.earlier === 0 ? '' : ` ${h.earlier} answered in an earlier try ${h.earlier === 1 ? 'is' : 'are'} not asked again.`;
   // b1: nothing to fix runs no agent.
   if (n === 0) {
-    await refuseOnce(`${handledMarker(cmd.id)}\nZforge: the \`/zforge fix\` of @${cmd.login} was not run: nothing ${h.earlier === 0 ? '' : 'is left '}to fix (no ${h.earlier === 0 ? '' : 'other '}unresolved review thread or change request of a person with write access${h.left > 0 ? ' that fits the limits' : ''}). Put what to fix after the command, or leave review comments first.${answeredNote}`);
+    await refuseOnce(`${handledMarker(cmd.id)}\n${notRun(cmd, `there is ${h.earlier === 0 ? 'nothing' : 'nothing left'} to fix. No ${h.earlier === 0 ? '' : 'other '}unresolved review thread or change request of a person with write access${h.left > 0 ? ' fits the limits' : ' was found'}. Write what to fix after the command, or leave review comments first.${answeredNote}`)}`);
     return { line: `refused ${cmd.id}` };
   }
-  await once(startedMarker(cmd.id), `Zforge: one fix run for the \`/zforge fix\` of @${cmd.login}: ${n} item${n === 1 ? '' : 's'} passed on (unresolved review threads and change requests of people with write access)${h.left > 0 ? `; ${h.left} left out (the limit is ${FIX_THREADS_MAX} threads and ${FIX_CAP / 1024} KB)` : ''}.${answeredNote} Verification runs again after it. If no result follows, comment the command again.${cutNote(h.cut.command, h.cut.texts)}${earlierNote}`);
+  await once(startedMarker(cmd.id), `zforge started one fix run for the \`/zforge fix\` of @${cmd.login}. It got ${n} item${n === 1 ? '' : 's'}: unresolved review threads and change requests of people with write access${h.left > 0 ? `; ${h.left} left out (the limit is ${FIX_THREADS_MAX} threads and ${FIX_CAP / 1024} KB)` : ''}.${answeredNote} The code is verified again after it. If no result follows, write the command again.${cutNote(h.cut.command, h.cut.texts)}${earlierNote}`);
   return { line: `fix ${cmd.id}`, findings: h.text, threads: h.threads, ids: h.findings.map((f) => f.id), ...also };
 }
 
@@ -837,20 +849,23 @@ function fixSummary(id: number, j: FixJudged, how: string, pushed: boolean): str
   const answered = j.points.filter((p) => p.result !== undefined).map((p) => `- ${p.id}, ${p.title}: ${said(p)}`);
   const open = j.points.filter((p) => p.result === undefined).map((p) => `- ${p.id}, ${p.title}: ${p.unchanged === true ? 'the agent said fixed, but the run changed no code' : 'no answer'}`);
   const note = `The texts after "The agent says" are the agent's own words, not checked by zforge.`;
-  if (j.verdict === 'answered') return [`<!-- zforge:fix-answers ${id} -->`, `Zforge: what became of the points of \`/zforge fix\` (comment ${id}); ${how}. ${note}`, '', ...answered].join('\n');
-  const next = j.verdict === 'retry'
-    ? 'Comment `/zforge` and zforge tries these points again, or write a new `/zforge fix`.'
-    : 'This was the third try, so the command is used up and the points above stay open. Comment `/zforge` and zforge goes on without them, or write a new `/zforge fix`.';
-  return [
-    `<!-- zforge:fix-unanswered ${id} ${j.givenBack + 1} -->`,
-    `Zforge: the run for \`/zforge fix\` (comment ${id}) left ${open.length} of ${j.points.length} points without an answer, so they are not handled and zforge stops here: this run verifies, reviews and deploys nothing. In this run, ${how}.${pushed ? ' The code it pushed stays on the branch.' : ''}`,
-    '',
-    'Without an answer:',
-    ...open,
-    ...(answered.length === 0 ? [] : ['', `Answered. ${note}`, ...answered]),
-    '',
-    next,
-  ].join('\n');
+  if (j.verdict === 'answered') return [`<!-- zforge:fix-answers ${id} -->\n**What became of the points of \`/zforge fix\`** (comment ${id}).`, '', `${how} ${note}`, '', ...answered].join('\n');
+  const retry = j.verdict === 'retry';
+  return `<!-- zforge:fix-unanswered ${id} ${j.givenBack + 1} -->\n${stopText({
+    why: `${open.length} of ${j.points.length} points of \`/zforge fix\` have no answer`,
+    todo: retry
+      ? 'comment `/zforge` and zforge tries these points again, or write a new `/zforge fix`.'
+      : 'comment `/zforge` to go on without them, or write a new `/zforge fix`.',
+    more: [
+      ...(retry ? [] : ['This was the third try, so the command is used up and the points below stay open.', '']),
+      `This was the run for comment ${id}. ${how}${pushed ? ' The code it pushed stays on the branch.' : ''} These points are not handled, so this run verifies, reviews and deploys nothing.`,
+      '',
+      '**Without an answer:**',
+      '',
+      ...open,
+      ...(answered.length === 0 ? [] : ['', `**Answered.** ${note}`, '', ...answered]),
+    ].join('\n'),
+  })}`;
 }
 
 /**
@@ -873,7 +888,11 @@ export async function commandDone(gh: Pick<CommandClient, 'issueComments' | 'com
     const marker = failedMarker(o.id);
     if ((await gh.issueComments(o.pr)).some((c) => c.body.includes(marker))) return 0;
     const word = o.kind === 'fix' ? 'fix' : 'revise';
-    await gh.comment(o.pr, `${marker}\nZforge: the run for the \`/zforge ${word}\` (comment ${o.id}) failed (see the workflow logs or the member's terminal). The command was used up: comment \`/zforge ${word}\` again to try once more.`);
+    await gh.comment(o.pr, `${marker}\n${stopText({
+      why: `the run for \`/zforge ${word}\` failed`,
+      todo: `comment \`/zforge ${word}\` again to try once more. The command you wrote (comment ${o.id}) is used up.`,
+      more: "See the workflow logs, or the terminal of the member who runs this change.",
+    })}`);
     return 1;
   }
   if (!/^[0-9a-f]{40}$/.test(o.commit)) throw new Error('--commit must be a full commit id');
@@ -882,15 +901,19 @@ export async function commandDone(gh: Pick<CommandClient, 'issueComments' | 'com
     const marker = answeredMarker(o.id);
     if ((await gh.issueComments(o.pr)).some((c) => c.body.includes(marker))) return 0;
     const doc = o.kind === 'revise-spec' ? 'spec' : 'plan';
-    await gh.comment(o.pr, `${marker}\nZforge: the redraft for the \`/zforge revise\` (comment ${o.id}) left the ${doc} as it was (commit ${o.commit}). Approve it as it is, or edit it on the branch.`);
+    await gh.comment(o.pr, [
+      `${marker}\n**The ${doc} did not change.** zforge wrote it again for the \`/zforge revise\` (comment ${o.id}) and left it as it was (commit ${o.commit}).`,
+      box('IMPORTANT', `**Your turn: approve the ${doc} as it is, or edit it on the branch.**`),
+    ].join('\n\n'));
     return 1;
   }
   const marker = answeredMarker(o.id);
   const replied = new Set((await gh.listReviewComments(o.pr)).filter((c) => c.body.includes(marker) && c.inReplyTo !== undefined).map((c) => c.inReplyTo!));
   let n = 0;
-  const what = o.lost === true ? `its commits did not reach the branch (commit ${o.commit} records the run)`
-    : o.earlier === true ? `it changed no code itself; an earlier try of this command did (commit ${o.commit})`
-    : o.changed ? `the commit that followed it is ${o.commit}` : `it changed no code (commit ${o.commit} records the run)`;
+  const commit = `\`${o.commit.slice(0, 12)}\``;
+  const what = o.lost === true ? `Its commits did not reach the branch. Commit ${commit} records the run.`
+    : o.earlier === true ? `The run changed no code itself. An earlier try of this command did (commit ${commit}).`
+    : o.changed ? `The commit that followed the run is ${commit}.` : `The run changed no code. Commit ${commit} records it.`;
   if (o.judged !== undefined) {
     const summary = fixSummary(o.id, o.judged, what, o.changed && o.earlier !== true);
     if (!(await gh.issueComments(o.pr)).some((c) => c.body.startsWith(summary.split('\n')[0]!))) {
@@ -904,7 +927,7 @@ export async function commandDone(gh: Pick<CommandClient, 'issueComments' | 'com
     // A point that will be tried again gets its reply then.
     if (o.judged?.verdict === 'retry' && p?.result === undefined) continue;
     const answer = o.judged === undefined ? '' : p?.result === undefined ? ' The agent gave no answer for it, so it stays open.' : ` Result: ${said(p)}`;
-    await gh.replyToReviewComment(o.pr, t.comment, `${marker}\nZforge: this thread went to the fix run of \`/zforge fix\` (comment ${o.id}) as ${/^h[0-9]{1,3}$/.test(t.finding) ? t.finding : 'a finding'}; ${what}.${answer}${answer === '' || answer.endsWith('.') ? '' : '.'} zforge does not resolve threads: resolve it when the change answers it.`);
+    await gh.replyToReviewComment(o.pr, t.comment, `${marker}\nzforge gave this thread to the run of \`/zforge fix\` (comment ${o.id}). The run calls it ${/^h[0-9]{1,3}$/.test(t.finding) ? `\`${t.finding}\`` : 'a finding'}. ${what}${answer}${answer === '' || answer.endsWith('.') ? '' : '.'} zforge does not resolve threads. Resolve it when the change answers it.`);
     n++;
   }
   return n;
@@ -929,8 +952,8 @@ export async function classifyComment(gh: Pick<CommandClient, 'issueComments' | 
   const marker = answeredMarker(c.id);
   if (!(await gh.issueComments(c.pr)).some((x) => x.body.includes(marker))) {
     const text = off
-      ? 'Zforge: the merge line is switched off in this project (mergeLine.enabled: false), so nothing was put in it: merge the pull request yourself, as before.'
-      : `Zforge: that is not a zforge command (comment ${c.id}); nothing was run.\n\n${commandsHelp(line)}`;
+      ? "**Nothing was put in the merge line:** the merge line is switched off in this project (`mergeLine.enabled: false`). Merge the pull request yourself, with GitHub's merge button."
+      : `**Nothing was run: that is not a zforge command** (comment ${c.id}). Write one of the commands below as the first line of a new comment.\n\n${commandsHelp(line)}`;
     await gh.comment(c.pr, `${marker}\n${text}`);
   }
   return p.kind;
@@ -944,7 +967,8 @@ const UNDEPLOYED = '<!-- zforge:not-deployed -->';
  * run reads too. A state or a newer comment that cannot be read ends nothing. `comment` and `line` are read only when
  * needed; a comment that cannot be read throws (the workflow goes on). `deploy`: this is the deploy job; a person approved
  * that deploy, so a newer answer does not end it, and on a closed pull request it is `undeployed`: one comment, and the
- * job fails (a green job would show the environment as deployed).
+ * job fails (a green job would show the environment as deployed). Event `run` is the script's own later check (pr_gone),
+ * which in the deploy job runs after the deploy: it gets `closed` and nothing is posted.
  */
 export async function runKind(
   gh: Pick<CommandClient, 'issueComments' | 'listReviewComments' | 'permission' | 'comment' | 'prOpen'> & { issueComment(id: number): Promise<{ id: number; login: string; body: string; bot: boolean }> },
@@ -956,11 +980,11 @@ export async function runKind(
   } catch {
     process.stderr.write(`::warning::whether pull request #${o.pr} is still open could not be read; the run goes on\n`);
   }
-  if (!open && o.deploy) {
+  if (!open && o.deploy && o.event !== 'run') {
     process.stderr.write(`::error::nothing was deployed: pull request #${o.pr} is closed or merged\n`);
     try {
       if (!(await gh.issueComments(o.pr)).some((x) => x.body.includes(UNDEPLOYED))) {
-        await gh.comment(o.pr, `${UNDEPLOYED}\nZforge: nothing was deployed: this pull request was merged or closed before its deploy ran. If it was closed, reopen it and comment \`/zforge\`. If it was merged, its code is on the default branch and zforge does not deploy it: deploy it as your project does, or open a follow-up ticket.`);
+        await gh.comment(o.pr, `${UNDEPLOYED}\n**Nothing was deployed: this pull request was merged or closed before its deploy ran.**\n\n${box('IMPORTANT', '**Your turn, by what happened to it:**\n- **Merged:** its code is on the default branch and zforge does not deploy it. Deploy it as your project does, or open a follow-up ticket.\n- **Closed:** reopen it and comment `/zforge`.')}`);
       }
     } catch {
       process.stderr.write('::warning::the comment that nothing was deployed could not be posted\n');

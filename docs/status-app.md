@@ -89,6 +89,8 @@ Every dollar figure is Claude Code's estimate at API prices. On a Claude licence
 
 The one-change screen has the change's card, its stage timeline and a table of tokens and dollars for each agent. The plain-text answer of `zforge_overview` also lists the five merged changes of the last 14 days with the highest spend.
 
+The app reads some of zforge's comments by their words. After an upgrade of zforge that changes them, build the app again from the new release. An older build does not know the new stop and usage-limit texts.
+
 ## Tools and the live board
 
 Three tools give the model its answers and show a card:

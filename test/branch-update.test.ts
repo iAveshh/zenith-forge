@@ -99,8 +99,9 @@ describe('item 8: measure and merge', () => {
     expect(await mergeProblem(git, f, tip, main, PROTECTED_PATHS)).toBe('the merge is not clean');
     const c = conflictComment({ changeId: 'issue-1', defaultBranch: 'main', tip, base: main, facts: f, command: { id: 5 } });
     expect(c.startsWith(`<!-- zforge:conflict-help ${tip} ${main} -->\n<!-- zforge:command-handled 5 -->\n`)).toBe(true);
-    expect(c).toContain('conflicts in 2 files:\n```text\n');
-    expect(c).toContain('stage await-conflict-help');
+    expect(c).toContain('conflicts in 2 files.**')
+    expect(c).toContain('The files that conflict:\n\n```text\n');
+    expect(c).toContain('No agent was run.');
     expect(c).toContain('`/zforge update`');
   });
 
@@ -169,7 +170,8 @@ describe('item 8: measure and merge', () => {
     const g = await measure(git, own, main, PROTECTED_PATHS);
     const why = await mergeProblem(git, g, own, main, PROTECTED_PATHS);
     expect(why).toContain('the branch changed .npmrc');
-    expect(refusedComment({ changeId: 'issue-1', defaultBranch: 'main', tip: own, base: main, why: why! })).toContain('Zforge stopped: zforge/issue-1 was not updated with main: its protected files differ');
+    expect(refusedComment({ changeId: 'issue-1', defaultBranch: 'main', tip: own, base: main, why: why! })).toContain('**zforge stopped: `zforge/issue-1` was not updated with main.**')
+    expect(refusedComment({ changeId: 'issue-1', defaultBranch: 'main', tip: own, base: main, why: why! })).toContain('Why: its protected files differ');
   });
 
   it('c1 and c3: a merge that changes workflow files is detected; automatic updates off leave only a command', async () => {
@@ -184,7 +186,8 @@ describe('item 8: measure and merge', () => {
     expect(updateReason(f, 'build', false, false)).toBeNull();
     expect(updateReason(f, 'build', true, false)).toBe('command');
     expect(workflowsComment({ changeId: 'issue-1', defaultBranch: 'main', base: main, pr: 42 })).toContain('`gh pr update-branch 42`');
-    expect(autoOffComment({ changeId: 'issue-1', defaultBranch: 'main', tip, base: main, pr: 42 })).toContain('automatic updates are off (branchUpdate.auto: false)');
+    expect(autoOffComment({ changeId: 'issue-1', defaultBranch: 'main', tip, base: main, pr: 42 })).toContain('automatic updates are off.**')
+    expect(autoOffComment({ changeId: 'issue-1', defaultBranch: 'main', tip, base: main, pr: 42 })).toContain('`branchUpdate.auto: false`');
     run(['switch', '-q', 'zforge/issue-1']);
     const plain = commit('more', { 'src/b.ts': 'B\n' });
     run(['switch', '-q', 'main']);
@@ -210,10 +213,10 @@ describe('item 8: measure and merge', () => {
   });
 
   it('comments: up to date and merged (approvals of verified code given again)', () => {
-    expect(upToDateComment({ changeId: 'issue-1', defaultBranch: 'main', id: 9 })).toBe('<!-- zforge:command-handled 9 -->\nZforge: zforge/issue-1 already has everything on main; nothing was merged (comment 9).');
+    expect(upToDateComment({ changeId: 'issue-1', defaultBranch: 'main', id: 9 })).toBe('<!-- zforge:command-handled 9 -->\n`zforge/issue-1` already has everything on main, so nothing was merged (comment 9).');
     const u = updatedComment({ changeId: 'issue-1', defaultBranch: 'main', commit: 'c'.repeat(40), reason: 'protected', behind: 1, verified: true });
     expect(u).toContain(`<!-- zforge:updated ${'c'.repeat(40)} -->`);
-    expect(u).toContain('a review or deploy approval given for the earlier code no longer counts');
+    expect(u).toContain('A review or deploy approval given for the earlier code no longer counts');
     expect(u).toContain('Spec and plan approvals stay.');
   });
 

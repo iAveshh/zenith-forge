@@ -3,6 +3,7 @@
  * (docs/superpowers/specs/2026-12-24-usage-limit-stops-design.md). Only the name and the reset time come from the
  * harness's output, and the adapter takes them only when they match a strict pattern.
  */
+import { stopText } from '../github/layout.js';
 import type { UsageLimit } from './types.js';
 
 interface Limited { limit: UsageLimit; licence: boolean }
@@ -19,13 +20,10 @@ export function limitLine(o: Limited): string {
 /** The comment of the workflow; `pr` null: before the pull request exists it goes on the ticket. */
 export function limitComment(o: Limited & { stage: string; pr: number | null; runId: string; runUrl: string; counted?: boolean }): string {
   const after = o.limit.resets === null ? 'Claude Code gave no reset time. When the limit has reset,' : `The limit resets ${when(o.limit.resets)}. After that,`;
-  const next = o.pr === null ? 'remove the label `zforge` from this ticket and add it again' : 'comment `/zforge` and zforge goes on from this stage';
-  return [
-    `<!-- zforge:usage-limit ${o.runId} -->`,
-    `Zforge paused at stage ${o.stage}: ${reached(o)}. The limit is what stopped it, not this change.`,
-    '',
-    `${after} ${next}. A run started earlier stops again.`,
-    '',
-    `${o.counted === true ? '' : 'This stop is not counted: it uses up no fix round and no redraft. '}[Open the run](${o.runUrl})`,
-  ].join('\n');
+  const next = o.pr === null ? 'remove the label `zforge` from this ticket and add it again' : 'comment `/zforge` and zforge goes on from where it paused';
+  return `<!-- zforge:usage-limit ${o.runId} -->\n${stopText({
+    why: reached(o),
+    todo: `${after} ${next}. A run started earlier stops again.`,
+    more: `The limit is what stopped it, not this change. It paused at zforge's step \`${o.stage}\`.\n\n${o.counted === true ? '' : 'This stop is not counted: it uses up no fix round and no redraft. '}[Open the run](${o.runUrl})`,
+  })}`;
 }

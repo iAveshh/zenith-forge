@@ -57,7 +57,7 @@ describe('W3 deploy only the verified, reviewed code', { timeout: 600_000 }, () 
     sh(p.dir, `git clone -q -b main "${p.origin}" "${m}" && cd "${m}" && git config user.email h@h && git config user.name h && echo '# rules' > CLAUDE.md && git add -A && git commit -qm 'main: add CLAUDE.md' && git push -q origin main`);
     refused(p, p.job('deploy', LABELED));
     // The deploy job's refusal names /zforge update (and gh pr update-branch for workflow files, or a merge by hand).
-    const told = (c: string) => /Nothing was deployed\. Comment \/zforge update; when main changed workflow files, run gh pr update-branch 5 instead \(or merge it into zforge\/issue-1 yourself\)/.test(c);
+    const told = (c: string) => c.includes('comment `/zforge update`. When `main` changed workflow files, run `gh pr update-branch 5` instead.') && c.includes('Nothing was deployed.') && c.includes('merge `main` into `zforge/issue-1` yourself');
     expect(comments(p).some(told)).toBe(true);
     // Item 8 (A4): protected paths that differ are merged in at any stage, by zforge-bot, with Zforge-Verified-Code: none;
     // the merged code is verified again, then it deploys. (Before batch C a person had to merge: the T10 stop.)
@@ -65,7 +65,7 @@ describe('W3 deploy only the verified, reviewed code', { timeout: 600_000 }, () 
     expect(j.stage, j.out).toBe('deploy');
     expect(sh(p.dir, `git --git-dir="${p.origin}" log --merges -1 --format='%an|%s|%B' refs/heads/zforge/issue-1`)).toMatch(/^zforge-bot\|zforge: update zforge\/issue-1 from main\|[\s\S]*Zforge-Verified-Code: none/);
     expect(p.remoteFile('CLAUDE.md')).toBe('# rules');
-    expect(comments(p).some((c) => c.startsWith('<!-- zforge:updated ') && c.includes('because the protected files'))).toBe(true);
+    expect(comments(p).some((c) => c.startsWith('<!-- zforge:updated ') && c.includes('because zforge\'s protected files'))).toBe(true);
     const d = p.job('deploy', LABELED);
     expect(d.rc, d.out).toBe(0);
   });

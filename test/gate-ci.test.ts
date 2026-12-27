@@ -35,7 +35,7 @@ describe('gate --kind ci: the await-ci comments', () => {
     expect(await postGate(f.gh, input('missing', [check('build', 'missing'), check('lint', 'pass')]))).toBe('posted');
     expect(f.posted[0]!.split('\n')[0]).toBe(`<!-- zforge:await-ci ${code} not-started -->`);
     expect(f.posted[0]).toContain('build');
-    expect(f.posted[0]).toContain('push an empty commit');
+    expect(f.posted[0]).toContain('Push an empty commit');
     expect(f.posted[0]).toContain('A check whose workflow runs only for certain paths never starts when the change touches none of them: leave such a check out of `ci.requiredChecks`.');
     expect(f.posted[0]).toContain('/zforge');
     expect(f.posted[0]!.endsWith('cc @amy')).toBe(true);
@@ -47,7 +47,7 @@ describe('gate --kind ci: the await-ci comments', () => {
     const f = fake();
     await postGate(f.gh, input('pending', [check('build', 'pending', 'in_progress')], { waitMinutes: 7 }));
     expect(f.posted[0]).toContain(`zforge:await-ci ${code} running -->`);
-    expect(f.posted[0]).toContain('The required checks build have not finished (zforge\'s run waits at most 7 minutes for them). Comment `/zforge` when they have finished.');
+    expect(f.posted[0]).toContain('> **Your turn: comment `/zforge` when the checks below have finished.**\n\nThe required checks build have not finished (zforge\'s run waits at most 7 minutes for them).');
   });
 
   it('fix-n: the round about to start, the failed checks, posted once per round', async () => {
@@ -55,10 +55,10 @@ describe('gate --kind ci: the await-ci comments', () => {
     await postGate(f.gh, input('failed', [check('build', 'fail', 'failure')], { rounds: 0 }));
     expect(f.posted[0]).toContain(`zforge:await-ci ${code} fix-1 -->`);
     expect(f.posted[0]).toContain('build: failure');
-    expect(f.posted[0]).toContain('fix round 1 of 2');
+    expect(f.posted[0]).toContain('round 1 of 2');
     expect(await postGate(f.gh, input('failed', [check('build', 'fail', 'failure')], { rounds: 1 }))).toBe('posted');
     expect(f.posted[1]).toContain('fix-2 -->');
-    expect(f.posted[1]).toContain('fix round 2 of 2');
+    expect(f.posted[1]).toContain('round 2 of 2');
   });
 
   it('failed: after two rounds, and in local mode, a person decides', async () => {
@@ -67,7 +67,7 @@ describe('gate --kind ci: the await-ci comments', () => {
       await postGate(f.gh, input('failed', [check('build', 'fail', 'failure')], extra));
       expect(f.posted[0]).toContain(`zforge:await-ci ${code} failed -->`);
       expect(f.posted[0]).toContain('/zforge fix');
-      expect(f.posted[0]).toContain('does not try again by itself');
+      expect(f.posted[0]).toContain('will not try again by itself');
       expect(f.posted[0]).toContain('Zforge-*');
     }
   });
@@ -84,7 +84,7 @@ describe('gate --kind ci: the await-ci comments', () => {
     const f = fake();
     await postGate(f.gh, input('unknown', [], { noCommits: true }));
     expect(f.posted[0]).toContain(`zforge:await-ci ${code} no-commits -->`);
-    expect(f.posted[0]).toContain('no commit of this pull request carries the verified code');
+    expect(f.posted[0]).toContain('No commit of this pull request carries the verified code');
     expect(f.posted[0]).toContain('comment `/zforge`');
     expect(f.posted[0]).not.toContain('requiredChecks');
     expect(f.posted[0]).not.toContain('could not be read');

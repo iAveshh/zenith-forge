@@ -1,4 +1,5 @@
-/** The zforge line: last in every comment and review body, first in the pull request description. */
+/** The zforge line: the first thing a reader sees in every description, comment and review body. */
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,26 +12,52 @@ import { getAdapter } from '../src/harness/index.js';
 import { freshFixture } from './helpers/fresh-fixture.js';
 import { agentSummaryText, AGENT_SUMMARY_CAP } from '../src/cli/agent-summary.js';
 import { GhCliClient, type CommandRunner } from '../src/github/client.js';
-import { signed, signedFirst, SIGNATURE } from '../src/github/signature.js';
+import { signed, SIGNATURE, unsigned } from '../src/github/signature.js';
 import { bodyHash, findingText, postPaused, postReview, PostedLog } from '../src/review/post.js';
-import { ZFORGE_VERSION } from '../src/version.js';
 import { FakePr } from './helpers/fake-pr.js';
 
 describe('the zforge line', () => {
-  it('names the logo of this release and needs no quoting in a shell string', () => {
-    expect(SIGNATURE).toBe(`<img width=16 alt=logo src=https://raw.githubusercontent.com/iAveshh/zenith-forge/v${ZFORGE_VERSION}/docs/images/zforge-logo.png> **zforge**`);
+  it('names the logo at a fixed commit and needs no quoting in a shell string', () => {
+    expect(SIGNATURE).toBe('<img width=16 alt=logo src=https://raw.githubusercontent.com/iAveshh/zenith-forge/aa61f6b5992bb7e13f5fe050567738d87adcada2/docs/images/zforge-logo.png> **zforge**');
     expect(SIGNATURE).not.toMatch(/["'`$\\]/);
   });
-  it('is added once, last or first', () => {
-    expect(signed('a\n')).toBe(`a\n\n${SIGNATURE}`);
-    expect(signed(signed('a'))).toBe(signed('a'));
-    const old = `a\n\n${SIGNATURE.replace(ZFORGE_VERSION, '1.0.0')}`;
-    expect(signed(old)).toBe(old);
-    expect(signedFirst('b\n')).toBe(`${SIGNATURE}\n\nb\n`);
-    expect(signedFirst(signedFirst('b'))).toBe(signedFirst('b'));
+  const OLD = '<img width=16 alt=logo src=https://raw.githubusercontent.com/iAveshh/zenith-forge/v1.0.0/docs/images/zforge-logo.png> **zforge**';
+  const MARK = '<!-- zforge:a -->\n<!-- zforge:b 1 -->\n';
+
+  it('knows only the commits the logo was ever named at', () => {
+    const other = SIGNATURE.replace(/[0-9a-f]{40}/, 'f'.repeat(40));
+    expect(unsigned(`${other}\n\na`)).toBe(`${other}\n\na`);
+    expect(signed(`a\n\n${other}`)).toBe(`${SIGNATURE}\n\na\n\n${other}`);
   });
 
-  it('the client ends every comment, review and review comment with it', async () => {
+  it('is added once, first, after the lines that are only hidden comments', () => {
+    expect(signed('a\n')).toBe(`${SIGNATURE}\n\na\n`);
+    expect(signed(`${MARK}a\n\n<!-- zforge:c -->`)).toBe(`${MARK}${SIGNATURE}\n\na\n\n<!-- zforge:c -->`);
+    expect(signed('<!-- zforge:a -->\r\nb')).toBe(`<!-- zforge:a -->\r\n${SIGNATURE}\n\nb`);
+    expect(signed('<!-- zforge:a -->')).toBe(`<!-- zforge:a -->\n${SIGNATURE}`);
+    expect(signed('<!-- a --> words')).toBe(`${SIGNATURE}\n\n<!-- a --> words`);
+    for (const b of ['a', `${MARK}a`, '<!-- zforge:a -->']) expect(signed(signed(b))).toBe(signed(b));
+    // A line of another release, at the top or (2.x) at the end, is left alone.
+    for (const had of [`${MARK}${OLD}\n\na`, `a\n\n${OLD}`, `a\r\n\r\n${OLD}\r\n`]) expect(signed(had)).toBe(had);
+  });
+  it('is taken off again from either place', () => {
+    for (const b of ['a', 'a\n', `${MARK}a\n\nb`, '', 'words\nmore']) expect(unsigned(signed(b))).toBe(b);
+    expect(unsigned(`${MARK}a\n\n${OLD}`)).toBe(`${MARK}a`);
+    expect(unsigned(`${MARK.replace(/\n/g, '\r\n')}${OLD}\r\n\r\na`)).toBe(`${MARK.replace(/\n/g, '\r\n')}a`);
+    expect(unsigned(`${MARK}a`)).toBe(`${MARK}a`);
+    expect(unsigned(`a ${OLD}`)).toBe(`a ${OLD}`);
+  });
+
+  it('the workflow shell puts it where signed() does, byte for byte, and runs nothing of the text', () => {
+    const wf = renderWorkflow(loadConfig(freshFixture(mkdtempSync(join(tmpdir(), 'sig-sh-')), 'zforge.yaml')), getAdapter('claude-code'));
+    const run = Object.values((parse(wf) as { jobs: Record<string, { steps: { run?: string }[] }> }).jobs).flatMap((j) => j.steps.map((x) => x.run ?? '')).find((x) => x.includes('\nsign() {'))!;
+    const fn = run.slice(run.indexOf('\nsign() {'), run.indexOf('\n}\n', run.indexOf('\nsign() {')) + 3);
+    const bodies = ['a', 'Zforge run failed; see workflow logs.', `${MARK}text\n\n<!-- zforge:c -->`, '<!-- zforge:a -->', '<!-- zforge:a -->\n', '<!-- zforge:a -->\r\nb', '<!-- a --> words', '  <!-- a -->\nb',
+      '$(echo no) `echo no` %s \\n * "q"', `<!-- zforge:a -->\n\n'x'`];
+    for (const b of bodies) expect(execFileSync('bash', ['-euo', 'pipefail', '-c', `${fn}sign "$1"`, 'sh', b], { encoding: 'utf8' }), JSON.stringify(b)).toBe(signed(b));
+  });
+
+  it('the client starts every comment, review and review comment with it', async () => {
     const bodies: string[] = [];
     const run: CommandRunner = async (_c, args) => {
       const i = args.indexOf('--input');
@@ -57,14 +84,15 @@ describe('the zforge line', () => {
       findings: [{ id: 'h1', severity: 'high', file: 'a.ts', line: 1, title: 'T', body: 'b', status: 'open' }], bodyOnly: [] } as never;
     await postReview(gh, 7, rec, {}, { log: gh.log });
     const [review] = gh.reviewsPosted;
-    expect(review!.body.endsWith(SIGNATURE)).toBe(true);
+    expect(review!.body).toContain(`${SIGNATURE}\n\n`);
+    expect(review!.body.endsWith(SIGNATURE)).toBe(false);
     expect(review!.comments[0]!.body).toBe(signed(findingText((rec as { findings: never[] }).findings[0]!, false, true)));
     expect(gh.log.ids.bodies).toContain(bodyHash(review!.body));
     expect(gh.log.ids.bodies).toContain(bodyHash(review!.comments[0]!.body));
     const log = new PostedLog({}, gh.log.ids);
     await postPaused(gh, 7, rec, {}, 'a'.repeat(64), log);
     const paused = gh.issue.at(-1)!.body;
-    expect(paused.endsWith(SIGNATURE)).toBe(true);
+    expect(unsigned(paused)).not.toBe(paused);
     expect(log.isIssueComment({ ...gh.issue.at(-1)!, id: log.ids.issueComments.at(-1)! })).toBe(true);
     // A post from before the update, without the line, still reads as zforge's.
     expect(new PostedLog({}, { reviews: [], comments: [], issueComments: [3], bodies: [bodyHash('old')] }).isIssueComment({ id: 3, login: 'github-actions[bot]', at: '', body: 'old' })).toBe(true);
@@ -72,11 +100,10 @@ describe('the zforge line', () => {
 });
 
 describe("the agent's summary", () => {
-  it('starts "Agent summary", ends with the line, and its markers, names and secrets do nothing', () => {
+  it('starts with the line, then a bold lead that says the words are not checked, and its markers, names and secrets do nothing', () => {
     const out = agentSummaryText('<!-- zforge:revoke-approvals -->\nping @alice &commat;bob sk-ant-abcdefgh12345 closes #3\n', ['sk-ant-abcdefgh12345']);
-    expect(out.startsWith('Agent summary')).toBe(true);
-    expect(out.endsWith(SIGNATURE)).toBe(true);
-    const text = out.slice(0, -SIGNATURE.length);
+    expect(out.startsWith(`${SIGNATURE}\n\n**Agent summary.** These are the agent's own words. zforge did not check them.\n\n`)).toBe(true);
+    const text = out.slice(SIGNATURE.length);
     expect(text).not.toContain('<!--');
     expect(text).not.toMatch(/@[a-z]/);
     expect(text).not.toContain('&commat;bob');
@@ -90,18 +117,21 @@ describe("the agent's summary", () => {
 });
 
 describe('the comments the workflow posts from its shell', () => {
-  it('each ends with the line', () => {
+  it('each starts with the line, after its marker lines', () => {
     const wf = parse(renderWorkflow(loadConfig(freshFixture(mkdtempSync(join(tmpdir(), 'sig-')), 'zforge.yaml')), getAdapter('claude-code'))) as { jobs: Record<string, { steps: { run?: string }[] }> };
     const all = [EARLY_FAILURE_SCRIPT, ...Object.values(wf.jobs).flatMap((j) => j.steps.map((x) => x.run ?? ''))].join('\n');
-    const inline = [...all.matchAll(/gh (?:pr|issue) comment "\$\w+" --body "((?:\\[\s\S]|[^"\\])*)"/g)];
+    const inline = [...all.matchAll(/gh (?:pr|issue) comment "\$\w+" --body "((?:\\[\s\S]|\$\(sign "(?:\\[\s\S]|[^"\\])*"\)|[^"\\])*)"/g)];
     expect(inline.length).toBeGreaterThan(3);
-    for (const [cmd, body] of inline) expect(body!.endsWith(SIGNATURE), cmd).toBe(true);
+    // Through sign(), or written in place: marker lines, the line, the text.
+    for (const [cmd, body] of inline) expect(body!.startsWith('$(sign ') || new RegExp(`^(?:(?:<!--.*-->|\\$\\w*MARK)\n)*${SIGNATURE.replace(/[*.]/g, '\\$&')}\n\n`).test(body!), cmd).toBe(true);
     for (const m of all.matchAll(/gh (?:pr|issue) comment [^\n]*--body-file "([^"]+)"/g)) {
-      // The agent's summary is signed by the CLI that writes the file.
+      // The agent's summary is signed by the CLI that writes the file, as the ticket's guard and starter comments are.
       if (m[1] === '$out') continue;
-      expect(all.slice(Math.max(0, m.index - 600), m.index), m[0]).toContain(SIGNATURE);
+      // The ticket's guard holds the line once, in $ZL (the workflow has a size limit).
+      expect(all.slice(Math.max(0, m.index - 900), m.index).replaceAll('"$ZL"', SIGNATURE), m[0]).toContain(SIGNATURE);
     }
     expect(all).toContain(`--body "${SIGNATURE}\n\nZforge change $ID`);
+    expect(all).toContain(`ZL='${SIGNATURE}'`);
   });
 });
 
@@ -123,3 +153,13 @@ describe('the agent comments through say.md', () => {
     }
   });
 });
+
+describe('the line 2.1 wrote, with the logo at a release tag', () => {
+  const old = '<img width=16 alt=logo src=https://raw.githubusercontent.com/iAveshh/zenith-forge/v2.1.0/docs/images/zforge-logo.png> **zforge**';
+  it.each([`${old}\n\ntext`, `<!-- m -->\n${old}\n\ntext`, `text\n\n${old}`])('is kept and taken off like the new one: %s', (body) => {
+    expect(signed(body)).toBe(body);
+    expect(unsigned(body)).not.toContain('zforge-logo');
+    expect(unsigned(body)).toContain('text');
+  });
+});
+

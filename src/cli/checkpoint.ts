@@ -124,7 +124,7 @@ export async function checkpointStops(argv: string[], gh?: ReviewClient): Promis
   const overruled = pr !== null && held.length > 0 ? await overruleStops(api(), pr, held, who, secrets) : [];
   if (JSON.stringify(list) !== was) saveCheckpoints(folder, list);
   for (const o of overruled) {
-    await api().postComment(pr!, signed(`Zforge: the STOP is overruled by @${o.login} (comment ${o.comment}), for what it was given for. A change to that gets its own answer.`));
+    await api().postComment(pr!, signed(`The STOP is overruled by @${o.login} (comment ${o.comment}), for what it was given for. A change to that gets its own answer.`));
   }
   if (before === undefined) return 0;
   const tier = tierFromMeta(folder);

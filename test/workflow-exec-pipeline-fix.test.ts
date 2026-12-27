@@ -70,7 +70,7 @@ describe('a person\'s /zforge fix', { timeout: 900_000 }, () => {
     expect(c).toHaveLength(1);
     expect(c[0]).toContain('- h1, The /zforge fix comment of alice: no answer');
     expect(c[0]).toContain('- h2, Changes requested by rev1: no answer');
-    expect(c[0]).toContain('Comment `/zforge` and zforge tries these points again, or write a new `/zforge fix`.');
+    expect(c[0]).toContain('**What to do:** comment `/zforge` and zforge tries these points again, or write a new `/zforge fix`.');
     expect(comments(p).some((x) => x.includes('command-failed'))).toBe(false);
     // /zforge runs the same command again; a second time it is given back.
     const second = run(p, '/zforge');
@@ -86,7 +86,7 @@ describe('a person\'s /zforge fix', { timeout: 900_000 }, () => {
     c = marked(p, 'fix-unanswered');
     expect(c).toHaveLength(3);
     expect(c[2]).toContain('the command is used up');
-    expect(c[2]).toContain('Comment `/zforge` and zforge goes on without them');
+    expect(c[2]).toContain('**What to do:** comment `/zforge` to go on without them');
     const after = run(p, '/zforge');
     expect(after.out).not.toContain('answering /zforge fix');
     expect(after.rc, after.out).toBe(0);
@@ -119,7 +119,7 @@ describe('a person\'s /zforge fix', { timeout: 900_000 }, () => {
     const r = run(p, '/zforge fix on this page:\n1. the count\n2. the filter\n3. the paging\n4. the access', { AGENT_FIX_CODE: '1', AGENT_ANSWERS: answers({ h1: ['fixed', 'counted'], h5: ['not-fixed', 'no'] }) });
     expect(r.rc, r.out).not.toBe(0);
     const c = marked(p, 'fix-unanswered')[0]!;
-    expect(c).toContain('left 3 of 5 points without an answer');
+    expect(c).toContain('3 of 5 points of `/zforge fix` have no answer');
     for (const n of [2, 3, 4]) expect(c).toContain(`- h${n}, Point ${n} of the /zforge fix comment of alice: `);
     expect(lines(p, /^Zforge-Fix-Answer: /)).toBe(2);
   });
@@ -151,7 +151,7 @@ describe('a person\'s /zforge fix', { timeout: 900_000 }, () => {
   // The run is stopped at the step limit while it works on the fix.
   const STOPPED = (todo: string): NodeJS.ProcessEnv => ({ AGENT_STOP_AT: 'ai-fix', AGENT_STOP_DO: todo, AGENT_STOP_STEPS: '1', ERROR_FIXTURE: resolve('test/fixtures/claude-run-max-turns.json') });
   const HALF = 'mkdir -p src && echo "module.exports = 77;" > src/feature.js';
-  const stops = (c: string[]): string[] => c.filter((x) => /Zforge run failed|command-failed/.test(x));
+  const stops = (c: string[]): string[] => c.filter((x) => /zforge stopped: the run failed while |command-failed/.test(x));
 
   it.each([
     ['left uncommitted', HALF],
@@ -165,7 +165,7 @@ describe('a person\'s /zforge fix', { timeout: 900_000 }, () => {
     expect(lines(p, GIVEN)).toBe(1);
     const said = stops(comments(p).slice(n));
     expect(said).toHaveLength(1);
-    expect(said[0]).toContain('Comment /zforge to run the `/zforge fix` again with all its points, from the work on the branch.');
+    expect(said[0]).toContain('**What to do:** comment `/zforge` to run the `/zforge fix` again with all its points, from the work on the branch.');
     expect(said[0]).not.toContain('to go on from it');
 
     const again = run(p, '/zforge', { AGENT_FIX_CODE: '1', AGENT_ANSWERS: answers({ h1: ['fixed', 'a'], h2: ['fixed', 'b'] }) });
@@ -204,7 +204,7 @@ describe('a person\'s /zforge fix', { timeout: 900_000 }, () => {
     expect(again.rc, again.out).toBe(0);
     expect(again.out).toContain('stage verify');
     expect(marked(p, 'fix-unanswered')).toHaveLength(0);
-    expect(marked(p, 'fix-answers')[0]).toContain(`it changed no code itself; an earlier try of this command did (commit ${saved})`);
+    expect(marked(p, 'fix-answers')[0]).toContain(`The run changed no code itself. An earlier try of this command did (commit \`${saved.slice(0, 12)}\`)`);
   });
 
   it('a newer command passes the older one on: an earlier try of the older one counts for its points, not for the newer comment', () => {
@@ -216,10 +216,10 @@ describe('a person\'s /zforge fix', { timeout: 900_000 }, () => {
     expect(again.rc, again.out).not.toBe(0);
     expect(marked(p, 'fix-answers')).toHaveLength(0);
     const c = marked(p, 'fix-unanswered').at(-1)!;
-    expect(c).toContain('left 1 of 3 points without an answer');
+    expect(c).toContain('1 of 3 points of `/zforge fix` have no answer');
     expect(c).toContain('- h2, The /zforge fix comment of alice: the agent said fixed, but the run changed no code');
     expect(c).toContain('- h3, Changes requested by rev1: fixed. The agent says: c');
-    expect(c).toContain(`an earlier try of this command did (commit ${pushed})`);
+    expect(c).toContain(`arlier try of this command did (commit \`${pushed.slice(0, 12)}\`)`);
     // The try that claimed the newer comment changed no code: a further retry credits it with nothing (h2 is all that is asked).
     const third = run(p, '/zforge', { AGENT_ANSWERS: answers({ h2: ['fixed', 'b'] }) });
     expect(third.rc, third.out).not.toBe(0);
@@ -247,7 +247,7 @@ describe('a person\'s /zforge fix', { timeout: 900_000 }, () => {
     const pushed = git(p, `log -1 --format=%H ${BR} -- src`);
     const again = run(p, '/zforge', { AGENT_ANSWERS: answers({ h2: ['fixed', 'b'] }) });
     expect(again.rc, again.out).toBe(0);
-    expect(marked(p, 'fix-answers')[0]).toContain(`an earlier try of this command did (commit ${pushed})`);
+    expect(marked(p, 'fix-answers')[0]).toContain(`arlier try of this command did (commit \`${pushed.slice(0, 12)}\`)`);
   });
 
   it.each([

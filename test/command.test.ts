@@ -63,12 +63,12 @@ describe('decide (M5, M7, cap)', () => {
     const built = decide(cmd(), { ...base, stage: 'await-plan-approval', facts: facts({ planDrafted: true, built: true }) });
     expect((built as { text: string }).text).toContain('`/zforge fix`');
     const later = decide(cmd(), { ...base, stage: 'build', facts: facts({ planDrafted: true }) });
-    expect((later as { text: string }).text).toMatch(/^<!-- zforge:command-handled 900 -->\nZforge: the `\/zforge revise` of @alice was not run: the change is past the spec and plan approvals \(stage build\)\. Use `\/zforge fix`/);
-    expect((decide(cmd(), { ...base, stage: 'draft-plan', facts: facts() }) as { text: string }).text).toContain('nothing waits for approval now (stage draft-plan)');
+    expect((later as { text: string }).text).toMatch(/^<!-- zforge:command-handled 900 -->\n\*\*`\/zforge revise` of @alice was not run:\*\* the change is past the spec and plan approvals \(zforge's current step: `build`\)\. Use `\/zforge fix`/);
+    expect((decide(cmd(), { ...base, stage: 'draft-plan', facts: facts() }) as { text: string }).text).toContain("nothing waits for approval now (zforge's current step: `draft-plan`)");
   });
   it('refuses a fourth revision of the same document', () => {
     const v = decide(cmd(), { ...base, revisions: { spec: REVISE_CAP, plan: 0 }, stage: 'await-spec-approval', facts: facts() });
-    expect((v as { text: string }).text).toContain('a redraft of the spec was started 3 times already for this change (the limit; runs that failed count too). Edit zforge-evidence/issue-1/spec.md');
+    expect((v as { text: string }).text).toContain('the spec was already written again 3 times for this change (that is the limit, and runs that failed count too). Edit `zforge-evidence/issue-1/spec.md`');
     expect(decide(cmd(), { ...base, revisions: { spec: REVISE_CAP, plan: 2 }, stage: 'await-plan-approval', facts: facts({ planDrafted: true }) })).toMatchObject({ action: 'revise', doc: 'plan' });
   });
   it('fixes whenever the change is built and was verified, whatever the stage', () => {
@@ -78,7 +78,7 @@ describe('decide (M5, M7, cap)', () => {
     }
     expect(decide(fix, { ...base, stage: 'done', facts: facts({ planDrafted: true, built: true, verified: true }) })).toMatchObject({ action: 'fix' });
     const early = decide(fix, { ...base, stage: 'verify', facts: facts({ planDrafted: true, built: true }) });
-    expect((early as { text: string }).text).toContain('not built and verified yet (stage verify)');
+    expect((early as { text: string }).text).toContain("not built and verified yet (zforge's current step: `verify`)");
   });
 });
 
@@ -152,7 +152,7 @@ describe('pendingCommand (M6)', () => {
       const o = { ...ctx, stage: kind === 'revise' ? 'await-spec-approval' as const : 'await-review' as const, facts: facts({ built: kind === 'fix', verified: kind === 'fix' }) };
       const r = await pendingCommand(gh, o);
       expect(r, kind).toEqual({ line: 'refused 14' });
-      expect(gh.posted, kind).toEqual([`<!-- zforge:command-handled 14 -->\nZforge: the \`/zforge ${kind}\` of @alice was not run: the comment was edited after it was written. Write the command again as a new comment.`]);
+      expect(gh.posted, kind).toEqual([`<!-- zforge:command-handled 14 -->\n**\`/zforge ${kind}\` of @alice was not run:** the comment was edited after it was written. Write the command again as a new comment.`]);
       // The bot's comment is now on the pull request: the refusal is not posted twice.
       const again = client({ comments: [edited, ic(99, 'github-actions[bot]', gh.posted[0]!, '2026-12-17T10:06:00Z')] });
       expect(await pendingCommand(again, o), kind).toEqual({ line: 'refused 14' });
@@ -183,7 +183,7 @@ describe('pendingCommand (M6)', () => {
     for (const t of ['please name it Size', 'on the ticket: and mobile', 'this goal is vague', 'review comment on zforge-evidence/issue-1/spec.md line 4', 'needs work']) expect(r.feedback, t).toContain(t);
     for (const t of ['old remark', 'triage remark', 'Spec drafted', '/zforge revise keep']) expect(r.feedback, t).not.toContain(t);
     expect(r.feedback!.indexOf('please name it Size')).toBeLessThan(r.feedback!.indexOf('on the ticket'));
-    expect(gh.posted).toEqual(['<!-- zforge:command-started 14 -->\nZforge: redrafting the spec for the `/zforge revise` of @alice (with 4 comments posted since it was drafted). If no result follows, comment the command again.']);
+    expect(gh.posted).toEqual(['<!-- zforge:command-started 14 -->\nzforge is writing the spec again for the `/zforge revise` of @alice, with 4 comments posted since it was written. If no result follows, write the command again.']);
   });
   it('a handled or refused command is not pending again; a refusal is posted once and handled', async () => {
     const comments = [ic(14, 'alice', '/zforge revise x', '2026-12-17T10:00:00Z')];
@@ -210,7 +210,7 @@ describe('pendingCommand (M6)', () => {
     const log = ['Zforge-Command-Handled: revise-spec 1', 'Zforge-Command-Handled: revise-spec 2', 'Zforge-Command-Handled: revise-spec 3'].join('\n');
     const gh = client({ comments: [ic(14, 'alice', '/zforge revise x', '2026-12-17T10:00:00Z')] });
     expect((await pendingCommand(gh, { ...ctx, log, stage: 'await-spec-approval', facts: facts() })).line).toBe('refused 14');
-    expect(gh.posted[0]).toContain('started 3 times already for this change (the limit; runs that failed count too)');
+    expect(gh.posted[0]).toContain('written again 3 times for this change (that is the limit, and runs that failed count too)');
     // I2: distinct ids: the same id three times counts once.
     const same = ['Zforge-Command-Handled: revise-spec 1', 'Zforge-Command-Handled: revise-spec 1', 'Zforge-Command-Handled: revise-spec 1'].join('\n');
     expect((await pendingCommand(client({ comments: [ic(14, 'alice', '/zforge revise x', '2026-12-17T10:00:00Z')] }), { ...ctx, log: same, stage: 'await-spec-approval', facts: facts() })).line).toBe('revise-spec 14');
@@ -246,7 +246,7 @@ describe('pendingCommand (M6)', () => {
     expect(j.findings[1]!.body).not.toContain('ignore that');
     expect(j.findings[2]!.body).toBe('please split the function');
     expect(r.threads).toEqual([{ finding: 'h2', comment: 30 }]);
-    expect(gh.posted[0]).toBe('<!-- zforge:command-started 14 -->\nZforge: one fix run for the `/zforge fix` of @alice: 3 items passed on (unresolved review threads and change requests of people with write access). Verification runs again after it. If no result follows, comment the command again.');
+    expect(gh.posted[0]).toBe('<!-- zforge:command-started 14 -->\nzforge started one fix run for the `/zforge fix` of @alice. It got 3 items: unresolved review threads and change requests of people with write access. The code is verified again after it. If no result follows, write the command again.');
   });
   it('caps the threads passed on and says how many were left out', async () => {
     const n = FIX_THREADS_MAX + 2;
@@ -260,23 +260,29 @@ describe('pendingCommand (M6)', () => {
 
 describe('fix round 1', () => {
   const ctx = { pr: 7, issue: 1, changeId: 'issue-1', log: `Zforge-Verified-Code: ${'b'.repeat(64)}`, who: {} };
+  it('a refusal already posted in the words of 2.x is not posted again', async () => {
+    const old = '<!-- zforge:command-handled 14 -->\nZforge: the `/zforge fix` of @alice was not run: nothing to fix (no unresolved review thread or change request of a person with write access). Put what to fix after the command, or leave review comments first.';
+    const gh = client({ comments: [ic(14, 'alice', '/zforge fix', '2026-12-17T10:00:00Z'), ic(99, 'github-actions[bot]', old, '2026-12-17T10:01:00Z')] });
+    expect((await pendingCommand(gh, { ...ctx, stage: 'done', facts: facts({ planDrafted: true, built: true }) })).line).toBe('refused 14');
+    expect(gh.posted).toEqual([]);
+  });
   it('b1: a /zforge fix with nothing to fix is refused, no run', async () => {
     const gh = client({ comments: [ic(14, 'alice', '/zforge fix', '2026-12-17T10:00:00Z')] });
     expect((await pendingCommand(gh, { ...ctx, stage: 'done', facts: facts({ planDrafted: true, built: true }) })).line).toBe('refused 14');
     expect(gh.posted).toHaveLength(1);
-    expect(gh.posted[0]).toMatch(/^<!-- zforge:command-handled 14 -->\nZforge: the `\/zforge fix` of @alice was not run: nothing to fix/);
+    expect(gh.posted[0]).toMatch(/^<!-- zforge:command-handled 14 -->\n\*\*`\/zforge fix` of @alice was not run:\*\* there is nothing to fix/);
   });
   it('b2: no fix while the spec or plan waits for approval again', () => {
     for (const stage of ['await-spec-approval', 'await-plan-approval'] as const) {
       const v = decide(cmd({ kind: 'fix' }), { changeId: 'issue-1', revisions: { spec: 0, plan: 0 }, verifiedOnce: true, stage, facts: facts({ planDrafted: true, built: true }) });
-      expect((v as { text: string }).text, stage).toContain(`waits for approval again (stage ${stage}). Approve the ${stage === 'await-spec-approval' ? 'spec' : 'plan'} first`);
+      expect((v as { text: string }).text, stage).toContain(`waits for approval again (zforge's current step: \`${stage}\`). Approve the ${stage === 'await-spec-approval' ? 'spec' : 'plan'} first`);
     }
   });
   it('b3: on a local change CI only notes once that the member\'s zforge run answers it', async () => {
     const gh = client({ comments: [ic(14, 'alice', '/zforge revise x', '2026-12-17T10:00:00Z')] });
     const o = { ...ctx, log: '', stage: 'await-spec-approval' as const, facts: facts(), local: { mention: ['amy', 'bad login'] } };
     expect((await pendingCommand(gh, o)).line).toBe('none');
-    expect(gh.posted).toEqual(['<!-- zforge:command-local 14 -->\nZforge: this change is run locally (zforge:local): the `/zforge revise` of @alice (comment 14) is answered when the member who runs it runs `node .zforge/zforge.mjs run issue-1`.\n\ncc @amy']);
+    expect(gh.posted).toEqual(["<!-- zforge:command-local 14 -->\n**GitHub did not run the `/zforge revise` of @alice:** this change is run on a member's computer (label `zforge:local`).\n\n> [!IMPORTANT]\n> **Your turn: the member who runs this change runs `node .zforge/zforge.mjs run issue-1`.** That run answers the command (comment 14).\n\ncc @amy"]);
     const again = client({ comments: [ic(14, 'alice', '/zforge revise x', '2026-12-17T10:00:00Z'), ic(15, 'github-actions[bot]', gh.posted[0]!, '2026-12-17T10:01:00Z')] });
     await pendingCommand(again, o);
     expect(again.posted).toEqual([]);
@@ -284,7 +290,7 @@ describe('fix round 1', () => {
   it('B1: a failed claimed run posts one "comment it again" comment', async () => {
     const gh = client();
     expect(await commandDone(gh, { pr: 7, kind: 'fix', id: 14, commit: '0'.repeat(40), changed: false, threads: [], failed: true })).toBe(1);
-    expect(gh.posted[0]).toBe('<!-- zforge:command-failed 14 -->\nZforge: the run for the `/zforge fix` (comment 14) failed (see the workflow logs or the member\'s terminal). The command was used up: comment `/zforge fix` again to try once more.');
+    expect(gh.posted[0]).toBe('<!-- zforge:command-failed 14 -->\n**zforge stopped: the run for `/zforge fix` failed.**\n\n> [!WARNING]\n> **What to do:** comment `/zforge fix` again to try once more. The command you wrote (comment 14) is used up.\n\nSee the workflow logs, or the terminal of the member who runs this change.');
   });
 });
 
@@ -319,14 +325,14 @@ describe('commandDone', () => {
     const said: string[] = [];
     const gh = { issueComments: async () => [], listReviewComments: async () => [], comment: async () => {}, replyToReviewComment: async (_p: number, _c: number, body: string) => { said.push(body); } };
     await commandDone(gh as never, { pr: 7, kind: 'fix', id: 14, commit: 'c'.repeat(40), changed: false, lost: true, threads: [{ finding: 'h2', comment: 30 }] });
-    expect(said[0]).toContain('its commits did not reach the branch');
+    expect(said[0]).toContain('Its commits did not reach the branch. Commit `cccccccccccc` records the run.');
     expect(said[0]).not.toContain('changed no code');
   });
   it('replies once in each thread passed on with the commit that followed; never resolves', async () => {
     const gh = client();
     const sha = 'c'.repeat(40);
     expect(await commandDone(gh, { pr: 7, kind: 'fix', id: 14, commit: sha, changed: true, threads: [{ finding: 'h2', comment: 30 }] })).toBe(1);
-    expect(gh.replies).toEqual([{ id: 30, body: `<!-- zforge:command-answered 14 -->\nZforge: this thread went to the fix run of \`/zforge fix\` (comment 14) as h2; the commit that followed it is ${sha}. zforge does not resolve threads: resolve it when the change answers it.` }]);
+    expect(gh.replies).toEqual([{ id: 30, body: `<!-- zforge:command-answered 14 -->\nzforge gave this thread to the run of \`/zforge fix\` (comment 14). The run calls it \`h2\`. The commit that followed the run is \`${sha.slice(0, 12)}\`. zforge does not resolve threads. Resolve it when the change answers it.` }]);
     const again = client({ reviewComments: [{ id: 50, inReplyTo: 30, login: 'github-actions[bot]', at: '2026-12-17T11:00:00Z', body: gh.replies[0]!.body, path: 'src/a.js' }] });
     expect(await commandDone(again, { pr: 7, kind: 'fix', id: 14, commit: sha, changed: false, threads: [{ finding: 'h2', comment: 30 }] })).toBe(0);
   });
@@ -334,7 +340,7 @@ describe('commandDone', () => {
     const gh = client();
     expect(await commandDone(gh, { pr: 7, kind: 'revise-plan', id: 14, commit: 'd'.repeat(40), changed: true, threads: [] })).toBe(0);
     expect(await commandDone(gh, { pr: 7, kind: 'revise-plan', id: 14, commit: 'd'.repeat(40), changed: false, threads: [] })).toBe(1);
-    expect(gh.posted[0]).toContain('left the plan as it was');
+    expect(gh.posted[0]).toContain('**The plan did not change.**');
   });
 });
 
@@ -342,11 +348,11 @@ describe('classifyComment', () => {
   it('unknown commands of people get one comment listing the commands and end the run', async () => {
     const gh = client();
     expect(await classifyComment(gh, { pr: 7, id: 55, login: 'alice', body: '/zforge please', bot: false })).toBe('unknown');
-    expect(gh.posted[0]).toContain('that is not a zforge command (comment 55); nothing was run.');
+    expect(gh.posted[0]).toContain('**Nothing was run: that is not a zforge command** (comment 55).');
     expect(gh.posted[0]).toContain('`/zforge revise [what to change]`');
     expect(await classifyComment(gh, { pr: 7, id: 56, login: 'alice', body: '/zforge update', bot: false })).toBe('update');
     // Item 8: /zforge update goes on to the loop (no comment here).
-    expect(gh.posted[0]).toContain('`/zforge update`: merge the default branch');
+    expect(gh.posted[0]).toContain('| `/zforge update` | Merges the main branch');
     expect(await classifyComment(gh, { pr: 7, id: 62, login: 'tri', body: '/zforge update', bot: false })).toBe('denied');
     expect(await classifyComment(gh, { pr: 7, id: 57, login: 'tri', body: '/zforge nope', bot: false })).toBe('denied');
     expect(await classifyComment(gh, { pr: 7, id: 58, login: 'tri', body: '/zforge fix', bot: false })).toBe('denied');
@@ -374,7 +380,7 @@ describe('classifyComment with the merge line off', () => {
     expect(await classifyComment(again, { pr: 7, id: 80, login: 'alice', body: '/zforge merge', bot: false }, { line: false })).toBe('merge');
     expect(again.posted).toEqual([]);
     expect(gh.posted[0]).toContain('the merge line is switched off in this project');
-    expect(gh.posted[0]).toContain('merge the pull request yourself');
+    expect(gh.posted[0]).toContain('Merge the pull request yourself');
     expect(await classifyComment(gh, { pr: 7, id: 81, login: 'tri', body: '/zforge merge off', bot: false }, { line: false })).toBe('denied');
     expect(await classifyComment(gh, { pr: 7, id: 82, login: 'alice', body: '/zforge please', bot: false }, { line: false })).toBe('unknown');
     expect(gh.posted).toHaveLength(2);
@@ -405,7 +411,8 @@ describe('/zforge update (item 8)', () => {
   it('a zforge:local change: CI only notes that the member\'s run answers it', async () => {
     const gh = client({ comments: [ic(21, 'bob', '/zforge update', '2026-12-17T10:01:00Z')] });
     expect((await pendingCommand(gh, { ...ctx, stage: 'build', facts: F, local: { mention: [] } })).line).toBe('none');
-    expect(gh.posted[0]).toContain('the `/zforge update` of @bob (comment 21) is answered when the member who runs it runs');
+    expect(gh.posted[0]).toContain('**GitHub did not run the `/zforge update` of @bob:**')
+    expect(gh.posted[0]).toContain('That run answers the command (comment 21).');
   });
 });
 
@@ -634,11 +641,11 @@ describe('runKind: what a run of a pull request is', () => {
     for (const k of ['fix', 'revise', 'update']) {
       const r = await run(`/zforge ${k}`, { open: false });
       expect(r.kind).toBe('closed');
-      expect(r.out[0], k).toContain(`<!-- zforge:command-handled 9 -->\nZforge: the \`/zforge ${k}\` of @alice was not run: this pull request is closed or merged.`);
+      expect(r.out[0], k).toContain(`<!-- zforge:command-handled 9 -->\n**\`/zforge ${k}\` of @alice was not run:** this pull request is closed or merged.`);
     }
     const plain = await run('/zforge', { open: false });
     expect(plain.out).toHaveLength(1);
-    expect(plain.out[0]).toContain('nothing was run: this pull request is closed or merged');
+    expect(plain.out[0]).toContain('Nothing was run: this pull request is closed or merged');
     expect((await run('/zforge', { open: false, posted: plain.out })).out).toEqual([]);
   });
   it('a closed pull request: nothing is said to a stranger, a bot or an answer, and a merge command goes on', async () => {
@@ -650,10 +657,13 @@ describe('runKind: what a run of a pull request is', () => {
       const r = await run(body, { event, open: false, deploy: true });
       expect(r.kind, body).toBe('undeployed');
       expect(r.out, body).toHaveLength(1);
-      expect(r.out[0]).toContain('nothing was deployed: this pull request was merged or closed before its deploy ran');
+      expect(r.out[0]).toContain('**Nothing was deployed: this pull request was merged or closed before its deploy ran.**');
       expect((await run(body, { event, open: false, deploy: true, posted: r.out })).out, body).toEqual([]);
     }
     expect((await run('', { event: 'pull_request', open: 'fail', deploy: true })).kind).toBe('other');
+  });
+  it('the check inside the deploy job (event run) of a closed pull request: closed, and nothing is posted', async () => {
+    expect(await run('', { event: 'run', open: false, deploy: true })).toEqual({ kind: 'closed', out: [] });
   });
   it('an open one, or a state that cannot be read: as before; an answer with a newer one is newer', async () => {
     expect((await run('', { event: 'pull_request' })).kind).toBe('other');
