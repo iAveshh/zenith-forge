@@ -244,6 +244,7 @@ case "$*" in
   "api repos/o/r/activity?ref="*) ref="\${2#*ref=}"; printf '[[%s]]' "$(grep -F "\\"ref\\":\\"\${ref%%&*}\\"" "$ORIGIN_PATH.activity" 2> /dev/null | tac | paste -sd, -)" ;;
   "api -X GET repos/o/r/activity "*) cat "$LOG.activity" 2> /dev/null || exit 1 ;;
   "api repos/"*"/permission") if [ "\${PERM:-}" = fail ]; then exit 1; fi; echo '{"permission":"'"\${PERM:-write}"'"}' ;;
+  "api -X POST "*"/reactions "*) [ -z "\${REACT_FAIL:-}" ] || exit 1 ;;
   *".head.repo.full_name"*) if [ -n "\${GATE_FAIL:-}" ]; then exit 1; fi; echo "\${GATE_INFO-o/r zforge/issue-1}" ;;
   "api repos/"*"/pulls?state=all"*) echo "\${JIRA_PRS:-0}" ;;
   "api repos/"*"/pulls/"*"/files"*) ;;

@@ -30,6 +30,34 @@ describe('the gate job (one queue per change)', { timeout: 120_000 }, () => {
     ];
     for (const e of events) expect(s.gate(e), JSON.stringify(e)).toMatchObject({ rc: 0, change: '' });
   });
+  // The sign that zforge saw a comment (design 2026-12-27-less-waiting, part 3).
+  const reactions = (s: Scn): string[] => logOf(s).split('\n').filter((l) => l.includes('/reactions'));
+  it('a comment that starts a run of a change gets 👀: on the pull request and in a review thread', () => {
+    for (const [name, event, path] of [
+      ['issue', comment, 'issues'],
+      ['review', { ...prRef('zforge/issue-1'), EVENT_NAME: 'pull_request_review_comment' }, 'pulls'],
+    ] as const) {
+      const s = scenario(`gate-eyes-${name}`, 'fake', OK_CLAUDE, {}, { wf: wfAi });
+      expect(s.gate({ ...event, COMMENT_ID: '987' })).toMatchObject({ rc: 0, change: 'issue-1' });
+      expect(reactions(s)).toHaveLength(1);
+      expect(reactions(s)[0]).toContain(`api -X POST repos/o/r/${path}/comments/987/reactions -f content=eyes`);
+    }
+  });
+  it('no 👀 for a label, a push, a restart, a comment of no change, or an id that is no number', () => {
+    const s = scenario('gate-no-eyes', 'fake', OK_CLAUDE, {}, { wf: wfAi });
+    const events: NodeJS.ProcessEnv[] = [
+      { EVENT_NAME: 'issues', ISSUE_NUMBER: '1' }, prRef('zforge/issue-1'), { EVENT_NAME: 'workflow_dispatch', ISSUE_NUMBER: '', DISPATCH_CHANGE: 'issue-1' },
+      { ...comment, COMMENT_ID: '5', GATE_INFO: 'o/r feature/x' }, { ...comment, COMMENT_ID: '5;x' }, { ...comment, COMMENT_ID: '' },
+    ];
+    for (const e of events) expect(s.gate({ COMMENT_ID: /^(issues|pull_request|workflow_dispatch)$/.test(e['EVENT_NAME']!) ? '5' : '', ...e }).rc, JSON.stringify(e)).toBe(0);
+    expect(reactions(s)).toEqual([]);
+  });
+  it('a 👀 that fails is a warning and the change is still written', () => {
+    const s = scenario('gate-eyes-fail', 'fake', OK_CLAUDE);
+    const r = s.gate({ ...comment, COMMENT_ID: '987', REACT_FAIL: '1' });
+    expect(r).toMatchObject({ rc: 0, change: 'issue-1' });
+    expect(r.out).toContain('::warning::');
+  });
   it('a pull request that cannot be read fails the gate after three tries: never a wrong queue', () => {
     const s = scenario('gate-fail', 'fake', OK_CLAUDE);
     const r = s.gate({ ...comment, GATE_FAIL: '1' });

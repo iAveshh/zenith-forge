@@ -34,11 +34,11 @@ const ROWS: Row[] = [
     { language: 'typescript', installCommand: `${PNPM} install --frozen-lockfile`, testCommand: `${PNPM} test`, buildCommand: `${PNPM} run build`, from: 'package.json and pnpm-lock.yaml' }],
   ['yarn 1', { 'package.json': PKG, 'yarn.lock': '' },
     { language: 'javascript', installCommand: 'yarn install --frozen-lockfile', testCommand: 'yarn test', buildCommand: 'yarn build', from: 'package.json and yarn.lock' }],
-  ['yarn 1 named by packageManager', { 'package.json': '{"packageManager":"yarn@1.22.22"}', 'yarn.lock': '' },
+  ['yarn 1 named by packageManager', { 'package.json': '{"packageManager":"yarn@1.22.22","scripts":{"test":"x"}}', 'yarn.lock': '' },
     { language: 'javascript', installCommand: 'yarn install --frozen-lockfile', testCommand: 'yarn test', from: 'package.json and yarn.lock' }],
-  ['yarn 4 goes through corepack', { 'package.json': '{"packageManager":"yarn@4.5.1+sha224.abc","scripts":{"build":"y"}}', 'yarn.lock': '' },
+  ['yarn 4 goes through corepack', { 'package.json': '{"packageManager":"yarn@4.5.1+sha224.abc","scripts":{"test":"x","build":"y"}}', 'yarn.lock': '' },
     { language: 'javascript', installCommand: `${YARN} install --immutable`, testCommand: `${YARN} test`, buildCommand: `${YARN} run build`, from: 'package.json and yarn.lock' }],
-  ['npm with a lock file', { 'package.json': '{}', 'package-lock.json': '{}' },
+  ['npm with a lock file', { 'package.json': '{"scripts":{"test":"x"}}', 'package-lock.json': '{}' },
     { language: 'javascript', installCommand: 'npm ci', testCommand: 'npm test', from: 'package.json and package-lock.json' }],
   ['npm without a lock file', { 'package.json': PKG, 'tsconfig.json': '{}' },
     { language: 'typescript', installCommand: 'npm install', testCommand: 'npm test', buildCommand: 'npm run build', from: 'package.json' }],
@@ -61,6 +61,9 @@ const ROWS: Row[] = [
   ['a C# project', { 'App.csproj': '' }, { language: 'csharp', installCommand: 'dotnet restore', testCommand: 'dotnet test', from: 'App.csproj' }],
   ['php', { 'composer.json': '{}' }, { language: 'php', installCommand: 'composer install --no-interaction', testCommand: 'composer test', from: 'composer.json' }],
 ];
+
+const NO_SCRIPT = 'package.json has no test script that works: add one, or give the command that runs your tests';
+const NPM_INIT = String.raw`{"scripts":{"test":"echo \"Error: no test specified\" && exit 1","build":"y"}}`;
 
 describe('detectStack', () => {
   it.each(ROWS)('%s', (_name, files, expected) => {
@@ -150,7 +153,7 @@ describe('detectStack', () => {
   });
 
   it('two project types: the first of the table wins and the others are named', () => {
-    const found = detectStack(project({ 'package.json': '{}', 'pyproject.toml': '', 'pom.xml': '' }))!;
+    const found = detectStack(project({ 'package.json': PKG, 'pyproject.toml': '', 'pom.xml': '' }))!;
     expect(found.language).toBe('javascript');
     expect(found.also).toEqual(['pyproject.toml', 'pom.xml']);
   });
@@ -165,6 +168,25 @@ describe('detectStack', () => {
     const big = detectStack(project({ 'package.json': `{"scripts":{"build":"y"},"x":"${'a'.repeat(1_048_576)}"}` }))!;
     expect(big.testCommand).toBe('npm test');
     expect(big.buildCommand).toBeUndefined();
+  });
+
+  it.each([
+    ['no scripts', '{}'], ['no test script', '{"scripts":{"build":"y"}}'], ['an empty one', '{"scripts":{"test":"  ","build":"y"}}'],
+    ['the one npm init writes', NPM_INIT], ['one that is no text', '{"scripts":{"test":5}}'],
+  ])('package.json with %s: no test command is guessed, the other commands are', (_name, pkg) => {
+    for (const [lock, run, install] of [['package-lock.json', 'npm', 'npm ci'], ['pnpm-lock.yaml', PNPM, `${PNPM} install --frozen-lockfile`], ['yarn.lock', 'yarn', 'yarn install --frozen-lockfile']] as const) {
+      const found = detectStack(project({ 'package.json': pkg, [lock]: '' }))!;
+      expect(found, run).toMatchObject({ testCommand: TEST_COMMAND_UNSET, installCommand: install, warning: NO_SCRIPT, from: `package.json and ${lock}` });
+      expect(found.buildCommand !== undefined).toBe(pkg.includes('build'));
+    }
+  });
+
+  it('a package.json whose scripts is no object is as before', () => {
+    for (const pkg of ['{ nope', '{"scripts":"x"}', '{"scripts":["x"]}', '{"scripts":null}', 'null', '[]', '"x"', '5']) {
+      const found = detectStack(project({ 'package.json': pkg }))!;
+      expect(found, pkg).toMatchObject({ testCommand: 'npm test', installCommand: 'npm install' });
+      expect(found.warning, pkg).toBeUndefined();
+    }
   });
 
   it('a symlink or a folder of a marker name is not a marker', () => {
@@ -199,5 +221,34 @@ describe('detectStack', () => {
     expect(MIN_NODE_TOOL).toBe(22);
     expect(TOOL_VERSION_RE.test('3.12')).toBe(true);
     expect(TOOL_VERSION_RE.test('3.12-dev')).toBe(false);
+  });
+});
+
+describe('a package.json without a test script beside another project type', () => {
+  it('the other type with a test command is chosen, and package.json is in also', () => {
+    expect(detectStack(project({ 'package.json': '{"devDependencies":{}}', 'requirements.txt': '' }))).toEqual({
+      language: 'python', installCommand: 'python3 -m pip install -r requirements.txt', testCommand: 'python3 -m pytest', from: 'requirements.txt', also: ['package.json'],
+    });
+  });
+
+  it('the first type with a test command wins, the others keep their order', () => {
+    const found = detectStack(project({ 'package.json': '{}', Gemfile: '', 'composer.json': '{}', 'go.mod': '' }))!;
+    expect(found.from).toBe('go.mod');
+    expect(found.also).toEqual(['package.json', 'Gemfile', 'composer.json']);
+  });
+
+  it('a type that has a warning of its own does not replace it; one without does', () => {
+    const tooling = { 'package.json': NPM_INIT, 'pyproject.toml': '[tool.ruff]\n' };
+    expect(detectStack(project(tooling))).toMatchObject({ testCommand: TEST_COMMAND_UNSET, warning: NO_SCRIPT, from: 'package.json', also: ['pyproject.toml'] });
+    expect(detectStack(project({ 'package.json': NPM_INIT, 'requirements.txt': 'pytest\n' }))).toMatchObject({ testCommand: 'python3 -m pytest', also: ['package.json'] });
+  });
+
+  it('with no other test command package.json stays', () => {
+    const found = detectStack(project({ 'package.json': '{}', Gemfile: '' }))!;
+    expect(found).toMatchObject({ from: 'package.json', testCommand: TEST_COMMAND_UNSET, also: ['Gemfile'] });
+  });
+
+  it('a package.json with a test script still wins', () => {
+    expect(detectStack(project({ 'package.json': PKG, 'go.mod': '' }))).toMatchObject({ from: 'package.json', also: ['go.mod'] });
   });
 });

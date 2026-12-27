@@ -9,6 +9,13 @@ Start here: run `zforge check` in your clone. It changes nothing and prints the 
 | You see | Fix |
 |---|---|
 | `sign in first: gh auth login` | run `gh auth login` |
+| `this folder is not in a git repository` | go to your project, clone it with `gh repo clone <owner>/<name>`, or pass `--repo` |
+| `this project is not on GitHub yet` | commit it, run `gh repo create --source . --private --push`, then setup again; if it is on GitHub, pass `--repo` |
+| `origin is not a GitHub repository` | zforge works only with github.com; pass `--repo` |
+| `unknown option`, `takes only options` or `needs a value` | `zforge setup --help` lists the options |
+| `I could not tell how this project's tests are run` | add `--test <command>`; a `package.json` without a test script that works counts too |
+| `Not finished: the secret ... is not set` | run the `gh secret set` command it names, or `zforge setup` again after the merge |
+| `Not finished: whether the secret ... is set could not be read` | run `zforge setup` again after the merge |
 | `your GitHub login may not change workflow files` | run `gh auth refresh -s workflow`, then setup again |
 | `has no commit on main yet` | push a first commit |
 | `your login cannot write to <repo>` | ask for write access |

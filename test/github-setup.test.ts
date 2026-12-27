@@ -176,7 +176,7 @@ describe('zforge setup on GitHub: a new repository', () => {
     expect(Object.keys(h.asked[0]!.env)).toEqual(['GH_PROMPT_DISABLED']);
 
     const before = h.writes().length;
-    expect(await look(P, config(), h.run, { rule: true })).toEqual({ changes: [], differs: [], unknown: [], admin: true });
+    expect(await look(P, config(), h.run, { rule: true })).toEqual({ changes: [], differs: [], unknown: [], unreadSecrets: [], admin: true });
     expect(h.writes()).toHaveLength(before);
   });
 

@@ -853,11 +853,16 @@ describe('zforge check: the command', () => {
   });
 
   it('exits 2 for wrong use, and reads nothing', async () => {
-    for (const argv of [['check', '--x'], ['check', 'extra'], ['check', '--repo'], ['check', '--repo', 'a']]) {
+    for (const [argv, err] of [
+      [['check', '--x'], 'unknown option --x: zforge check --help lists the options'],
+      [['check', 'extra'], 'check takes only options: zforge check --help lists them'],
+      [['check', '--repo'], '--repo needs a value: zforge check --help lists the options'],
+      [['check', '--repo', 'a'], 'usage: zforge check [--repo <owner>/<name>] [--json]'],
+    ] as [string[], string][]) {
       const h = hub();
       const r = await command(argv, h, root);
       expect(r.code, argv.join(' ')).toBe(2);
-      expect(r.err).toBe('usage: zforge check [--repo <owner>/<name>] [--json]\n');
+      expect(r.err).toBe(`${err}\n`);
       expect(h.calls).toEqual([]);
     }
   });

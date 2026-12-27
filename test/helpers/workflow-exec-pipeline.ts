@@ -390,6 +390,8 @@ if (a[0] === 'api' && /^repos\\/o\\/r\\/branches\\/[^/]+$/.test(a[1])) out({ pro
 if (a[0] === 'api' && /^repos\\/o\\/r\\/pulls\\/\\d+\\/comments$/.test(a[1])) out([[]]);
 if (a[0] === 'api' && a[1] === 'graphql' && k.includes('reviewThreads')) out([{ data: { repository: { pullRequest: { reviewThreads: { nodes: [], pageInfo: { hasNextPage: false } } } } } }]);
 if (a[0] === 'api' && a[1] === '-X' && a[2] === 'POST' && /\\/(reviews|comments)$/.test(a[3])) out({ id: 1 });
+// The gate job's sign on a comment.
+if (a[0] === 'api' && a[1] === '-X' && a[2] === 'POST' && /^repos\\/o\\/r\\/(issues|pulls)\\/comments\\/\\d+\\/reactions$/.test(a[3])) out({ id: 1 });
 fs.appendFileSync(process.env.LOG + '.refused-gh', k + '\\n');
 process.stderr.write('stub gh: unexpected ' + k + '\\n'); process.exit(9);
 `;

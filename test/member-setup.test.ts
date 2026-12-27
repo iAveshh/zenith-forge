@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { parse } from 'yaml';
 import { fullRunner, type FullRunner, type OnTerminal } from '../src/cli/runner.js';
 import { askTerminal, Stopped } from '../src/member/ask.js';
+import { UNTESTED } from '../src/member/setup/text.js';
 import { memberMain } from '../src/member/main.js';
 import { freshRegistry } from './helpers/fresh-fixture.js';
 import { SETUP_GH, startState } from './helpers/setup-gh.js';
@@ -107,6 +108,8 @@ interface Person {
   say?: string[];
   /** No terminal at all. */
   none?: boolean;
+  /** Something to ask, but no terminal on both sides (the output is piped). */
+  piped?: boolean;
   /** Ctrl-C at the secret prompt. */
   leaveSecret?: boolean;
 }
@@ -137,7 +140,7 @@ async function setup(s: Scene, args: string[] = [], person: Person = {}): Promis
     s.set(at < 0 ? { secrets: [...st['secrets'], argv[2]] } : { envSecrets: { ...st['envSecrets'], [argv[at + 1]!]: [argv[2]] } });
     return 0;
   };
-  const code = await memberMain(['setup', ...args], { cwd: s.work, host: pathToFileURL(join(s.dir, 'github')).href, cli, registry, line, terminal, tty: person.none !== true });
+  const code = await memberMain(['setup', ...args], { cwd: s.work, host: pathToFileURL(join(s.dir, 'github')).href, cli, registry, line, terminal, tty: person.none !== true && person.piped !== true });
   stdout.mockRestore();
   stderr.mockRestore();
   expect(readdirSync(join(s.dir, 'tmp')), 'temporary folders').toEqual([]);
@@ -265,8 +268,9 @@ describe('zforge setup, the first run', () => {
     refused(s, await setup(s, [], { none: true }), 2, /--yes/);
     refused(s, await setup(s, ['--yes'], { none: true }), 2, /--yes-github/);
     const r = await setup(s, ['--yes', '--yes-github'], { none: true });
-    expect(r, r.err).toMatchObject({ code: 0, secrets: [] });
+    expect(r, r.err).toMatchObject({ code: 1, secrets: [] });
     expect(r.out).toContain('gh secret set ANTHROPIC_API_KEY --repo o/r');
+    expect(r.out).toContain(NOT_SET);
     expect(s.posted().body).toContain('**The secret ANTHROPIC_API_KEY is not set');
   });
 
@@ -304,7 +308,7 @@ describe('zforge setup, the first run', () => {
   it('a secret prompt that is left: the pull request is still opened, and says that the secret is missing', async () => {
     const s = scene();
     const r = await setup(s, [], { say: ENTER, leaveSecret: true });
-    expect(r.code, r.err).toBe(0);
+    expect(r.code, r.err).toBe(1);
     expect(s.posted().body).toContain('**The secret ANTHROPIC_API_KEY is not set');
     expect(r.out.trimEnd().split('\n').at(-1)).toMatch(/ANTHROPIC_API_KEY.*`zforge setup`/);
   });
@@ -340,7 +344,9 @@ describe('zforge setup, the first run', () => {
     const flags = ['--agents', 'key', '--deploy', 'node d.mjs', '--reviewer', 'alice', '--test', 'npm test', '--yes', '--yes-github'];
     const s = scene(NODE, { private: true, organisation: true });
     const r = await setup(s, [...flags, '--deploy-approval', 'label'], { none: true });
-    expect(r, r.err).toMatchObject({ code: 0, asked: [] });
+    // Without a terminal gh cannot ask for the secret.
+    expect(r, r.err).toMatchObject({ code: 1, asked: [] });
+    expect(r.out).toContain(NOT_SET);
     expect(r.out).toContain('anyone who can add labels can approve a deploy');
     expect(parse(s.show(BRANCH, 'zforge.yaml'))).toMatchObject({ deploy: { approval: 'label' } });
     const t = scene(NODE, { private: true, organisation: true });
@@ -767,7 +773,8 @@ describe('zforge setup: review findings', () => {
     expect(other.err).toMatch(OTHER_CONTENT);
     expect(writes(s)).toEqual(was);
     const again = await setup(s, [], { say: ['', '', '', 'y'], leaveSecret: true });
-    expect(again, again.err).toMatchObject({ code: 0 });
+    expect(again, again.err).toMatchObject({ code: 1 });
+    expect(again.out).toContain(NOT_SET);
     expect(again.out).toContain('Opened pull request #12');
     expect(s.posted().body).toContain('## Your answers');
     expect(s.posted().body).toContain('**The secret ANTHROPIC_API_KEY is not set');
@@ -889,11 +896,33 @@ describe('zforge setup: third review', () => {
   it('a secret that cannot be read right before is not called unset', async () => {
     const s = scene(NODE, { failAfter: ['^GET repos/o/r/actions/secrets', 502, 'Bad Gateway'] });
     const r = await setup(s, [], { say: ENTER });
-    expect(r, r.err).toMatchObject({ code: 0, secrets: [] });
-    expect(r.out).toContain('Whether the secret ANTHROPIC_API_KEY is set could not be read: `zforge setup` looks again.');
+    expect(r, r.err).toMatchObject({ code: 1, secrets: [] });
+    expect(r.out).toContain('Not finished: whether the secret ANTHROPIC_API_KEY is set could not be read. Run `zforge setup` again after the merge: it looks again.');
     expect(r.out).not.toContain('is not set');
     expect(s.posted().body).toContain('**Whether the secret ANTHROPIC_API_KEY is set could not be read.**');
     expect(s.posted().body).not.toContain('is not set');
+  });
+
+  const UNREAD = 'Not finished: whether the secret ANTHROPIC_API_KEY is set could not be read.';
+  const FORBIDDEN = ['^GET repos/o/r/actions/secrets', 403, 'Forbidden'];
+
+  it('M1: an admin whose secret cannot be read at the first look is not finished, and the pull request says so', async () => {
+    const s = scene(NODE, { fail: FORBIDDEN });
+    const r = await setup(s, [], { say: ENTER });
+    expect(r, r.err).toMatchObject({ code: 1, secrets: [] });
+    expect(r.out.trimEnd().split('\n').at(-1)).toBe(`${UNREAD} Run \`zforge setup\` again after the merge: it looks again.`);
+    expect(s.posted().body).toContain('**Whether the secret ANTHROPIC_API_KEY is set could not be read.**');
+  });
+
+  it('M1: so is a later run, which does not say that zforge is set up', async () => {
+    const s = scene();
+    await setup(s, [], { say: ENTER });
+    s.merge();
+    s.set({ fail: FORBIDDEN });
+    const r = await setup(s, ['--yes-github']);
+    expect(r.code, r.err).toBe(1);
+    expect(r.out.trimEnd().split('\n').at(-1)).toBe(`${UNREAD} Run \`zforge setup\` again to check it.`);
+    expect(r.out).not.toContain('zforge is set up');
   });
 
   it('a later run with a secret that cannot be read right before is not finished', async () => {
@@ -1081,9 +1110,11 @@ describe('zforge setup: fourth review', () => {
   });
 
   it('N4: what makes the first run fail is on the terminal with --test too', async () => {
-    const r = await setup(scene({ Gemfile: '' }), ['--test', 'bundle exec rspec', ...YES.filter((f) => f !== '--test' && f !== 'npm test')]);
+    const s = scene({ Gemfile: '' });
+    const r = await setup(s, ['--test', 'bundle exec rspec', ...YES.filter((f) => f !== '--test' && f !== 'npm test')]);
     expect(r, r.err).toMatchObject({ code: 0 });
     expect(r.out).toContain('Bundler');
+    expect(s.posted().body).toContain('Bundler');
   });
 
   it('a high-risk pattern that starts with ! is refused: it would match everything else', async () => {
@@ -1093,10 +1124,15 @@ describe('zforge setup: fourth review', () => {
 });
 
 /** The whole terminal text, with what was typed. */
+const DAILY = 'zforge also runs by itself for a moment every day: it starts a change that still waits to be merged, if there is one, and checks its own settings once a week. Without such a change no AI agent runs.';
+const WEEKLY = 'zforge also runs by itself for a moment once a week, without an AI agent: it checks its own settings.';
+/** The end of a first run whose secret is not set. */
+const NOT_SET = 'Not finished: the secret ANTHROPIC_API_KEY is not set, so no change can run yet. Set it with `gh secret set ANTHROPIC_API_KEY --repo o/r`, or run `zforge setup` again after the merge: it asks for it.';
+
 const FIRST_RUN = [
   "Setting up zforge in o/r, branch main.",
   "",
-  "Commands for this project, read from package.json and package-lock.json:",
+  "Commands for this project, guessed from package.json and package-lock.json. Check them:",
   "  Install: npm ci",
   "  Tests:   npm test",
   "  Build:   npm run build",
@@ -1138,7 +1174,7 @@ const FIRST_RUN = [
   "",
   "Opened pull request #12: https://github.com/o/r/pull/12",
   "",
-  "Next: read zforge.yaml in the pull request (the other files are zforge's own, and lines it adds to yours), merge it, then run `zforge setup` again to finish.",
+  "Next: read zforge.yaml in the pull request (the other files are zforge's own, and lines it adds to yours), merge it and press \"Delete branch\" there, then run `zforge setup` again to finish.",
   "",
 ].join('\n');
 
@@ -1156,8 +1192,10 @@ const SECOND_RUN = [
   "secret ANTHROPIC_API_KEY is set. GitHub shows only names: if the value was empty or wrong, set it again with: gh secret set ANTHROPIC_API_KEY --repo o/r",
   "",
   "main requires checks to pass. GitHub does not start them on pull requests zforge opens: close and reopen such a pull request to start them (https://github.com/iAveshh/zenith-forge/blob/main/docs/guides/set-up-by-hand.md#what-you-need, point 5).",
+  "The branch zforge-setup/install is still on GitHub. zforge does not need it any more: you can delete it at https://github.com/o/r/branches",
   "",
   "zforge is set up.",
+  DAILY,
   "Run `git pull` in your clone first: zforge.yaml is on GitHub, not in this folder yet.",
   "Start your first ticket: open https://github.com/o/r/issues/new?template=zforge-change.yml and add the label zforge.",
   "",
@@ -1202,8 +1240,9 @@ describe('zforge setup, what stopped or confused a newcomer', () => {
   it('newcomer 6 and 7: the last lines say when the secret is asked again, and what to read in the pull request', async () => {
     const s = scene();
     const r = await setup(s, [], { say: ENTER, leaveSecret: true });
-    expect(r.out).toContain('Next: read zforge.yaml in the pull request (the other files are zforge\'s own, and lines it adds to yours), merge it, then run `zforge setup` again to finish.');
-    expect(r.out).toContain('so no change can run yet: `zforge setup` asks again after the merge.');
+    expect(r.out).toContain('Next: read zforge.yaml in the pull request (the other files are zforge\'s own, and lines it adds to yours), merge it and press "Delete branch" there, then run `zforge setup` again to finish.');
+    expect(r.code).toBe(1);
+    expect(r.out).toContain(NOT_SET);
   });
 
   it('newcomer 13: "spec", "plan", "AI review" and the owner of the files are explained where they first stand', async () => {
@@ -1300,5 +1339,239 @@ describe('zforge setup, the final review', () => {
     const done = await setup(s);
     expect(done.code, done.out).toBe(0);
     expect(done.out).toContain('zforge is set up');
+  });
+});
+
+describe('zforge setup, a package.json without a test script that works', () => {
+  const NO_SCRIPT = 'package.json has no test script that works: add one, or give the command that runs your tests';
+  const INIT = { ...NODE, 'package.json': JSON.stringify({ scripts: { test: 'echo "Error: no test specified" && exit 1', build: 'tsc' } }) };
+  const stack = (s: Scene): unknown => (parse(s.show(BRANCH, 'zforge.yaml')) as Record<string, unknown>)['stack'];
+
+  it('the test command is asked without a suggestion, the install command with the detected one, the build command is kept', async () => {
+    const s = scene(INIT);
+    const r = await setup(s, [], { say: ['make test', '', '', '', 'y'] });
+    expect(r, r.err).toMatchObject({ code: 0 });
+    expect(r.out.slice(0, r.out.indexOf('Command that runs all its tests'))).toContain(NO_SCRIPT);
+    expect(r.asked[0]).toBe('Command that runs all its tests: ');
+    expect(r.asked[1]).toBe('Command that installs its dependencies first [npm ci] (- for none): ');
+    expect(stack(s)).toMatchObject({ testCommand: 'make test', installCommand: 'npm ci', buildCommand: 'npm run build' });
+  });
+
+  it('`true` still works', async () => {
+    const s = scene(INIT);
+    expect((await setup(s, [], { say: ['true', '', '', '', 'y'] })).code).toBe(0);
+    expect(stack(s)).toMatchObject({ testCommand: 'true', installCommand: 'npm ci' });
+  });
+
+  it('a typed test command: the pull request does not say that there is none', async () => {
+    const s = scene(INIT);
+    expect((await setup(s, [], { say: ['make test', '', '', '', 'y'] })).code).toBe(0);
+    expect(s.posted().body).not.toContain('no test script');
+  });
+
+  it('--test: neither the terminal nor the pull request says that there is none', async () => {
+    const s = scene(INIT);
+    const r = await setup(s, [...AGENT.slice(0, 2), '--test', 'make test', '--yes', '--yes-github']);
+    expect(r, r.err).toMatchObject({ code: 0 });
+    expect(r.out).not.toContain('no test script');
+    expect(s.posted().body).not.toContain('no test script');
+  });
+
+  it('a Python project with a package.json only for tooling gets the Python commands', async () => {
+    const s = scene({ ...INIT, 'requirements.txt': '' });
+    const r = await setup(s, [], { say: ENTER });
+    expect(r, r.err).toMatchObject({ code: 0 });
+    expect(r.out).toContain('Tests:   python3 -m pytest');
+    expect(r.out).toContain('Also found: package.json and package-lock.json.');
+  });
+
+  it('when no other project type has a test command, the other type is still named', async () => {
+    const s = scene({ ...INIT, Gemfile: '' });
+    const r = await setup(s, [], { say: ['make test', '', '', '', 'y'] });
+    expect(r, r.err).toMatchObject({ code: 0 });
+    expect(r.out.slice(0, r.out.indexOf('Command that runs all its tests'))).toContain('Also found: Gemfile.');
+  });
+
+  it('a package.json beside a pyproject.toml only for a tool: --yes stops and names --test', async () => {
+    const s = scene({ ...INIT, 'pyproject.toml': '[tool.ruff]\n' });
+    refused(s, await setup(s, ['--yes']), 2, /--test/);
+  });
+
+  it('--test: the other type is still named', async () => {
+    const s = scene({ ...INIT, Gemfile: '' });
+    const r = await setup(s, [...AGENT.slice(0, 2), '--test', 'bundle exec rspec', '--yes', '--yes-github']);
+    expect(r, r.err).toMatchObject({ code: 0 });
+    expect(r.out).toContain('Also found: Gemfile.');
+  });
+
+  it('--yes alone is refused and names --test; with --test the detected install and build commands are kept', async () => {
+    const s = scene(INIT);
+    refused(s, await setup(s, ['--yes']), 2, /--test/);
+    const u = scene(INIT);
+    const r = await setup(u, [...AGENT.slice(0, 2), '--test', 'true', '--yes', '--yes-github']);
+    expect(r, r.err).toMatchObject({ code: 0, asked: [] });
+    expect(stack(u)).toMatchObject({ testCommand: 'true', installCommand: 'npm ci', buildCommand: 'npm run build' });
+  });
+});
+
+describe('zforge setup --dry-run without a terminal on both sides', () => {
+  it.each(['none', 'piped'] as const)('%s: takes the suggested answers, says so first and marks each', async (how) => {
+    const s = scene(WITH_AUTH);
+    const r = await setup(s, ['--dry-run'], { [how]: true });
+    expect(r, r.err).toMatchObject({ code: 0, asked: [] });
+    expect(r.out.split('\n')[0]).toBe('There is no terminal to ask on, so I take the suggested answers.');
+    for (const line of ['Use these commands? [Y/n] y (suggested)', 'Type 1, 2 or 3 [1]: 1 (suggested)', 'Have a person approve every change in them? [Y/n] y (suggested)', 'Their logins [octo]: octo (suggested)']) expect(r.out).toContain(line);
+    expect(r.out).not.toContain('(--yes)');
+    expect(r.out).toContain('--dry-run: nothing was changed');
+    expect(writes(s)).toEqual([]);
+  });
+
+  it('a test command that could not be found still stops, and names --test', async () => {
+    const s = scene({ 'README.md': 'x' });
+    refused(s, await setup(s, ['--dry-run'], { none: true }), 2, /--test/);
+  });
+
+  it('the suggestions that are no are taken too: the label approval, and nobody on a member\'s own computer', async () => {
+    const s = scene(NODE, { private: true, organisation: true });
+    const r = await setup(s, ['--dry-run', '--deploy', 'node d.mjs', '--reviewer', 'alice'], { none: true });
+    expect(r.out).toContain('Use the label? [y/N] n (suggested)');
+    expect(r.code).toBe(1);
+    const t = scene(WITH_AUTH);
+    const local = await setup(t, ['--dry-run', '--agents', 'local'], { none: true });
+    expect(local, local.err).toMatchObject({ code: 0 });
+    expect(local.out).toContain('(press Enter for nobody):  (suggested)');
+  });
+});
+
+describe('zforge setup: a first run with a secret missing is not finished', () => {
+  it('a secret prompt that is left ends with 1 and the command to set it', async () => {
+    const s = scene();
+    const r = await setup(s, [], { say: ENTER, leaveSecret: true });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain(NOT_SET);
+  });
+
+  it('two secrets', async () => {
+    const s = scene();
+    const r = await setup(s, [...AGENT, '--deploy', 'node d.mjs', '--deploy-secret', 'DEPLOY_TOKEN', '--reviewer', 'alice', '--yes', '--yes-github'], { leaveSecret: true });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('Not finished: the secrets ANTHROPIC_API_KEY and DEPLOY_TOKEN are not set, so no change can run yet. Set them with `gh secret set ANTHROPIC_API_KEY --repo o/r` and `gh secret set DEPLOY_TOKEN --env staging --repo o/r`, or run `zforge setup` again after the merge: it asks for them.');
+  });
+
+  it('an environment that was not made: no command for a secret in it, and the rest is tried again', async () => {
+    const s = scene(NODE, { fail: ['^PUT repos/o/r/environments/', 500, 'boom'] });
+    const r = await setup(s, [...AGENT, '--deploy', 'node d.mjs', '--deploy-secret', 'DEPLOY_TOKEN', '--reviewer', 'alice', '--yes', '--yes-github']);
+    expect(r.code, r.err).toBe(1);
+    const end = r.out.slice(r.out.indexOf('Next:'));
+    expect(end).not.toContain('gh secret set');
+    expect(end).toContain('That run also tries again what was not done above.');
+    expect(end.trimEnd().split('\n').at(-1)).toBe('Not finished: the secrets ANTHROPIC_API_KEY and DEPLOY_TOKEN are not set, so no change can run yet. Run `zforge setup` again after the merge: it asks for them.');
+  });
+
+  it('a step that failed with no environment to make: the command stays, and so does the line on what was not done', async () => {
+    const s = scene(NODE, { fail: ['^POST repos/o/r/labels', 500, 'boom'] });
+    const r = await setup(s, [], { say: ENTER });
+    const end = r.out.slice(r.out.indexOf('Next:')).trimEnd().split('\n');
+    expect(end).toContain('That run also tries again what was not done above.');
+    expect(end.at(-1)).toBe(NOT_SET);
+  });
+
+  it('with a test command that tests nothing, the line on what was not done comes directly after Next', async () => {
+    const s = scene(NODE, { fail: ['^POST repos/o/r/labels', 500, 'boom'] });
+    const r = await setup(s, [...AGENT.slice(0, 2), '--test', 'true', '--yes', '--yes-github']);
+    const end = r.out.slice(r.out.indexOf('Next:')).split('\n');
+    expect(end[1], r.out).toBe('That run also tries again what was not done above.');
+    expect(r.out.slice(r.out.indexOf(end[1]!))).toContain(UNTESTED);
+  });
+
+  it('a login that is not an admin still ends with 0', async () => {
+    const s = scene(NODE, { admin: false });
+    expect((await setup(s, [], { say: ['', '', '', ''] })).code).toBe(0);
+  });
+});
+
+describe('zforge setup: what it says to a newcomer', () => {
+  const SHARED = 'After the merge the issue forms that o shares with all its projects no longer show here, because this project then has a form of its own. Copy the ones you want to keep into .github/ISSUE_TEMPLATE.';
+  const FORM_LINE = "an organisation's default forms no longer show";
+  const asked = (s: Scene): string[] => s.calls().split('\n').filter((l) => l.includes('/.github/contents/'));
+
+  it('says that the guessed commands are to be checked, and how to sign in for a subscription', async () => {
+    const r = await setup(scene(), ['--agents', 'licence', '--yes', '--yes-github']);
+    expect(r.out).toContain('guessed from package.json and package-lock.json. Check them:');
+    expect(r.out).toContain("One person's subscription then pays for every run, so use an account kept for this, not a developer's own. Before you go on: run `claude setup-token` in another terminal, signed in with that account. At the end gh asks for the token it prints.");
+  });
+
+  it.each([
+    ['in .github/ISSUE_TEMPLATE', { '.github/ISSUE_TEMPLATE': [{ type: 'file', name: 'bug.yml' }] }],
+    ['in ISSUE_TEMPLATE', { ISSUE_TEMPLATE: [{ type: 'file', name: 'bug.yml' }] }],
+    ['behind a refusal such as a rate limit', 'refused'],
+  ])('shared issue forms of the owner %s: said before the go-ahead, and the pull request warns', async (_name, ownerForms) => {
+    const s = scene(NODE, { ownerForms });
+    const r = await setup(s, [], { say: ENTER });
+    expect(r, r.err).toMatchObject({ code: 0 });
+    expect(r.out.slice(0, r.out.indexOf('Make these changes'))).toContain(SHARED);
+    expect(s.posted().body).toContain(FORM_LINE);
+  });
+
+  it('an owner without shared forms: neither the terminal nor the pull request warns', async () => {
+    const s = scene();
+    const r = await setup(s, [], { say: ENTER });
+    expect(r.out).not.toContain('issue forms');
+    expect(s.posted().body).not.toContain(FORM_LINE);
+    expect(asked(s)).toHaveLength(2);
+  });
+
+  it('a project with a form of its own is not asked about', async () => {
+    const s = scene({ ...NODE, '.github/ISSUE_TEMPLATE/bug.yml': 'name: bug\n' }, { ownerForms: 'refused' });
+    const r = await setup(s, [], { say: ENTER });
+    expect(r.out).not.toContain('issue forms');
+    expect(asked(s)).toEqual([]);
+  });
+
+  it('the pull request says what to do after the merge: delete the branch first, and the daily run', async () => {
+    const s = scene();
+    await setup(s, [], { say: ENTER });
+    const after = s.posted().body.slice(s.posted().body.indexOf('## After the merge'));
+    expect(after.split('\n')[2]).toBe('- Press "Delete branch" below: zforge does not need this branch any more.');
+    expect(after).toContain(`- ${DAILY}`);
+  });
+
+  it('a later run says the branch is still there only while it is, and not while its pull request is open', async () => {
+    const s = scene();
+    await setup(s, [], { say: ENTER });
+    s.merge();
+    const left = 'The branch zforge-setup/install is still on GitHub.';
+    s.set({ pulls: [{ number: 12, html_url: 'https://github.com/o/r/pull/12', head: { ref: BRANCH } }] });
+    expect((await setup(s, ['--yes-github'])).out).not.toContain(left);
+    s.set({ pulls: [] });
+    const lines = (await setup(s, [])).out.trimEnd().split('\n');
+    expect(lines.at(-1)).toContain('Start your first ticket: ');
+    expect(lines.findIndex((l) => l.includes(left))).toBeGreaterThan(-1);
+    git(s.origin, 'update-ref', '-d', `refs/heads/${BRANCH}`);
+    expect((await setup(s, [])).out).not.toContain(left);
+  });
+
+  it('a later run that is not finished says so last, after the line on the branch', async () => {
+    const s = scene();
+    await setup(s, [], { say: ENTER, leaveSecret: true });
+    s.merge();
+    const lines = (await setup(s, [], { say: ['y'], leaveSecret: true })).out.trimEnd().split('\n');
+    expect(lines.at(-1)).toContain('Not finished: ');
+    expect(lines.findIndex((l) => l.startsWith('The branch zforge-setup/install is still on GitHub.'))).toBeGreaterThan(-1);
+  });
+
+  it('without the merge line the run is weekly', async () => {
+    const s = scene();
+    await setup(s, [], { say: ENTER });
+    s.merge();
+    git(s.work, 'fetch', '-q', s.origin, 'main');
+    git(s.work, 'checkout', '-q', '--detach', 'FETCH_HEAD');
+    writeFileSync(join(s.work, 'zforge.yaml'), `${readFileSync(join(s.work, 'zforge.yaml'), 'utf8')}mergeLine:\n  enabled: false\n`);
+    git(s.work, 'commit', '-qam', 'no merge line');
+    git(s.work, 'push', '-q', s.origin, 'HEAD:main');
+    git(s.work, 'checkout', '-q', 'main');
+    const r = await setup(s, ['--yes-github']);
+    expect(r.out).toContain(WEEKLY);
+    expect(r.out).not.toContain(DAILY);
   });
 });

@@ -1,6 +1,6 @@
 # Less waiting in the GitHub runs
 
-Status: design, not built. The owner approved it on 2026-12-27; building starts after the next release.
+Status: built (2026-12-27). The Rust part of part 2 changed: `.cargo` is copied and `.rustup` is a link to the image's, so that a dependency can compile Rust; measured on real runners, the set-up takes 10 to 21 s, and 37 to 59 s with Rust or .NET files in the repository.
 
 ## Why
 
@@ -50,7 +50,7 @@ sudo mount --rbind /usr /usr && sudo mount -o remount,bind,ro /usr
 
 ### Part 2: small home folders
 
-The accounts get the template without its three large folders: `.rustup`, `.cargo` and `.dotnet`. Both accounts get the whole template, as today, when
+The accounts get the template without its two largest folders, `.rustup` and `.dotnet`; `.rustup` is a link to the image's own, which the accounts can read and not change. Both accounts get the whole template, as today, when
 
 - a file name on the default branch or on the change's branch shows Rust or .NET: `Cargo.toml`, `rust-toolchain`, `rust-toolchain.toml`, `*.csproj`, `*.fsproj`, `*.vbproj`, `*.sln`, `*.slnx` or `global.json`, in any folder; or
 - the file names cannot be read.

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { parse } from 'yaml';
 import { useWorkflowExecBundle, FROM_CLONE, SPEC_TO, V2, WF, WITH_SPEC, WRITE_SPEC, bad, comment, config, logOf, remoteRef, root, scenario, sh } from './helpers/workflow-exec.js';
 import { NET_FUNCTIONS, NET_STOP, NET_LATE_STOP } from '../src/ci/net-shell.js';
-import { PRELUDE_CORE, runHarnessScript } from '../src/ci/script.js';
+import { PRELUDE_CORE, deployStepScript, runHarnessScript } from '../src/ci/script.js';
 
 /** What the stub of the prelude's stopped() logs for a call of the render: why and the details, without what to do. */
 const said = (call: string): string => {
@@ -338,6 +338,8 @@ ${NET_FUNCTIONS}
 # net_lock_tools over an empty folder (net-tools.test.ts runs it for real); the box's own tools are under /tmp.
 # NET_LINK_BAD: the PATH here holds folders of the checkout the tests run from, which may itself be under /tmp.
 NET_LOCK_ROOTS=("${rt}") NET_LOCK_SKIP=() NET_MOUNTS=/dev/null NET_LINK_BAD=()
+# No home template to copy (never the machine's own); the tests of net_skel set one.
+NET_SKEL="${dir}/no-skel"
 ${body}
 `;
     return {
@@ -528,6 +530,188 @@ ${body}
     expect(c.some((l) => l.startsWith('node '))).toBe(false);
     expect(existsSync(join(b.dir, 'ghenv')) && readFileSync(join(b.dir, 'ghenv'), 'utf8')).toBe('');
   });
+  // The system folders read-only, so that the search can leave them out (design 2026-12-27-less-waiting, part 1).
+  const MOUNT = (b: Box, d: string): string[] => [`sudo cwd=${b.work} -n mount --rbind ${d} ${d}`, `sudo cwd=${b.work} -n mount -o remount,bind,ro ${d}`];
+  const mountsOf = (b: Box): string[] => b.calls().filter((l) => / -n mount /.test(l));
+  const systemFile = (b: Box): string => readFileSync(join(b.rt, 'zforge-net/system'), 'utf8');
+
+  it('net_setup: /usr and /opt are mounted read-only, after the accounts and before the search', () => {
+    const b = box('system');
+    const r = b.run('net_setup', SETUP_ENV);
+    stopProxy(b);
+    expect(r.status, r.out).toBe(0);
+    expect(mountsOf(b)).toEqual([...MOUNT(b, '/usr'), ...MOUNT(b, '/opt')]);
+    expect(systemFile(b)).toBe('/usr\n/opt\n');
+    const c = b.calls();
+    const first = c.findIndex((l) => / -n mount /.test(l));
+    const last = c.findIndex((l) => l === MOUNT(b, '/opt')[1]);
+    expect(first).toBeGreaterThan(c.map((l) => / useradd /.test(l)).lastIndexOf(true));
+    expect(last).toBeLessThan(c.findIndex((l) => / -n find -P .* -perm -o=w /.test(l)));
+    expect(r.out).toMatch(/network limit, seconds: accounts \d+, read-only system folders \d+\n/);
+    expect(r.out.indexOf('network limit, seconds: accounts')).toBeLessThan(r.out.indexOf('network limit, seconds per part:'));
+  });
+
+  it('net_setup: a system folder that is a mount of its own already is left as it is', () => {
+    const b = box('system-mounted');
+    const table = join(b.dir, 'mounts');
+    writeFileSync(table, '/dev/sdb1 /usr ext4 ro,relatime 0 0\n');
+    const r = b.run(`NET_MOUNTS="${table}"\nnet_setup`, SETUP_ENV);
+    stopProxy(b);
+    expect(r.status, r.out).toBe(0);
+    expect(mountsOf(b)).toEqual(MOUNT(b, '/opt'));
+    expect(systemFile(b)).toBe('/opt\n');
+  });
+
+  it('net_setup: a bind mount that fails warns, is not written down or remounted, and the set-up goes on', () => {
+    const b = box('system-bind');
+    const r = b.run('net_setup\necho AFTER', { ...SETUP_ENV, FAKE_FAIL: '--rbind' });
+    stopProxy(b);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain('AFTER');
+    expect(r.out.match(/::warning::.*the search takes longer/g)).toHaveLength(2);
+    expect(mountsOf(b).filter((l) => / remount/.test(l))).toEqual([]);
+    expect(systemFile(b)).toBe('');
+  });
+
+  it('net_setup: a remount that fails warns, but the bind is written down, and the set-up goes on', () => {
+    const b = box('system-remount');
+    const r = b.run('net_setup\necho AFTER', { ...SETUP_ENV, FAKE_FAIL: 'remount,bind,ro' });
+    stopProxy(b);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain('AFTER');
+    expect(r.out.match(/::warning::.*the search takes longer/g)).toHaveLength(2);
+    expect(systemFile(b)).toBe('/usr\n/opt\n');
+  });
+
+  it('net_close_system: a folder that cannot be written down warns and is not made read-only', () => {
+    const b = box('system-unwritten');
+    // After the bind, the list is a folder, so the line cannot be added.
+    const fake = 'sudo() { echo "sudo $*" >> "$LOG"; case "$*" in *--rbind*) rm -rf "$NETD/system"; mkdir "$NETD/system" ;; esac; }';
+    const r = b.run(`${fake}\nmkdir -p "$NETD"; net_close_system\necho AFTER`, SETUP_ENV);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain('AFTER');
+    expect(r.out.match(/::warning::.* could not be written down/g)).toHaveLength(2);
+    expect(b.calls().filter((l) => / remount/.test(l))).toEqual([]);
+  });
+
+  // Small home folders (design 2026-12-27-less-waiting, part 2). Here sudo really makes, fills and removes the template, and
+  // useradd records what the template holds when it is called.
+  const SKEL_SUDO = `#!/bin/bash
+echo "sudo cwd=$PWD $*" >> "$LOG"
+case " $* " in *" \${FAKE_FAIL:-@@@} "*) exit 1 ;; esac
+case "$*" in *FXDONE*) echo FXDONE; exit 0 ;; esac
+case "$2" in
+  mkdir | rm | ln) shift; exec "$@" ;;
+  find) if [ "$3" = "$SKEL" ]; then shift; exec "$@"; fi ;;
+  useradd) if [ "$4" = -k ]; then echo "template $(cd "$5" && find . -type f | sort | tr '\\n' ' ')" >> "$LOG"; fi ;;
+esac
+exit 0
+`;
+  /** A repository whose first commit (BASE_SHA) holds `base` and whose HEAD holds `head` instead, and a template with the three large folders. */
+  const skelBox = (name: string, base: string[] = [], head: string[] = []) => {
+    const b = box(`skel-${name}`);
+    writeFileSync(join(b.dir, 'bin/sudo'), SKEL_SUDO, { mode: 0o755 });
+    const skel = join(b.dir, 'skel');
+    for (const f of ['.profile', '.cargo/x', '.rustup/x', '.dotnet/x', '.nvm/x']) {
+      mkdirSync(join(skel, f, '..'), { recursive: true });
+      writeFileSync(join(skel, f), 'x');
+    }
+    const repo = join(b.dir, 'repo');
+    mkdirSync(repo);
+    const git = (...args: string[]): string => {
+      const r = spawnSync('git', ['-C', repo, '-c', 'user.email=a@b', '-c', 'user.name=n', ...args], { encoding: 'utf8' });
+      if (r.status !== 0) throw new Error(r.stderr);
+      return r.stdout.trim();
+    };
+    git('init', '-q', '-b', 'main');
+    const commit = (files: string[]): void => {
+      for (const f of files) {
+        mkdirSync(join(repo, f, '..'), { recursive: true });
+        writeFileSync(join(repo, f), 'x');
+      }
+      git('add', '-A');
+      git('commit', '-q', '--allow-empty', '-m', 'c');
+    };
+    commit(['src/a.ts', ...base]);
+    const sha = git('rev-parse', 'HEAD');
+    // A name that is only on the default branch is gone from HEAD.
+    for (const f of base) git('rm', '-q', '--', f);
+    commit(head);
+    const pre = `tgit() { git -C "${repo}" "$@"; }\nNET_SKEL="${skel}"; export SKEL="${skel}"\n`;
+    return { b, pre, env: { ...SETUP_ENV, BASE_SHA: sha } };
+  };
+  const made = (b: Box): string => join(b.rt, 'made');
+  const ASK = 'net_skel "$RUNNER_TEMP/made" && echo SMALL || echo WHOLE';
+  const users = (b: Box): string[] => b.calls().filter((l) => / -n useradd /.test(l));
+
+  it('net_setup: without a Rust or .NET file name both accounts get the template without its large folders, which is removed again', () => {
+    const { b, pre, env } = skelBox('small', ['xCargo.toml'], ['sub/Cargo.toml.bak']);
+    const r = b.run(`${pre}net_setup`, env);
+    stopProxy(b);
+    expect(r.status, r.out).toBe(0);
+    expect(users(b)).toEqual(['zforge-agent', 'zforge-code'].map((u) => `sudo cwd=${b.work} -n useradd -m -k ${b.rt}/zforge-skel -d ${b.rt}/home-${u} -s /usr/sbin/nologin ${u}`));
+    expect(b.calls().filter((l) => l.startsWith('template '))).toEqual(Array(2).fill('template ./.cargo/x ./.nvm/x ./.profile '));
+    expect(existsSync(join(b.rt, 'zforge-skel'))).toBe(false);
+  });
+
+  it('net_skel: a Rust or .NET file name in any folder, on either commit, gives the whole template', () => {
+    const names = ['Cargo.toml', 'rust-toolchain', 'rust-toolchain.toml', 'a.csproj', 'a.fsproj', 'a.vbproj', 'a.sln', 'a.slnx', 'global.json'];
+    const places = ['', 'sub/dir/', 'é"x/'];
+    const cases: [string, string][] = [...names.map((n, i): [string, string] => [`${places[i % 3]}${n}`, i % 2 ? 'head' : 'base']), ['a\nb.csproj', 'head'], ['é.csproj', 'base']];
+    cases.forEach(([file, on], i) => {
+      const { b, pre, env } = skelBox(`name${i}`, on === 'base' ? [file] : [], on === 'head' ? [file] : []);
+      const r = b.run(`${pre}${ASK}`, env);
+      expect(r.out, `${file} on ${on}`).toContain('WHOLE');
+      expect(existsSync(made(b)), file).toBe(false);
+    });
+    const { b, pre, env } = skelBox('other', ['xCargo.toml', 'Cargo.toml.bak', 'sln', 'a.sln/x'], ['myglobal.json']);
+    const r = b.run(`${pre}${ASK}`, env);
+    expect(r.out).toContain('SMALL');
+    expect(existsSync(join(made(b), '.profile'))).toBe(true);
+    expect(existsSync(join(made(b), '.cargo'))).toBe(true);
+  });
+
+  it('net_skel: the small template copies .cargo, links .rustup to the image and leaves out .dotnet', () => {
+    const { b, pre, env } = skelBox('link');
+    const r = b.run(`${pre}${ASK}`, env);
+    expect(r.out).toContain('SMALL');
+    expect(readlinkSync(join(made(b), '.rustup'))).toBe(join(b.dir, 'skel/.rustup'));
+    expect(lstatSync(join(made(b), '.cargo')).isDirectory()).toBe(true);
+    expect(existsSync(join(made(b), '.cargo/x'))).toBe(true);
+    expect(existsSync(join(made(b), '.dotnet'))).toBe(false);
+  });
+
+  it('net_skel: no link when the image has no .rustup; a link that fails gives the whole template', () => {
+    const none = skelBox('nolink');
+    rmSync(join(none.b.dir, 'skel/.rustup'), { recursive: true });
+    const r = none.b.run(`${none.pre}${ASK}`, none.env);
+    expect(r.out).toContain('SMALL');
+    expect(() => lstatSync(join(made(none.b), '.rustup'))).toThrow();
+    const bad = skelBox('badlink');
+    const r2 = bad.b.run(`${bad.pre}${ASK}`, { ...bad.env, FAKE_FAIL: 'ln' });
+    expect(r2.out).toContain('WHOLE');
+    expect(existsSync(made(bad.b))).toBe(false);
+  });
+
+  it('net_skel: a grep that cannot tell (status 2) gives the whole template', () => {
+    const { b, pre, env } = skelBox('greperr');
+    const r = b.run(`${pre}grep() { return 2; }\n${ASK}`, env);
+    expect(r.out).toContain('WHOLE');
+    expect(existsSync(made(b))).toBe(false);
+  });
+
+  it('net_setup: the whole template, without -k, when the names cannot be read or the copy fails', () => {
+    for (const [name, over] of [['nobase', { BASE_SHA: 'b'.repeat(40) }], ['copy', { FAKE_FAIL: 'cp' }], ['mkdir', { FAKE_FAIL: 'mkdir' }]] as const) {
+      const { b, pre, env } = skelBox(name);
+      const r = b.run(`${pre}net_setup`, { ...env, ...over });
+      stopProxy(b);
+      expect(r.status, r.out).toBe(0);
+      expect(users(b), name).toHaveLength(2);
+      expect(users(b).filter((l) => / -k /.test(l)), name).toEqual([]);
+      expect(existsSync(join(b.rt, 'zforge-skel')), name).toBe(false);
+    }
+  });
+
   it('net_setup: a failing useradd, or a mode that is not report or enforce, stops the same way', () => {
     const b = box('adduser');
     expect(b.run('net_setup\necho AFTER', { ...SETUP_ENV, FAKE_FAIL: 'useradd' }).status).toBe(1);
@@ -1002,6 +1186,78 @@ ${body}
     const c = box('review2');
     c.run(`${REC_PRE}net_agent_report build`);
     expect(c.calls().some((l) => /^tcli net report .* --stage build --kind agent /.test(l))).toBe(true);
+  });
+
+  // The deploy command may install (design 2026-12-27-less-waiting, part 1): the folders zforge mounted are writable again,
+  // and from then on nothing runs as a network account.
+  const openPre = (b: Box, system: string, table: string): string => {
+    writeFileSync(join(b.dir, 'system'), system);
+    writeFileSync(join(b.dir, 'table'), table);
+    return `mkdir -p "$NETD"; echo enforce > "$NETD/mode"; : > "$NETD/deps"; : > "$NETD/tests"; cp "${b.dir}/system" "$NETD/system"; NET_MOUNTS="${b.dir}/table"\nexport ZFORGE_NET=on\n`;
+  };
+  const RO = 'a /usr ext4 ro 0 0\nb /opt ext4 ro 0 0\n';
+  const OPEN = 'net_open_system && echo OPEN || echo "CLOSED rc=$?"';
+
+  it('net_open_system: with the limit off it runs nothing and returns 0', () => {
+    const b = box('open-off');
+    const r = b.run(`unset ZFORGE_NET\n${OPEN}`);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain('OPEN');
+    expect(b.calls()).toEqual([]);
+  });
+
+  it('net_open_system: both accounts are killed first, then only the folders zforge mounted and that are read-only now are made writable', () => {
+    const b = box('open');
+    // /opt: the last line of its mount point is the one in force. /mnt: read-only, but not mounted by zforge.
+    const pre = openPre(b, '/usr\n/opt\n', `${RO}c /opt ext4 rw 0 0\nd /mnt ext4 ro 0 0\n`);
+    const r = b.run(`${pre}${OPEN}`);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain('OPEN');
+    const c = b.calls();
+    expect(c.filter((l) => / -n mount /.test(l))).toEqual([`sudo cwd=${b.work} -n mount -o remount,bind,rw /usr`]);
+    const at = c.findIndex((l) => / -n mount /.test(l));
+    for (const u of ['zforge-agent', 'zforge-code']) {
+      const k = c.findIndex((l) => l.endsWith(` -n pkill -KILL -u ${u}`));
+      expect(k, u).toBeGreaterThan(-1);
+      expect(k, u).toBeLessThan(at);
+    }
+  });
+
+  it('net_open_system: a process that survives gives 1 and nothing is remounted; a failing remount gives 1', () => {
+    const b = box('open-survivor');
+    const r = b.run(`${openPre(b, '/usr\n', RO)}pgrep() { return 0; }\n${OPEN}`);
+    expect(r.out).toMatch(/CLOSED rc=1$/m);
+    expect(b.calls().filter((l) => / -n mount /.test(l))).toEqual([]);
+    const f = box('open-fail');
+    const r2 = f.run(`${openPre(f, '/usr\n/opt\n', RO)}${OPEN}`, { FAKE_FAIL: 'remount,bind,rw' });
+    expect(r2.out).toMatch(/CLOSED rc=1$/m);
+  });
+
+  it('net_open_system: with no list of mounted folders the accounts are still closed for the rest of the job', () => {
+    const b = box('open-nolist');
+    const r = b.run(`${openPre(b, '', RO)}rm "$NETD/system"\n${OPEN}\nnet_give zforge-code && echo RAN || echo "REFUSED rc=$?"`);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain('OPEN');
+    expect(r.out).toContain('REFUSED rc=1');
+  });
+
+  it('net_open_system: after it nothing is handed to an account, and no review starts', () => {
+    for (const call of ['net_give zforge-code', 'net_give zforge-agent', 'net_review_begin', 'net_review_copy']) {
+      const b = box(`open-after-${call.replace(/ /g, '-')}`);
+      const r = b.run(`${openPre(b, '/usr\n', RO)}review_e2e() { :; }\n${OPEN}\necho MID >> "$LOG"\n${call} && echo RAN || echo "REFUSED rc=$?"`);
+      expect(r.status, r.out).toBe(0);
+      expect(r.out, call).toContain('REFUSED rc=1');
+      expect(r.out, call).toMatch(/::error::.*nothing may run as a network account/);
+      expect(b.calls().slice(b.calls().indexOf('MID') + 1), call).toEqual([]);
+    }
+  });
+
+  it('the deploy step makes the folders writable between the check and the deploy command, only with the limit on', () => {
+    const on = deployStepScript([], null, false, true);
+    const at = on.indexOf('\nnet_open_for_deploy\n');
+    expect(at).toBeGreaterThan(on.indexOf('tcli deploy --change "$ID" --check-only'));
+    expect(at).toBeLessThan(on.indexOf('\nout_dir\nhide_evidence\n'));
+    expect(deployStepScript().slice(deployStepScript().indexOf('--check-only'))).not.toContain('net_open_for_deploy');
   });
 
   it('Task 13: with ZFORGE_NET unset net_agent_begin and net_agent_end do nothing and leave AGENT_CMD empty', () => {
