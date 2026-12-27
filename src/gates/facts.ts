@@ -50,6 +50,9 @@ export interface FactsInput {
   codeVerified: boolean;
   specUpdatedAt?: string | undefined;
   planUpdatedAt?: string | undefined;
+  /** The commit times of spec and plan, when the times above are later ones (docTimes); never for an approval. */
+  specWrittenAt?: string | undefined;
+  planWrittenAt?: string | undefined;
   /** Trusted: when the current code was verified (verified_since). */
   codeVerifiedAt?: string | undefined;
   /** With a PR: the review state, counting only reviews on commits whose CODE SIG equals the tip's. */
@@ -196,6 +199,10 @@ export async function deriveFacts(o: FactsInput): Promise<RunFacts> {
   };
   if (o.specUpdatedAt !== undefined) facts.specUpdatedAt = o.specUpdatedAt;
   if (o.planUpdatedAt !== undefined) facts.planUpdatedAt = o.planUpdatedAt;
+  const specWritten = o.specWrittenAt ?? o.specUpdatedAt;
+  const planWritten = o.planWrittenAt ?? o.planUpdatedAt;
+  if (specWritten !== undefined) facts.specWrittenAt = specWritten;
+  if (planWritten !== undefined) facts.planWrittenAt = planWritten;
   if (o.codeVerifiedAt !== undefined) facts.deployUpdatedAt = o.codeVerifiedAt;
   if (o.ticketChangedAt !== undefined) facts.ticketChangedAt = o.ticketChangedAt;
   // Informational facts for the agent's prompt (records the trusted run-tests writes; never a gate).
@@ -242,6 +249,8 @@ export async function deriveFacts(o: FactsInput): Promise<RunFacts> {
     if (newest !== undefined) {
       facts.specUpdatedAt = later(facts.specUpdatedAt, newest);
       facts.planUpdatedAt = later(facts.planUpdatedAt, newest);
+      facts.specWrittenAt = later(facts.specWrittenAt, newest);
+      facts.planWrittenAt = later(facts.planWrittenAt, newest);
       // Only raise an existing verification time: a revocation alone must not make a deploy approvable.
       if (facts.deployUpdatedAt !== undefined) facts.deployUpdatedAt = later(facts.deployUpdatedAt, newest);
     }

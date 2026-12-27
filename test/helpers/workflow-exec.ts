@@ -88,6 +88,16 @@ else if (a[0] === 'validate-config' && a.includes('--app-bot-id') && process.env
 else if (a[0] === 'validate-config' && a.includes('--ci-wait-minutes')) console.log('1');
 else if (a[0] === 'ci' && a[1] === 'results') { writeFileSync(flag('--out') + '/ci-results.md', 'UNTRUSTED CI RESULTS\\nbuild: failure\\n'); console.log(process.env.CI_NOW ?? 'failed'); }
 else if (a[0] === 'validate-config') console.log(a.includes('--baseline-tests') ? (process.env.BASELINE ?? 'false') : 'ok');
+// As zforge doc-times when every text reached GitHub at its commit date (the fixture has no activity log).
+else if (a[0] === 'doc-times') { const { execFileSync } = await import('node:child_process'); const range = [flag('--tip'), '--not', flag('--base')];
+  const git = (...x) => execFileSync('git', ['--git-dir=' + flag('--git-dir'), ...x], { encoding: 'utf8', env: { ...process.env, GIT_COMMON_DIR: flag('--git-dir') } });
+  const times = ['ticket.md', 'spec.md', 'plan.md'].map((f) => {
+    const all = git('log', '--format=%ct', ...range, '--', 'zforge-evidence/' + flag('--change') + '/' + f)
+      + git('log', '-E', '--all-match', '--format=%ct', '--grep=^Zforge-Evidence-Changed:.* ' + f + '( |$)', '--grep=^zforge: ([a-z][a-z ]* for |update zforge/)' + flag('--change') + '( |$)', ...range);
+    const t = all.split(String.fromCharCode(10)).filter(Boolean).map(Number);
+    return t.length ? new Date(Math.max(...t) * 1000).toISOString().slice(0, 19) + 'Z' : '';
+  });
+  console.log([...times, times[1], times[2]].join(',')); }
 // As zforge stamp when GitHub cannot tell the times: one commit with the date of now.
 else if (a[0] === 'stamp') { const { execFileSync } = await import('node:child_process'); const names = a.slice(a.indexOf('--line') + 2); const bot = { GIT_AUTHOR_NAME: 'zforge-bot', GIT_AUTHOR_EMAIL: 'zforge-bot@zforge.invalid', GIT_COMMITTER_NAME: 'zforge-bot', GIT_COMMITTER_EMAIL: 'zforge-bot@zforge.invalid' };
   const paragraph = [names.length ? 'Zforge-Evidence-Changed: ' + names.join(' ') : '', flag('--line')].filter(Boolean).join(String.fromCharCode(10));
@@ -202,6 +212,8 @@ function scenario(name: string, cliContent: 'real' | 'fake', claude: string, ext
   for (const d of [rt, bin, work]) mkdirSync(d, { recursive: true });
   writeFileSync(log, '');
   sh(dir, `git init -q --bare -b main "${origin}"`);
+  // What GitHub's activity list holds: every push the origin received.
+  writeFileSync(join(origin, 'hooks', 'post-receive'), `#!/bin/bash\nwhile read -r old new ref; do printf '{"ref":"%s","before":"%s","after":"%s","actor":{"login":"x"},"timestamp":"%s"}\\n' "$ref" "$old" "$new" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "${origin}.activity"; done\n`, { mode: 0o755 });
   sh(work, `git init -q -b main && git config user.email a@b && git config user.name n && git remote add origin "${origin}"`);
   mkdirSync(join(work, '.zforge'));
   mkdirSync(join(work, '.claude'));
@@ -227,6 +239,7 @@ case "$*" in
   "api repos/"*"/events"*) echo '[[]]' ;;
   "api repos/o/r/commits?"*) echo "\${COMMITS_JSON:-[]}" ;;
   "api repos/"*"/comments"*) echo "\${COMMENTS_JSON:-[[]]}" ;;
+  "api repos/o/r/activity?ref="*) ref="\${2#*ref=}"; printf '[[%s]]' "$(grep -F "\\"ref\\":\\"\${ref%%&*}\\"" "$ORIGIN_PATH.activity" 2> /dev/null | tac | paste -sd, -)" ;;
   "api -X GET repos/o/r/activity "*) cat "$LOG.activity" 2> /dev/null || exit 1 ;;
   "api repos/"*"/permission") if [ "\${PERM:-}" = fail ]; then exit 1; fi; echo '{"permission":"'"\${PERM:-write}"'"}' ;;
   *".head.repo.full_name"*) if [ -n "\${GATE_FAIL:-}" ]; then exit 1; fi; echo "\${GATE_INFO-o/r zforge/issue-1}" ;;

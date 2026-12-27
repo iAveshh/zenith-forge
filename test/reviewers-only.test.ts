@@ -146,7 +146,7 @@ describe('zforge gate (the command)', () => {
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
   /** Runs the command with a gh that records what it is asked to comment. */
-  function gate(on: boolean, args: string[], actor: string): { comments: string; code: number | null; err: string } {
+  function gate(on: boolean, args: string[], actor: string, seen: string[] = [], labelled = true): { comments: string; code: number | null; err: string } {
     dir = mkdtempSync(join(tmpdir(), 'zforge-reviewers-only-'));
     const config = join(dir, 'config.yaml');
     writeFileSync(config, JSON.stringify(raw(on)));
@@ -154,7 +154,7 @@ describe('zforge gate (the command)', () => {
     mkdirSync(bin);
     const log = join(dir, 'comments');
     writeFileSync(log, '');
-    const events = [[{ id: 1, event: 'labeled', label: { name: 'zforge:spec-approved' }, actor: { login: actor }, created_at: '2026-01-03T00:00:00Z' }]];
+    const events = !labelled ? [[]] : [[{ id: 1, event: 'labeled', label: { name: 'zforge:spec-approved' }, actor: { login: actor }, created_at: '2026-01-03T00:00:00Z' }]];
     writeFileSync(join(bin, 'gh'), `#!/usr/bin/env node
 const fs = require('fs');
 const a = process.argv.slice(2);
@@ -162,7 +162,7 @@ const k = a.join(' ');
 if (k.includes('issues/7/events')) process.stdout.write(${JSON.stringify(JSON.stringify(events))});
 else if (k.includes('/permission')) process.stdout.write('{"permission":"write","role_name":"write"}');
 else if (a[0] === 'pr' && a[1] === 'comment') fs.appendFileSync(${JSON.stringify(log)}, a[a.indexOf('--body') + 1] + '\\n---\\n');
-else if (k.includes('issues/7/comments')) process.stdout.write('[[]]');
+else if (k.includes('issues/7/comments')) process.stdout.write(${JSON.stringify(JSON.stringify([seen.map((body, i) => ({ id: i + 1, body, user: { login: 'github-actions[bot]', type: 'Bot' }, created_at: AT }))]))});
 else process.exit(9);
 `);
     chmodSync(join(bin, 'gh'), 0o755);
@@ -189,6 +189,28 @@ else process.exit(9);
     const r = gate(false, ['--kind', 'spec-ready', '--at', '2026-01-04T00:00:00Z', '--tier', 'low'], 'alice');
     expect(r.code, r.err).toBe(0);
     expect(r.comments).toContain('remove the label `zforge:spec-approved` and add it again. It is on already but does not count: it was added before spec.md last changed (2026-01-04T00:00:00Z).');
+  });
+
+  // --at is the commit date, which a pusher writes (the marker); the facts hold when the text reached GitHub.
+  const WRITTEN = '2026-01-01T00:00:00Z';
+  const SENT = '2026-01-04T00:00:00Z';
+  const dated = (doc: 'spec' | 'plan', sent: string): string[] => ['--kind', `${doc}-ready`, '--at', WRITTEN, '--tier', 'low', '--facts', JSON.stringify({ [`${doc}UpdatedAt`]: sent })];
+
+  it('a text that reached GitHub after the label is said to be too old for it, once, also when the ready comment is there', () => {
+    const there = `<!-- zforge:spec-ready ${WRITTEN} -->\n### Spec ready`;
+    const r = gate(false, dated('spec', SENT), 'alice', [there]);
+    expect(r.code, r.err).toBe(0);
+    expect(r.comments).toContain(`It is on already but does not count: it was added before spec.md last changed (${SENT}).`);
+    const posted = r.comments.split('\n---\n')[0]!;
+    rmSync(dir, { recursive: true, force: true });
+    expect(gate(false, dated('spec', SENT), 'alice', [there, posted]).comments).toBe('');
+  });
+
+  it('the ready comment is posted once over two runs that date the same text differently', () => {
+    const first = gate(false, dated('plan', '2026-01-09T00:00:00Z'), 'alice', [], false).comments.split('\n---\n')[0]!;
+    expect(first).toContain(`<!-- zforge:plan-ready ${WRITTEN} -->`);
+    rmSync(dir, { recursive: true, force: true });
+    expect(gate(false, dated('plan', '2026-01-08T00:00:00Z'), 'alice', [first], false).comments).toBe('');
   });
 
   it('off: only the ready comment, as before', () => {

@@ -413,7 +413,10 @@ export async function gateCmd(argv: string[]): Promise<number> {
   // A plan or code that exists already: nothing is written again, so the comment does not offer it.
   if (kind === 'spec-ready' || kind === 'plan-ready') {
     try {
-      const f = JSON.parse(str('facts') ?? '') as { planDrafted?: unknown; built?: unknown } | null;
+      const f = JSON.parse(str('facts') ?? '') as { planDrafted?: unknown; built?: unknown; specUpdatedAt?: unknown; planUpdatedAt?: unknown } | null;
+      // What an approval must be later than; --at is the commit date, the marker of the comment.
+      const since = kind === 'spec-ready' ? f?.specUpdatedAt : f?.planUpdatedAt;
+      if (typeof since === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,15}(Z|[+-][0-9]{2}:[0-9]{2})$/.test(since)) g.since = since;
       if (f?.planDrafted === true) g.planned = true;
       if (f?.built === true) g.built = true;
     } catch {
@@ -458,9 +461,12 @@ export async function gateCmd(argv: string[]): Promise<number> {
       const events = await gh.labelEvents(pr);
       const doc = kind === 'spec-ready' ? 'spec' : 'plan';
       const on = approvalsFromEvents(events).find((a) => a.gate === doc);
-      if (on !== undefined && Date.parse(on.at ?? '') <= Date.parse(g.at ?? '')) g.oldLabel = true;
+      if (on !== undefined && Date.parse(on.at ?? '') <= Date.parse(g.since ?? g.at ?? '')) {
+        g.oldLabel = true;
+        if (on.at !== undefined) g.labelAt = on.at;
+      }
       if (approvers !== undefined) {
-        const n = await notCountedApproval(events, doc, approvers, (l) => gh.permission(l), g.at);
+        const n = await notCountedApproval(events, doc, approvers, (l) => gh.permission(l), g.since ?? g.at);
         if (n !== undefined) g.notCounted = n;
       }
     } catch (e) {

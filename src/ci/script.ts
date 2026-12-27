@@ -1753,6 +1753,8 @@ RUN_SINCE=""
 STOP_WHY=""
 SPEC_AT=""
 PLAN_AT=""
+SPEC_SENT=""
+PLAN_SENT=""
 PERSISTED=""
 PERSIST_CREATED=""
 PERSIST_LEASE_FAIL=""
@@ -1935,18 +1937,6 @@ own_re() {
 own_log() {
   fgit log -E --grep="$(own_re)" --format=%B "$@"
 }
-# Trusted spec/plan timestamps: the newest committer date among this change's own commits on the REMOTE zforge/<id>
-# branch (read in a fresh authenticated repo; --not BASE_SHA, M1: the trailer names files, not the change, so another
-# change's persist commit merged in from the default branch must never count) that touched the file or that a trusted
-# persist commit names in its Zforge-Evidence-Changed trailer. Sets SPEC_AT and PLAN_AT (ISO, empty when unknown). The guard refuses history
-# rewrites of the own branch, so a later backdated commit cannot hide an earlier trusted one.
-path_time() {
-  local t f="$1"
-  base_full || true
-  shift
-  t="$({ fgit log --format=%ct refs/remotes/tip "$@" -- "$EV/$f"; fgit log -E --all-match --format=%ct --grep="^Zforge-Evidence-Changed:.* $f( |\$)" --grep="$(own_re)" refs/remotes/tip "$@"; } | sort -n | tail -1)"
-  if [ -n "$t" ]; then date -u -d "@$t" +%Y-%m-%dT%H:%M:%SZ; fi
-}
 # spec.md / plan.md on the remote tip must be absent or a regular file of at most 5 MiB: a symlink, directory or
 # oversized file is never persisted (so never named in a trusted trailer) and would hide a change behind a
 # backdated agent commit. Returns 1 (fail closed) otherwise.
@@ -1980,6 +1970,8 @@ evidence_times() {
   local own
   SPEC_AT=""
   PLAN_AT=""
+  SPEC_SENT=""
+  PLAN_SENT=""
   TIP_CODE=""
   CODE_OK=no
   VERIFIED_AT=""
@@ -1997,11 +1989,15 @@ evidence_times() {
     base_full || return 1
     TICKET_SNAP="$(ticket_snap)"
     if [ -n "$TICKET_SNAP" ] && [[ "\${ZFORGE_TICKET_SIG:-}" =~ ^[0-9a-f]{64}$ ]] && [ "$TICKET_SNAP" != "$ZFORGE_TICKET_SIG" ]; then TICKET_DIFF=1; fi
-    # The time of the latest record of the ticket on this change's own commits (I1): a spec approval must be later.
-    TICKET_CHANGED_AT="$(path_time ticket.md --not "$BASE_SHA")"
     spec_plan_ok || { ${stopCall('the spec or the plan on the branch cannot be read', 'replace the file with a regular one on `zforge/$ID`, push, then comment `/zforge`.', `\`spec.md\` or \`plan.md\` on the branch is a symlink, not a regular file, or larger than 5 MiB. ${RUN_LOG}`)}; return 1; }
-    SPEC_AT="$(path_time spec.md --not "$BASE_SHA")"
-    PLAN_AT="$(path_time plan.md --not "$BASE_SHA")"
+    # What an approval must be later than (I1 for the ticket record): commit dates on this change's own commits (--not
+    # BASE_SHA, M1) and when the text reached GitHub. Unknown: exit, as a caller may have errexit off.
+    local at
+    if ! at="$(tcli doc-times --change "$ID" --tip "$TIP_SHA" --base "$BASE_SHA" --git-dir "$FR")"; then
+      ${stopCall('GitHub did not say when the text of zforge/$ID reached it', TRY, `No approval can be checked and no label was changed. ${RUN_LOG}`)}
+      exit 1
+    fi
+    IFS=, read -r TICKET_CHANGED_AT SPEC_SENT PLAN_SENT SPEC_AT PLAN_AT <<< "$at"
     TIP_CODE="$(code_sig refs/remotes/tip)" || return 1
     if [ "$(verified_trailer refs/remotes/tip)" = "$TIP_CODE" ]; then
       CODE_OK=yes
@@ -2095,8 +2091,10 @@ compute_facts() {
   if [ -n "$PR" ]; then args+=(--pr "$PR" --repo "$GITHUB_REPOSITORY" --review-commits "$REVIEW_COMMITS"); fi
   # The client's CI: without commits the CI fact is unknown (never green).
   if [ "\${ZFORGE_CI:-}" = 1 ] && [ -n "$PR" ] && [ -n "\${CI_COMMITS:-}" ]; then args+=(--ci-commits "$CI_COMMITS" --ci-rounds "\${CI_ROUNDS:-0}" --ci-waited "\${CI_WAITED:-no}"); fi
-  if [ -n "$SPEC_AT" ]; then args+=(--spec-updated-at "$SPEC_AT"); fi
-  if [ -n "$PLAN_AT" ]; then args+=(--plan-updated-at "$PLAN_AT"); fi
+  if [ -n "$SPEC_AT" ]; then args+=(--spec-written-at "$SPEC_AT"); fi
+  if [ -n "$PLAN_AT" ]; then args+=(--plan-written-at "$PLAN_AT"); fi
+  if [ -n "$SPEC_SENT" ]; then args+=(--spec-updated-at "$SPEC_SENT"); fi
+  if [ -n "$PLAN_SENT" ]; then args+=(--plan-updated-at "$PLAN_SENT"); fi
   # Without a verification time no deploy approval counts (facts sets no deployUpdatedAt; fail closed).
   if [ -n "\${VERIFIED_AT:-}" ]; then args+=(--code-verified-at "$VERIFIED_AT"); fi
   if [ -n "\${TICKET_CHANGED_AT:-}" ]; then args+=(--ticket-changed-at "$TICKET_CHANGED_AT"); fi
@@ -3722,7 +3720,7 @@ ${line ? '  # This job ran the trusted tests of this code itself.\n  [ "$stage" 
 # date, a lease on the tip it read; the workspace is moved to it):
 # STAMP (by content, never by push range: GitHub cancels a pending run when a later push arrives): spec.md / plan.md / ticket.md
 # whose blob on the tip differs from the one CI last stamped (stamped_ids) is named in Zforge-Evidence-Changed, so
-# path_time takes the date of its stamp commit (zforge stamp: when the text reached GitHub); the new ids are then
+# zforge doc-times takes the date of its stamp commit (zforge stamp: when the text reached GitHub); the new ids are then
 # recorded in a comment. Needs the pull request (approvals live there).
 # FORGED: when the newest Zforge-Verified-Code line equals the tip's CODE SIG but its commit is not a CI persist commit
 # (committer zforge-bot, subject "zforge: evidence for <id> (", no Zforge-Local-Run), the commit records

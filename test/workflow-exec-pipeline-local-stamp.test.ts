@@ -80,13 +80,13 @@ describe('local runs: when the stamp is late', { timeout: 600_000 }, () => {
     expect(j.out).toContain('stage await-spec-approval');
     expect(j.out).not.toContain('stage draft-plan');
   });
-  it("when GitHub's log cannot be read, the stamp has the time of its run", () => {
+  it("when GitHub's log cannot be read, the stamp has the time of its run, and the job stops", () => {
     const p = approvedBeforeStamp('stamp-nolog');
     writeFileSync(`${p.origin}.activity`, 'not json\n');
     const started = Math.floor(Date.now() / 1000);
     const j = late(p);
-    expect(j.rc, j.out).toBe(0);
-    expect(j.out).toContain('stage await-spec-approval');
+    expect(j.rc, j.out).not.toBe(0);
+    expect((p.gh()['comments'] as string[]).join('\n')).toContain('**zforge stopped: GitHub did not say when the text of zforge/issue-1 reached it.**');
     const stamp = git(p, "log -1 --grep='^zforge: stamp for issue-1$' --format='%ct %B' refs/heads/zforge/issue-1");
     expect(Number(stamp.split(' ')[0])).toBeGreaterThanOrEqual(started);
     expect(stamp).toMatch(/^Zforge-Evidence-Changed: spec\.md ticket\.md$/m);

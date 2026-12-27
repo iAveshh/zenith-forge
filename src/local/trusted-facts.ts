@@ -1,5 +1,5 @@
 /**
- * The workflow's trusted facts (src/ci/script.ts: code_sig, verified_trailer, verified_since, path_time,
+ * The workflow's trusted facts (src/ci/script.ts: code_sig, verified_trailer, verified_since,
  * effective_tier, evidence_times, review_commits, compute_facts) in TypeScript, for a local run that must pick the
  * same stage CI would. The shell stays the CI source of truth; test/local-trusted-facts.test.ts pins parity by running
  * the shell functions on the same repository.
@@ -8,10 +8,11 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CiCommit } from '../checks/state.js';
+import { readAgain } from '../line/step.js';
 import { specPlanApprovers, type ZforgeConfig, type Tier } from '../config/schema.js';
 import type { EvidenceFolder } from '../evidence/folder.js';
 import { nextStage, requiredGates, type RunFacts, type Stage } from '../gates/gates.js';
-import { approvalsFromEvents, authorisedApprovals, WORKFLOW_BOT, type GithubClient, type Review } from '../github/client.js';
+import { approvalsFromEvents, authorisedApprovals, WORKFLOW_BOT, type BranchPush, type GithubClient, type Review } from '../github/client.js';
 import { classifyRisk, raiseOnly } from '../risk/tier.js';
 import { deriveFacts } from '../gates/facts.js';
 import { issueNumberOf } from '../change-id.js';
@@ -187,6 +188,130 @@ export async function pathTime(git: Git, tip: string, changeId: string, file: 's
 }
 
 /**
+ * The unbroken run of one file text back from the newest entry `pushes[0]` of GitHub's activity log (its `after` must
+ * hold that text), at most `cap` entries: each entry follows on the one before and the times do not rise. `same` says
+ * whether the file has the text at a commit. `at` is the time (ms) of the oldest entry of the run, by which the text was
+ * certainly on GitHub; `started`: the entry found the text missing or different before it. Undefined when pushes[0] has
+ * no readable time.
+ */
+export async function runStart(pushes: readonly BranchPush[], cap: number, same: (commit: string) => Promise<boolean>):
+  Promise<{ at: number; started: boolean; error?: Error } | undefined> {
+  let at: number | undefined;
+  for (let i = 0; i < Math.min(pushes.length, cap); i++) {
+    const p = pushes[i]!;
+    const t = Date.parse(p.at);
+    // Newest first, each push following on the one before.
+    if (!(t <= (at ?? Infinity)) || (i > 0 && p.after !== pushes[i - 1]!.before)) break;
+    at = t;
+    try {
+      if (/^0{40}$/.test(p.before) || !(await same(p.before))) return { at, started: true };
+    } catch (e) {
+      return { at, started: false, error: e as Error };
+    }
+  }
+  return at === undefined ? undefined : { at, started: false };
+}
+
+/** More entries of the log than this are not looked through. */
+const ARRIVAL_PUSHES = 1000;
+const DOC_FILES = ['ticket.md', 'spec.md', 'plan.md'] as const;
+type DocFile = (typeof DOC_FILES)[number];
+type ActivityClient = {
+  branchActivity(branch: string): Promise<BranchPush[]>;
+  /** The blob of a file at a commit, as GitHub has it; '' when it is not there, rejects when it cannot say. */
+  fileSha(path: string, ref: string): Promise<string>;
+};
+type Times = Record<DocFile, string | null>;
+
+/**
+ * The times of each document of `tip`. `written` is path_time: commit dates, which a pusher writes, so it approves
+ * nothing; it says which comments are newer than the document, and marks the ready comment (both need a time that does
+ * not move). `at` is what an approval must be later than: the later of `written` and the time the present text reached
+ * GitHub (the activity log of zforge/<id>, see runStart; a run that cannot be followed back gives a later time, never an
+ * earlier one). A commit of the log that is not in this repository (a rewind dropped it) is read from GitHub. The log
+ * may lag: its newest entry dates a document when it is `tip`, or a commit behind it that has the text, as every commit
+ * from it to `tip` does; after the retries a document changed since then (all of them when the log has no entry yet)
+ * is dated now, when it was certainly on GitHub. When the log has `tip` and pushes after it (made since the fetch), the
+ * newest entry with `tip` is used as the newest one, if every later push leaves the three documents as `tip` has them.
+ * Every document that `tip` has gets an `at`. Throws when the log cannot be read, when a later push changed a document or
+ * cannot be followed, or when the log does not have `tip` and its newest entry is not behind `tip`.
+ */
+export async function docTimes(o: { git: Git; gh: ActivityClient; tip: string; base: string; changeId: string; sleep?: (ms: number) => Promise<void> }):
+  Promise<{ at: Times; written: Times }> {
+  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const read = new Map<string, Promise<string>>();
+  const blobAt = (file: DocFile, commit: string): Promise<string> => {
+    const key = `${file} ${commit}`;
+    const path = `zforge-evidence/${o.changeId}/${file}`;
+    if (!read.has(key)) {
+      read.set(key, o.git(['cat-file', '-e', `${commit}^{commit}`]).then(
+        async () => (await o.git(['ls-tree', commit, '--', path])).split('\t')[0]!.split(' ')[2] ?? '',
+        () => readAgain(sleep, () => o.gh.fileSha(path, commit), () => false),
+      ));
+    }
+    return read.get(key)!;
+  };
+  const written = {} as Times;
+  const present: [DocFile, string][] = [];
+  for (const f of DOC_FILES) {
+    written[f] = await pathTime(o.git, o.tip, o.changeId, f, o.base);
+    const blob = await blobAt(f, o.tip);
+    if (blob !== '') present.push([f, blob]);
+  }
+  const at: Times = { ...written };
+  if (present.length === 0) return { at, written };
+  /** `after` and every commit from it to the tip; null when it is not behind the tip. */
+  const since = async (after: string): Promise<string[] | null> => {
+    try {
+      await o.git(['merge-base', '--is-ancestor', after, o.tip]);
+      return [after, ...(await o.git(['rev-list', '--ancestry-path', `${after}..${o.tip}`])).split('\n').filter(Boolean)];
+    } catch {
+      return null;
+    }
+  };
+  /** The blobs of all three documents at a commit, '' for one that is not there. */
+  const docsAt = async (commit: string): Promise<string> => (await Promise.all(DOC_FILES.map((f) => blobAt(f, commit)))).join();
+  /**
+   * Why the entries newer than pushes[k] (the tip's) stop the run; null when none does. Each follows on the one before
+   * and leaves every document as the tip has it, so no approval can be for another text.
+   */
+  const newer = async (pushes: BranchPush[], k: number): Promise<string | null> => {
+    for (let i = k - 1; i >= 0; i--) {
+      if (pushes[i]!.before !== pushes[i + 1]!.after) return `the activity log of zforge/${o.changeId} has a gap after this run's commit`;
+      const same = await docsAt(pushes[i]!.after).then(async (d) => d === await docsAt(o.tip), () => false);
+      if (!same) return `a later push of zforge/${o.changeId} changed a document, or its documents cannot be read`;
+    }
+    return null;
+  };
+  const log = await readAgain(sleep, async () => {
+    const pushes = await o.gh.branchActivity(`zforge/${o.changeId}`);
+    // Pushes since the fetch: walk from the newest entry of the tip. A stop is read again, as the log may not show
+    // the way back to the tip yet.
+    const k = pushes.findIndex((p) => p.after === o.tip);
+    if (k >= 0) return { pushes: pushes.slice(k), commits: [] as string[], late: new Set<DocFile>(), stop: await newer(pushes, k) };
+    // No entry: the push that made the branch is not listed yet.
+    const commits = pushes[0] === undefined ? [] : await since(pushes[0].after);
+    /** The documents that are not the same from the newest entry to the tip: the log does not show their text yet. */
+    const late = new Set<DocFile>();
+    if (pushes[0] === undefined) for (const [f] of present) late.add(f);
+    for (const c of commits ?? []) for (const [f, blob] of present) if ((await blobAt(f, c)) !== blob) late.add(f);
+    return { pushes, commits, late, stop: null };
+  }, (l) => l.stop !== null || l.commits === null || l.late.size > 0).catch((e: unknown) => {
+    throw new Error(`when the documents reached GitHub could not be read from the activity log of zforge/${o.changeId}: ${(e as Error).message.split('\n', 1)[0]}`);
+  });
+  if (log.stop !== null) throw new Error(log.stop);
+  if (log.commits === null) throw new Error(`the activity log of zforge/${o.changeId} does not show its present documents yet`);
+  for (const [f, blob] of present) {
+    // A text the log does not show yet was fetched before now.
+    const run = log.late.has(f) ? { at: Date.now() } : await runStart(log.pushes, ARRIVAL_PUSHES, async (c) => (await blobAt(f, c)) === blob);
+    if (run === undefined) throw new Error(`the activity log of zforge/${o.changeId} gives no time for its newest entry`);
+    const arrived = isoSeconds(Math.floor(run.at / 1000));
+    if (at[f] === null || arrived > at[f]!) at[f] = arrived;
+  }
+  return { at, written };
+}
+
+/**
  * As ticket_snap: the newest Zforge-Ticket-Sig on this change's own commits (tip --not base, and ownSubject), or null.
  */
 export async function ticketSnap(git: Git, tip: string, base: string, changeId: string): Promise<string | null> {
@@ -287,13 +412,14 @@ async function atTip(git: Git, tip: string, changeId: string): Promise<void> {
  */
 export async function localStage(o: {
   git: Git;
-  gh: GithubClient;
+  gh: GithubClient & ActivityClient;
   tip: string;
   base: string;
   changeId: string;
   pr: number | null;
   config: ZforgeConfig;
   evidenceDir: string;
+  sleep?: (ms: number) => Promise<void>;
 }): Promise<{ stage: Stage; tier: Tier; facts: RunFacts }> {
   const folder: EvidenceFolder = { root: join(o.evidenceDir, o.changeId), changeId: o.changeId };
   await atTip(o.git, o.tip, o.changeId);
@@ -305,17 +431,24 @@ export async function localStage(o: {
     if (e instanceof UndecodablePaths) return null;
     throw e;
   });
-  // As evidence_times: the time of the latest record of the ticket on this change's own commits (I1); a spec approval
-  // must be later.
-  const ticketChangedAt = (await pathTime(o.git, o.tip, o.changeId, 'ticket.md', o.base)) ?? undefined;
+  // As evidence_times. Without a pull request there is no approval to date, so GitHub's log is not read.
+  let times: { at: Times; written: Times };
+  if (o.pr !== null) times = await docTimes(o);
+  else {
+    const written = {} as Times;
+    for (const f of DOC_FILES) written[f] = await pathTime(o.git, o.tip, o.changeId, f, o.base);
+    times = { at: written, written };
+  }
   const facts = await deriveFacts({
-    ticketChangedAt,
+    ticketChangedAt: times.at['ticket.md'] ?? undefined,
     folder,
     tier,
     config: o.config,
     codeVerified: code.verified,
-    specUpdatedAt: (await pathTime(o.git, o.tip, o.changeId, 'spec.md', o.base)) ?? undefined,
-    planUpdatedAt: (await pathTime(o.git, o.tip, o.changeId, 'plan.md', o.base)) ?? undefined,
+    specUpdatedAt: times.at['spec.md'] ?? undefined,
+    planUpdatedAt: times.at['plan.md'] ?? undefined,
+    specWrittenAt: times.written['spec.md'] ?? undefined,
+    planWrittenAt: times.written['plan.md'] ?? undefined,
     codeVerifiedAt: code.at ?? undefined,
     code: tipSig ?? undefined,
     review: o.pr === null ? undefined : await (async () => {

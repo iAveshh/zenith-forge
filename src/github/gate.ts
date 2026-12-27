@@ -60,8 +60,10 @@ export interface GateInput {
   /** spec-ready / plan-ready with approvals.reviewersOnly: who alone approves; and the label that does not count. */
   approvers?: string[];
   notCounted?: NotCounted;
-  /** spec-ready, plan-ready: the gate label is on and was added before the document's time (`at`). */
+  /** spec-ready, plan-ready: the gate label is on and was added before the time an approval must be later than
+   *  (`since`, else `at`); `labelAt`: when it was added. */
   oldLabel?: boolean;
+  labelAt?: string;
   /** await-review: the configured reviewers; and the deploy approval mode. */
   reviewers?: string[];
   deployApproval?: 'environment' | 'label';
@@ -202,7 +204,7 @@ function readyText(g: GateInput, doc: 'spec' | 'plan'): string {
     box('IMPORTANT', [
       `**Your turn: approve the ${doc}, or ask for a change.**`,
       g.oldLabel === true
-        ? `- **Approve:** remove the label \`zforge:${doc}-approved\` and add it again. It is on already but does not count: it was added before ${doc}.md last changed (${g.at}). ${starts}`
+        ? `- **Approve:** remove the label \`zforge:${doc}-approved\` and add it again. It is on already but does not count: it was added before ${doc}.md last changed (${g.since ?? g.at}). ${starts}`
         : `- **Approve:** add the label \`zforge:${doc}-approved\`. ${starts}`,
       kept ? `- **Change it:** edit the ${doc} on the branch.${who}` : `- **Change it:** comment \`/zforge revise\` and say what should be different.${who}`,
     ].join('\n')),
@@ -332,10 +334,14 @@ export async function postGate(gh: GateClient, g: GateInput, warn: (m: string) =
         ].join('\n\n'));
         return 'posted';
       };
-      if (has(key)) return ignored();
+      // `at` is the commit date, so the comment is posted once. A label that this date would let count, on a text that
+      // reached GitHub later, is said once per label event, also when the ready comment is there.
+      const lost = g.oldLabel === true && Date.parse(g.labelAt ?? '') > Date.parse(g.at ?? '')
+        ? `<!-- zforge:approval-too-old ${doc} ${g.labelAt} -->` : '';
+      if (has(key) && (lost === '' || has(lost))) return ignored();
       // The first time for the spec, the pull request is assigned to the requester (both modes: a local run opens it).
       if (doc === 'spec' && valid(g.requesters).length > 0) await gh.addAssignees(g.pr, valid(g.requesters)).catch(() => warn('could not assign the pull request to the requester'));
-      await post(`${key}\n${readyText(g, doc)}`);
+      await post(`${key}\n${lost === '' ? '' : `${lost}\n`}${readyText(g, doc)}`);
       await ignored();
       return 'posted';
     }

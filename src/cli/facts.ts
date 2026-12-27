@@ -55,6 +55,8 @@ export async function factsCmd(argv: string[]): Promise<number> {
     repo: { type: 'string' },
     'spec-updated-at': { type: 'string' },
     'plan-updated-at': { type: 'string' },
+    'spec-written-at': { type: 'string' },
+    'plan-written-at': { type: 'string' },
     'code-verified': { type: 'string' },
     'code-verified-at': { type: 'string' },
     'review-commits': { type: 'string' },
@@ -85,6 +87,9 @@ export async function factsCmd(argv: string[]): Promise<number> {
   // Trusted timestamps (the workflow reads them from the persisted commits on the remote branch) win when later.
   const specUpdatedAt = later(await updatedAt(p('spec.md')), isoFlag(v, 'spec-updated-at'));
   const planUpdatedAt = later(await updatedAt(p('plan.md')), isoFlag(v, 'plan-updated-at'));
+  // --spec-written-at, --plan-written-at (workflow): the commit times, where the flags above may be later ones.
+  const specWrittenAt = later(await updatedAt(p('spec.md')), isoFlag(v, 'spec-written-at'));
+  const planWrittenAt = later(await updatedAt(p('plan.md')), isoFlag(v, 'plan-written-at'));
   // --code-verified-at (workflow, trusted): when the current code was verified. Without it there is no
   // deployUpdatedAt, so no deploy approval counts (fail closed).
   const codeVerifiedAt = isoFlag(v, 'code-verified-at');
@@ -111,7 +116,7 @@ export async function factsCmd(argv: string[]): Promise<number> {
   const ciCommits = typeof v['ci-commits'] === 'string' ? parseCommits(v['ci-commits'], 'ci-commits') : undefined;
   if (v['ci-commits'] !== undefined && ciCommits === undefined) throw new UsageError('--ci-commits must be a comma-separated list of 40-hex commit SHAs');
   const ci: FactsInput['ci'] = review !== undefined && ciCommits !== undefined ? { gh: ghClientFor(v), commits: ciCommits, rounds: Number(rounds ?? 0), waited: waited === 'yes' } : undefined;
-  const facts = await deriveFacts({ folder, tier, config: cfg, codeVerified: codeVerified === 'yes', specUpdatedAt, planUpdatedAt, codeVerifiedAt, review, code, ticketChangedAt, ci });
+  const facts = await deriveFacts({ folder, tier, config: cfg, codeVerified: codeVerified === 'yes', specUpdatedAt, planUpdatedAt, specWrittenAt, planWrittenAt, codeVerifiedAt, review, code, ticketChangedAt, ci });
   process.stdout.write(JSON.stringify(facts) + '\n');
   return 0;
 }

@@ -254,9 +254,10 @@ if (a[0] === 'api' && /\\/pulls\\/\\d+\\/files\\?/.test(a[1])) out(cp.execFileSy
 const git = (...x) => cp.execFileSync('git', ['--git-dir=' + process.env.ORIGIN_PATH, ...x], { encoding: 'utf8', env: { ...bare(), GIT_AUTHOR_NAME: 'GitHub', GIT_AUTHOR_EMAIL: 'g@h', GIT_COMMITTER_NAME: 'GitHub', GIT_COMMITTER_EMAIL: 'g@h' } }).trim();
 if (a[0] === 'api' && /^repos\\/o\\/r\\/git\\/ref\\/heads\\//.test(a[1])) out({ object: { sha: git('rev-parse', 'refs/heads/' + BRANCH) } });
 if (a[0] === 'api' && /^repos\\/o\\/r\\/activity\\?ref=/.test(a[1])) {
+  if (process.env.GH_FAIL_ACTIVITY) process.exit(1);
   const ref = a[1].split('ref=')[1].split('&')[0];
   const file = process.env.ORIGIN_PATH + '.activity';
-  out([(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '').split('\\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.ref === ref).reverse()]);
+  out([(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '').split('\\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.ref === ref).reverse().slice(Number(process.env.GH_LAG_ACTIVITY || 0))]);
 }
 if (a[0] === 'api' && /^repos\\/o\\/r\\/pulls\\?head=o%3A/.test(a[1])) out([S.pr ? [{ number: S.pr, state: S.merged ? 'closed' : 'open', merged_at: S.merged ? '2026-01-03T00:00:00Z' : null, head: { sha: git('rev-parse', 'refs/heads/' + BRANCH), repo: { full_name: 'o/r' } }, base: { ref: 'main' } }] : []]);
 if (k === 'api repos/o/r') out({ allow_merge_commit: true, allow_squash_merge: true, allow_rebase_merge: true });
@@ -291,7 +292,7 @@ if ((a[0] === 'pr' || a[0] === 'issue') && a[1] === 'view') out('Title: ' + (S.t
 if (a[0] === 'api' && /\\/issues\\/\\d+\\/events$/.test(a[1])) { if (process.env.GH_FAIL_EVENTS) process.exit(1); out([S.events]); }
 // The newest commit that touched a file, and the blob id of a file at a ref (the stale step).
 if (a[0] === 'api' && /^repos\\/o\\/r\\/commits\\?sha=/.test(a[1])) { const [, sha, path] = /sha=([0-9a-f]+)&path=([^&]+)/.exec(a[1]); const date = cp.execFileSync('git', ['--git-dir=' + process.env.ORIGIN_PATH, 'log', '-1', '--format=%cI', sha, '--', path], { encoding: 'utf8' }).trim(); out([{ commit: { committer: { date } } }]); }
-if (a[0] === 'api' && /^repos\\/o\\/r\\/contents\\//.test(a[1])) { const [p, ref] = a[1].slice('repos/o/r/contents/'.length).split('?ref='); try { out({ sha: cp.execFileSync('git', ['--git-dir=' + process.env.ORIGIN_PATH, 'rev-parse', '--verify', ref + ':' + p], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() }); } catch { process.stdout.write(JSON.stringify({ message: 'Not Found', status: '404' })); process.exit(1); } }
+if (a[0] === 'api' && /^repos\\/o\\/r\\/contents\\//.test(a[1])) { const [p, ref] = a[1].slice('repos/o/r/contents/'.length).split('?ref='); try { out({ sha: cp.execFileSync('git', ['--git-dir=' + process.env.ORIGIN_PATH, 'rev-parse', '--verify', ref + ':' + p], { encoding: 'utf8', env: bare(), stdio: ['ignore', 'pipe', 'ignore'] }).trim() }); } catch { process.stdout.write(JSON.stringify({ message: 'Not Found', status: '404' })); process.exit(1); } }
 // The ticket step's REST reads: the issue itself, and the pull requests of a head branch (the re-label guard).
 // alice (write access) is assigned to the ticket: she is the requester, so the review request path runs too.
 if (a[0] === 'api' && /^repos\\/o\\/r\\/issues\\/\\d+$/.test(a[1])) out({ number: Number(a[1].split('/')[4]), title: S.ticketTitle ?? 'add a feature', body: S.ticketBody ?? 'please', user: { login: 'alice' }, labels: (S.issueLabels || []).map((name) => ({ name })), assignees: [{ login: 'alice' }], updated_at: '2026-01-02T00:00:00Z', state: 'open' });

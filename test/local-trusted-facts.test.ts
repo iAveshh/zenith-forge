@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runHarnessScript } from '../src/ci/script.js';
 import { loadConfig } from '../src/config/load.js';
-import type { GithubClient, LabelEvent, Review } from '../src/github/client.js';
+import type { BranchPush, GithubClient, LabelEvent, Review } from '../src/github/client.js';
 import { handledFromLog } from '../src/github/command.js';
 import { ciCommits, codeSig, isZforgeMessage, localStage, ownSubject, pathTime, ticketSnap, RECORD_NAMES, RECORD_PATTERNS, verifiedAt, type Git } from '../src/local/trusted-facts.js';
 
@@ -51,7 +51,7 @@ function fragment(script: string, name: string): string {
   const end = script.indexOf('\n}\n', start + 1);
   return script.slice(start + 1, end + 3);
 }
-/** Runs the workflow's own code_sig / verified_trailer / verified_since / path_time on the fixture repo. */
+/** Runs the workflow's own code_sig / verified_trailer / verified_since on the fixture repo. */
 function shell(command: string, tip?: string): string {
   const script = runHarnessScript('cmd');
   const rec = /\nRECORD_NAMES='[^'\n]*'\n/.exec(script);
@@ -66,7 +66,7 @@ function shell(command: string, tip?: string): string {
     `ID='${ID}'`,
     'EV="zforge-evidence/$ID"',
     rec![0].trim(),
-    ...['code_sig', 'own_re', 'own_log', 'verified_trailer', 'verified_since', 'path_time', 'ticket_snap', 'ci_rounds', 'spec_plan_ok'].map((n) => fragment(script, n)),
+    ...['code_sig', 'own_re', 'own_log', 'verified_trailer', 'verified_since', 'ticket_snap', 'ci_rounds', 'spec_plan_ok'].map((n) => fragment(script, n)),
     command,
   ].join('\n');
   // As the workflow's $(...): trailing newlines stripped.
@@ -193,7 +193,6 @@ describe('pathTime', () => {
     commit('base', { 'src/a.ts': 'a' });
     const tip0 = run(['rev-parse', 'HEAD']).trim();
     expect(await pathTime(git, tip0, ID, 'spec.md')).toBeNull();
-    expect(shell('path_time spec.md', tip0)).toBe('');
     commit('spec', { [`${EV}/spec.md`]: 'one' });
     const tSpec = clock;
     commit('code', { 'src/a.ts': 'b' });
@@ -204,10 +203,7 @@ describe('pathTime', () => {
     commit(`zforge: evidence for ${ID} (draft-spec)\n\nZforge-Evidence-Changed: spec.md.bak`);
     commit('code2', { 'src/a.ts': 'c' });
     const tip = run(['rev-parse', 'HEAD']).trim();
-    for (const f of ['spec.md', 'plan.md'] as const) {
-      expect(await pathTime(git, tip, ID, f)).toBe(shell(`path_time ${f}`, tip).trim() || null);
-      expect(await pathTime(git, tip, ID, f, root())).toBe(shell(`path_time ${f} --not "$BASE_SHA"`, tip).trim() || null);
-    }
+    for (const f of ['spec.md', 'plan.md'] as const) expect(await pathTime(git, tip, ID, f, root())).toBe(iso(tTrailer));
     expect(await pathTime(git, tip, ID, 'spec.md')).toBe(iso(tTrailer));
     expect(await pathTime(git, tip, ID, 'plan.md')).toBe(iso(tTrailer));
   });
@@ -240,10 +236,6 @@ describe('M1: commits merged in from the default branch never count for this cha
     clock += 100;
     run(['merge', '-q', '--no-ff', '--no-edit', '-m', `zforge: update zforge/issue-1 from main\n\nZforge-Verified-Code: none`, 'main']);
     const merged = run(['rev-parse', 'HEAD']).trim();
-    for (const f of ['spec.md', 'plan.md'] as const) {
-      const shellTime = shell(`BASE_SHA=${main}; path_time ${f} --not "$BASE_SHA"`, merged).trim() || null;
-      expect(await pathTime(git, merged, ID, f, main)).toBe(shellTime);
-    }
     // The approvals' bars stay this change's own times, though the other change's commits are newer.
     expect(await pathTime(git, merged, ID, 'spec.md', main)).toBe(iso(tSpec));
     expect(await pathTime(git, merged, ID, 'plan.md', main)).toBe(iso(tPlan));
@@ -260,7 +252,7 @@ describe('M1: commits merged in from the default branch never count for this cha
 
 describe('localStage', () => {
   const cfg = () => loadConfig(resolve('test/fixtures/zforge.valid.yaml'));
-  function fakeGh(o: { events?: LabelEvent[]; reviews?: Review[]; paths?: string[]; issueLabels?: string[] } = {}): GithubClient & { calls: string[] } {
+  function fakeGh(o: { events?: LabelEvent[]; reviews?: Review[]; paths?: string[]; issueLabels?: string[] } = {}): GithubClient & { calls: string[]; branchActivity(branch: string): Promise<BranchPush[]>; fileSha(path: string, ref: string): Promise<string> } {
     const calls: string[] = [];
     return {
       calls,
@@ -274,8 +266,16 @@ describe('localStage', () => {
       revocations: async () => [],
       zforgeComments: async () => [],
       environmentHasReviewers: async () => false,
+      branchActivity: async () => pushLog(),
+      fileSha: async () => '',
     };
   }
+  /** Each first-parent commit of HEAD was pushed alone, at its commit date. */
+  const pushLog = () => run(['log', '--first-parent', '--format=%H %P %ct', 'HEAD']).trim().split('\n').map((l) => {
+    const [after, ...rest] = l.split(' ');
+    const at = Number(rest.pop());
+    return { actor: null, after: after!, before: rest[0] ?? '0'.repeat(40), at: iso(at) };
+  });
   const base = (): string => commit('base', { 'src/a.ts': 'a' });
 
   it('localStage: spec drafted, no PR → await-spec-approval', async () => {
@@ -542,7 +542,6 @@ describe('another open change merged into this branch (its commits are not on th
     const { base, tip, tOwn } = mergedOtherChange();
     for (const f of ['spec.md', 'ticket.md'] as const) {
       expect(await pathTime(git, tip, ID, f, base)).toBe(iso(tOwn));
-      expect(inShell(`path_time ${f} --not "$BASE_SHA"`, tip, base)).toBe(iso(tOwn));
     }
   });
 

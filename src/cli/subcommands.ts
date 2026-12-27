@@ -26,6 +26,7 @@ export const SUBCOMMANDS = [
   'deploy-waiting',
   'stale-labels',
   'stamp',
+  'doc-times',
   'sign-in-check',
   'agent-model',
   'run',
