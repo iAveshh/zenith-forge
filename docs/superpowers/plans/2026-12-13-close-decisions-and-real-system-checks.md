@@ -596,7 +596,16 @@ On 2026-12-25 the owner changed this for bugs: the serious ones are repaired now
 - [x] A laptop build that meets a new commit of the workflow, and valid approvals that were taken off (W90, W91): merged, PR 92, both seen on the real laptop.
 - [x] The two halves that the real laptop still showed: an approval given before the date stamp (W96) and a finished build under a late baseline commit (W109): merged, PR 95. The last retest on the real laptop showed W96 working; W109 did not come up there, only its tests show it.
 - [x] The cost list of a laptop change (W95): merged, PR 93, seen in the last retest.
+- [x] The record of an answered decision no longer hides a finished laptop run (W118): merged, PR 96, only its tests show it.
 - [x] Waves 4 and 5 ran with the repairs. The State column says which were seen working and which situations did not come up.
+
+After the next release (owner, 2026-12-27: "Cheaper small tickets" first, and a small ticket may skip the separate plan and the builder's own check):
+
+- [x] The owner approved the design `superpowers/specs/2026-12-27-small-tickets-design.md` on 2026-12-27.
+- [ ] The short road for small tickets (W74) and the setting for the thinking effort.
+- [ ] A trial with six small tickets on real GitHub, two of them with a planted trap; the owner is asked before it, because of the cost.
+- [ ] The cheaper round after an answer (W112), a pull request of its own.
+- [ ] Later, in an order the owner chooses: less waiting, changes that meet, learning from zforge's own runs.
 
 The waves:
 
