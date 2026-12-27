@@ -177,6 +177,7 @@ function fakeGh(o: { pr?: number | null; events?: LabelEvent[]; body?: string; u
     zforgeComments: async () => [],
     environmentHasReviewers: async () => false,
     branchActivity: async (b) => activity(b),
+    fileSha: async () => '',
     addLabel: async (n, l) => void calls.push(`addLabel ${n} ${l}`),
     issueText: async () => ({ title: 'Add a thing', body: 'Please add it.', author: 'alice' }),
     issueInfo: async (n) => {
@@ -1065,6 +1066,15 @@ echo fixed > app.txt && git add app.txt && git commit -qm fix`;
     expect(gh.bodies.find((b) => b.includes('<!-- zforge:command-answered 601 -->'))).toContain(`The commit that followed the run is \`${fixed.slice(0, 12)}\``);
     expect(s.remoteFile(BR, `zforge-evidence/${ID}/review-fix-empty.json`)).toBeNull();
     expect((JSON.parse(s.remoteFile(BR, `zforge-evidence/${ID}/cost.json`)!) as { runs: { stage: string }[] }).runs.map((x) => x.stage)).toEqual(['human-fix']);
+  }, 60_000);
+
+  it('the build gets the comments since the plan was committed, though it reached GitHub later', async () => {
+    const s = scenario('people-written', `cp zforge-work/people.md "$DIR/people-copy"`);
+    sh(s.work, `git switch -q -c ${BR} && mkdir -p zforge-evidence/${ID} && echo '{"zforgeVersion":"0","harness":null,"auth":null,"tier":"medium","gates":["spec","plan","deploy"]}' > zforge-evidence/${ID}/meta.json && printf '%s' '${GOOD_SPEC}' > zforge-evidence/${ID}/spec.md && echo '# Plan' > zforge-evidence/${ID}/plan.md && git add -A && GIT_COMMITTER_DATE='2020-01-01T00:00:00Z' git commit -qm plan && git push -q origin ${BR} && git switch -q main && git branch -q -D ${BR}`);
+    const gh = fakeGh({ pr: 7, events: approved, prComments: [{ id: 601, login: 'alice', at: '2021-01-01T00:00:00Z', updatedAt: '2021-01-01T00:00:00Z', body: 'keep the old name' }] });
+    const r = await run(s, {}, gh);
+    expect(r.out).toContain('Running build for issue-1');
+    expect(readFileSync(join(s.dir, 'people-copy'), 'utf8'), r.out + r.err).toContain('keep the old name');
   }, 60_000);
 
   it('W37: a /zforge fix with points that have no answer is not handled; the third time it is used up', async () => {

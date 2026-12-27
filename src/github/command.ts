@@ -766,7 +766,7 @@ export async function pendingCommand(gh: CommandClient, o: { pr: number; issue: 
   const edited = before.length - earlier.length;
   const earlierNote = `${earlier.length > 0 ? ` It also passes on ${some(earlier.length)}.` : ''}${edited > 0 ? ` ${some(edited)} ${edited === 1 ? 'was edited and is not used: write it' : 'were edited and are not used: write them'} again.` : ''}${over > 0 ? ` ${over} older \`/zforge ${cmd.kind}\` comment${over === 1 ? ' was' : 's were'} left out: write ${over === 1 ? 'it' : 'them'} again.` : ''}`;
   if (v.action === 'revise') {
-    const since = v.doc === 'spec' ? o.facts.specUpdatedAt : o.facts.planUpdatedAt;
+    const since = v.doc === 'spec' ? o.facts.specWrittenAt : o.facts.planWrittenAt;
     let issueComments: IssueComment[] = [];
     if (o.issue !== null) issueComments = await gh.issueComments(o.issue).catch(() => []);
     const f = await feedbackFile({ cmd, earlier, doc: v.doc, since, prComments: comments, issueComments, reviewComments, reviews, isPerson });

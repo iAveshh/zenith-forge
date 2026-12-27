@@ -1,7 +1,8 @@
 /**
  * `zforge doc-times --change <id> --tip <sha> --base <sha> --git-dir <repo>` (evidence_times): prints
- * `<ticket>,<spec>,<plan>`, the time an approval must be later than for each document on `tip` in <repo> (empty: none),
- * see docTimes. Exit 1 when the activity log of zforge/<id> cannot tell.
+ * `<ticket>,<spec>,<plan>,<spec written>,<plan written>` for the documents on `tip` in <repo> (empty: none): the first
+ * three are the time an approval must be later than, the last two the commit times (never for an approval), see
+ * docTimes. Exit 1 when the activity log of zforge/<id> cannot tell.
  * env: GITHUB_REPOSITORY, GH_TOKEN.
  */
 import { parseArgs } from 'node:util';
@@ -26,7 +27,8 @@ export async function docTimesCmd(argv: string[], run: CommandRunner = spawnRunn
   };
   try {
     const t = await docTimes({ git, gh: new GhCliClient(run, env['GITHUB_REPOSITORY'] ?? ''), tip, base, changeId: id, ...(sleep === undefined ? {} : { sleep }) });
-    process.stdout.write(`${[t['ticket.md'], t['spec.md'], t['plan.md']].map((v) => v ?? '').join(',')}\n`);
+    const out = [t.at['ticket.md'], t.at['spec.md'], t.at['plan.md'], t.written['spec.md'], t.written['plan.md']];
+    process.stdout.write(`${out.map((v) => v ?? '').join(',')}\n`);
     return 0;
   } catch (e) {
     process.stderr.write(`::warning::${(e as Error).message.split('\n', 1)[0]}\n`);

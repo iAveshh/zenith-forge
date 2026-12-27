@@ -252,7 +252,7 @@ describe('M1: commits merged in from the default branch never count for this cha
 
 describe('localStage', () => {
   const cfg = () => loadConfig(resolve('test/fixtures/zforge.valid.yaml'));
-  function fakeGh(o: { events?: LabelEvent[]; reviews?: Review[]; paths?: string[]; issueLabels?: string[] } = {}): GithubClient & { calls: string[]; branchActivity(branch: string): Promise<BranchPush[]> } {
+  function fakeGh(o: { events?: LabelEvent[]; reviews?: Review[]; paths?: string[]; issueLabels?: string[] } = {}): GithubClient & { calls: string[]; branchActivity(branch: string): Promise<BranchPush[]>; fileSha(path: string, ref: string): Promise<string> } {
     const calls: string[] = [];
     return {
       calls,
@@ -267,6 +267,7 @@ describe('localStage', () => {
       zforgeComments: async () => [],
       environmentHasReviewers: async () => false,
       branchActivity: async () => pushLog(),
+      fileSha: async () => '',
     };
   }
   /** Each first-parent commit of HEAD was pushed alone, at its commit date. */

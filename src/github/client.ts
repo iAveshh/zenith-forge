@@ -230,6 +230,8 @@ function postedId(out: string): number {
 export interface LocalGithubClient extends GithubClient, TicketClient {
   /** Every push to the branch, newest first; rejects when it cannot be read. */
   branchActivity(branch: string): Promise<BranchPush[]>;
+  /** The blob of a file at a commit; '' when it is not there. */
+  fileSha(path: string, ref: string): Promise<string>;
   /** The repository's default branch. */
   defaultBranch(): Promise<string>;
   /** Adds a label to an issue or a pull request. */
@@ -1040,6 +1042,18 @@ export class GhCliClient implements ChecksClient, LocalGithubClient, ReviewClien
     if (!Array.isArray(pages) || !pages.every((p) => Array.isArray(p))) throw new Error('could not read the pull requests');
     return (pages.flat() as { number: number; head: { ref: string; sha: string; repo: { full_name?: string } | null }; base?: { ref?: string } }[])
       .map((p) => ({ number: p.number, branch: p.head.ref, sha: p.head.sha, base: p.base?.ref ?? '', here: p.head.repo?.full_name?.toLowerCase() === this.repo.toLowerCase() }));
+  }
+
+  /** The blob of a file at a commit; '' when it is not there. */
+  async fileSha(path: string, ref: string): Promise<string> {
+    const { stdout, exitCode } = await this.run('gh', ['api', `repos/${this.repo}/contents/${path}?ref=${encodeURIComponent(ref)}`]);
+    if (exitCode !== 0) {
+      if (isNotFound(stdout)) return '';
+      throw failedRead(stdout, path);
+    }
+    const sha = (JSON.parse(stdout) as { sha?: unknown }).sha;
+    if (typeof sha !== 'string') throw new Error(`${path} cannot be read at ${ref}`);
+    return sha;
   }
 
   /** A file of the repository as JSON; undefined when it is not there or is not JSON. */

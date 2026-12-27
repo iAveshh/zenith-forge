@@ -1753,6 +1753,8 @@ RUN_SINCE=""
 STOP_WHY=""
 SPEC_AT=""
 PLAN_AT=""
+SPEC_SENT=""
+PLAN_SENT=""
 PERSISTED=""
 PERSIST_CREATED=""
 PERSIST_LEASE_FAIL=""
@@ -1968,6 +1970,8 @@ evidence_times() {
   local own
   SPEC_AT=""
   PLAN_AT=""
+  SPEC_SENT=""
+  PLAN_SENT=""
   TIP_CODE=""
   CODE_OK=no
   VERIFIED_AT=""
@@ -1993,7 +1997,7 @@ evidence_times() {
       ${stopCall('GitHub did not say when the text of zforge/$ID reached it', TRY, `No approval can be checked and no label was changed. ${RUN_LOG}`)}
       exit 1
     fi
-    IFS=, read -r TICKET_CHANGED_AT SPEC_AT PLAN_AT <<< "$at"
+    IFS=, read -r TICKET_CHANGED_AT SPEC_SENT PLAN_SENT SPEC_AT PLAN_AT <<< "$at"
     TIP_CODE="$(code_sig refs/remotes/tip)" || return 1
     if [ "$(verified_trailer refs/remotes/tip)" = "$TIP_CODE" ]; then
       CODE_OK=yes
@@ -2087,8 +2091,10 @@ compute_facts() {
   if [ -n "$PR" ]; then args+=(--pr "$PR" --repo "$GITHUB_REPOSITORY" --review-commits "$REVIEW_COMMITS"); fi
   # The client's CI: without commits the CI fact is unknown (never green).
   if [ "\${ZFORGE_CI:-}" = 1 ] && [ -n "$PR" ] && [ -n "\${CI_COMMITS:-}" ]; then args+=(--ci-commits "$CI_COMMITS" --ci-rounds "\${CI_ROUNDS:-0}" --ci-waited "\${CI_WAITED:-no}"); fi
-  if [ -n "$SPEC_AT" ]; then args+=(--spec-updated-at "$SPEC_AT"); fi
-  if [ -n "$PLAN_AT" ]; then args+=(--plan-updated-at "$PLAN_AT"); fi
+  if [ -n "$SPEC_AT" ]; then args+=(--spec-written-at "$SPEC_AT"); fi
+  if [ -n "$PLAN_AT" ]; then args+=(--plan-written-at "$PLAN_AT"); fi
+  if [ -n "$SPEC_SENT" ]; then args+=(--spec-updated-at "$SPEC_SENT"); fi
+  if [ -n "$PLAN_SENT" ]; then args+=(--plan-updated-at "$PLAN_SENT"); fi
   # Without a verification time no deploy approval counts (facts sets no deployUpdatedAt; fail closed).
   if [ -n "\${VERIFIED_AT:-}" ]; then args+=(--code-verified-at "$VERIFIED_AT"); fi
   if [ -n "\${TICKET_CHANGED_AT:-}" ]; then args+=(--ticket-changed-at "$TICKET_CHANGED_AT"); fi

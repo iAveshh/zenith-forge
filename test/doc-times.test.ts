@@ -17,6 +17,9 @@ let log: { before: string; after: string; at: number | string }[] = [];
 let late = 0;
 let reads = 0;
 let printed = '';
+/** What GitHub answers for a file at a commit that is not in the repository: its blob, or nothing for 404. */
+let remote: Record<string, string | 500> = {};
+let asked: string[] = [];
 
 const git = (...args: string[]): string => execFileSync('git', args, { cwd: dir, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t', GIT_AUTHOR_DATE: '2000-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2000-01-01T00:00:00Z' } }).trim();
 /** A commit that leaves `files` (null: removed), dated 2000, as a pusher may. */
@@ -41,6 +44,14 @@ const push = (s: number, files: Record<string, string | null>): string => {
 };
 const run: CommandRunner = async (cmd, args) => {
   if (cmd !== 'gh') return spawnRunner(cmd, args);
+  const file = /contents\/zforge-evidence\/issue-1\/(.+)\?ref=([0-9a-f]{40})$/.exec(args[1] ?? '');
+  if (file !== null) {
+    const key = `${file[1]!} ${file[2]!}`;
+    asked.push(key);
+    const sha = remote[key];
+    if (typeof sha === 'string') return { exitCode: 0, stdout: JSON.stringify({ sha }) };
+    return { exitCode: 1, stdout: JSON.stringify({ message: 'x', status: String(sha ?? 404) }) };
+  }
   reads += 1;
   const shown = late > 0 ? (late--, log.slice(0, -1)) : log;
   return { exitCode: 0, stdout: JSON.stringify([[...shown].reverse().map((e) => ({ before: e.before, after: e.after, timestamp: typeof e.at === 'number' ? at(e.at) : e.at }))]) };
@@ -48,8 +59,11 @@ const run: CommandRunner = async (cmd, args) => {
 const times = async (tip = git('rev-parse', 'HEAD'), runner: CommandRunner = run): Promise<string | number> => {
   printed = '';
   const rc = await docTimesCmd(['--change', 'issue-1', '--tip', tip, '--base', base, '--git-dir', join(dir, '.git')], runner, { GITHUB_REPOSITORY: 'o/r' }, async () => {});
-  return rc === 0 ? printed.trim() : rc;
+  return rc === 0 ? printed.trim().split(',').slice(0, 3).join(',') : rc;
 };
+/** The commit times of spec.md and plan.md, from the same answer. */
+const written = (): string => printed.trim().split(',').slice(3).join(',');
+const COMMITTED = '2000-01-01T00:00:00Z';
 let base = '';
 
 beforeEach(() => {
@@ -59,6 +73,8 @@ beforeEach(() => {
   log = [];
   late = 0;
   reads = 0;
+  remote = {};
+  asked = [];
   vi.spyOn(process.stdout, 'write').mockImplementation((s) => ((printed += String(s)), true));
   vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
 });
@@ -126,6 +142,25 @@ describe('zforge doc-times', () => {
     expect(await times()).toBe(`,${at(20)},`);
   }, 120_000);
 
+  it('150 pushes after it do not move the time of the text', async () => {
+    const first = push(10, { 'spec.md': 'A' });
+    log.push(...Array.from({ length: 150 }, () => ({ before: first, after: first, at: 30 })));
+    expect(await times()).toBe(`,${at(10)},`);
+  }, 120_000);
+
+  it('the commit times are printed beside them, as the commits say', async () => {
+    push(10, { 'spec.md': 'A', 'plan.md': 'p' });
+    await times();
+    expect(written()).toBe(`${COMMITTED},${COMMITTED}`);
+  });
+
+  it('a document that only came with the default branch has no commit time and still a time to approve after', async () => {
+    base = push(10, { 'spec.md': 'A' });
+    push(20, { code: 'x' });
+    expect(await times()).toBe(`,${at(10)},`);
+    expect(written()).toBe(',');
+  });
+
   it('the commit date still counts when it is later than the push', async () => {
     push(10, { 'spec.md': 'A' });
     log[0]!.at = '1999-01-01T00:00:00Z';
@@ -139,36 +174,84 @@ describe('zforge doc-times', () => {
     expect(reads).toBe(1);
   });
 
-  it('a log that lags behind a change of a document is read again, and refused while it lags', async () => {
+  /** Each time is between the start of the test and now: the bound a lagging log gives. */
+  const sinceStart = (t: string, start: number): void => {
+    expect(Date.parse(t)).toBeGreaterThanOrEqual(Math.floor(start / 1000) * 1000);
+    expect(Date.parse(t)).toBeLessThanOrEqual(Date.now());
+  };
+
+  it('a log that lags behind a change of a document is read again; a later answer dates it', async () => {
     push(10, { 'spec.md': 'A' });
     push(20, { 'spec.md': 'B' });
     late = 1;
     expect(await times()).toBe(`,${at(20)},`);
     expect(reads).toBe(2);
-    late = 99;
-    expect(await times()).toBe(1);
   });
 
-  it('a lagging log: a text that was changed and put back in between is not taken for the old one', async () => {
+  it('a log that still lags dates the changed document with the time of reading, the others from the log', async () => {
+    push(10, { 'spec.md': 'A' });
+    push(20, { 'plan.md': 'p' });
+    push(30, { 'spec.md': 'B' });
+    late = 99;
+    const start = Date.now();
+    const [, spec, plan] = String(await times()).split(',');
+    sinceStart(spec!, start);
+    expect(plan).toBe(at(20));
+    expect(reads).toBe(5);
+  });
+
+  it('a lagging log: a text changed and put back in between is not taken for the old one', async () => {
     push(10, { 'spec.md': 'A' });
     commit({ 'spec.md': 'B' });
     commit({ 'spec.md': 'A' });
-    expect(await times()).toBe(1);
+    const start = Date.now();
+    sinceStart(String(await times()).split(',')[1]!, start);
   });
 
   it('a lagging log: the newest entry itself must hold the text', async () => {
     push(10, { 'spec.md': 'B' });
     commit({ 'spec.md': 'A' });
-    expect(await times()).toBe(1);
+    const start = Date.now();
+    sinceStart(String(await times()).split(',')[1]!, start);
   });
 
-  it('a newest entry that is not behind the tip (another push since), no entry, no time and no answer are refused', async () => {
+  /** A was on the branch, a run pushed `dropped` on top and the workflow put the branch back. */
+  const rewound = (): { first: string; dropped: string } => {
+    const first = push(10, { 'spec.md': 'A' });
+    const dropped = 'd'.repeat(40);
+    log.push({ before: first, after: dropped, at: 20 }, { before: dropped, after: first, at: 30 });
+    return { first, dropped };
+  };
+
+  it('a rewind: the dropped commit is read from GitHub, once, and the same text keeps its time', async () => {
+    const { first, dropped } = rewound();
+    remote[`spec.md ${dropped}`] = git('rev-parse', `${first}:zforge-evidence/issue-1/spec.md`);
+    expect(await times()).toBe(`,${at(10)},`);
+    expect(asked).toEqual([`spec.md ${dropped}`]);
+  });
+
+  it('a rewind over another text, a file that was not there, or a read that fails: the time of the rewind', async () => {
+    const { dropped } = rewound();
+    for (const answer of ['e'.repeat(40), undefined, 500] as const) {
+      if (answer === undefined) delete remote[`spec.md ${dropped}`];
+      else remote[`spec.md ${dropped}`] = answer;
+      expect(await times(), String(answer)).toBe(`,${at(30)},`);
+    }
+  });
+
+  it('a log with no entry yet (the push that made the branch) dates every document with the time of reading', async () => {
+    push(10, { 'spec.md': 'A' });
+    log = [];
+    const start = Date.now();
+    sinceStart(String(await times()).split(',')[1]!, start);
+    expect(reads).toBe(5);
+  });
+
+  it('a newest entry that is not behind the tip (another push since), no time and no answer are refused', async () => {
     const a = push(10, { 'spec.md': 'A' });
     push(20, { code: 'x' });
     expect(await times(a)).toBe(1);
     log = [{ before: ZERO, after: git('rev-parse', 'HEAD'), at: 'soon' }];
-    expect(await times()).toBe(1);
-    log = [];
     expect(await times()).toBe(1);
     expect(await times(undefined, async (cmd, args) => (cmd === 'gh' ? { exitCode: 1, stdout: '' } : spawnRunner(cmd, args)))).toBe(1);
   });

@@ -140,7 +140,7 @@ export async function commandPeople(argv: string[], run = spawnRunner): Promise<
   const pr = parsePr(required(v, 'pr'));
   const gh = client(repo, run);
   if (stage === 'build' || stage === 'verify') await planMovedSay(run, gh, repo, pr);
-  const text = await peopleFor(gh, { pr, stage, planAt: facts.planUpdatedAt });
+  const text = await peopleFor(gh, { pr, stage, planAt: facts.planWrittenAt });
   if (text !== null) writeFileSync(out, text, { mode: 0o600 });
   return 0;
 }

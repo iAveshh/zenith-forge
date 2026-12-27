@@ -1,4 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { commandPeople } from '../src/cli/command.js';
+import type { CommandRunner } from '../src/github/client.js';
 import {
   classifyComment, commandDone, decide, FEEDBACK_HEADER, feedbackFile, FINDINGS_HEADER, FIX_THREADS_MAX, handledFromLog, humanFindings, isResume, newestCommand,
   COMMANDS_HELP, newerAnswerRun, parseCommand, pendingCommand, runKind, REVISE_CAP, wasVerified, peopleFile, peopleFor, PEOPLE_HEADER, FEEDBACK_CAP, type CommandClient, type CommandComment, type ReviewBody,
@@ -176,7 +181,7 @@ describe('pendingCommand (M6)', () => {
       reviewComments: [{ id: 30, login: 'bob', at: '2026-12-17T09:45:00Z', body: 'this goal is vague', path: 'zforge-evidence/issue-1/spec.md', line: 4 }],
       reviews: [{ id: 40, login: 'alice', body: 'needs work', state: 'COMMENTED', at: '2026-12-17T09:46:00Z' }],
     });
-    const r = await pendingCommand(gh, { ...ctx, stage: 'await-spec-approval', facts: facts({ specUpdatedAt: '2026-12-17T09:00:00Z' }) });
+    const r = await pendingCommand(gh, { ...ctx, stage: 'await-spec-approval', facts: facts({ specWrittenAt: '2026-12-17T09:00:00Z', specUpdatedAt: '2026-12-17T09:59:00Z' }) });
     expect(r.line).toBe('revise-spec 14');
     expect(r.feedback!.startsWith(`${FEEDBACK_HEADER}\n`)).toBe(true);
     expect(r.feedback).toContain('keep it small');
@@ -512,6 +517,26 @@ describe('peopleFor: which comments each stage gets (R6, W36)', () => {
     expect(build).toContain('between draft and approval');
     expect(build).not.toContain('later remark');
     for (const stage of ['ai-review', 'verify', 'ai-fix'] as const) expect(await peopleFor(gh, { pr: 7, stage, planAt: at(4) }), stage).toBeNull();
+  });
+});
+
+describe('zforge command people (the command)', () => {
+  it('takes the comments since the commit time of the plan, not since the later time an approval needs', async () => {
+    const at = (h: number): string => `2026-12-20T${String(h).padStart(2, '0')}:00:00Z`;
+    const dir = mkdtempSync(join(tmpdir(), 'people-'));
+    const run: CommandRunner = async (_cmd, args) => {
+      const path = args.join(' ');
+      const out = path.includes('/collaborators/') ? { permission: 'write', role_name: 'write' }
+        : path.includes('/issues/7/comments') ? [[{ id: 1, body: 'keep the old name', user: { login: 'amy', type: 'User' }, created_at: at(5), updated_at: at(5), author_association: 'MEMBER' }]]
+          : path.includes('/issues/7/events') ? [[{ id: 2, event: 'labeled', label: { name: 'zforge:plan-approved' }, actor: { login: 'amy' }, created_at: at(8) }]]
+            : [[]];
+      return { exitCode: 0, stdout: JSON.stringify(out) };
+    };
+    const out = join(dir, 'people.md');
+    const given = facts({ planDrafted: true, planWrittenAt: at(4), planUpdatedAt: at(6) });
+    expect(await commandPeople(['--repo', 'o/r', '--pr', '7', '--stage', 'build', '--facts', JSON.stringify(given), '--out', out], run)).toBe(0);
+    expect(readFileSync(out, 'utf8')).toContain('keep the old name');
+    rmSync(dir, { recursive: true, force: true });
   });
 });
 

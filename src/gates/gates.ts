@@ -17,6 +17,9 @@ export interface RunFacts {
   /** ISO time the spec/plan was last (re)drafted; approvals older than this are stale. */
   specUpdatedAt?: string;
   planUpdatedAt?: string;
+  /** The commit times of spec and plan: for the comments written since, and the ready comment's marker, not approvals. */
+  specWrittenAt?: string;
+  planWrittenAt?: string;
   /**
    * ISO time the ticket's title or body (as snapshotted at the spec, Zforge-Ticket-Sig) was found changed: the issue's
    * updatedAt. A spec approval must be later than it, as for a redraft of the spec.

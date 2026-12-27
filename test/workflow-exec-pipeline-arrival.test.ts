@@ -22,7 +22,7 @@ const person = (p: Pipe): { commit: (edit: string, date?: string) => void; run: 
 const wait = (): void => void sh('.', 'sleep 2');
 const comments = (p: Pipe): string => (p.gh()['comments'] as string[]).join('\n---\n');
 const unlabeled = (p: Pipe): Obj[] => (p.gh()['events'] as Obj[]).filter((e) => e['event'] === 'unlabeled');
-const STALE = /The label zforge:spec-approved is already on and does not count/;
+const STALE = /remove the label `zforge:spec-approved` and add it again\. It is on already but does not count/;
 
 /** CI mode: the agent has drafted the spec and zforge waits for its approval. */
 const drafted = (name: string): Pipe => {
@@ -121,5 +121,63 @@ describe('when the text reached GitHub', { timeout: 600_000 }, () => {
     const k = p.job('run', LABELED);
     expect(k.rc, k.out).toBe(0);
     expect(k.out).toContain('stage await-plan-approval');
+  });
+
+  /** CI mode with spec and plan approved; the next job builds. */
+  const approved = (name: string): Pipe => {
+    const p = drafted(name);
+    wait();
+    p.approve('spec');
+    wait();
+    expect(p.job('run', LABELED).out).toContain('stage await-plan-approval');
+    wait();
+    p.approve('plan');
+    wait();
+    return p;
+  };
+  /** A build run whose agent pushes `edit` and a protected file, so the workflow puts the branch back. */
+  const rewound = (p: Pipe, edit: string): void => {
+    const j = p.job('run', LABELED, {
+      AGENT_STOP_AT: 'build', AGENT_STOP_STEPS: '1',
+      AGENT_STOP_DO: `${edit}; echo x > .claude/added && git add -f -A .claude/added zforge-evidence && git commit -qm agent && git push -q origin HEAD`,
+    });
+    expect(j.rc, j.out).not.toBe(0);
+    expect(j.out).toContain('rewinding');
+    // The dropped commit is no more on the branch.
+    expect(sh(p.dir, `git --git-dir="${p.origin}" log --format=%s ${p.tip()}`)).not.toContain('\nagent\n');
+    wait();
+  };
+
+  it('a rewind that leaves the documents as they were keeps both approvals', () => {
+    const p = approved('ar-rewind');
+    rewound(p, 'true');
+    const j = p.job('run', LABELED);
+    expect(j.rc, j.out).toBe(0);
+    expect(j.out).toContain('stage build');
+    expect(j.out).not.toMatch(/stage await-(spec|plan)-approval/);
+  });
+
+  it('a rewind after the agent changed spec.md: the approval does not count, and the person is told', () => {
+    const p = approved('ar-rewind-spec');
+    rewound(p, `echo sneaked >> ${EV}/spec.md`);
+    const j = p.job('run', LABELED);
+    expect(j.rc, j.out).toBe(0);
+    expect(j.out).toContain('stage await-spec-approval');
+    expect(j.out).not.toContain('stage build');
+    expect(comments(p)).toMatch(STALE);
+  });
+
+  it('a log that lags behind zforge\'s own push of the draft stops nothing, and the ready comment is posted once', () => {
+    const p = pipeline('ar-lag');
+    const j = p.job('run', ISSUE, { GH_LAG_ACTIVITY: '1' });
+    expect(j.rc, j.out).toBe(0);
+    expect(j.out).toContain('stage await-spec-approval');
+    expect(comments(p)).not.toContain('GitHub did not say when the text');
+    wait();
+    expect(p.job('run', LABELED).rc).toBe(0);
+    expect(comments(p).match(/<!-- zforge:spec-ready /g)).toHaveLength(1);
+    wait();
+    p.approve('spec');
+    expect(p.job('run', LABELED).out).toContain('stage await-plan-approval');
   });
 });
