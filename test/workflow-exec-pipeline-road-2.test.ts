@@ -15,7 +15,7 @@ describe('the deploy job on the short road', { timeout: 900_000 }, () => {
   it('writes its own record from the green tests and AI review, runs no agent and deploys', () => {
     const p = pipeline('road2-deploy', { aiReview: true });
     toDeploy(p);
-    expect(specReady(p)).toContain('Short road: no separate plan and no own check, chosen by alice.');
+    expect(specReady(p)).toContain('Short road: no separate plan and no separate check by the builder, chosen by alice.');
     expect(prompt(p, 'build')).toContain('Road: short.');
     const note = prompt(p, 'ai-review');
     expect(note).toContain('plan.md, review.md and security.md are missing on purpose');

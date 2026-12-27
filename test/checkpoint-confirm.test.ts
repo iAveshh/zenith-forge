@@ -414,6 +414,14 @@ describe('confirm on the short road', () => {
       { cwd: dir, encoding: 'utf8', env: { ...process.env, ZFORGE_ROAD: 'short' } });
     expect(later.status, later.stderr + later.stdout).toBe(0);
   });
+  it('a STOP refreshed while the change waits as too large is about the code', () => {
+    init('medium');
+    before();
+    record('post-plan', 'advisor', 'stop');
+    const r = spawnSync(process.execPath, [CLI, 'checkpoint', 'stops', '--change', 'c1', '--code', CODE], { cwd: dir, encoding: 'utf8', env: { ...process.env, ZFORGE_ROAD: 'over' } });
+    expect(r.status, r.stderr).toBe(0);
+    expect(records()[0].subject).toBe(`code:${CODE}`);
+  });
   it('drops a record of zforge that an agent run wrote', () => {
     init();
     before();

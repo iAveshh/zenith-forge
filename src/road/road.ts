@@ -36,6 +36,9 @@ export interface RoadFacts {
   accepted?: boolean;
 }
 
+/** A smaller change would help against these, so `/zforge fix` is offered. */
+export const bySize = (r: Pick<RoadFacts, 'why'>): boolean => r.why === 'size' || r.why === 'never-path' || r.why === 'unreadable';
+
 export interface ChangeSize {
   lines: number;
   files: number;

@@ -1453,14 +1453,30 @@ road_wait() {
 small_saved() {
   [ "$ZFORGE_ROAD" = short ] || return 0
   [ "\${ZFORGE_LOCAL:-0}" != 1 ] || EV_AT="$(tgit rev-parse -q --verify HEAD)"
-  small_deploy && persist_evidence deploy "" && return 0
+  local attempt
+  if small_deploy; then
+    # As often as the other records are pushed: one dropped connection or a push in that second is no reason to stop.
+    PERSIST_SENT=-
+    for attempt in 1 2 3; do
+      if persist_evidence deploy ""; then PERSIST_SENT=""; return 0; fi
+      [ -n "$PERSIST_LEASE_FAIL\${PERSIST_NET_FAIL:-}" ] || break
+    done
+    PERSIST_SENT=""
+  fi
   ${stopCall('the record before the deploy could not be saved, so nothing was deployed', TRY, `${RUN_LOG}`)}
   return 1
 }
 # A label that came too late or sits on a high-risk change, or that opened the short road after "spec ready", is told
 # once; the CLI says whether there is anything to say.
 road_late() {
-  [ -z "$PR" ] || { [ "$ZFORGE_ROAD" != short ] && [[ "$FACTS" != *'"asked":true'* ]]; } || gate road-ignored --facts "$FACTS"
+  local planned=""
+  [ ! -f "$EV/plan.md" ] || planned=--planned
+  [ -z "$PR" ] || { [ "$ZFORGE_ROAD" != short ] && [[ "$FACTS" != *'"asked":true'* ]]; } || gate road-ignored --facts "$FACTS" $planned
+}
+# The facts could not be read. A deploy job of a change built short says what that leaves open.
+facts_failed() {
+  [ -n "\${DEPLOY_JOB:-}" ] && [[ " \${ROAD_ARGS[*]} " == *' --road-line short '* ]] || return 0
+  ${stopCall('GitHub or the records of this change could not be read, so zforge cannot tell whether it still takes the short road; nothing was deployed', TRY, `${RUN_LOG}`)}
 }
 # The deploy on the short road asks for zforge's own record: only for this code, with its tests and AI review green.
 small_deploy() {
@@ -2310,7 +2326,7 @@ compute_facts() {
   if [ -n "\${TICKET_CHANGED_AT:-}" ]; then args+=(--ticket-changed-at "$TICKET_CHANGED_AT"); fi
   # The tip's CODE SIG: an AI review record counts only for the code it reviewed (AI review on: FX_AI).
   if [ -n "$FX_AI" ] && [[ "$TIP_CODE" =~ ^[0-9a-f]{64}$ ]]; then args+=(--code "$TIP_CODE"); fi
-  FACTS="$(tcli facts "\${args[@]}")" || exit 1
+  FACTS="$(tcli facts "\${args[@]}")" || { facts_failed; exit 1; }
   ZFORGE_ROAD="$(node -e 'const r=JSON.parse(process.argv[1]).road?.road;process.stdout.write(["short","over","full"].includes(r)?r:"normal")' "$FACTS")" || exit 1
   export ZFORGE_ROAD
 }
@@ -5291,6 +5307,7 @@ function ciArms(ai: AiReviewRender | null): string {
 
 /** Trusted pre-deploy checks shared by the deploy job's steps: the stage must be deploy and the evidence complete. */
 const deployChecks = (ci: boolean): string => `${ci ? '# The deploy job never waits for the client\'s CI: a required check that is not green refuses the deploy below.\nCI_WAITED=yes\n' : ''}[ -n "$PR" ] || { echo "::error::no pull request for $ID; refusing to deploy"; exit 1; }
+DEPLOY_JOB=1
 extract_trusted
 effective_tier
 evidence_times

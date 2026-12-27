@@ -1556,6 +1556,27 @@ describe('lineStep: the short road is looked at again before the merge', () => {
   });
 
   it.each([
+    ['the change is high risk', small, { 'src/payments/a.txt': 'a\n' }, true],
+    ['the AI review is switched off', small, undefined, false],
+    ['the label was added after the spec was approved', [labelled('zforge:spec-approved', 2), labelled('zforge:small', 3)], undefined, true],
+  ])('%s: not merged', async (_n, events, files, aiReview) => {
+    config.aiReview.enabled = aiReview;
+    asked(events, files);
+    await step(ended('issue-1'));
+    expect(hub.merges).toEqual([]);
+    expect(held()).toHaveLength(1);
+  });
+
+  it('a label on the ticket counts as one on the pull request', async () => {
+    asked([]);
+    hub.pulls.get('zforge/issue-1')!.number = 9;
+    ask(9);
+    hub.labelEvents = (async (n: number) => (n === 1 ? [labelled('zforge:small', 1)] : [labelled('zforge:spec-approved', 2)])) as never;
+    const log = await step(ended('issue-1'));
+    expect(hub.merges, log.join()).toHaveLength(1);
+  });
+
+  it.each([
     ['the label was taken off', [labelled('zforge:spec-approved', 2)], undefined],
     ['the change is too large', small, { 'a.txt': 'a\n'.repeat(40) }],
   ])('%s: not merged, held, and told', async (_n, events, files) => {

@@ -392,6 +392,7 @@ export async function gateCmd(argv: string[]): Promise<number> {
       if (approvers !== undefined) g.approvers = approvers;
     }
     if (kind !== 'spec-ready') g.secrets = secretValuesFrom();
+    if (kind === 'road-ignored' && v['planned'] === true) g.planned = true;
   }
   if (v['in-turn'] === true) g.inTurn = true;
   if (v['asked'] === true) g.asked = true;

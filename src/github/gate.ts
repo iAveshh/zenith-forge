@@ -532,12 +532,12 @@ export async function postGate(gh: GateClient, g: GateInput, warn: (m: string) =
     case 'road-stop': {
       if (g.road === undefined || !/^[0-9a-f]{64}$/.test(g.code ?? '')) return 'skipped';
       // Again when zforge spoke of other code since: the newest comment is the one that a person reads.
-      if (own().filter((b) => b.includes('<!-- zforge:road-stop ')).pop()?.includes(roadStopMarker(g.code!))) return 'skipped';
+      if (own().filter((b) => b.includes('<!-- zforge:road-stop ')).pop()?.includes(roadStopMarker(g.code!, g.road.why))) return 'skipped';
       return post(roadStopText({ road: g.road, code: g.code!, local: g.local === true, id: g.id, approvers: g.approvers }));
     }
     case 'road-ignored': {
       const said = own();
-      const text = roadIgnoredText(g.road);
+      const text = roadIgnoredText(g.road, g.planned === true);
       if (text !== null) return said.some((b) => b.includes(ROAD_IGNORED)) ? 'skipped' : post(text);
       // The label came after "spec ready" and counts all the same: the approver has not heard of the short road.
       const taken = roadTakenText(g.road);

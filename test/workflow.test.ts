@@ -1573,9 +1573,9 @@ describe('AI review in the workflow', () => {
     // (checked by diffing 24 renders against main).
     // Re-pinned 2026-12-27 (less waiting, review repairs): only the prelude's sha256 changed in these renders (diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '0aa25d550f69ef4da443c5e1f48e110171c3b66ca78b4b936b660dad9fb924d9'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '4d0674b4222b4b2202b27072824ac124497e0b1e12130162e8e2fc4ca1626a33'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', 'a676f0d8e0e4785fb7b8a95fa5e425a35303c2b7977f8bea46357e5ec26512b5'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '5a795e58d0f44c819397d27a5b4b2333bffafc3230cd664cc911b4ada647a4b0'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', 'ff335baf8e930032e7859825c43041de2b3930b1d824f2a7803b3e6a06051c5b'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '0ffcb5156d1d82767ac7fb4e17a50a13b80c0e222c30061edfad2642432ba657'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -1735,9 +1735,9 @@ describe('AI review in the workflow', () => {
     // (checked by diffing 24 renders against main).
     // Re-pinned 2026-12-27 (less waiting, review repairs): only the prelude's sha256 changed in these renders (diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '2e8d30d14d87d8ee39058e4b0654c285e1bc44e2830408300e9ad00623f9c616'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', 'b20a36c0756e08f3787dd4cfde163aae9f704e194eabd7263e6b5b30dab459ff'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '735bf57f06baba49244368439e27d952b0628a93a9461a3e0345b6b51c2d87d2'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '5484774915e6f2528e6253618303ffc4f2b8d0828f4b767dfac9457045a61f17'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '620faee7c105f0fedaa492b0089819b51d3a205937b5a7fc385ba5ca9c18f0ba'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', 'b73659c63def5d35935c6cab043a92338b0ea213a312ae204825f34e21e0a518'],
     ];
     for (const [c, h, want] of cases) {
       const a = getAdapter(h as never);
@@ -2274,10 +2274,10 @@ describe('off render pin (Batch B, network limits)', () => {
   // and the 👀 on a comment) and work_open and work_close, which moved from the harness steps to the prelude for the size limit
   // (checked by diffing 24 renders against main).
   const PINNED: Record<string, string> = {
-    'anthropic-key': '2c7034c953540ff0d6c9ec63b511275cc18e21e3b66eb064d7e94b1d5ecb0dc4',
-    'claude-licence': 'c42498f8a3085582a3b9fe27441e4a1525ebea86031266c6d49f3a29565a91d6',
-    'openrouter-key': '3076facf3f6d19c666e95682ae0a6e7b1ed8a9fdbf149dae862a1943715c167a',
-    'copilot-licence': 'b8fd965652ef87b59d3475298cb01a01e63bc7ffa8de0604f92cfc3f96818497',
+    'anthropic-key': '00b69f960cb48f5887a55ed7a91c2ba978032d6160041c53c7b8853a77fc7037',
+    'claude-licence': '6813b1268714de2a14473b2e93d536c92627b3892760dd6c28df8f86acff8592',
+    'openrouter-key': '5bb99af5636c0b9aee139e036ef6c8424c55c178ac86f7e0d0a2f4e28c5700eb',
+    'copilot-licence': '5a0141f6ef6b7fe2c2632398d7ba06c864b3bb0a382a68f949358140f5872826',
   };
   // Re-pinned 2026-12-24 (the builder's runs get 120 steps), here and above: only `--max-turns 60` became 120 on the builder's
   // command line in the claude-code renders (render diff against the commit before checked). copilot-licence did not move.
@@ -3334,7 +3334,7 @@ esac
     // and the 👀 on a comment) and work_open and work_close, which moved from the harness steps to the prelude for the size limit
     // (checked by diffing 24 renders against main).
     const text = renderWorkflow(zforgeConfigSchema.parse({ client: 'c', harness: 'claude-code', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' } }), adapter);
-    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('917d9c389a50d1f4b5f6e884516f2bcd00d84b4f19d3c64f5c152bbe91559bb7');
+    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('000868db683ceb6edab4dfe75c46b2c141cf56abff4ae3da977d593056c9ac56');
   });
 
   it('on: every script parses, and the widest render stays under 460,000 bytes', () => {

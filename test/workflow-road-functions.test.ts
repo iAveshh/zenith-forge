@@ -223,9 +223,60 @@ describe('road_over', () => {
   });
 });
 
+const SAVE_DEPLOY = `ZFORGE_ROAD=short CODE_OK=yes PERSIST_SENT="" PERSIST_LEASE_FAIL="" PERSIST_NET_FAIL="" RUN_URL=u
+small_deploy() { :; }
+n=0
+persist_evidence() { n=$((n+1)); echo "persist $n" >> calls; PERSIST_LEASE_FAIL="" PERSIST_NET_FAIL=""; [ "$n" -gt "$FAILS" ] && return 0; [ "$WHY" = lease ] && PERSIST_LEASE_FAIL=1; [ "$WHY" = net ] && PERSIST_NET_FAIL=1; return 1; }
+stopped() { echo "stopped $1" >> calls; }
+try_again() { echo again; }`;
+
+describe('small_saved', () => {
+  const save = (knobs: string): string => bash(SAVE_DEPLOY, `${knobs}\nrc=0; small_saved || rc=$?\necho "RC $rc"; cat calls`).out;
+  it.each(['lease', 'net'])('one failed push (%s) is tried again', (why) => {
+    const out = save(`FAILS=1 WHY=${why}`);
+    expect(out, out).toContain('RC 0');
+    expect(out).toContain('persist 2');
+  });
+  it('gives up after three tries and says it', () => {
+    const out = save('FAILS=9 WHY=net');
+    expect(out, out).toContain('RC 1');
+    expect(out).toContain('persist 3\nstopped');
+    expect(out).not.toContain('persist 4');
+  });
+  it('a failure that another try cannot help is not repeated', () => {
+    const out = save('FAILS=9 WHY=other');
+    expect(out, out).toContain('persist 1\nstopped');
+  });
+});
+
+describe('facts_failed', () => {
+  const failed = (knobs: string): string => bash('RUN_URL=u DEPLOY_JOB=""\nstopped() { echo "stopped $1"; }\ntry_again() { echo again; }', `${knobs}\nfacts_failed\necho END`).out;
+  it('in the deploy job of a change built short: says that the road could not be read', () => {
+    expect(failed('DEPLOY_JOB=1; ROAD_ARGS=(--road-planned no --road-line short)')).toContain('cannot tell whether it still takes the short road');
+  });
+  it.each(['ROAD_ARGS=(--road-planned yes)', 'DEPLOY_JOB=""; ROAD_ARGS=(--road-line short)'])('%s: nothing more is said', (knobs) => {
+    const out = failed(`DEPLOY_JOB=1; ${knobs}`);
+    expect(out, out).not.toContain('stopped');
+    expect(out).toContain('END');
+  });
+});
+
+describe('road_late', () => {
+  const late = (knobs: string): string => bash('PR=4 ZFORGE_ROAD=normal EV=ev FACTS=\'{"asked":true}\'\nmkdir -p ev\ngate() { echo "gate $*"; }', `${knobs}\nroad_late`).out;
+  it('tells the comment whether a plan is written', () => {
+    expect(late('')).not.toContain('--planned');
+    expect(late('echo p > ev/plan.md')).toContain('--planned');
+  });
+});
+
 describe('the rendered steps', () => {
   const config = loadConfig(resolve('test/fixtures/zforge.valid.yaml'));
   const text = renderWorkflow({ ...config, aiReview: { ...config.aiReview, enabled: true } }, claudeCodeAdapter, { inlinePrelude: true });
+
+  it('a failed read of the facts goes through facts_failed, and the deploy job is marked', () => {
+    expect(text).toContain('|| { facts_failed; exit 1; }');
+    expect(text).toContain('DEPLOY_JOB=1');
+  });
 
   it('a change at the stop is looked at before main is merged in', () => {
     const at = text.indexOf('road_over || ROAD_RC');

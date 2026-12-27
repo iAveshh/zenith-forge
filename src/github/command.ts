@@ -9,6 +9,7 @@
  * against LOGIN_RE), commit ids and fixed sentences. Authority is a permission lookup (write, maintain, admin), never
  * the author association alone (M4).
  */
+import { bySize } from '../road/road.js';
 import { createHash } from 'node:crypto';
 import { isZforge, type Identity } from './identity.js';
 import { approvalsFromEvents, approverCheck, isBotLogin, unedited, type IssueComment, type LabelEvent, type ReviewComment, type ReviewThread, latestDecisive } from './client.js';
@@ -236,6 +237,8 @@ export function decide(cmd: CommandComment, o: { stage: Stage; facts: Pick<RunFa
   const now = `(zforge's current step: \`${o.stage}\`)`;
   // Built on the short road and no longer fitting it: the fix is one of the two ways out, verified or not.
   const atStop = o.stage === 'await-plan-approval' && o.facts.road?.road === 'over';
+  // The stop comment offers a fix only where a smaller change would help.
+  if (atStop && !bySize(o.facts.road!)) return refuse('this change no longer fits the short road, and a change of its code would not help. Add the label `zforge:plan-approved` to accept it as built, or close this change and open a new ticket.');
   if (cmd.kind === 'fix') {
     if (atStop) return { action: 'fix', cmd };
     // b2: never new code under a spec or plan whose approval is stale (a changed ticket, an edited document).
