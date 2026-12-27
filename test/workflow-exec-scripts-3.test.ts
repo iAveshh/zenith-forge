@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { parse } from 'yaml';
 import { useWorkflowExecBundle, FROM_CLONE, SPEC_TO, V2, WF, WITH_SPEC, WRITE_SPEC, bad, comment, config, logOf, remoteRef, root, scenario, sh } from './helpers/workflow-exec.js';
 import { NET_FUNCTIONS, NET_STOP, NET_LATE_STOP } from '../src/ci/net-shell.js';
-import { PRELUDE_CORE, runHarnessScript } from '../src/ci/script.js';
+import { PRELUDE_CORE, deployStepScript, runHarnessScript } from '../src/ci/script.js';
 
 /** What the stub of the prelude's stopped() logs for a call of the render: why and the details, without what to do. */
 const said = (call: string): string => {
@@ -1055,6 +1055,70 @@ ${body}
     const c = box('review2');
     c.run(`${REC_PRE}net_agent_report build`);
     expect(c.calls().some((l) => /^tcli net report .* --stage build --kind agent /.test(l))).toBe(true);
+  });
+
+  // The deploy command may install (design 2026-12-27-less-waiting, part 1): the folders zforge mounted are writable again,
+  // and from then on nothing runs as a network account.
+  const openPre = (b: Box, system: string, table: string): string => {
+    writeFileSync(join(b.dir, 'system'), system);
+    writeFileSync(join(b.dir, 'table'), table);
+    return `mkdir -p "$NETD"; echo enforce > "$NETD/mode"; : > "$NETD/deps"; : > "$NETD/tests"; cp "${b.dir}/system" "$NETD/system"; NET_MOUNTS="${b.dir}/table"\nexport ZFORGE_NET=on\n`;
+  };
+  const RO = 'a /usr ext4 ro 0 0\nb /opt ext4 ro 0 0\n';
+  const OPEN = 'net_open_system && echo OPEN || echo "CLOSED rc=$?"';
+
+  it('net_open_system: with the limit off it runs nothing and returns 0', () => {
+    const b = box('open-off');
+    const r = b.run(`unset ZFORGE_NET\n${OPEN}`);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain('OPEN');
+    expect(b.calls()).toEqual([]);
+  });
+
+  it('net_open_system: both accounts are killed first, then only the folders zforge mounted and that are read-only now are made writable', () => {
+    const b = box('open');
+    // /opt: the last line of its mount point is the one in force. /mnt: read-only, but not mounted by zforge.
+    const pre = openPre(b, '/usr\n/opt\n', `${RO}c /opt ext4 rw 0 0\nd /mnt ext4 ro 0 0\n`);
+    const r = b.run(`${pre}${OPEN}`);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain('OPEN');
+    const c = b.calls();
+    expect(c.filter((l) => / -n mount /.test(l))).toEqual([`sudo cwd=${b.work} -n mount -o remount,bind,rw /usr`]);
+    const at = c.findIndex((l) => / -n mount /.test(l));
+    for (const u of ['zforge-agent', 'zforge-code']) {
+      const k = c.findIndex((l) => l.endsWith(` -n pkill -KILL -u ${u}`));
+      expect(k, u).toBeGreaterThan(-1);
+      expect(k, u).toBeLessThan(at);
+    }
+  });
+
+  it('net_open_system: a process that survives gives 1 and nothing is remounted; a failing remount gives 1', () => {
+    const b = box('open-survivor');
+    const r = b.run(`${openPre(b, '/usr\n', RO)}pgrep() { return 0; }\n${OPEN}`);
+    expect(r.out).toMatch(/CLOSED rc=1$/m);
+    expect(b.calls().filter((l) => / -n mount /.test(l))).toEqual([]);
+    const f = box('open-fail');
+    const r2 = f.run(`${openPre(f, '/usr\n/opt\n', RO)}${OPEN}`, { FAKE_FAIL: 'remount,bind,rw' });
+    expect(r2.out).toMatch(/CLOSED rc=1$/m);
+  });
+
+  it('net_open_system: after it nothing is handed to an account, and no review starts', () => {
+    for (const call of ['net_give zforge-code', 'net_give zforge-agent', 'net_review_begin', 'net_review_copy']) {
+      const b = box(`open-after-${call.replace(/ /g, '-')}`);
+      const r = b.run(`${openPre(b, '/usr\n', RO)}review_e2e() { :; }\n${OPEN}\necho MID >> "$LOG"\n${call} && echo RAN || echo "REFUSED rc=$?"`);
+      expect(r.status, r.out).toBe(0);
+      expect(r.out, call).toContain('REFUSED rc=1');
+      expect(r.out, call).toMatch(/::error::.*nothing may run as a network account/);
+      expect(b.calls().slice(b.calls().indexOf('MID') + 1), call).toEqual([]);
+    }
+  });
+
+  it('the deploy step makes the folders writable between the check and the deploy command, only with the limit on', () => {
+    const on = deployStepScript([], null, false, true);
+    const at = on.indexOf('if ! net_open_system; then');
+    expect(at).toBeGreaterThan(on.indexOf('tcli deploy --change "$ID" --check-only'));
+    expect(at).toBeLessThan(on.indexOf('\nout_dir\nhide_evidence\n'));
+    expect(deployStepScript().slice(deployStepScript().indexOf('--check-only'))).not.toContain('net_open_system');
   });
 
   it('Task 13: with ZFORGE_NET unset net_agent_begin and net_agent_end do nothing and leave AGENT_CMD empty', () => {

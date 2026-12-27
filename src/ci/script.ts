@@ -5190,7 +5190,12 @@ extract_trusted || { ${stopCall("it could not prepare its own tool after the tes
 # The CLI's own deploy checks (evidence, checkpoints, no prior success) against the real evidence folder FIRST; then
 # the evidence folder is hidden and the deploy command runs (I-1), writing deploy.json into OUT_DIR.
 ZFORGE_DEPLOY_ALLOWED=1 tcli deploy --change "$ID" --check-only --config "$ZFORGE_CONFIG"
-out_dir
+${net ? `# The deploy command may install: the system folders are writable again. Before the evidence folder is hidden, so a stop leaves it.
+if ! net_open_system; then
+  ${stopCall('the system folders of the runner could not be made ready for the deploy command', TRY, 'Nothing was deployed.')}
+  exit 1
+fi
+` : ''}out_dir
 hide_evidence
 rf_snap
 set +e

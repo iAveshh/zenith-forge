@@ -39,6 +39,8 @@ NET_AGENT_PORT=${NET_AGENT_PORT}
 NET_KEEP="${NET_KEEP_DIR}"
 NET_GIT_BAD=""
 NET_HELD=""
+# Set once the system folders are open again for the deploy command (net_open_system).
+NET_OPENED=""
 NET_ARGS=()
 AGENT_CMD=()
 REVIEW_AS=()
@@ -107,9 +109,14 @@ net_harden() {
     ( cd "$WORKTREE" && sudo -n find -P . -xdev \\( -type d -o -links 1 \\) ! -type l -execdir setfacl -b -- {} + ) || return 1
   fi
 }
+# 1 once the system folders are open again: nothing may run as a network account then.
+net_still_closed() {
+  [ -z "$NET_OPENED" ] || { echo "::error::the system folders are open again for the deploy command; nothing may run as a network account"; return 1; }
+}
 # net_give <account>: nothing of the account runs, then the tree is its.
 net_give() {
   net_active || return 0
+  net_still_closed || return 1
   case "$1" in zforge-agent | zforge-code) ;; *) return 1 ;; esac
   net_kill "$1" || return 1
   # Held before the change of owners: a hand-over that stops half way is still taken back (net_stop).
@@ -362,6 +369,7 @@ net_review_begin() {
   REVIEW_ENV=()
   REVIEW_COPY=""
   net_active || return 0
+  net_still_closed || return 1
   local git_env=(GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=/dev/null GIT_CONFIG_KEY_2=safe.bareRepository GIT_CONFIG_VALUE_2=explicit)
   if ! declare -F review_e2e > /dev/null; then REVIEW_ENV=("\${git_env[@]}"); return 0; fi
   if ! net_review_copy; then
@@ -379,6 +387,7 @@ net_review_remove() {
 }
 net_review_copy() {
   local copy="$RUNNER_TEMP/home-zforge-code/review-app"
+  net_still_closed || return 1
   net_kill zforge-code && net_phase review || return 1
   # Tests ran with .git owned by the account: its config is put back before the reviewer's git reads it.
   if [ "$GITDIR" != "$WORKTREE/.git" ] || [ -L "$GITDIR" ] || [ ! -d "$GITDIR" ]; then echo "::error::.git of the work tree is not a folder of its own"; return 1; fi
@@ -721,6 +730,26 @@ net_close_system() {
     sudo -n mount --rbind "$d" "$d" || { echo "$warn $d"; continue; }
     printf '%s\\n' "$d" >> "$NETD/system" || echo "::warning::$d could not be written down"
     sudo -n mount -o remount,bind,ro "$d" || echo "$warn $d"
+  done
+}
+# Before the deploy command, which may install: with no process of either account left, the folders zforge mounted are
+# writable again (as the image made them). 1 when that could not be done.
+net_open_system() {
+  net_active || return 0
+  local a d mp opts last sys=()
+  for a in zforge-agent zforge-code; do net_kill "$a" || return 1; done
+  NET_OPENED=1
+  # No file: the set-up mounted nothing.
+  [ -e "$NETD/system" ] || return 0
+  mapfile -t sys < "$NETD/system" || return 1
+  for d in "\${sys[@]}"; do
+    last=""
+    while read -r _ mp _ opts _; do
+      printf -v mp '%b' "$mp"
+      [ "$mp" != "$d" ] || last="$opts"
+    done < "$NET_MOUNTS" || return 1
+    [[ ",$last," == *,ro,* ]] || continue
+    sudo -n mount -o remount,bind,rw "$d" || return 1
   done
 }
 net_setup_run() {
