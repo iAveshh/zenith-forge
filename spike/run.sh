@@ -12,7 +12,8 @@ warm() { # reads every folder and every inode once, 32 at a time; decides nothin
     sudo xargs -0 -r -P 32 -n 4 sh -c 'find "$@" -xdev -perm -o=w -printf "" 2>/dev/null; :' sh
 }
 nproc; df -h / | tail -1; lsblk -o NAME,SIZE,ROTA,MOUNTPOINT | head; io
-for u in zforge-agent zforge-code; do sudo useradd -m -d "$RUNNER_TEMP/home-$u" -s /usr/sbin/nologin "$u"; done
+T0="$(date +%s.%N)"; mkdir "$RUNNER_TEMP/noskel"
+for u in zforge-agent zforge-code; do sudo useradd -m -k "$RUNNER_TEMP/noskel" -d "$RUNNER_TEMP/home-$u" -s /usr/sbin/nologin "$u"; done
 sudo chmod o+x /home/runner
 T="$(now)"
 ro() { local d; for d in /usr /opt; do sudo mount --rbind "$d" "$d" && sudo mount -o remount,bind,ro "$d" || echo "RO FAILED $d"; done; }
@@ -25,7 +26,7 @@ case "$V" in
   rowarm) ro; lap "read-only /usr and /opt"; wrest; lap "warm-up of the rest" ;;
 esac
 io
-if [ "$V" != diag ]; then net_lock_tools; echo "RC $?"; lap "net_lock_tools as shipped"; io; fi
+net_lock_tools; echo "RC $?"; T="$T0"; lap "accounts and lock together"; if true; then lap "net_lock_tools as shipped"; io; fi
 
 if [ "$V" = rowarm ]; then
   sudo find / -xdev -type d -printf '%P\n' | awk -F/ '{c[$1"/"$2]++; t[$1]++} END{for(k in t) print "TOP", t[k], k; for(k in c) if(c[k]>2000) print "SUB", c[k], k}' | sort -k1,1 -k2,2nr
@@ -40,3 +41,6 @@ if [ "$V" = rowarm ]; then
   p "read still works" "ls /opt/hostedtoolcache | wc -l; node --version"
   echo "PROBE runner tools: $(node --version) $(gh --version | head -1) $(git --version)"
 fi
+
+sudo sh -c 'echo x > /opt/left.txt' 2>/dev/null; ls /etc/skel -A | tr '\n' ' '; echo; sudo du -sh /etc/skel/.[a-z]* | tail -8 | sed 's/^/SKEL /'
+echo "PROBE writable anywhere for the account outside its places: $(sudo -u zforge-code find / -xdev \( -path /proc -o -path /sys -o -path /dev -o -path /tmp -o -path /var/tmp -o -path /run -o -path "$RUNNER_TEMP/home-zforge-code" -o -path "$GITHUB_WORKSPACE" \) -prune -o ! -type l -writable -print 2>/dev/null | head -3 | tr '\n' ' ')"
