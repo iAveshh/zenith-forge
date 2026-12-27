@@ -104,7 +104,7 @@ Most real tickets were run before the rename. What ran since then is in `accepta
 
 1. **A Copilot licence**, needed for every Copilot test (`acceptance/phase1b.md`).
 2. **API credit.** The API key account has no credit, so the rows that need the key are open (`acceptance/front-door.md`, `acceptance/assistant.md`).
-3. **The rest of `zforge setup`:** its questions in a real terminal, rows FS1, FS2, FS4 and FS5 and the rest of FS3 (`acceptance/front-door.md`). They change repository settings and run on the owner's computer.
+3. **The rest of `zforge setup`:** row FS2 needs API credit; small rests of FS3 and FS4 are in `acceptance/front-door.md`. FS1 and FS5 passed on the owner's computer on 2026-12-27.
 4. **Real cloud accounts:** put off. It needs a first cloud and a monthly spending limit.
 5. **Two real developer accounts and API credit** for the second round of the team trial (`acceptance/team-trial.md`, "Not covered").
 
@@ -126,7 +126,7 @@ The docs rewrite is merged (PR 57). It carries out the docs reminder (added 2026
 - Repeated mistakes (questions asked again after an approval, checks before a person reads, project notes): designed, not built (`superpowers/specs/2026-12-27-repeated-mistakes-design.md`). The owner approved it on 2026-12-27; it is built after changes that meet. `lessons` stays parked.
 - The open points T1 to T13 of the team trial (`acceptance/team-trial.md`). T1 (a clear message at the usage limit), T8 (missed questions) and T9 (a second deploy request) are in 2.2.0; T8 and T9 were seen working on real GitHub on 2026-12-24. T2 and T3 are built too (the merge line) and were seen on real GitHub in wave 3 of the stress test (`acceptance/merge-line.md`).
 - A local run posts no "spec ready" notice on a Jira ticket.
-- `zforge setup`: what a new user stumbled over is repaired after 2.2.0 and tested offline (`acceptance/zenith-forge.md`, "What a new user stumbles over"). To be seen for real in rows FS1 to FS5, on the owner's computer.
+- `zforge setup`: what a new user stumbled over is repaired after 2.2.0 (`acceptance/zenith-forge.md`, "What a new user stumbles over"). The owner ran it in a Windows terminal on 2026-12-27; three more faults came up and are repaired, seen offline only. Test repositories: `zforge-trial-key` (made-up key) and `zforge-trial-licence`, both private.
 - A second user account for untrusted code would close the last gap of the trusted copy: a process that outlives its run could swap a file between the check and its use.
 - Known-bug set: fix four case faults, and decide how a pull request line that names a wrong test is rated (`acceptance/review-bench-results.md`, "Next").
 - When you change `src/ci/script.ts`, watch the workflow size. GitHub refuses a file over 500 KB and the renderer refuses to make one. Our tests stop at 460,000 bytes. Do not raise that limit.
