@@ -88,6 +88,15 @@ else if (a[0] === 'validate-config' && a.includes('--app-bot-id') && process.env
 else if (a[0] === 'validate-config' && a.includes('--ci-wait-minutes')) console.log('1');
 else if (a[0] === 'ci' && a[1] === 'results') { writeFileSync(flag('--out') + '/ci-results.md', 'UNTRUSTED CI RESULTS\\nbuild: failure\\n'); console.log(process.env.CI_NOW ?? 'failed'); }
 else if (a[0] === 'validate-config') console.log(a.includes('--baseline-tests') ? (process.env.BASELINE ?? 'false') : 'ok');
+// As zforge doc-times when every text reached GitHub at its commit date (the fixture has no activity log).
+else if (a[0] === 'doc-times') { const { execFileSync } = await import('node:child_process'); const range = [flag('--tip'), '--not', flag('--base')];
+  const git = (...x) => execFileSync('git', ['--git-dir=' + flag('--git-dir'), ...x], { encoding: 'utf8', env: { ...process.env, GIT_COMMON_DIR: flag('--git-dir') } });
+  console.log(['ticket.md', 'spec.md', 'plan.md'].map((f) => {
+    const all = git('log', '--format=%ct', ...range, '--', 'zforge-evidence/' + flag('--change') + '/' + f)
+      + git('log', '-E', '--all-match', '--format=%ct', '--grep=^Zforge-Evidence-Changed:.* ' + f + '( |$)', '--grep=^zforge: ([a-z][a-z ]* for |update zforge/)' + flag('--change') + '( |$)', ...range);
+    const t = all.split(String.fromCharCode(10)).filter(Boolean).map(Number);
+    return t.length ? new Date(Math.max(...t) * 1000).toISOString().slice(0, 19) + 'Z' : '';
+  }).join(',')); }
 // As zforge stamp when GitHub cannot tell the times: one commit with the date of now.
 else if (a[0] === 'stamp') { const { execFileSync } = await import('node:child_process'); const names = a.slice(a.indexOf('--line') + 2); const bot = { GIT_AUTHOR_NAME: 'zforge-bot', GIT_AUTHOR_EMAIL: 'zforge-bot@zforge.invalid', GIT_COMMITTER_NAME: 'zforge-bot', GIT_COMMITTER_EMAIL: 'zforge-bot@zforge.invalid' };
   const paragraph = [names.length ? 'Zforge-Evidence-Changed: ' + names.join(' ') : '', flag('--line')].filter(Boolean).join(String.fromCharCode(10));

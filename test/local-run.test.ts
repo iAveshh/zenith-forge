@@ -89,6 +89,9 @@ function scenario(name: string, claudeBody: string, opts: { yaml?: (y: string) =
   const tmp = join(dir, 'tmp');
   for (const d of [work, bin, tmp]) mkdirSync(d, { recursive: true });
   sh(dir, `git init -q --bare -b main "${origin}"`);
+  // What GitHub's activity list holds.
+  activityFile = `${origin}.activity`;
+  writeFileSync(join(origin, 'hooks', 'post-receive'), `#!/bin/bash\nwhile read -r old new ref; do printf '{"ref":"%s","before":"%s","after":"%s","at":"%s"}\\n' "$ref" "$old" "$new" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "${activityFile}"; done\n`, { mode: 0o755 });
   sh(work, `git init -q -b main && git remote add origin "${origin}"`);
   mkdirSync(join(work, '.zforge'));
   mkdirSync(join(work, '.claude'));
@@ -150,6 +153,11 @@ function pendingRuns(s: Scn): { stage: string; costUsd: number | null; billing?:
   return existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as never) : [];
 }
 
+/** The activity log of the last scenario's origin. */
+let activityFile = '';
+const activity = (branch: string): { actor: null; before: string; after: string; at: string }[] => (existsSync(activityFile) ? readFileSync(activityFile, 'utf8') : '').split('\n').filter(Boolean)
+  .map((l) => JSON.parse(l) as { ref: string; before: string; after: string; at: string }).filter((e) => e.ref === `refs/heads/${branch}`).reverse().map(({ before, after, at }) => ({ actor: null, before, after, at }));
+
 /** A GithubClient without a network: issue #1, no PR unless `pr`, approvals from `events`. */
 function fakeGh(o: { pr?: number | null; events?: LabelEvent[]; body?: string; updatedAt?: string; ticketFails?: boolean; prComments?: IssueComment[]; reviewComments?: ReviewComment[]; threads?: ReviewThread[]; ci?: FakeCi } = {}): LocalGithubClient & ChecksClient & { calls: string[]; bodies: string[] } {
   const calls: string[] = [];
@@ -168,6 +176,7 @@ function fakeGh(o: { pr?: number | null; events?: LabelEvent[]; body?: string; u
     revocations: async () => [],
     zforgeComments: async () => [],
     environmentHasReviewers: async () => false,
+    branchActivity: async (b) => activity(b),
     addLabel: async (n, l) => void calls.push(`addLabel ${n} ${l}`),
     issueText: async () => ({ title: 'Add a thing', body: 'Please add it.', author: 'alice' }),
     issueInfo: async (n) => {
@@ -456,6 +465,20 @@ echo forged > zforge-evidence/${ID}/ticket.md`);
     expect(r2.err).toContain('no snapshot is taken');
     expect(u.remoteFile(BR, `zforge-evidence/${ID}/ticket.md`)).toBeNull();
     expect(u.lastCommitMessage(BR)).not.toContain('Zforge-Ticket-Sig');
+  }, 60_000);
+
+  it("GitHub's activity log cannot be read: one sentence, and nothing runs", async () => {
+    const s = scenario('no-activity', DRAFT_SPEC);
+    expect((await run(s)).code).toBe(0);
+    const gh = fakeGh({ pr: 7 });
+    gh.branchActivity = async () => {
+      throw new Error('gh api failed: HTTP 502');
+    };
+    const tip = s.remoteTip(BR);
+    const r = await run(s, {}, gh);
+    expect(r.code).toBe(1);
+    expect(r.err.trim()).toMatch(/cannot compute the stage of issue-1: when the documents reached GitHub could not be read from the activity log of zforge\/issue-1: gh api failed: HTTP 502$/);
+    expect(s.remoteTip(BR)).toBe(tip);
   }, 60_000);
 
   it('I1: a ticket changed since its snapshot is recorded by zforge run, announced, and an approval before the record is stale', async () => {
@@ -967,7 +990,7 @@ git add -A && git commit -qm 'zforge: evidence for ${ID} (${subject})' && git pu
     const label = (action: 'labeled' | 'unlabeled', createdAt: string): LabelEvent => ({ action, label: 'zforge:spec-approved', actor: 'alice', createdAt });
     const r = await run(s, {}, fakeGh({ pr: 7, events: [label('labeled', '2026-01-01T00:00:00Z')] }));
     expect(r.code).toBe(0);
-    expect(r.out).toContain('Nothing to run: issue-1 is at await-spec-approval. The label zforge:spec-approved is on but does not count: it counts only when a person with write access adds it after spec.md last changed (2026-01-02T03:04:05Z). Remove it and add it again.');
+    expect(r.out).toContain('Nothing to run: issue-1 is at await-spec-approval. The label zforge:spec-approved is on but does not count: it counts only when a person with write access adds it after spec.md last changed (' + activity(BR)[0]!.at + '). Remove it and add it again.');
     const off = await run(s, {}, fakeGh({ pr: 7, events: [label('labeled', '2026-01-01T00:00:00Z'), label('unlabeled', '2026-01-01T00:00:01Z')] }));
     expect(off.out).toContain('It waits for a person with write access to add the label zforge:spec-approved.');
     expect(s.ran()).toBe(false);

@@ -228,6 +228,8 @@ function postedId(out: string): number {
 
 /** What a local run (`zforge run`) needs on top: labels, the ticket text and the pull request of the branch. */
 export interface LocalGithubClient extends GithubClient, TicketClient {
+  /** Every push to the branch, newest first; rejects when it cannot be read. */
+  branchActivity(branch: string): Promise<BranchPush[]>;
   /** The repository's default branch. */
   defaultBranch(): Promise<string>;
   /** Adds a label to an issue or a pull request. */

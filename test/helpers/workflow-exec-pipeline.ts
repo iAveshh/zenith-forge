@@ -254,6 +254,7 @@ if (a[0] === 'api' && /\\/pulls\\/\\d+\\/files\\?/.test(a[1])) out(cp.execFileSy
 const git = (...x) => cp.execFileSync('git', ['--git-dir=' + process.env.ORIGIN_PATH, ...x], { encoding: 'utf8', env: { ...bare(), GIT_AUTHOR_NAME: 'GitHub', GIT_AUTHOR_EMAIL: 'g@h', GIT_COMMITTER_NAME: 'GitHub', GIT_COMMITTER_EMAIL: 'g@h' } }).trim();
 if (a[0] === 'api' && /^repos\\/o\\/r\\/git\\/ref\\/heads\\//.test(a[1])) out({ object: { sha: git('rev-parse', 'refs/heads/' + BRANCH) } });
 if (a[0] === 'api' && /^repos\\/o\\/r\\/activity\\?ref=/.test(a[1])) {
+  if (process.env.GH_FAIL_ACTIVITY) process.exit(1);
   const ref = a[1].split('ref=')[1].split('&')[0];
   const file = process.env.ORIGIN_PATH + '.activity';
   out([(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '').split('\\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.ref === ref).reverse()]);

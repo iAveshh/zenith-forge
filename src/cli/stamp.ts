@@ -12,6 +12,7 @@ import { parseArgs } from 'node:util';
 import { BOT_EMAIL, BOT_NAME } from '../bot.js';
 import { GhCliClient, type CommandRunner } from '../github/client.js';
 import { readAgain } from '../line/step.js';
+import { runStart } from '../local/trusted-facts.js';
 import { parseChangeId, required, UsageError } from './context.js';
 import { spawnRunner } from './runner.js';
 
@@ -19,6 +20,10 @@ const FILES = ['spec.md', 'plan.md', 'ticket.md'];
 /** A run of one text that starts further back than this is not looked through. */
 export const STAMP_PUSHES = 100;
 const SHA = /^[0-9a-f]{40}$/;
+
+/** Git in <repo> only: the caller's GIT_COMMON_DIR (tcli sets the workspace's) would read and write objects there. */
+export const gitDirRunner = (run: CommandRunner, dir: string) => (args: string[], set: string[] = []): ReturnType<CommandRunner> =>
+  run('env', ['-u', 'GIT_DIR', '-u', 'GIT_COMMON_DIR', '-u', 'GIT_OBJECT_DIRECTORY', '-u', 'GIT_WORK_TREE', ...set, 'git', `--git-dir=${dir}`, ...args]);
 
 export async function stampCmd(argv: string[], run: CommandRunner = spawnRunner, env: NodeJS.ProcessEnv = process.env,
   sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))): Promise<number> {
@@ -28,9 +33,7 @@ export async function stampCmd(argv: string[], run: CommandRunner = spawnRunner,
   const dir = required(values, 'git-dir');
   if (!SHA.test(tip) || !positionals.every((f) => FILES.includes(f))) throw new UsageError(`--tip must be a commit sha, and the files ${FILES.join(', ')}`);
   const gh = new GhCliClient(run, env['GITHUB_REPOSITORY'] ?? '');
-  // Git in <repo> only: the caller's GIT_COMMON_DIR (tcli sets the workspace's) would read and write objects there.
-  const git = (args: string[], set: string[] = []): ReturnType<CommandRunner> =>
-    run('env', ['-u', 'GIT_DIR', '-u', 'GIT_COMMON_DIR', '-u', 'GIT_OBJECT_DIRECTORY', '-u', 'GIT_WORK_TREE', ...set, 'git', `--git-dir=${dir}`, ...args]);
+  const git = gitDirRunner(run, dir);
   /** The file's blob at `commit`; null when it has no regular file there. Throws when the commit cannot be read. */
   const blobAt = async (file: string, commit: string): Promise<string | null> => {
     const r = await git(['ls-tree', commit, '--', `zforge-evidence/${id}/${file}`]);
@@ -45,18 +48,9 @@ export async function stampCmd(argv: string[], run: CommandRunner = spawnRunner,
       try {
         const blob = await blobAt(file, tip);
         if (blob === null) continue;
-        let newer = Infinity;
-        for (let i = 0; i < Math.min(pushes.length, STAMP_PUSHES); i++) {
-          const p = pushes[i]!;
-          const at = Date.parse(p.at);
-          // Newest first, each push following on the one before.
-          if (!(at <= newer) || (i > 0 && p.after !== pushes[i - 1]!.before)) break;
-          newer = at;
-          if (/^0{40}$/.test(p.before) || (await blobAt(file, p.before)) !== blob) {
-            times.set(file, Math.floor(at / 1000));
-            break;
-          }
-        }
+        const found = await runStart(pushes, STAMP_PUSHES, async (c) => (await blobAt(file, c)) === blob);
+        if (found?.error !== undefined) throw found.error;
+        if (found?.started === true) times.set(file, Math.floor(found.at / 1000));
       } catch (e) {
         process.stderr.write(`::warning::when ${file} reached GitHub could not be read: ${(e as Error).message.split('\n', 1)[0]}\n`);
       }
