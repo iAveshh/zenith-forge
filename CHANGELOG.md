@@ -5,7 +5,7 @@ Each release has a section here. Read "Needs your attention" before you update a
 ## Unreleased
 
 - `zforge setup` says who runs and pays the AI agents before you accept the changes, and the secret prompt says how an API key and a subscription token start.
-- Fixed: in a private repository of a personal account, `zforge setup` asks about the deploy approval label before it lists the changes, not after GitHub refused the reviewers.
+- Fixed: in a private repository of a personal account, `zforge setup` asks about the deploy approval label before it lists the changes, not after GitHub refused the reviewers. With `--yes` or without a terminal give `--deploy-approval label`, or `environment` if your account can require reviewers.
 - **Faster start with network limits.** The step that sets them up reads far less of the runner's disk: measured on real runners, 10 to 21 seconds (37 to 59 with Rust or .NET files in the repository), about 200 before. Without a .NET file name in the repository, the accounts have no global tools from `~/.dotnet` (`dotnet` itself is in `/usr/share`); commit a `global.json` to get them. **Needs your attention:** with network limits on, nothing can be installed into `/usr` or `/opt` between the set-up and the deploy command.
 - **A sign that zforge saw your comment.** A comment that starts a run gets 👀 within seconds. **Needs your attention:** for this the `gate` job of the workflow gets `issues: write` and `pull-requests: write`.
 - **Help for each command.** `zforge <command> --help`, `-h` and `zforge help <command>` work anywhere. A wrong option of `setup` or `check` is named in one line.

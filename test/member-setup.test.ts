@@ -417,6 +417,55 @@ describe('zforge setup, the first run', () => {
     expect(writes(s).join('\n')).toContain('environments/staging');
   });
 
+  it('a plan GitHub did not name is told as a guess, and a named plan as a fact', async () => {
+    const guess = await setup(scene(NODE, OWN), [], { say: ['', '', 'node d.mjs', '', 'n'] });
+    expect(guess.out).toContain("GitHub did not name this account's plan. Personal accounts normally cannot require a person to approve a deploy in a private repository. If yours can, run setup again with --deploy-approval environment.");
+    expect(guess.out).not.toContain('its plan has no environment reviewers');
+    const known = await setup(scene(NODE, { ...OWN, plan: 'free' }), [], { say: ['', '', 'node d.mjs', '', 'n'] });
+    expect(known.out).toContain('its plan has no environment reviewers');
+    expect(known.out).not.toContain('--deploy-approval environment');
+  });
+
+  it('the no-terminal error names --deploy-approval environment only for a plan GitHub did not name', async () => {
+    const flags = ['--agents', 'key', '--deploy', 'node d.mjs', '--reviewer', 'alice', '--test', 'npm test', '--high-risk', 'none'];
+    const guess = await setup(scene(NODE, OWN), flags, { none: true });
+    expect(guess.code).toBe(2);
+    expect(guess.err).toContain('--deploy-approval environment if your account can require reviewers');
+    const known = await setup(scene(NODE, { ...OWN, plan: 'free' }), flags, { none: true });
+    expect(known.code).toBe(2);
+    expect(known.err).toContain('--deploy-approval label');
+    expect(known.err).not.toContain('--deploy-approval environment');
+  });
+
+  it('--yes, and --dry-run without a terminal, stop when GitHub names no plan and change nothing', async () => {
+    for (const mode of [['--yes', '--yes-github'], ['--dry-run']]) {
+      const s = scene(NODE, OWN);
+      const r = await setup(s, [...mode, '--deploy', 'node d.mjs', '--test', 'npm test'], { none: true });
+      expect(r, r.err).toMatchObject({ code: 1, asked: [] });
+      expect(r.out, mode[0]).toContain('Nothing was changed');
+      expect(writes(s), mode[0]).toEqual([]);
+      expect(s.branches()).toEqual(['main']);
+    }
+  });
+
+  it('an owner type GitHub does not name is left to its refusal', async () => {
+    const s = scene(NODE, { ...OWN, noOwnerType: true });
+    const r = await setup(s, [], { say: ['', '', 'node d.mjs', '', 'n'] });
+    expect(r.code).toBe(1);
+    expect(r.asked.at(-1)).toContain('Make these changes');
+  });
+
+  it('a pull request that was not opened after --deploy-approval environment names that flag again', async () => {
+    const s = scene(NODE, { ...OWN, refuseReviewers: false, fail: ['GET repos/o/r/pulls$', 422, 'Validation Failed'] });
+    const r = await setup(s, ['--deploy-approval', 'environment'], { say: ['', '', 'node d.mjs', '', 'y'] });
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('run `zforge setup` again with --deploy-approval environment and give the same answers');
+    s.set({ fail: null });
+    const again = await setup(s, ['--deploy-approval', 'environment'], { say: ['', '', 'node d.mjs', '', 'y'] });
+    expect(again, again.err).toMatchObject({ code: 0 });
+    expect(again.out).toContain('Opened pull request #12');
+  });
+
   it('who runs the agents is said before the list, and each secret prompt says what the value looks like', async () => {
     const s = scene();
     const r = await setup(s, ['--deploy-secret', 'DEPLOY_TOKEN'], { say: ['', '2', 'node d.mjs', 'alice', 'y'] });
@@ -1099,7 +1148,7 @@ describe('zforge setup: a left branch is taken over only when it is what setup w
     expect(r.err).toContain('nothing was changed');
     expect(r.err.trimEnd().split('\n')).toHaveLength(1);
     // N2: the flags that give the same answers.
-    for (const flag of ['--test', '--install', '--build', '--agents', '--deploy', '--environment', '--deploy-approval label', '--deploy-secret', '--owner', '--reviewer', '--high-risk', '--client']) expect(r.err).toContain(flag);
+    for (const flag of ['--test', '--install', '--build', '--agents', '--deploy', '--environment', '--deploy-approval label', 'or environment (when a reviewer does)', '--deploy-secret', '--owner', '--reviewer', '--high-risk', '--client']) expect(r.err).toContain(flag);
     expect(writes(s)).toEqual(was);
   });
 

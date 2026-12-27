@@ -71,7 +71,7 @@ if (method === 'PUT' && (m = /^environments\\/([^/]+)$/.exec(p))) {
 if (method === 'POST' && p === 'labels') { put(s.labels, body.name); save(); return answer(body); }
 if (method === 'POST' && p === 'rulesets') { s.rules.push(body); save(); return answer({ id: 1 }); }
 if (method !== 'GET') return no(500, 'unexpected ' + method + ' ' + url);
-if (p === '') return answer({ default_branch: s.defaultBranch, fork: s.fork, private: s.private, owner: { login: 'o', type: s.organisation ? 'Organization' : 'User' }, permissions: { admin: s.admin, push: s.push } });
+if (p === '') return answer({ default_branch: s.defaultBranch, fork: s.fork, private: s.private, owner: { login: 'o', type: s.noOwnerType ? undefined : s.organisation ? 'Organization' : 'User' }, permissions: { admin: s.admin, push: s.push } });
 if (p.startsWith('branches/') && p.endsWith('/protection')) return s.admin ? no(404, 'Branch not protected') : missing();
 if (p.startsWith('branches/')) {
   const at = git('rev-parse', '--verify', '-q', 'refs/heads/' + decodeURIComponent(p.slice(9)));
