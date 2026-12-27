@@ -42,9 +42,9 @@ sudo mount --rbind /usr /usr && sudo mount -o remount,bind,ro /usr
 - `remount,bind,ro` does not reach another file system mounted below `/usr` or `/opt`. Such a mount must be searched when it is writable. Today's loop can miss it: it adds read-only mounts to the list that later mounts are tested against, in no fixed order. **Repair this first:** test each mount point only against the fixed list of places to leave out, never against a read-only mount found in the same loop. No such mount is known on today's runner image.
 - The checks of the PATH folders and of their links stay and still run for folders in `/usr` and `/opt`.
 
-**The deploy job.** A deploy command may install something (`sudo apt-get install`, `npm install -g`), which a read-only `/usr` refuses. So `deployStepScript` makes them writable again right before the deploy command, after `trusted_tests`, `extract_trusted` and `tcli deploy --check-only`:
+**The deploy job.** A deploy command may install something (`sudo apt-get install`, `npm install -g`), which a read-only `/usr` refuses. So `deployStepScript` makes them writable again directly after `tcli deploy --check-only`, and before `out_dir` and `hide_evidence`, so that a stop leaves the evidence folder in place:
 
-1. `net_kill` ends all processes of both accounts. When one survives, nothing is deployed.
+1. `net_kill` ends all processes of both accounts. When one survives, the step stops with a comment and nothing is deployed.
 2. `remount,bind,rw` for those of the two folders whose last line in `/proc/self/mounts` says read-only. A folder whose mount had failed is left alone. When the remount fails, the step stops with a comment and nothing is deployed.
 3. From here on nothing may run as one of the two accounts. A shell variable marks it, and `net_give`, `net_review_begin` and the copy for the review stop the step when it is set.
 
@@ -55,7 +55,7 @@ The accounts get the template without its three large folders: `.rustup`, `.carg
 - a file name on the default branch or on the change's branch shows Rust or .NET: `Cargo.toml`, `rust-toolchain`, `rust-toolchain.toml`, `*.csproj`, `*.fsproj`, `*.vbproj`, `*.sln`, `*.slnx` or `global.json`, in any folder; or
 - the file names cannot be read.
 
-The trusted shell reads only the names, with `git ls-tree`. This also covers mixed projects, such as Python with a Rust part, and needs no setting and nothing in the workflow file. A change can cause the full copy by adding such a file. That costs it time and gives it nothing.
+The trusted shell reads only the names, with `tgit ls-tree -r -z --name-only`, of `HEAD` (the change's branch) and `$BASE_SHA` (the default branch), before any code of the change runs. Without `-z` git quotes names that are not ASCII. This also covers mixed projects, such as Python with a Rust part, and needs no setting and nothing in the workflow file. A change can cause the full copy by adding such a file. That costs it time and gives it nothing.
 
 One case works only later: a change that brings the first Rust or .NET file into a repository has the tools in the account's home only from its next run on. The stop comment of a failed test run does not say so. This is accepted.
 
@@ -87,10 +87,10 @@ This is an estimate. The replay leaves out the time a deploy request waited for 
 
 | Part | Change |
 |---|---|
-| 1, run job | Stronger for files and folders. Today `/usr` and `/opt` lose "write for everyone". Read-only, neither account can change a file or folder there, not even through a permission that the search does not know. One exception: a named pipe takes writes on a read-only mount too. The builder lists the pipes under both folders on the runner image before building; we expect none, and one that is open to everyone is closed by name. The runner's own user cannot install into these folders after the set-up any more; no step of zforge does On a real runner the account `zforge-code` could not write there, could not unmount them, had no `sudo` and could not make a namespace of its own. A search as that account over the whole disk found nothing writable outside its own places |
+| 1, run job | Stronger for files and folders. Today `/usr` and `/opt` lose "write for everyone". Read-only, neither account can change a file or folder there, not even through a permission that the search does not know. One exception: a named pipe takes writes on a read-only mount too. The builder lists the pipes under both folders on the runner image before building; we expect none, and one that is open to everyone is closed by name. This is checked once, not in each run: a pipe that a later image adds would not be seen. We accept this. The runner's own user cannot install into these folders after the set-up any more; no step of zforge does. On a real runner the account `zforge-code` could not write there, could not unmount them, had no `sudo` and could not make a namespace of its own. A search as that account over the whole disk found nothing writable outside its own places |
 | 1, deploy job | The same until the deploy command starts. From then on the folders have the open permissions of the image again (`/opt` is open to everyone there). No process of the two accounts is left by then, and the deploy command could always change these folders with `sudo` |
 | 2 | None. The accounts own fewer files |
-| 3 | The gate job may write comments and reactions on issues and pull requests, and change their labels. It runs no code of the change, and its only new call is the reaction |
+| 3 | The gate job's token may write to issues and pull requests (comments, reactions, labels, reviews, edit, close), but not to code. It runs no code of the change, and its only new call is the reaction |
 
 The network rules, the proxy, the two accounts, the check that a direct call is refused and the three looks over the rest of the disk stay as they are.
 
@@ -114,7 +114,7 @@ No conflict: `2026-12-27-small-tickets-design.md` drops an approval and two agen
 
 ## How it is tested
 
-1. Unit tests in `test/net-tools.test.ts`: a read-only mount is left out; a mount that failed, or one that is not read-only, is searched; a writable mount below a read-only one is searched, tried with several names because the order of the loop is not fixed. Part 2: each file name of the list, in the top folder and below, gives the full copy. Each is seen failing first.
+1. Unit tests in `test/net-tools.test.ts`: a read-only mount is left out; a mount that failed, or one that is not read-only, is searched; a writable mount below a read-only one is searched, tried with several names because the order of the loop is not fixed. Part 2: each file name of the list, in the top folder, below, and in a folder with a non-ASCII name, gives the full copy. Each is seen failing first.
 2. Tests of the deploy step: the folders are made writable only after both accounts have no process left; a survivor or a failed remount stops the deploy; a mount that failed at the set-up does not; a trusted test run after that point stops the job.
 3. The long pipeline tests with the network limit.
 4. On real GitHub, in a trial repository, with the figures before and after: one change from ticket to deploy; a deploy command that installs a package; tests that try to write to `/usr`, `/opt` and an open folder below them; a mount made to fail on purpose; the reaction on a `/zforge` comment and on a reply in a review thread; the end of the job, where the runner's own steps run. One project each for .NET and Rust, because of part 2.
