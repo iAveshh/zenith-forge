@@ -598,6 +598,12 @@ On 2026-12-25 the owner changed this for bugs: the serious ones are repaired now
 - [x] The cost list of a laptop change (W95): merged, PR 93, seen in the last retest.
 - [x] Waves 4 and 5 ran with the repairs. The State column says which were seen working and which situations did not come up.
 
+Less waiting (owner, 2026-12-27: design now, build after the release):
+
+- [ ] The owner approves the design `superpowers/specs/2026-12-27-less-waiting-design.md`. Nothing is built before that.
+- [ ] Read-only system folders and small home folders for the network limit (W21, W101), then the reaction on a comment (part 3).
+- [ ] The figures before and after on real GitHub.
+
 The waves:
 
 - [x] Wave 1 (10 small tickets): learnings W1 to W18 recorded.
