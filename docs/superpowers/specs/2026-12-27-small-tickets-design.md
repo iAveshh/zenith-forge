@@ -64,7 +64,7 @@ smallTickets:
   never: [...]         # default: migrations, package and lock files, Dockerfiles, .github/
 ```
 
-- The evidence files that zforge knows by name are never counted. This is fixed and not a setting.
+- Only the evidence files that the code signature leaves out are never counted. This is fixed and not a setting. Any other file in `zforge-evidence/` makes the change too large.
 - A renamed file counts as removed and added, so moving code cannot hide it. A binary file counts as too large.
 - A file that matches `never` ends the short road, however small the change is. `never` wins over `notCounted`.
 - A path rule that makes the change high risk ends it too.
@@ -72,7 +72,7 @@ smallTickets:
 
 ## When a change is not small after all
 
-The normal road has an approval that this change never got: the plan. It must not be lost. So zforge stops after the build, before any further paid work, and writes one comment, for example:
+The normal road has an approval that this change never got: the plan. It must not be lost. So zforge stops after the build, before it merges main or starts an agent, and writes one comment, for example:
 
 > This change is larger than a small one: 61 lines in 5 files (limit 25 lines in 3 files). Nothing is lost. Look at the change, then choose:
 > 1. Add `zforge:plan-approved` to accept it as built. The full check then runs.
@@ -82,8 +82,8 @@ The normal road has an approval that this change never got: the plan. It must no
 - `/zforge fix` works at this stop, although the change was never verified.
 - Once the label counts, zforge records that in a commit of its own that no agent can write. From then on the change is on the normal road for good, with the full check. Later repairs, a smaller size or a new approval of the spec do not change that. It needs no plan document; its record says why.
 - A change that `/zforge fix` made small enough, before anybody accepted the large one, goes on along the short road.
-- After the build `/zforge revise` is refused, as it is on the normal road once a plan exists. Otherwise old code would go on under a new spec.
-- The same happens when a person takes the label away after the build. Taking a label away starts no run by itself, so a deploy that waits checks the road again before it does anything.
+- After the build `/zforge revise` is refused, as it is on the normal road once a plan exists. Otherwise old code would go on under a new spec. The refusal names the way for a ticket that changed: approve the spec again and use `/zforge fix`, or open a new ticket.
+- The same stop comes when a person takes the label `zforge:small` away after the build. Its comment then offers only the first choice, because a smaller change would not help. Taking a label away starts no run by itself, so a deploy that waits checks the road again before it does anything.
 - If a later repair or a merge of main makes the change too large, the same stop comes then.
 
 ## When the tests fail
@@ -99,13 +99,13 @@ The step "verify" then runs its agent as today, which finds and repairs the faul
 | Security review with its list (injection, sign-in and rights, secrets, packages, unsafe execution) | the independent reviewer gets the same list as an extra task |
 | Clashes with changes that were merged meanwhile | the reviewer always gets the list of changes merged since the last check, not only in the merge line |
 | Final description of the pull request, with a line for each criterion | the build, and each repair run writes it again |
-| Checkpoints before "done" and before the deploy (a second agent says APPROVE, CONCERNS or STOP) | replaced by a record of zforge that names the green tests and the green AI review of this code. No agent runs in the deploy job. A STOP that an agent gave still holds the change |
+| Checkpoints before "done" and before the deploy (a second agent says APPROVE, CONCERNS or STOP) | the one before "done" is not asked for. The one before the deploy is replaced by a record of zforge that names the green tests and the green AI review of this code. No agent runs in the deploy job. A STOP that an agent gave still holds the change |
 
-The check of the evidence knows the short road. It does not ask for `plan.md`, `review.md`, `security.md` and the checkpoints `post-plan` and `pre-done`. The record that replaces `pre-deploy` is made after the AI review, and only the deploy asks for it; the evidence that a change needs before its AI review does not include it. The plan approval stays in the record of the change as "waived by the short road". After a stop, the full check asks for everything but the plan document and its checkpoint. The reviewer's instructions and the status page say "short road" where a file is missing.
+The check of the evidence knows the short road. It does not ask for `plan.md`, `review.md`, `security.md` and the checkpoints `post-plan` and `pre-done`. The record that replaces `pre-deploy` is made after the AI review, and only the deploy asks for it. The evidence that a change needs before its AI review does not include it. A STOP about the code still holds, although `pre-done` is not asked for. The plan approval stays in the record of the change as "waived by the short road". After a stop, the full check asks for everything but the plan document and its checkpoint. The reviewer's instructions and the status page say "short road" where a file is missing.
 
 ## On a laptop
 
-A change with the label `zforge:local` can take the short road too. After a local build, CI measures the change, runs the tests and records the result. The laptop's own result is never the record. When the tests are green, the next local step is the review. When they fail, it is "verify" with its agent.
+A change with the label `zforge:local` can take the short road too. After every local run that pushed code, a build or a repair, CI measures the change, runs the tests and records the result. Until CI has recorded it for exactly this code, `zforge run` waits. The laptop's own result is never the record. When the tests are green, the next local step is the review. When they fail, it is "verify" with its agent.
 
 ## Two settings for the thinking effort
 
@@ -136,7 +136,7 @@ When the code is the same and only answers are new, the reviewer gets a short ta
 
 - **One check less.** The builder's own check found real faults in the stress test. On the short road only the tests and the independent review can find them. That is why the limit is low and a person chooses.
 - **Splitting.** Someone can cut a large change into small ones. Each still has an approved spec and an independent review.
-- **Files that are not counted.** Real code in a test folder would not be counted. The reviewer reads every changed file, also the ones that are not counted, and is told the limit and what was left out of it.
+- **Files that are not counted.** Real code in a test folder would not be counted. The reviewer reads every changed file outside `zforge-evidence/`, also the ones that are not counted, and is told the limit and what was left out of it.
 
 ## How we know that it works
 
