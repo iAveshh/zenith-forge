@@ -606,7 +606,9 @@ After release 2.2.0 (owner, 2026-12-27: "Cheaper small tickets" first, and a sma
 - [ ] The short road for small tickets (W74) and the setting for the thinking effort.
 - [ ] A trial with six small tickets on real GitHub, two of them with a planted trap; the owner is asked before it, because of the cost.
 - [ ] The cheaper round after an answer (W112), a pull request of its own.
-- [ ] Later, in an order the owner chooses: changes that meet, learning from zforge's own runs.
+- [x] The owner approved the design for changes that meet (W5, W43, W58, W59, W61, W67) on 2026-12-27, all four parts: `superpowers/specs/2026-12-27-changes-that-meet-design.md`.
+- [ ] Changes that meet, in three pull requests after the short road and less waiting are merged: repairs and accepted criteria, numbered files, the comment after a merge by hand.
+- [x] Learning from zforge's own runs: designed, see "Repeated mistakes" below.
 
 Repeated mistakes (the owner picked changes that meet on a card on 2026-12-27; its text said that this design follows):
 
