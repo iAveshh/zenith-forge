@@ -1443,6 +1443,23 @@ env > "$DIR/env"`);
     }, 60_000);
   });
 
+  describe('the effort', () => {
+    const effortArg = (s: Scn): string | null => {
+      const a = readFileSync(join(s.dir, 'args'), 'utf8').split('\n');
+      const i = a.indexOf('--effort');
+      return i < 0 ? null : a[i + 1]!;
+    };
+    it('passes effort to the builder, and nothing when it is not set', async () => {
+      const s = scenario('e-set', DRAFT_SPEC, { yaml: (y) => `${y}effort: high\n` });
+      const r = await run(s);
+      expect(r.code, r.err).toBe(0);
+      expect(effortArg(s)).toBe('high');
+      const t = scenario('e-unset', DRAFT_SPEC);
+      expect((await run(t)).code).toBe(0);
+      expect(effortArg(t)).toBeNull();
+    }, 120_000);
+  });
+
   describe('the local model', () => {
     const modelArg = (s: Scn): string | null => {
       const a = readFileSync(join(s.dir, 'args'), 'utf8').split('\n');
@@ -1991,6 +2008,18 @@ exit \${SL_EXIT:-0} ;; esac
       expect(args).toContain('Second look: check the findings in zforge-work/review/second-look-input.json against the code and write zforge-work/review/data/second-look.json.');
       // The branch had 0.5; the reviewer's run reported 0.25 and the second look 0.125: one total.
       expect(cost(s)).toEqual({ costUsd: 0.875, runs: REVIEW_RUNS(null) });
+    }, 60_000);
+    it('ai-review with effort and aiReview.effort: the reviewer and the second look get the reviewer\'s only', async () => {
+      // aiReview is the last block of SL_YAML, so the indented line belongs to it.
+      const s = scenario('ai-effort', SECOND_LOCAL.replace('cp zforge-work', 'printf \'%s\\n\' "$@" > "$DIR/sl-args"\ncp zforge-work') + REVIEWER, { yaml: (y) => `${SL_YAML(y)}  effort: low\neffort: max\n` });
+      await verifiedBranch(s);
+      const r = await run(s, {}, fakeGh({ pr: 7, events: approved }), app([]));
+      expect(r.code, r.err).toBe(0);
+      // `args` holds every run's arguments in turn; `sl-args` the second look's alone.
+      const efforts = (file: string) => [...readFileSync(join(s.dir, file), 'utf8').matchAll(/^--effort\n(.*)$/gm)].map((m) => m[1]);
+      expect(efforts('sl-args')).toEqual(['low']);
+      expect(efforts('args').length).toBeGreaterThan(0);
+      expect(new Set(efforts('args'))).toEqual(new Set(['low']));
     }, 60_000);
     it('ai-review, second look on: the second look gets the reviewer\'s environment without the e2e log and the playwright directory', async () => {
       const s = scenario('ai-second-look-env', SECOND_LOCAL + REVIEWER, { yaml: SL_YAML });

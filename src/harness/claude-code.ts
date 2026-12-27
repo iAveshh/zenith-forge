@@ -15,6 +15,8 @@ export const AGENT_CLI_SUBCOMMANDS = ['evidence write', 'evidence verify', 'chec
  * 2026-12-21. The review bench installed and ran it on a GitHub runner (run 50905271348); the rendered zforge workflow
  * has not been seen to do so yet (runbook row 0.ii).
  * Why this version: 2.1.354 is the first release whose changelog and binary list Sonnet 5.6 (`claude-sonnet-5-6`).
+ * `claude --help` of 2.1.354 (linux-x64 package, 2026-12-27) prints `--effort <level>  Effort level for the current session
+ * (low, medium, high, xhigh, max)`. Which models take it: model-needs.ts.
  */
 export const CLAUDE_CODE_VERSION = '2.1.354';
 const MIN_VERSION = '2.1.300';
@@ -207,6 +209,7 @@ export const claudeCodeAdapter: HarnessAdapter = {
       '--max-budget-usd', String(opts.maxBudgetUsd ?? 10),
     ];
     if (opts.model) args.push('--model', opts.model);
+    if (opts.effort) args.push('--effort', opts.effort);
     // A local run loads only the repository's (protected) project settings, not the member's user or local settings
     // (their allow rules and hooks), and no MCP server (none is given). Both flags are in `claude --help` of 2.1.319.
     if (opts.local) args.push('--setting-sources', 'project', '--strict-mcp-config');

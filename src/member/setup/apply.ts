@@ -31,6 +31,7 @@ function why(change: Change, approvers: readonly string[] | undefined): string {
     'label zforge:deploy-approved': 'you add it to approve a deploy',
     'label zforge:local': "marks work built on a member's computer",
     'label zforge:ai-review-override': 'you add it to accept a change although the AI reviewer, a second agent, still objects',
+    'label zforge:small': "you add it to a small ticket to skip the plan and the builder's own check",
   };
   if (change.kind === 'actions') return '  (zforge opens its pull requests this way)';
   if (change.kind === 'environment') return "  (GitHub holds the deploy's approval and secrets there)";

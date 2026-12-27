@@ -20,14 +20,14 @@ describe('SUBCOMMANDS', () => {
 });
 
 describe('agent-model', () => {
-  const run = async (agents: string): Promise<{ rc: number; out: string }> => {
+  const run = async (agents: string, flags: string[] = []): Promise<{ rc: number; out: string }> => {
     const { main } = await import('../src/cli/main.js');
     const file = join(mkdtempSync(join(tmpdir(), 'agent-model-')), 'zforge.yaml');
     writeFileSync(file, `client: acme\n${agents}\nstack:\n  language: ts\n  testCommand: npm test\ncodeHost:\n  kind: github\n  defaultBranch: main\ndeploy:\n  adapter: command\n  command: x\n  environment: staging\n`);
     let out = '';
     const spies = [vi.spyOn(process.stdout, 'write').mockImplementation((x) => { out += String(x); return true; }), vi.spyOn(process.stderr, 'write').mockImplementation(() => true)];
     try {
-      return { rc: await main(['agent-model', '--config', file]), out };
+      return { rc: await main(['agent-model', ...flags, '--config', file]), out };
     } finally {
       for (const s of spies) s.mockRestore();
     }
@@ -38,6 +38,13 @@ describe('agent-model', () => {
     // The one `model` line for every agent; a model in agents wins over it.
     expect(await run('model: claude-y\nharness: claude-code')).toEqual({ rc: 0, out: 'model=claude-y\n' });
     expect(await run('model: claude-y\nagents:\n  - harness: claude-code\n    auth: anthropic-key\n    model: claude-x')).toEqual({ rc: 0, out: 'model=claude-x\n' });
+  });
+  it('--effort prints effort=<word>, or effort= when none is set', async () => {
+    expect(await run('harness: claude-code', ['--effort'])).toEqual({ rc: 0, out: 'effort=\n' });
+    expect(await run('effort: max\nharness: claude-code', ['--effort'])).toEqual({ rc: 0, out: 'effort=max\n' });
+    // The reviewer's effort is not the builder's.
+    expect(await run('aiReview:\n  effort: max\nharness: claude-code', ['--effort'])).toEqual({ rc: 0, out: 'effort=\n' });
+    expect((await run('effort: "max; x"\nharness: claude-code', ['--effort'])).rc).not.toBe(0);
   });
   it('fails with no CI agent, and on a model that modelId refuses', async () => {
     for (const agents of ['agents: []', 'agents:\n  - harness: claude-code\n    auth: anthropic-key\n    model: "claude x; echo hi"']) {

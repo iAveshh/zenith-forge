@@ -21,6 +21,7 @@ export function reviewerCommand(cfg: ZforgeConfig, h: string, o: {
     cwd: o.cwd,
     advisorEnabled: cfg.advisor.enabled && adapter.advisor === 'native',
     ...(model === undefined ? {} : { model }),
+    ...(cfg.aiReview.effort === undefined ? {} : { effort: cfg.aiReview.effort }),
     ...(o.secondLook === true ? { maxBudgetUsd: SECOND_LOOK_BUDGET_USD } : {}),
     ...(o.local === true ? { local: true } : {}),
     // Names (never values) of the variables holding the agent credential, for a harness that redacts by name.

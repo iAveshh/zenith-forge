@@ -347,6 +347,12 @@ describe('zforge check: settings', () => {
     expect(other).toEqual({ group: 'Settings', mark: 'warning', what: line.what, fix: OTHER_FIX });
   });
 
+  it('warns about an effort that has no effect, and stops no run', async () => {
+    const lines = await check(hub({ 'zforge.yaml': `${healthy['zforge.yaml']!}model: claude-haiku-4-5\neffort: high\n` }));
+    expect(lines.filter((l) => l.group === 'Settings')).toContainEqual({ group: 'Settings', mark: 'warning', what: 'effort: high has no effect with claude-haiku-4-5', fix: 'correct or remove effort in zforge.yaml on main' });
+    expect(exitCode(lines)).toBe(0);
+  });
+
   it('the placeholder deploy command stops runs when a gate deploys, and only then', async () => {
     const placeholder = yamlWith(/command: 'node deploy.mjs'/, `command: 'echo "TODO: set the deploy command" && exit 1'`);
     const what = 'deploy.command is still the placeholder, and a gate deploys';

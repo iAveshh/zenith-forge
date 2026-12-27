@@ -54,6 +54,8 @@ function rewrite() { const f = flag('--config'); const d = f.slice(0, f.lastInde
 // A config rewritten by untrusted code (marked TAMPERED) reached a CLI call.
 if (a.includes('--config') && readFileSync(flag('--config'), 'utf8').includes('TAMPERED')) appendFileSync(process.env.LOG, 'TAMPERED-CONFIG ' + a.slice(0, 2).join(' ') + '\\n');
 if (a[0] === 'classify') console.log('medium');
+// EFFORT_OUT: what agent-model --effort prints (default: no effort set).
+else if (a[0] === 'agent-model' && a.includes('--effort') && !process.env.REAL_CLI) console.log(process.env.EFFORT_OUT ?? 'effort=');
 // MODEL_OUT=none: the CLI prints nothing and exits 0.
 else if (a[0] === 'agent-model' && process.env.MODEL_OUT === 'none') process.exit(0);
 // MODEL_OUT=two: a second line after the model. MODEL_OUT=fail: the right line, but a non-zero exit.

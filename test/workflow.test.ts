@@ -15,7 +15,7 @@ import { PINNED_ACTIONS, renderWorkflow, stackCommandPrefixes, WORKFLOW_MAX_BYTE
 import { SIGNATURE } from '../src/github/signature.js';
 import { commandsFingerprint, signInFingerprint } from '../src/ci/sign-in.js';
 import { agentHosts } from '../src/net/hosts.js';
-import { CONFIG_SCRIPT, harnessCommand, MAX_ITERATIONS, MODEL_PLACEHOLDER, PRELUDE_CORE, PRELUDE_LOADER, PRELUDE_SHA256 } from '../src/ci/script.js';
+import { CONFIG_SCRIPT, EFFORT_PLACEHOLDER, harnessCommand, MAX_ITERATIONS, MODEL_PLACEHOLDER, PRELUDE_CORE, PRELUDE_LOADER, PRELUDE_SHA256 } from '../src/ci/script.js';
 import { createHash } from 'node:crypto';
 import { main } from '../src/cli/main.js';
 import type { ResolvedEnv } from '../src/env/resolve.js';
@@ -285,7 +285,7 @@ describe('sign-in (agents[0] through adapter.ciAuth)', () => {
     for (const job of ['run', 'deploy']) {
       const run = runOf(render(cc('claude-a')), job, 'harness');
       expect(run).toContain('${AGENT_MODEL:+--model "$AGENT_MODEL"}');
-      expect(run).toContain('tcli agent-model --config "$ZFORGE_CONFIG"');
+      expect(run).toContain('local AGENT_MODEL AGENT_EFFORT\n  read_agent || return 1\n');
       expect(run).not.toContain('claude-a');
     }
   });
@@ -294,7 +294,7 @@ describe('sign-in (agents[0] through adapter.ciAuth)', () => {
     expect(signInFingerprint(co('m-a'))).not.toBe(signInFingerprint(co('m-b')));
     const run = runOf(render(co('m-a'), getAdapter('copilot')), 'run', 'harness');
     expect(run).toContain('--model m-a');
-    expect(run).not.toContain('agent-model');
+    expect(run).not.toContain('read_agent || return 1');
   });
   it('the model placeholder may only stand as the value of --model', () => {
     for (const args of [[MODEL_PLACEHOLDER], [`--model=${MODEL_PLACEHOLDER}`], ['--other', MODEL_PLACEHOLDER]]) {
@@ -302,9 +302,23 @@ describe('sign-in (agents[0] through adapter.ciAuth)', () => {
     }
     expect(harnessCommand({ command: 'claude', args: ['--model', MODEL_PLACEHOLDER] })).toBe('claude ${AGENT_MODEL:+--model "$AGENT_MODEL"}');
   });
+  it('effort reaches the command as --effort, read at run time, and only one of the five words passes', () => {
+    for (const job of ['run', 'deploy']) {
+      const run = runOf(render(cc()), job, 'harness');
+      expect(run).toContain('${AGENT_EFFORT:+--effort "$AGENT_EFFORT"}');
+      expect(run).toContain('read_agent || return 1');
+    }
+    expect(PRELUDE_CORE).toContain('tcli agent-model --config "$ZFORGE_CONFIG"');
+    expect(PRELUDE_CORE).toContain('tcli agent-model --effort --config "$ZFORGE_CONFIG"');
+    expect(PRELUDE_CORE).toContain('case "$AGENT_EFFORT" in effort= | effort=low | effort=medium | effort=high | effort=xhigh | effort=max) ;; *) false ;; esac');
+    expect(harnessCommand({ command: 'claude', args: ['--effort', EFFORT_PLACEHOLDER] })).toBe('claude ${AGENT_EFFORT:+--effort "$AGENT_EFFORT"}');
+    for (const args of [[EFFORT_PLACEHOLDER], [`--effort=${EFFORT_PLACEHOLDER}`], ['--model', EFFORT_PLACEHOLDER]]) {
+      expect(() => harnessCommand({ command: 'claude', args }), args.join(' ')).toThrow('effort placeholder');
+    }
+  });
   it('a harness step that starts no claude agent does not read a model', () => {
     const none = mk({ harness: undefined, agents: [], localHarnesses: ['claude-code'] });
-    expect(runOf(render(none), 'run', 'harness')).not.toContain('agent-model');
+    expect(runOf(render(none), 'run', 'harness')).not.toContain('read_agent || return 1');
   });
   it('a sign-in without the advisor sets CLAUDE_CODE_DISABLE_ADVISOR_TOOL even when the config enables it', () => {
     const c = withAgent({ harness: 'claude-code', auth: 'openrouter-key', model: 'anthropic/claude-sonnet-4.5' }, { advisor: { enabled: true } });
@@ -1541,10 +1555,11 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-26 (a local change's records follow the laptop's pushes): EV_AT in the run loop and the deploy step, local_ready asks the remote, and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-26 (the stamp of a local change is dated when its text reached GitHub): only local_records, and the prelude's sha256 where it moved (render diff checked).
       // Re-pinned 2026-12-27 (W113): evidence_times reads doc-times (path_time is gone), compute_facts passes commit and arrival times (render diff checked).
+      // Re-pinned 2026-12-27 (effort setting): read_agent moved into the prelude (its sha256), run_harness calls it, and the builder's command takes ${AGENT_EFFORT} (render diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '45c3184ebe237427a6587186b3db0b6d000c6fc65b97dec1fb40c61b09797a93'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '866c651609a923a168b830b4b6f8928976b25d39243c100a7a92f2004e81dd4d'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '1946c5a4dcbc053c87073108091de1e34f597f644e6a1c031928bca215ec68e7'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '53ad973cb7d7ebbfb5a218b327188fbb0fe5c88fcb16f0cdcbed4cd36bafb710'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '29a5cee56a01f28bb5c67aa2c815df8e01d99e72fb21e3a541c8979918da7ac1'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', 'b3d09d0f65b1d85c21e8eb6e29bc92db3524e579777d3d2768881d1128315a20'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -1695,10 +1710,11 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-26 (a local change's records follow the laptop's pushes): EV_AT in the run loop and the deploy step, local_ready asks the remote, and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-26 (the stamp of a local change is dated when its text reached GitHub): only local_records, and the prelude's sha256 where it moved (render diff checked).
       // Re-pinned 2026-12-27 (W113): evidence_times reads doc-times (path_time is gone), compute_facts passes commit and arrival times (render diff checked).
+      // Re-pinned 2026-12-27 (effort setting): read_agent moved into the prelude (its sha256), run_harness calls it, and the builder's command takes ${AGENT_EFFORT} (render diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', 'd73f35c75c821db39bfad877ceb360df2d492952f23ee03cb6dcb79ad1554d13'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '8f5d8f48dd08e9ed20ffef0bfc68e49ade310819a4c0cf2207b2a346f6288847'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '9dc49b036edbc16a80e0ee2ae0d2a31facc86eb0c9c4251307fd4c71fb586a69'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', 'eaacaa98fc007b07d792a7fe7e1a36b994fb7689383b072e2b6c02ff4e648b39'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '23cfbe2ae5476ff6a70133c655dcf0926a8dc1afd6589a592862ca7c50f04c39'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '57351711d58d2b2929be8a23c65ecf7e2fe6ea21eaa9d1c4deb504c4811dfaca'],
     ];
     for (const [c, h, want] of cases) {
       const a = getAdapter(h as never);
@@ -2227,10 +2243,11 @@ describe('off render pin (Batch B, network limits)', () => {
   // Re-pinned 2026-12-26 (a local change's records follow the laptop's pushes): EV_AT in the run loop and the deploy step, local_ready asks the remote, and the prelude's sha256 (render diff checked).
   // Re-pinned 2026-12-26 (the stamp of a local change is dated when its text reached GitHub): only local_records, and the prelude's sha256 where it moved (render diff checked).
       // Re-pinned 2026-12-27 (W113): evidence_times reads doc-times (path_time is gone), compute_facts passes commit and arrival times (render diff checked).
+      // Re-pinned 2026-12-27 (effort setting): read_agent moved into the prelude (its sha256), run_harness calls it, and the builder's command takes ${AGENT_EFFORT} (render diff checked).
   const PINNED: Record<string, string> = {
-    'anthropic-key': '50a400943baa753da5d05b043b7383c7b335e3e476c5d1569638c73ffc8b0d2d',
-    'claude-licence': 'd60fc0adb70c8cfd906649e8ba90a1bb164655f41e151cc0c25d36e2d0f1bcef',
-    'openrouter-key': '2d27cf9f0c41aee68cb82135627b6c6f4ea29415cc4c60d8982a4fc764821d33',
+    'anthropic-key': 'a616a6aaf265976b173e43139d1f3921eda0541caf95bfa2888e7cc3b0b2b994',
+    'claude-licence': '763a6992dda40b35335510338c5e83c8357ff0db55d49bd2ac2d5d142ced26ad',
+    'openrouter-key': '60ec13e9a98822a646037573295a67c3ec334e964d208c57cdbdff2549bf4c9c',
     'copilot-licence': 'd8488e980578cff78c8bdbfcd28eff9ba8ada795861ad5b3c4123950c78bd852',
   };
   // Re-pinned 2026-12-24 (the builder's runs get 120 steps), here and above: only `--max-turns 60` became 120 on the builder's
@@ -3279,8 +3296,9 @@ esac
     // Re-pinned 2026-12-26 (a local change's records follow the laptop's pushes): EV_AT in the run loop and the deploy step, local_ready asks the remote, and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-26 (the stamp of a local change is dated when its text reached GitHub): only local_records, and the prelude's sha256 where it moved (render diff checked).
       // Re-pinned 2026-12-27 (W113): evidence_times reads doc-times (path_time is gone), compute_facts passes commit and arrival times (render diff checked).
+      // Re-pinned 2026-12-27 (effort setting): read_agent moved into the prelude (its sha256), run_harness calls it, and the builder's command takes ${AGENT_EFFORT} (render diff checked).
     const text = renderWorkflow(zforgeConfigSchema.parse({ client: 'c', harness: 'claude-code', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' } }), adapter);
-    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('8b100b8fd2bf33e3f5e49b7c9770ce568ae6299c6794c055d3ab1acdaa102657');
+    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('eae25a337aa1abeafc23d4d172029a00ec21f373d30947d010800adb9c4ccc0a');
   });
 
   it('on: every script parses, and the widest render stays under 460,000 bytes', () => {

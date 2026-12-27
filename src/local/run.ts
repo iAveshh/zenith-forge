@@ -1196,6 +1196,7 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
       : adapter.headless(p, {
         cwd: path, local: true, advisorEnabled: config.advisor.enabled && adapter.advisor === 'native',
         allowedBashPrefixes: prefixes, allowedShellPrefixes: prefixes, ...(model === undefined ? {} : { model }),
+        ...(config.effort === undefined ? {} : { effort: config.effort }),
       });
     let h = buildCommand(prompt);
     // The repository's git configuration: trusted git commands after the run would obey a change to it (an

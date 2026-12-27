@@ -5,7 +5,7 @@
  * reaches a script through the step's `env:` and is used only as a quoted shell variable, so ticket titles,
  * branch names and comment text can never become shell code.
  */
-import type { ZforgeConfig } from '../config/schema.js';
+import { EFFORTS, type ZforgeConfig } from '../config/schema.js';
 import { box, fold, stopText } from '../github/layout.js';
 import { mergeHow } from '../cli/pr-state.js';
 import { dq, RUN_LOG, RUN_URL, stopCall, STOP_FUNCTIONS, stopWord, TRY } from './stop-shell.js';
@@ -808,34 +808,30 @@ export const PROMPT_PLACEHOLDER = '__ZFORGE_PROMPT__';
 export const MODEL_PLACEHOLDER = '__AGENT_MODEL__';
 /** `--model` only when zforge.yaml sets one: run_harness's AGENT_MODEL is one quoted argument, or no argument at all. */
 const MODEL_ARGS = '${AGENT_MODEL:+--model "$AGENT_MODEL"}';
+/** As MODEL_PLACEHOLDER and MODEL_ARGS, for `--effort`: a change of the setting needs no new install either. */
+export const EFFORT_PLACEHOLDER = '__AGENT_EFFORT__';
+const EFFORT_ARGS = '${AGENT_EFFORT:+--effort "$AGENT_EFFORT"}';
+const LATE_ARGS = [
+  { flag: '--model', placeholder: MODEL_PLACEHOLDER, words: MODEL_ARGS, name: 'model' },
+  { flag: '--effort', placeholder: EFFORT_PLACEHOLDER, words: EFFORT_ARGS, name: 'effort' },
+] as const;
 
 export function harnessCommand(h: { command: string; args: string[] }): string {
   const words = [h.command];
   for (let i = 0; i < h.args.length; i++) {
     const a = h.args[i]!;
-    if (a === '--model' && h.args[i + 1] === MODEL_PLACEHOLDER) {
-      words.push(MODEL_ARGS);
+    const late = LATE_ARGS.find((l) => a === l.flag && h.args[i + 1] === l.placeholder);
+    if (late !== undefined) {
+      words.push(late.words);
       i++;
-    } else if (a.includes(MODEL_PLACEHOLDER)) {
-      throw new Error('the model placeholder may only stand as the value of --model');
-    } else words.push(a === PROMPT_PLACEHOLDER ? '"$ZFORGE_PROMPT"' : shellQuote(a));
+      continue;
+    }
+    const lost = LATE_ARGS.find((l) => a.includes(l.placeholder));
+    if (lost !== undefined) throw new Error(`the ${lost.name} placeholder may only stand as the value of ${lost.flag}`);
+    words.push(a === PROMPT_PLACEHOLDER ? '"$ZFORGE_PROMPT"' : shellQuote(a));
   }
   return words.join(' ');
 }
-
-/**
- * In run_harness, only when the command takes the model: a new trusted copy first, because repository code (the baseline
- * tests, an install) ran as the same user since the loop's own extract. Every step is checked here: run_harness is called
- * under `if !`, where errexit is off. Anything but one `model=` line stops before the agent starts.
- */
-const READ_MODEL = `  local AGENT_MODEL=""
-  if ! { extract_trusted && AGENT_MODEL="$(tcli agent-model --config "$ZFORGE_CONFIG")" \\
-    && case "$AGENT_MODEL" in *$'\\n'*) false ;; model=*) ;; *) false ;; esac; }; then
-    echo "::error::the agent's model could not be read from zforge.yaml on the default branch; check agents in zforge.yaml there, then comment /zforge"
-    return 1
-  fi
-  AGENT_MODEL="\${AGENT_MODEL#model=}"
-`;
 
 /**
  * Shared bash functions of both harness steps. env: ZFORGE_CHANGE_ID, ZFORGE_PR, ZFORGE_CONFIG,
@@ -1725,6 +1721,31 @@ $text"
 `;
 
 /**
+ * A function of the prelude (not of the workflow file: its size limit), called by run_harness only when the command takes
+ * the model or the effort: AGENT_MODEL and AGENT_EFFORT from a new trusted copy, because repository code (the baseline
+ * tests, an install) ran as the same user since the loop's own extract. Every step is checked here: run_harness is called
+ * under `if !`, where errexit is off. Anything but one `model=` line stops before the agent starts. The effort's `case`
+ * names every answer allowed, so nothing but one of the five words ever reaches the command line.
+ */
+const READ_AGENT = `read_agent() {
+  AGENT_MODEL=""
+  AGENT_EFFORT=""
+  if ! { extract_trusted && AGENT_MODEL="$(tcli agent-model --config "$ZFORGE_CONFIG")" \\
+    && case "$AGENT_MODEL" in *$'\\n'*) false ;; model=*) ;; *) false ;; esac; }; then
+    echo "::error::the agent's model could not be read from zforge.yaml on the default branch; check agents in zforge.yaml there, then comment /zforge"
+    return 1
+  fi
+  AGENT_MODEL="\${AGENT_MODEL#model=}"
+  if ! { AGENT_EFFORT="$(tcli agent-model --effort --config "$ZFORGE_CONFIG")" \\
+    && case "$AGENT_EFFORT" in ${['', ...EFFORTS].map((e) => `effort=${e}`).join(' | ')}) ;; *) false ;; esac; }; then
+    echo "::error::the agent's effort could not be read from zforge.yaml on the default branch; check effort in zforge.yaml there, then comment /zforge"
+    return 1
+  fi
+  AGENT_EFFORT="\${AGENT_EFFORT#effort=}"
+}
+`;
+
+/**
  * The part of every trusted step's prelude that is the same in all of them (no render parameter). The workflow does not
  * carry it in each step: the installer writes it to .zforge/prelude.sh, the config step copies it from the DEFAULT
  * branch to RUNNER_TEMP, and each step loads it only when its sha256 is the one rendered into the workflow (see
@@ -1902,7 +1923,7 @@ extract_trusted() {
   TDIR="$d"
   export ZFORGE_CONFIG="$TDIR/zforge.yaml"
 }
-extract_trusted
+${READ_AGENT}extract_trusted
 # meta.json's tier, or low when it is missing or unreadable. Only ever used as a FLOOR: meta.json is a record the
 # agent can write, so the effective tier is always re-derived from trusted sources (effective_tier).
 meta_tier() {
@@ -3133,7 +3154,7 @@ ${rv === null ? '' : reviewFunctions(rv, appNet, net)}run_harness() {
     echo "::error::no agent runs for a locally run change"
     return 1
   fi
-${command.includes(MODEL_ARGS) ? READ_MODEL : ''}  # Verify runs for code that is not verified yet: an earlier pre-deploy record was about other code (checkpoint drop).
+${command.includes(MODEL_ARGS) || command.includes(EFFORT_ARGS) ? '  local AGENT_MODEL AGENT_EFFORT\n  read_agent || return 1\n' : ''}  # Verify runs for code that is not verified yet: an earlier pre-deploy record was about other code (checkpoint drop).
   if [ "$stage" = verify ] && [ -e "$EV/checkpoints.json" ] && ! tcli checkpoint drop --change "$ID" --id pre-deploy --config "$ZFORGE_CONFIG" > /dev/null; then
     ${stopCall('`$EV/checkpoints.json` on `zforge/$ID` cannot be read', 'restore the file from an earlier commit of the branch, or delete it, and comment `/zforge`.', `zforge reads it as a list of checkpoints (its own checks of the work), and it is not one: it was changed by hand or by the agent. The agent was not run. ${RUN_LOG}`)}
     return 1

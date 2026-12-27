@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse, stringify } from 'yaml';
 import { loadConfig, ConfigError } from '../src/config/load.js';
-import { zforgeConfigSchema, hasCiAgent, LOCAL_HARNESS_IDS, APP_KEY_SECRET, appLogin } from '../src/config/schema.js';
+import { zforgeConfigSchema, hasCiAgent, LOCAL_HARNESS_IDS, APP_KEY_SECRET, appLogin, EFFORTS, SMALL_NEVER, SMALL_NOT_COUNTED } from '../src/config/schema.js';
+import picomatch from 'picomatch';
 import { IMPLEMENTED_HARNESSES } from '../src/harness/index.js';
 import { validateConfigProblems } from '../src/cli/stage.js';
 
@@ -668,5 +669,72 @@ describe('github.app', () => {
       o.agents = [{ harness: 'copilot', auth: 'openai-compatible', version: '1.2.3', model: 'm', baseUrl: 'https://llm.example.com/v1', secret: APP_KEY_SECRET }];
       o.aiReview = { enabled: false };
     })).toThrow(/ZFORGE_GITHUB_APP_KEY/);
+  });
+});
+
+describe('smallTickets', () => {
+  const parsed = (smallTickets?: unknown) => zforgeConfigSchema.safeParse({ ...(parse(readFileSync(FIXTURE, 'utf8')) as Obj), ...(smallTickets === undefined ? {} : { smallTickets }) });
+  const defaults = { enabled: true, maxLines: 25, maxFiles: 3, notCounted: [...SMALL_NOT_COUNTED], never: [...SMALL_NEVER] };
+  const counted = (p: string) => !picomatch.isMatch(p, [...SMALL_NOT_COUNTED], { dot: true });
+  const never = (p: string) => picomatch.isMatch(p, [...SMALL_NEVER], { dot: true });
+
+  it('has its defaults without the block, and with an empty one', () => {
+    for (const v of [undefined, {}]) expect(parsed(v).data?.smallTickets).toEqual(defaults);
+  });
+
+  it('takes the bounds, and empty lists', () => {
+    expect(parsed({ maxLines: 1, maxFiles: 1, notCounted: [], never: [] }).data?.smallTickets).toEqual({ enabled: true, maxLines: 1, maxFiles: 1, notCounted: [], never: [] });
+    expect(parsed({ maxLines: 500, maxFiles: 50, enabled: false }).success).toBe(true);
+  });
+
+  it.each([
+    ['maxLines', 0, 'from 1 to 500'], ['maxLines', 501, 'from 1 to 500'], ['maxLines', 2.5, 'from 1 to 500'], ['maxLines', '25', 'from 1 to 500'],
+    ['maxFiles', 0, 'from 1 to 50'], ['maxFiles', 51, 'from 1 to 50'], ['never', [''], 'file pattern'], ['notCounted', [''], 'file pattern'],
+  ])('refuses %s %j with a message', (key, value, message) => {
+    const r = parsed({ [key]: value });
+    expect(r.success).toBe(false);
+    expect(r.error!.issues[0]!.message).toContain(message);
+  });
+
+  it('does not count tests and documentation, and counts code', () => {
+    for (const p of ['test/a.ts', 'pkg/tests/a.py', 'src/__tests__/a.ts', 'src/a.test.ts', 'a.spec.js', 'test_a.py', 'pkg/a_test.py', 'pkg/a_test.go', 'src/test/java/A.java', 'docs/a.txt', 'README.md', 'pkg/CHANGES.md']) expect(counted(p), p).toBe(false);
+    for (const p of ['src/a.ts', 'src/testing.ts', 'src/attest.py', 'contest/a.ts', 'src/docs.ts']) expect(counted(p), p).toBe(true);
+  });
+
+  it('never takes migrations, package and lock files, Dockerfiles and .github/', () => {
+    for (const p of [
+      'db/migrations/1.py', 'migration/a.rb', 'schema.sql', 'a/b.sql', 'package.json', 'web/package.json', 'package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock', 'bun.lockb',
+      'requirements.txt', 'requirements-dev.txt', 'pyproject.toml', 'Pipfile', 'Pipfile.lock', 'poetry.lock', 'uv.lock', 'go.mod', 'go.sum', 'Cargo.toml', 'Cargo.lock', 'Gemfile', 'Gemfile.lock',
+      'composer.json', 'composer.lock', 'pom.xml', 'app/build.gradle', 'settings.gradle.kts', 'gradle.properties', 'gradle.lockfile', 'gradle/libs.versions.toml',
+      'src/App/App.csproj', 'packages.config', 'packages.lock.json', 'Directory.Packages.props',
+      'Dockerfile', 'svc/Dockerfile.prod', 'docker-compose.yml', '.github/workflows/ci.yml', '.github/CODEOWNERS',
+    ]) expect(never(p), p).toBe(true);
+    for (const p of ['src/a.ts', 'src/package.ts', 'src/migrate.ts', 'docs/a.md']) expect(never(p), p).toBe(false);
+  });
+});
+
+describe('effort and aiReview.effort', () => {
+  const parsed = (extra: Obj) => zforgeConfigSchema.safeParse({ ...(parse(readFileSync(FIXTURE, 'utf8')) as Obj), ...extra });
+
+  it('are absent unless set', () => {
+    const c = parsed({}).data!;
+    expect('effort' in c).toBe(false);
+    expect('effort' in c.aiReview).toBe(false);
+  });
+
+  it('take the five words', () => {
+    expect([...EFFORTS]).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
+    for (const e of EFFORTS) {
+      const c = parsed({ effort: e, aiReview: { effort: e } }).data!;
+      expect([c.effort, c.aiReview.effort]).toEqual([e, e]);
+    }
+  });
+
+  it.each(['', 'High', 'none', 'high; echo x', '$(id)', 3])('refuse %j, naming the five words', (e) => {
+    for (const extra of [{ effort: e }, { aiReview: { effort: e } }]) {
+      const r = parsed(extra);
+      expect(r.success).toBe(false);
+      expect(r.error!.issues[0]!.message).toBe('must be low, medium, high, xhigh or max');
+    }
   });
 });

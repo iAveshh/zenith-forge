@@ -1,3 +1,4 @@
+import { copilotAdapter } from '../src/harness/copilot.js';
 import { describe, expect, it } from 'vitest';
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -246,5 +247,22 @@ describe('localVersionOk', () => {
     expect(allowed).not.toContain('git push');
     expect(allowed).toContain('Bash(git commit *)');
     expect(denied).toContain('Bash(git push*)');
+  });
+});
+
+describe('effort', () => {
+  it('adds --effort <value> after --model and changes nothing else', () => {
+    for (const extra of [{}, { local: true }, { reviewer: { browser: false } }] as Partial<HeadlessOpts>[]) {
+      const without = adapter.headless('p', { cwd: '/x', advisorEnabled: true, model: 'm', ...extra });
+      const withIt = adapter.headless('p', { cwd: '/x', advisorEnabled: true, model: 'm', effort: 'high', ...extra });
+      expect(without.args).not.toContain('--effort');
+      const at = withIt.args.indexOf('--effort');
+      expect(withIt.args.slice(at - 2, at + 2)).toEqual(['--model', 'm', '--effort', 'high']);
+      expect([...withIt.args.slice(0, at), ...withIt.args.slice(at + 2)]).toEqual(without.args);
+      expect(withIt.env).toEqual(without.env);
+    }
+  });
+  it('copilot has no such option and ignores it', () => {
+    expect(copilotAdapter.headless('p', { cwd: '/x', advisorEnabled: false, effort: 'high' })).toEqual(copilotAdapter.headless('p', { cwd: '/x', advisorEnabled: false }));
   });
 });
