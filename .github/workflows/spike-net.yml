@@ -1,0 +1,13 @@
+name: spike-net
+on: { push: { branches: [claude/project-thread-pfifr0] } }
+permissions: { contents: read }
+jobs:
+  m:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy: { fail-fast: false, matrix: { v: [today, warm, diag, par], n: [1, 2, 3] } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: node --experimental-strip-types spike/dump.mjs "$RUNNER_TEMP/net.sh" && bash spike/run.sh ${{ matrix.v }} "$RUNNER_TEMP/net.sh"
