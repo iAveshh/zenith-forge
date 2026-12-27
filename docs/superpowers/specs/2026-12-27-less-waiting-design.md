@@ -50,7 +50,7 @@ sudo mount --rbind /usr /usr && sudo mount -o remount,bind,ro /usr
 
 ### Part 2: small home folders
 
-The accounts get the template without its three large folders: `.rustup`, `.cargo` and `.dotnet`. Both accounts get the whole template, as today, when
+The accounts get the template without its two largest folders, `.rustup` and `.dotnet`; `.rustup` is a link to the image's own, which the accounts can read and not change. Both accounts get the whole template, as today, when
 
 - a file name on the default branch or on the change's branch shows Rust or .NET: `Cargo.toml`, `rust-toolchain`, `rust-toolchain.toml`, `*.csproj`, `*.fsproj`, `*.vbproj`, `*.sln`, `*.slnx` or `global.json`, in any folder; or
 - the file names cannot be read.
