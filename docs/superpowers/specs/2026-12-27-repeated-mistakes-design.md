@@ -1,6 +1,6 @@
 # Repeated mistakes: fewer specs and plans sent back
 
-Status: design, not built. The owner has not approved it yet. Building starts after the short road for small tickets, less waiting and changes that meet are merged, because it changes the same instructions. Reviewed by an agent other than the author, which counted the numbers again; its findings are worked in.
+Status: design, not built. The owner approved it on 2026-12-27, all three parts. Building starts after the short road for small tickets, less waiting and changes that meet are merged, because it changes the same instructions. Reviewed by an agent other than the author, which counted the numbers again; its findings are worked in.
 
 ## Why
 
