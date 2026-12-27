@@ -639,7 +639,7 @@ A gap that stops a wave is brought to the owner at once and does not wait for th
 Design: `docs/superpowers/specs/2026-12-25-github-text-design.md`; plan: `docs/superpowers/plans/2026-12-25-github-text.md`. The owner chose layout A ("A. box is good") on 2026-12-25.
 
 - [x] Built: one layout for the pull request description, comments, reviews and stops; writing rules in the agents' skills; docs. Tested against stand-ins only.
-- [ ] Merge, with the owner's yes. Not yet merged.
+- [x] Merge, with the owner's yes (PR 91, 2026-12-27).
 - [ ] Run `acceptance/github-text.md` on real GitHub. Not yet seen there.
 - [ ] After the release: a status app must be built again to know the new texts.
 

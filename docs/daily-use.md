@@ -99,7 +99,7 @@ What it does not do:
 
 The line adds runs. When it is on (the default), every closed zforge pull request and a daily schedule start one short `line` job, also in a project that never comments the command. To remove it, set `mergeLine.enabled: false` in `zforge.yaml` and run `zforge update`.
 
-None of this has run on real GitHub yet: it is tested against stand-ins only ([status](status.md)).
+Landing changes in turn and solving a conflict have been seen on real GitHub in a trial; several of the special cases are tested against stand-ins only ([status](status.md)).
 
 ## When the AI reviewer asks for a decision
 
