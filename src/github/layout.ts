@@ -53,7 +53,10 @@ export function fold(summary: string, body: string): string {
 /** Pipes escaped, the backslashes before each doubled. The lookbehind keeps a long run of backslashes from being slow. */
 const escapePipes = (s: string): string => s.replace(/(?<!\\)(\\*)\|/g, (_, slashes: string) => `${slashes}${slashes}\\|`);
 
-/** Every ASCII punctuation character as a decimal entity: nothing is left to read as HTML, Markdown, a mention or a pipe. */
+/**
+ * Every ASCII punctuation character as a decimal entity: nothing is left to read as HTML, Markdown, a mention or a pipe.
+ * GitHub still links an e-mail address written this way, so callers run `unmention` first.
+ */
 const entities = (s: string): string => s.replace(/[!-/:-@[-`{-~]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /**
@@ -102,7 +105,9 @@ export function cell(s: string): string {
   let out = '';
   let done = 0;
   for (const { start, end, content } of slashPipeSpans(line)) {
-    out += `${escapePipes(line.slice(done, start))}<code>${entities(content)}</code>`;
+    // An escaped backtick right before the span would be left as a run of its own, which an earlier backtick could close on.
+    const before = escapePipes(line.slice(done, start)).replace(/\\`$/, '&#96;');
+    out += `${before}<code>${entities(content)}</code>`;
     done = end;
   }
   return out + escapePipes(line.slice(done)).replace(/(?<!\\)\\+$/, '$&$&');

@@ -60,10 +60,13 @@ describe('layout', () => {
     expect(cell('see `a\\|b` and `x` | y\\')).toBe('see <code>a&#92;&#124;b</code> and `x` \\| y\\\\');
     // Backslashes before the span stay as they are; an escaped backtick does not open one.
     expect(cell('c:\\\\`a\\|b`')).toBe('c:\\\\<code>a&#92;&#124;b</code>');
-    expect(cell('\\``a\\|b`')).toBe('\\`<code>a&#92;&#124;b</code>');
+    // An escaped backtick before the span would be left as a run of one: written as an entity, it closes nothing.
+    expect(cell('\\``a\\|b`')).toBe('&#96;<code>a&#92;&#124;b</code>');
+    expect(cell('\\\\\\``a\\|b`')).toBe('\\\\&#96;<code>a&#92;&#124;b</code>');
+    expect(cell('`a ``b\\|c`` \\```d\\|e``')).toBe('`a <code>b&#92;&#124;c</code> &#96;<code>d&#92;&#124;e</code>');
   });
 
-  it('cell: nothing inside that HTML is read as HTML, a mention, a link or Markdown', () => {
+  it('cell: nothing inside that HTML is read as HTML, a mention or Markdown', () => {
     const out = cell('`<img src=x onerror=a()> @name </code> &lt; #1 www.a.de **b** \\|`');
     const inner = /^<code>(.*)<\/code>$/.exec(out)![1]!;
     // Only letters, digits, spaces and decimal entities are left.
