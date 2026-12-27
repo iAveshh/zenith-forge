@@ -1559,9 +1559,9 @@ describe('AI review in the workflow', () => {
       // Re-pinned 2026-12-27 (the effort message names an older installed zforge too): only the prelude's sha256 (all old pins hold with it put back).
       // Re-pinned 2026-12-27 (the short road): the loop calls road_over and short_verify, one stop text names Zforge-Road, and the prelude's sha256 (render diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '81463e96416ce68cb72f3d35fe6cd5ecb070d9d972cb107dbd07044d41ee301d'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', 'f665194c65a1167e453aa7f4af684a4146b81f7efecc11fd4f049d3f0f018cde'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '9a2349f3f6edfd77ac5b5cace1f5753a71a63079aa2f8b9004aef9c56aa5cc0e'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '04b3cd7afce0c1258e37e370b992c7d8d28caa6767cf90c9f795b44983bf4629'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', 'a9ecf23925034d5b40b9791ec7f606e382bd4f8f3ceb4aa9e8ffda2880fbd107'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', 'c0c2842f30528c0a3ecd6fed2722c3e59fde5848d9ee8829dabc259594d57213'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -1716,9 +1716,9 @@ describe('AI review in the workflow', () => {
       // Re-pinned 2026-12-27 (the effort message names an older installed zforge too): only the prelude's sha256 (all old pins hold with it put back).
       // Re-pinned 2026-12-27 (the short road): the loop calls road_over and short_verify, one stop text names Zforge-Road, and the prelude's sha256 (render diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', 'a5e0f7fc6005e9fc25203a3248ee33615d297a77a58c88a8678ff6fc376b01a6'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '09e3c555803862035a69ecdbc24b0790ab8188a24b154ce32e7e117ed9a9a9b1'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', 'a5d3ca34dba60b8aafbe23e7ed6d805dc913d914710235abf5ec73848833649f'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', 'a85c8ebc8c02021698af413204b99a452f223d70b925543b32a3e271e94c16a6'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '74650ae1759d045f35e2291cd7d744e62315cd11b82057bb650e6e142b63d404'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', 'cd2b11feb38155fc22e46cc85db42156493648db18b23a9fd850e2ed208d1fbf'],
     ];
     for (const [c, h, want] of cases) {
       const a = getAdapter(h as never);

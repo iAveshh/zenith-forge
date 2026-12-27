@@ -1453,6 +1453,7 @@ short_verify() {
     raced_note verify
     LAST=""
   fi
+  [ -z "$PERSIST_FORGED" ] || comment "${dq(CLEARED + 'zforge cleared the verification record at step `verify`: ' + FORGED + '.')}"
   [ "$PERSIST_VCODE" != none ] || return 1
   [ "$(type -t own_verified)" != function ] || own_verified
 }
