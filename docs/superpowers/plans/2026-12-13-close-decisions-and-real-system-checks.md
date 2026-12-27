@@ -621,7 +621,8 @@ Less waiting (owner, 2026-12-27: design now, build after release 2.2.0):
 
 - [x] The owner approved the design `superpowers/specs/2026-12-27-less-waiting-design.md` (2026-12-27), all three parts.
 - [x] Read-only system folders and small home folders for the network limit (W21, W101), and the reaction on a comment (part 3). Set-up on real runners: 10 to 21 seconds, 37 to 59 with Rust or .NET.
-- [ ] A whole run with it in a trial repository.
+- [x] A whole ticket with it in a trial repository (`zforge-trial-pastebin` PR 174, 2026-12-27): 13 to 22 seconds per run, the deploy passed.
+- [ ] The same in a Rust and in a .NET project, and the reaction on a reply in a review thread.
 - [ ] The figures before and after on real GitHub.
 
 The waves:
