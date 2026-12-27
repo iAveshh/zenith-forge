@@ -1,6 +1,6 @@
 # Handoff: zenith-forge
 
-This page brings a new session up to speed: what the project is, where it stands, what is pending and how to work here. It describes `main` at 566a0a5 (version 2.2.0). 2.2.0 is prepared, not published: the last published release is 2.1.0.
+This page brings a new session up to speed: what the project is, where it stands, what is pending and how to work here. It describes `main` at 566a0a5 plus the version change to 2.2.0. 2.2.0 is prepared, not published: the last published release is 2.1.0.
 
 Where this page and another disagree, trust the code first, then [`status.md`](status.md) and the master plan (`superpowers/plans/2026-12-13-close-decisions-and-real-system-checks.md`, called "the plan" below).
 

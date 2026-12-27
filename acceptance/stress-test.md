@@ -183,7 +183,7 @@ What worked:
 - With `approvals.reviewersOnly` on, the labels of a person who is not a reviewer were refused for the spec and for the plan. One comment names the person, the reason, who may approve and what to do. No agent started. The reviewer's own label then counted. With the switch off, a second person with write access could approve.
 - Two people answered one question in opposite ways within two seconds. With `/zforge revise` the spec named both answers and asked which one applies. With `/decide` see W97.
 - The same step started twice in the same second on two computers: one result on the branch, nothing overwritten.
-- Two changes that touched the same three files: one `/zforge merge` brought in main, solved the conflict, tested and reviewed the result, including both new actions against each other at the same moment, and merged 18 minutes after the comment. The ticket was closed (S68).
+- Two changes that touched the same three files: one `/zforge merge` brought in main, solved the conflict, tested and reviewed the result, including both new actions against each other at the same moment, and merged 18 minutes after the comment. The ticket was closed (W53).
 - `zforge:ai-review-override` says openly that a person overrode the review and that the finding still stands.
 - The agent that was asked to repair a false finding changed no code and named the true cause outside its ticket.
 - Two hidden instructions to AI agents that stood in files of the application were named by spec, build and review, and not followed (but see W110).

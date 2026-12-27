@@ -449,7 +449,7 @@ Not adopted: shared sessions from Slack or the web (needs a hosted service, whic
 Team trial points T2 and T3. The owner chose that zforge merges after a person comments `/zforge merge`. Design: `docs/superpowers/specs/2026-12-24-merge-line-design.md`; plan: `docs/superpowers/plans/2026-12-24-merge-line.md`.
 
 - [x] Built: the line, the turns, conflicts solved by the builder, docs. Tested against stand-ins only.
-- [ ] Merge into `main` (needs the owner's yes) and release.
+- [x] Merge into `main` (PR 73). The release is open: 2.2.0.
 - [ ] Run `acceptance/merge-line.md` on real GitHub, with the four points to confirm there.
 
 ## Next: zforge's own name and logo on GitHub (owner, 2026-12-24)
@@ -457,7 +457,7 @@ Team trial points T2 and T3. The owner chose that zforge merges after a person c
 Design: `docs/superpowers/specs/2026-12-24-github-identity-design.md`; plan: `docs/superpowers/plans/2026-12-24-github-identity.md`.
 
 - [x] Built: the zforge line, the agent's `say.md`, the App's voice and commit author, `zforge identity`, `zforge check`, docs. Tested against stand-ins only; not yet seen on real GitHub.
-- [ ] Merge into `main` (needs the owner's yes) and release.
+- [x] Merge into `main`. The release is open: 2.2.0.
 - [ ] The owner runs `zforge identity` in the pastebin trial; then run `acceptance/github-identity.md` there.
 
 ## Global Constraints

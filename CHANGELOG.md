@@ -89,11 +89,11 @@ This release lets zforge merge finished changes itself, one after another, when 
 
 ### Needs your attention
 
-- Update each project: `zforge update`, merge its pull request, then `zforge update --open-changes`. Verified changes are verified again, and review and deploy approvals must be given again.
+- Update each project: `zforge update`, merge its pull request, then `zforge update --open-changes`. Verified changes are verified again, and review and deploy approvals must be given again. Spec and plan approvals stay.
 - Install 2.2.0 on every member's computer, above all each laptop that runs `zforge run`, and pull the merged update there. An older zforge refuses a `zforge.yaml` with `mergeLine` or `github.app`.
 - The merge line is on by default, so zforge can merge after a person with write access comments `/zforge merge`. Its job `line` has write rights to contents, pull requests, issues and actions. Every closed zforge pull request and a daily schedule start it. To remove it: `mergeLine.enabled: false` in `zforge.yaml`, then `zforge update`.
 - zforge's merge does not start workflows that run on a push to your default branch, such as a deploy or release.
-- With `deploy.approval: environment` there is a new job, `deploy-check`, with `contents: read`, `actions: read` and `pull-requests: write` (for one comment). A change of `deploy.approval` now changes the workflow file: `zforge settings set` writes it again.
+- With `deploy.approval: environment` (the default) there is a new job, `deploy-check`, with `contents: read`, `actions: read` and `pull-requests: write` (for one comment). A change of `deploy.approval` now changes the workflow file: `zforge settings set` writes it again.
 - A pull request merged before its deploy ran is no longer deployed: the deploy job fails and a comment says so.
 - A deploy now waits on "Request changes" from a person with write access, on low and medium risk too.
 - `zforge run` now stops before the agent, in stages that use your local services, when one of their variables is not set.
@@ -101,26 +101,27 @@ This release lets zforge merge finished changes itself, one after another, when 
 - The AI review is stricter, so a change that passed before can now stop as unverified or with a finding still open.
 - A builder's run may now take 120 steps, so a long run can cost more, up to the same cost cap.
 - If you use the status app, build it again from a clone (`npm run bundle`). It is not in the release package, and an older build does not know the new texts.
+- A resource or need under `environments` can no longer be called `merge` or start with `merge-`. Rename it, and the `ZFORGE_MERGE_...` variables you use, before you update.
 - A resource under `environments` is refused when one of its variables would be called `ZFORGE_GITHUB_APP_KEY`, `ZFORGE_GITHUB_APP_BOT_ID`, `ZFORGE_GITHUB_VOICE_TOKEN`, `ZFORGE_VOICE_AT` or `ZFORGE_VOICE_SLUG`.
 
 ### Known open points
 
-- A fast approval of a spec or plan can still count for the wrong text (W123). It takes an approval in the few seconds while GitHub's activity log lags behind, and either two force pushes hidden in that lag or a laptop whose clock runs behind. How long the log lags is not measured.
+- A fast approval of a spec or plan can still count for the wrong text (W123). It takes an approval in the short time while GitHub's activity log lags behind, and either two force pushes hidden in that lag or a laptop whose clock runs behind. How long the log lags is not measured.
 - A deploy approval can be used by the wrong version (W124). It takes an older verified version force-pushed back after a newer one was verified and approved for deploy. Found by reading the code, not seen.
 
-Seen on real GitHub in trials, at least once: the merge line lands changes, solves conflicts, closes the issue and counts an approval that zforge's own push dismissed; the AI review's proof and load checks; a checkpoint from the advisor, and a STOP from the verify run; answered `/zforge fix` points; no paid work after a merge; one comment for waiting answers and no second deploy request; on a real laptop, the baseline commit, approval labels, service variables and the cost list.
+Seen on real GitHub in trials, at least once: the merge line lands changes, solves conflicts, goes on after a failed turn, closes the issue and counts an approval that zforge's own push dismissed; the AI review's proof and load checks; a checkpoint from the advisor, and a STOP from the verify run; answered `/zforge fix` points; no paid work after a merge; one comment for waiting answers and no second deploy request; on a real laptop, the baseline commit, approval labels, service variables and the cost list.
 
 Tested against stand-ins only, not yet seen on real GitHub:
 
-- The zforge logo line, the new text layout, `zforge identity` and `github.app`.
+- The zforge logo line, the new text layout, agent summaries, `zforge identity` and `github.app`.
 - The usage-limit stop, and saving the work of a run that hit the time or step limit.
 - The status app's new board, renamed-repository repair and usage-limit state: not run in a host.
-- Merge line: a `/zforge merge` before the change is ready, a person's push during a turn, markers or other files left by the builder, a binary conflict, "Request changes", an approval dismissed by a person, client checks that never start, a failed or lost turn, the daily run, a refusal for files that did not conflict.
+- Merge line: a `/zforge merge` before the change is ready, a person's push during a turn, markers or other files left by the builder, a binary conflict, "Request changes", an approval dismissed by a person, client checks that never start, a failure of the job `line` itself, a lost turn, the daily run, a refusal for files that did not conflict.
 - A plain `/zforge` answered on a high-risk change, going on after unreviewed answers, `review http --query`, long `fix` or `revise` texts, plan comments read by the build, and reading only the change's own records.
 - The protected-files warning in specs, the checks note on zforge's own commit, no deploy approval that could only stop, the fresh default branch before a step, and the clearer failed-test, failed-deploy and STOP comments.
 - Finding table test names (no trial run has proven it), and the commands that rescue work after a lost laptop run.
 - Only tests show the repairs for an approval of an unseen text, and for CI records that hid a pushed laptop build or run.
-- Any other repair here that no file in `acceptance/` records as seen.
+- Any other change here that no file in `acceptance/` records as seen.
 
 ## 2.1.0 (2026-12-24)
 
