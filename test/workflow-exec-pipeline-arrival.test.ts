@@ -155,7 +155,7 @@ describe('when the text reached GitHub', { timeout: 600_000 }, () => {
   const rewound = (p: Pipe, edit: string): void => {
     const j = p.job('run', LABELED, {
       AGENT_STOP_AT: 'build', AGENT_STOP_STEPS: '1',
-      AGENT_STOP_DO: `${edit}; echo x > .claude/added && git add -f -A .claude/added zforge-evidence && git commit -qm agent && git push -q origin HEAD`,
+      AGENT_STOP_DO: `${edit}; chmod u+w .claude; echo x > .claude/added && git add -f -A .claude/added zforge-evidence && git commit -qm agent && git push -q origin HEAD`,
     });
     expect(j.rc, j.out).not.toBe(0);
     expect(j.out).toContain('rewinding');
