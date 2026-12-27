@@ -658,9 +658,12 @@ net_lock_tools() {
       *) if [[ ",$opts," == *,ro,* ]]; then mount[$mp]=skip; else mount[$mp]=look; fi ;;
     esac
   done < "$NET_MOUNTS" || return 1
+  # A mount is tested against the places above only, never against a read-only mount found in this loop: a writable mount
+  # below one (/usr) is searched, whatever the order of the loop.
+  local fixed=("\${skip[@]}")
   for mp in "\${!mount[@]}"; do
     [ "$mp" != / ] || continue
-    ! net_within "$mp" "\${skip[@]}" || continue
+    ! net_within "$mp" "\${fixed[@]}" || continue
     if [ "\${mount[$mp]}" = skip ]; then skip+=("$mp"); elif [ -d "$mp" ]; then roots+=("$mp"); fi
   done
   for d in "\${skip[@]}"; do prune+=(-path "$d" -o); done

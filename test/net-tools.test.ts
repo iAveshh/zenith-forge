@@ -173,6 +173,21 @@ describe('net_lock_tools', () => {
     expect(statSync(join(pseudo, 'f')).mode & 0o777).toBe(0o666);
   });
 
+  it('searches a writable mount below a read-only one, whatever the order', () => {
+    const b = box();
+    const names = ['local/x', 'share/y', 'z1', 'foo', 'a b'];
+    b.dirs('ro', ...names.map((n) => `ro/${n}`));
+    b.file('ro/f', 0o666);
+    for (const n of names) b.file(`ro/${n}/f`, 0o666);
+    const at = (p: string): string => join(b.fs, p).replace(/ /g, '\\040');
+    writeFileSync(b.mounts, `/dev/sda1 ${at('ro')} ext4 ro,relatime 0 0\n${names.map((n) => `/dev/sdb1 ${at(`ro/${n}`)} ext4 rw 0 0\n`).join('')}`);
+    const r = b.run();
+    expect(r.status, r.out.slice(-3000)).toBe(0);
+    for (const n of names) expect(b.mode(`ro/${n}/f`), n).toBe(0o664);
+    // The read-only folder itself is left out.
+    expect(b.mode('ro/f')).toBe(0o666);
+  });
+
   it('fails closed, naming the path, when something stays writable', () => {
     const b = box();
     b.dirs('opt');
