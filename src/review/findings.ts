@@ -1,4 +1,4 @@
-import { defang, sliceSafe, unmention } from '../cli/pr-body.js';
+import { defang, sliceSafe, unmention } from '../github/safe-text.js';
 import { scrubSecrets } from '../evidence/scrub.js';
 
 export type Severity = 'high' | 'medium' | 'low' | 'decision';

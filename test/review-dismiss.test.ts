@@ -240,10 +240,17 @@ describe('readDismissals (S1, S3, S6)', () => {
 
 describe('dismissReply (S6)', () => {
   const r = rec({ findings: [f({ status: 'fixed', closedRound: 1, closedBy: 'dismissed', dismissed: D }), f({ id: 'm1', severity: 'medium' }), f({ id: 'l1', severity: 'low' }), f({ id: 'l2', severity: 'low' })] });
-  const refused = (why: string): string => `<!-- zforge:dismiss-answered 501 -->\nZforge: the \`/dismiss\` of @alice (comment 501) was not applied: ${why}\n\n${DISMISS_HELP}`;
+  const refused = (why: string): string => `<!-- zforge:dismiss-answered 501 -->\n**Not dismissed.** The \`/dismiss\` of @alice (comment 501) was not applied: ${why}\n\n${DISMISS_HELP}`;
   it('says who dismissed what, and what is still open', () => {
     expect(dismissReply({ comment: 501, login: 'alice', result: 'dismissed', id: 'h1' }, r))
-      .toBe('<!-- zforge:dismiss-answered 501 -->\nZforge: finding `h1` (high) is dismissed by @alice (comment 501) and counts as closed. Still open: 0 high, 1 medium, 2 low. Comment `/zforge` if the change should go on now.');
+      .toBe('<!-- zforge:dismiss-answered 501 -->\nFinding `h1` (high) is dismissed by @alice (comment 501) and counts as closed.\n\nStill open: 0 high, 1 medium, 2 low. Comment `/zforge` if the change should go on now.');
+  });
+  it('says zforge goes on by itself only when no finding of any level is open', () => {
+    const say = (open: ReviewRecord['findings']): string => dismissReply({ comment: 501, login: 'alice', result: 'dismissed', id: 'h1' },
+      rec({ findings: [f({ status: 'fixed', closedRound: 1, closedBy: 'dismissed', dismissed: D }), ...open] }))!;
+    expect(say([])).toContain('zforge goes on by itself when nothing else holds the change.');
+    expect(say([f({ id: 'l1', severity: 'low' })])).not.toContain('goes on by itself');
+    expect(say([f({ id: 'l1', severity: 'low' })])).toContain('1 low. Comment `/zforge` if the change should go on now.');
   });
   it('gives each refusal its reason and the help', () => {
     expect(DISMISS_HELP).toBe('To dismiss a finding of the AI reviewer, a person with write access writes `/dismiss <id> <reason>` as a new comment on the pull request, one finding per comment. The id is shown under each finding.');

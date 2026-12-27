@@ -69,7 +69,7 @@ describe('the merge line in the workflow (2)', { timeout: 900_000 }, () => {
     expect(git(p, `log --format=%s main..${branchOf(2)}`)).not.toContain('merge with conflicts');
     expect(costStages(p, 2)).toContain('resolve');
     expect(bodies(p, 2, 'zforge:resolve-help')).toHaveLength(1);
-    expect(bodies(p, 2, 'modified protected files')).toEqual([]);
+    expect(bodies(p, 2, "the agent changed protected files or git's own state")).toEqual([]);
     expect(t.line).toContain('issue-2: gave up its turn');
   });
 
@@ -174,7 +174,7 @@ kill -9 $PPID\n`);
     const hook = join(p.dir, 'symlink.sh');
     writeFileSync(hook, `cd "${p.dir}" && git clone -q -b ${branchOf(2)} "${p.origin}" sneak && cd sneak && git config user.email b@b && git config user.name bot && ln -s src .claude && git add -f .claude && git commit -qm sneak && git push -q origin HEAD\n`);
     const t = turnWith(p, patch('  work_close || viol=1\n  tools_dirty', (f) => `[ "$stage" != resolve ] || bash "${hook}"\n${f}`), { AGENT_RESOLVE: 'nothing' });
-    expect(bodies(p, 2, 'modified protected files'), t.run.out.slice(-3000)).toHaveLength(1);
+    expect(bodies(p, 2, "the agent changed protected files or git's own state"), t.run.out.slice(-3000)).toHaveLength(1);
     expect(tipOf(p, 2)).toBe(tip);
   });
 });

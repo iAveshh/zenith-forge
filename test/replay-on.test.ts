@@ -18,7 +18,7 @@ describe('keep_unpushed', () => {
 tgit() { echo head; }; fresh_repo() { :; }; own_sha() { echo tip; }; comment() { echo "comment: $1"; }; post_why() { echo "posted: $1"; }
 fgit() { case "$1 \${2:-}" in "merge-base --is-ancestor") [ "$3" != head ];; "merge-base "*) echo fork;; "rev-parse "*) echo tree;; *) :;; esac; }`;
     const r = spawnSync('bash', ['-c', `set -euo pipefail\n${KEEP_UNPUSHED}\n${stubs}\nreplay_on() { echo new; }\nkeep_unpushed 0`], { encoding: 'utf8' });
-    expect(r.stdout, r.stderr).toMatch(/posted: Zforge: .*zforge\/issue-1.*not pushed is out of date/);
+    expect(r.stdout, r.stderr).toMatch(/posted: \*\*Your fix is on `zforge\/issue-1`[\s\S]*not pushed is out of date/);
     expect(r.stdout).not.toContain('comment:');
   });
 });

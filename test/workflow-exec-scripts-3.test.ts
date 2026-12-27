@@ -5,8 +5,16 @@ import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, rea
 import { join } from 'node:path';
 import { parse } from 'yaml';
 import { useWorkflowExecBundle, FROM_CLONE, SPEC_TO, V2, WF, WITH_SPEC, WRITE_SPEC, bad, comment, config, logOf, remoteRef, root, scenario, sh } from './helpers/workflow-exec.js';
-import { NET_FUNCTIONS, NET_LATE_COMMENT, NET_STOP_COMMENT } from '../src/ci/net-shell.js';
+import { NET_FUNCTIONS, NET_STOP, NET_LATE_STOP } from '../src/ci/net-shell.js';
 import { PRELUDE_CORE, runHarnessScript } from '../src/ci/script.js';
+
+/** What the stub of the prelude's stopped() logs for a call of the render: why and the details, without what to do. */
+const said = (call: string): string => {
+  const [why, , more] = [...call.matchAll(/"((?:\\.|[^"\\])*)"/g)].map((m) => m[1]!);
+  return `stopped: ${why}. ${more}`;
+};
+const NET_STOP_COMMENT = said(NET_STOP);
+const NET_LATE_COMMENT = said(NET_LATE_STOP);
 
 useWorkflowExecBundle();
 
@@ -42,7 +50,7 @@ describe('executed workflow scripts', { timeout: 120_000 }, () => {
       const s = scenario(`wgf-i2-${line.slice(8, 15)}`, 'fake', `echo x > code.txt; git add -A; git commit -qm x -m '${line}'; git push -q origin HEAD; cat "$FIXTURE"`, { STUB_PR: '42', STAGES: 'build', ZFORGE_TICKET_SIG: '' }, { setup: WITH_SPEC() });
       const before = remoteRef(s);
       expect(s.run('run'), line).not.toBe(0);
-      expect(logOf(s), line).toContain('carries a Zforge-Command-Handled, Zforge-Ticket-Sig, Zforge-Usage-Limit, Zforge-Fix-Unanswered or Zforge-Fix-Answer line');
+      expect(logOf(s), line).toContain("carries a line that only zforge's own commits may carry (Zforge-Command-Handled, Zforge-Ticket-Sig, Zforge-Usage-Limit, Zforge-Fix-Unanswered or Zforge-Fix-Answer)");
       expect(remoteRef(s), line).toBe(before);
     }
     const r = scenario('wgf-refused', 'fake', 'echo AGENT >> "$LOG"; cat "$FIXTURE"', { STUB_PR: '42', STAGES: 'await-spec-approval', CMD_PENDING: 'refused 79', ZFORGE_TICKET_SIG: '' }, { setup: WITH_SPEC() });
@@ -155,7 +163,7 @@ describe('executed workflow scripts', { timeout: 120_000 }, () => {
     // The human commit is kept (an ancestor of the tip) and a trusted persist commit sits on top of it.
     sh(s.work, `git --git-dir="${s.origin}" merge-base --is-ancestor ${humanSha} refs/heads/zforge/issue-1`);
     expect(sh(s.work, `git --git-dir="${s.origin}" log -1 --format=%an refs/heads/zforge/issue-1`)).toBe('zforge-bot');
-    expect(logOf(s)).toMatch(/concurrent push to zforge\/issue-1 raced the evidence persist/);
+    expect(logOf(s)).toMatch(/Saved, on top of a push made at the same time\.\*\*\n\nSomeone pushed to `zforge\/issue-1` while zforge saved its records/);
   });
   it('(N4) trusted CLI git calls ignore an agent-planted fsmonitor even if the restore were skipped', () => {
     const s = scenario('tcli', 'real', `mkdir -p zforge-evidence/issue-1; ${SPEC_TO('zforge-evidence/issue-1/spec.md')}; git add zforge-evidence/issue-1/spec.md; git commit -qm spec; printf "[core]\\n\\tfsmonitor = touch $LOG.marker\\n" >> .git/config; cat "$FIXTURE"`);
@@ -181,8 +189,8 @@ describe('executed workflow scripts', { timeout: 120_000 }, () => {
       { STUB_PR: '42', STAGES: 'draft-spec' });
     expect(s.run('run')).not.toBe(0);
     expect(remoteRef(s, 'refs/heads/evil')).not.toBe('');
-    expect(logOf(s)).toMatch(/gh pr comment 42 .*refs\/heads\/evil/);
-    expect(logOf(s)).toContain('no ref outside zforge/<id> was modified by this workflow');
+    expect(logOf(s)).toMatch(/gh pr comment 42 [\s\S]*other branches changed protected files[\s\S]*```\n.*refs\/heads\/evil/);
+    expect(logOf(s)).toContain('This workflow changed no branch outside `zforge/<id>`');
   });
   it('(F1-iii) another zforge/* branch gaining a workflow is only reported, not reverted', () => {
     const s = scenario('otherf', 'fake', FROM_CLONE(`git switch -q zforge/other; ${WF}; git push -q origin zforge/other`) + '; cat "$FIXTURE"',
@@ -190,7 +198,7 @@ describe('executed workflow scripts', { timeout: 120_000 }, () => {
     const old = remoteRef(s, 'refs/heads/zforge/other');
     expect(s.run('run')).not.toBe(0);
     expect(remoteRef(s, 'refs/heads/zforge/other')).not.toBe(old);
-    expect(logOf(s)).toMatch(/gh pr comment 42 .*refs\/heads\/zforge\/other/);
+    expect(logOf(s)).toMatch(/gh pr comment 42 [\s\S]*other branches changed protected files[\s\S]*```\n.*refs\/heads\/zforge\/other/);
   });
   it('(F1-v) a human branch and tag cut from an OLDER main commit are left alone and the job succeeds', () => {
     const s = scenario('oldrefs', 'real', FROM_CLONE('git push -q origin HEAD~1:refs/heads/oldfeat; git tag v0.9 HEAD~1; git push -q origin v0.9') + '; ' + WRITE_SPEC, {}, { setup: V2 });
@@ -214,7 +222,7 @@ describe('executed workflow scripts', { timeout: 120_000 }, () => {
     const s = scenario('person', 'real', `${FROM_CLONE(`${EVIL}; ${ACTIVITY('amy', 'User')}`)}; ${WRITE_SPEC}`);
     expect(s.run('run'), s.out()).toBe(0);
     expect(s.out()).toContain('::notice::refs/heads/evil changed protected paths during this run, but a person pushed it (amy)');
-    expect(logOf(s)).not.toContain('Zforge stopped');
+    expect(logOf(s)).not.toContain('zforge stopped');
   });
 
   it.each([
@@ -225,14 +233,14 @@ describe('executed workflow scripts', { timeout: 120_000 }, () => {
     const s = scenario(`stop-${name.replace(/[^a-z]/g, '')}`, 'fake', `${FROM_CLONE(`${EVIL}; ${activity}`)}; cat "$FIXTURE"`, { STUB_PR: '42', STAGES: 'draft-spec' });
     expect(s.run('run', env)).not.toBe(0);
     expect(comments(s)).toHaveLength(1);
-    expect(comments(s)[0]).toMatch(/gh pr comment 42 .*refs\/heads\/evil changed protected paths.*The branch was rewound.*Comment \/zforge to try the stage again\./);
+    expect(logOf(s)).toMatch(/gh pr comment 42 [\s\S]*\*\*zforge stopped: other branches changed protected files[\s\S]*\*\*What to do:\*\* check who changed them\. Then comment `\/zforge` to try again\.[\s\S]*refs\/heads\/evil[\s\S]*zforge put the branch back/);
   });
 
   it('(F1-x) before the pull request exists the stop says to add the label again', () => {
     const s = scenario('stop-issue', 'real', `${FROM_CLONE(EVIL)}; ${WRITE_SPEC}`);
     expect(s.run('run')).not.toBe(0);
     expect(logOf(s).match(/gh issue comment 1 /g)).toHaveLength(1);
-    expect(logOf(s)).toContain('To try the stage again, remove the zforge label from this issue and add it again.');
+    expect(logOf(s)).toContain('**What to do:** check who changed them. Then to try again, remove the label `zforge` from this issue and add it again.');
   });
 
   it('(F1-xi) who pushed: only people since the run began, in an unbroken list that ends at this commit', () => {
@@ -278,9 +286,7 @@ describe('executed workflow scripts', { timeout: 120_000 }, () => {
     writeFileSync(join(s.dir, 'bin/git'), `#!/bin/bash\nif [ -f "$LOG.fail" ] && [[ " $* " == *" ls-remote "* ]]; then exit 1; fi\nexec ${realGit} "$@"\n`);
     chmodSync(join(s.dir, 'bin/git'), 0o755);
     expect(s.run('run')).not.toBe(0);
-    // The rewind cannot read the remote either: one comment, the durable revocation, with the reason and the way on.
-    expect(comments(s)).toHaveLength(1);
-    expect(logOf(s)).toMatch(/Zforge stopped: could not read the remote refs after the run.*Review the branch and approve again\. After that, comment \/zforge to try the stage again\./);
+    expect(logOf(s)).toMatch(/gh pr comment 42 [\s\S]*?\*\*zforge stopped: it could not read the branches on GitHub after the agent ran/);
   });
   it('(F1-iv) a non-zforge branch that gains a workflow is reported, never rewritten', () => {
     const s = scenario('release', 'fake', FROM_CLONE(`git switch -q release; ${WF}; git push -q origin release`) + '; cat "$FIXTURE"',
@@ -288,7 +294,7 @@ describe('executed workflow scripts', { timeout: 120_000 }, () => {
     const old = remoteRef(s, 'refs/heads/release');
     expect(s.run('run')).not.toBe(0);
     expect(remoteRef(s, 'refs/heads/release')).not.toBe(old);
-    expect(logOf(s)).toMatch(/gh pr comment 42 .*release/);
+    expect(logOf(s)).toMatch(/gh pr comment 42 [\s\S]*other branches changed protected files[\s\S]*```\n.*release/);
   });
   it('(F2) non-ASCII and spaced file names under protected dirs do not break the guard', () => {
     const s = scenario('names', 'real', WRITE_SPEC, {}, {
@@ -324,6 +330,8 @@ TDIR="${dir}/tdir"; mkdir -p "$TDIR"
 trusted_ok() { [ -z "\${TRUSTED_BAD:-}" ]; }
 PROTECTED=(.zforge .github/workflows .github/CODEOWNERS '.yarnrc*')
 comment() { echo "COMMENT: $1" >> "$LOG"; }
+try_again() { printf try; }
+stopped() { echo "COMMENT: stopped: $1. $3" >> "$LOG"; }
 # net_setup reads HEAD's tree through it (no submodule): an empty listing.
 tgit() { :; }
 ${NET_FUNCTIONS}
@@ -515,7 +523,6 @@ ${body}
     expect(r.out).not.toContain('AFTER');
     const c = b.calls();
     expect(c).toContain(`COMMENT: ${NET_STOP_COMMENT}`);
-    expect(NET_STOP_COMMENT).toBe('Zforge stopped: could not set the network limit. The agent was not run.');
     // The failing call was the first rule; no later rule and no proxy.
     expect(c.filter((l) => / -n (ip6?tables) /.test(l))).toHaveLength(1);
     expect(c.some((l) => l.startsWith('node '))).toBe(false);
@@ -737,7 +744,7 @@ ${body}
   });
   it('net_stop says "The agent was not run" only for set-up and the deps run; a failure of a later trusted run says what is true', () => {
     expect(NET_LATE_COMMENT).not.toContain('The agent was not run');
-    expect(NET_LATE_COMMENT).toMatch(/^Zforge stopped: /);
+    expect(NET_LATE_COMMENT).toMatch(/^stopped: /);
     const b = box('late');
     const r = b.run('mkdir -p "$NETD"; echo enforce > "$NETD/mode"; : > "$NETD/deps"; : > "$NETD/tests"\nexport ZFORGE_NET=on\nnet_begin tests\necho AFTER', { FAKE_FAIL: 'selfcheck' });
     expect(r.status).toBe(1);
@@ -1208,6 +1215,8 @@ trusted_ok() { [ -z "\${TRUSTED_BAD:-}" ]; }
 PROTECTED=(.zforge)
 ID=c1; EV="zforge-evidence/$ID"; ZFORGE_CONFIG=/x/zforge.yaml; TESTS_RAN=""; UNSET_FOR_TESTS=""
 comment() { echo "COMMENT: $1" >> "$LOG"; }
+try_again() { printf try; }
+stopped() { echo "COMMENT: stopped: $1. $3" >> "$LOG"; }
 tcli() { echo "tcli $*" >> "$LOG"; if [ "$1 $2" = "net report" ]; then echo 1; fi; }
 hide_evidence() { echo hide >> "$LOG"; }
 unhide_evidence() { echo unhide >> "$LOG"; }

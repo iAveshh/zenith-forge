@@ -139,7 +139,7 @@ describe('the merge line in the workflow (3)', { timeout: 900_000 }, () => {
     onMainNow(p, '.github/CODEOWNERS', '* @alice');
     const t = turn(p, { AGENT_PERSON: 'before' });
     expect(git(p, `ls-tree --name-only ${branchOf(2)} -- person.txt`), t.run.out.slice(-3000)).toBe('person.txt');
-    expect(bodies(p, 2, 'modified protected files')).toEqual([]);
+    expect(bodies(p, 2, "the agent changed protected files or git's own state")).toEqual([]);
     expect(bodies(p, 2, 'was not put back')).toHaveLength(1);
     expect(onMain(p, 'person.txt')).toBe(false);
   });
@@ -192,6 +192,6 @@ kill -9 $PPID\n`);
     const p = conflicting(`line-crash-${mode}`);
     const t = turnWith(p, (r) => r.replaceAll('tcli update resolve-check', () => 'false update resolve-check'), { AGENT_RESOLVE: mode });
     expect(bodies(p, 2, 'zforge:resolve-kept'), t.run.out.slice(-3000)).toHaveLength(1);
-    expect(bodies(p, 2, 'zforge:line-held')[0]).toContain('its run stopped at stage await-conflict-help');
+    expect(bodies(p, 2, 'zforge:line-held')[0]).toContain('its run stopped at zforge\'s step `await-conflict-help`');
   });
 });

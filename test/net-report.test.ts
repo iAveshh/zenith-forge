@@ -25,10 +25,10 @@ describe('networkFactLine', () => {
     const r = rec(['tests', 'enforce', [{ host: 'a.example', count: 1 }]], ['tests', 'enforce', [{ host: 'a.example', count: 2 }, { host: 'b.example', count: 1 }]], ['deps', 'enforce', [{ host: 'c.example', count: 4 }]]);
     expect(networkFactLine(r, 'enforce')!.split('\n')[0]).toBe('Network: 8 calls refused (tests: `a.example`, `b.example`; deps: `c.example`)');
   });
-  it('in report mode the line ends "(reported, not enforced)"', () => {
+  it('in report mode the line says nothing was blocked, and never "refused"', () => {
     const l = networkFactLine(rec(['tests', 'report', [{ host: 'a.example', count: 2 }]]), 'report')!.split('\n');
-    expect(l[0]).toBe('Network: 2 calls refused (tests: `a.example`) (reported, not enforced)');
-    expect(networkFactLine(rec(['tests', 'report', []]), 'report')!.split('\n')[0]).toBe('Network: no call refused (reported, not enforced)');
+    expect(l[0]).toBe('Network: 2 calls to hosts outside the allowed list (tests: `a.example`). Only reported, not blocked');
+    expect(networkFactLine(rec(['tests', 'report', []]), 'report')!.split('\n')[0]).toBe('Network: no call to a host outside the allowed list. Only reported, not blocked');
     expect(l[1]).toBe('Deploy network: reported, not enforced');
   });
   it('shows at most 20 hosts, then "and N more"', () => {
@@ -206,7 +206,7 @@ describe('zforge net report: the agent kind, --unknown, and zforge net line (Tas
     const a = await cmd(['net', 'line', '--record', record, '--mode', 'enforce']);
     expect(a.code).toBe(0);
     expect(a.out).toBe('Network: 2 calls refused (tests: `a.example`)\nDeploy network: reported, not enforced\n');
-    expect((await cmd(['net', 'line', '--record', record, '--mode', 'report'])).out).toContain('(reported, not enforced)');
+    expect((await cmd(['net', 'line', '--record', record, '--mode', 'report'])).out).toContain('Only reported, not blocked');
     expect((await cmd(['net', 'line', '--record', record, '--mode', 'off'])).out).toBe('');
     writeFileSync(record, '{corrupt');
     expect((await cmd(['net', 'line', '--record', record, '--mode', 'enforce'])).out).toBe('Network: unknown (the record could not be read)\n');

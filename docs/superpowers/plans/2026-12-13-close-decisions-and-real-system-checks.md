@@ -616,6 +616,15 @@ Two changes that break main together (W5) are what the merge line (`/zforge merg
 
 A gap that stops a wave is brought to the owner at once and does not wait for the end.
 
+## Next: clearer text on GitHub (owner, 2026-12-25)
+
+Design: `docs/superpowers/specs/2026-12-25-github-text-design.md`; plan: `docs/superpowers/plans/2026-12-25-github-text.md`. The owner chose layout A ("A. box is good") on 2026-12-25.
+
+- [x] Built: one layout for the pull request description, comments, reviews and stops; writing rules in the agents' skills; docs. Tested against stand-ins only.
+- [ ] Merge, with the owner's yes. Not yet merged.
+- [ ] Run `acceptance/github-text.md` on real GitHub. Not yet seen there.
+- [ ] After the release: a status app must be built again to know the new texts.
+
 ## Not in this plan
 
 Plans 3 (local runs) and 4 (fallback, second-person approval); `opencode-key` and `copilot-licence` on OpenCode (no longer applies: OpenCode support removed (2026-12-16)); the parked trim-before-scrub redaction gap (fixed afterwards in 9aa59bc; see Status above).

@@ -69,7 +69,7 @@ describe('zforge review answers: /dismiss', () => {
     expect(r.dismissReadTo).toBe(501);
     expect(r.findings[0]).toMatchObject({ id: 'h1', status: 'fixed', closedBy: 'dismissed', closedRound: 1,
       dismissed: { login: 'alice', at: '2026-12-20T10:00:00.000Z', reason: 'false alarm', comment: 501, url: 'https://github.com/o/r/pull/7#issuecomment-501' } });
-    expect(g.posted).toEqual([signed('<!-- zforge:dismiss-answered 501 -->\nZforge: finding `h1` (high) is dismissed by @alice (comment 501) and counts as closed. Still open: 0 high, 0 medium, 0 low. Comment `/zforge` if the change should go on now.')]);
+    expect(g.posted).toEqual([signed('<!-- zforge:dismiss-answered 501 -->\nFinding `h1` (high) is dismissed by @alice (comment 501) and counts as closed.\n\nStill open: 0 high, 0 medium, 0 low. zforge goes on by itself when nothing else holds the change. If no run starts, comment `/zforge`.')]);
     expect((JSON.parse(readFileSync(path('ai-review-posted.json'), 'utf8')) as { issueComments: number[] }).issueComments).toEqual([901]);
     expect(printed()).toContain('no decisions to read\n');
     expect(printed()).toContain('dismissals: 1 applied, 0 refused, 0 ignored\n');
@@ -84,7 +84,7 @@ describe('zforge review answers: /dismiss', () => {
     expect(await reviewAnswers([...common(), '--pr', '7'], client(g))).toBe(0);
     expect(read().findings[0]!.status).toBe('open');
     expect(read().dismissReadTo).toBe(501);
-    expect(g.posted).toEqual([signed(`<!-- zforge:dismiss-answered 501 -->\nZforge: the \`/dismiss\` of @alice (comment 501) was not applied: the latest review has no finding \`F9\`.\n\n${DISMISS_HELP}`)]);
+    expect(g.posted).toEqual([signed(`<!-- zforge:dismiss-answered 501 -->\n**Not dismissed.** The \`/dismiss\` of @alice (comment 501) was not applied: the latest review has no finding \`F9\`.\n\n${DISMISS_HELP}`)]);
     expect(printed()).toContain('dismissals: 0 applied, 1 refused, 0 ignored\n');
   });
   it('says nothing to a person without write access', async () => {

@@ -27,7 +27,7 @@ describe('gate --kind deploy-wait (W17, W7)', () => {
     expect(await postGate(f.gh, g)).toBe('posted');
     expect(await postGate(f.gh, { ...g, run: `${run}6` })).toBe('skipped');
     expect(f.posted[0]!.split('\n')[0]).toBe(`<!-- zforge:deploy-wait ${code} -->`);
-    expect(f.posted[0]).toContain('waits until a required reviewer of the GitHub environment "production" approves it');
+    expect(f.posted[0]).toContain('**Your turn: a required reviewer of the GitHub environment "production" approves the deploy.**');
     expect(f.posted[0]).toContain(run);
     expect(f.posted[0]).toContain('runs for newer pushes to this change wait behind it');
     expect(f.posted[0]).toContain('rejecting it frees them');
@@ -38,7 +38,7 @@ describe('gate --kind deploy-wait (W17, W7)', () => {
     const f = fake();
     await postGate(f.gh, { ...g, deployApproval: 'label' });
     expect(f.posted[0]).toContain('If the GitHub environment "production" has required reviewers');
-    expect(f.posted[0]).not.toContain('waits until a required reviewer');
+    expect(f.posted[0]).not.toContain('Your turn: a required reviewer');
   });
 });
 
@@ -53,7 +53,7 @@ describe('gate --kind await-review on a plain /zforge (W30)', () => {
     expect(await postGate(f.gh, { ...g, asked: true })).toBe('posted');
     expect(await postGate(f.gh, { ...g, asked: true })).toBe('skipped');
     expect(f.posted).toHaveLength(2);
-    expect(f.posted[1]).toContain('approval of a configured reviewer (amy,bo)');
+    expect(f.posted[1]).toContain('approval of a configured reviewer** (amy, bo)');
     expect(f.posted[1]).toContain('comment `/zforge` again');
   });
 
@@ -86,7 +86,7 @@ describe('gate --kind await-review on a plain /zforge (W30)', () => {
 describe('the merge line says what a person must do (W64, W65)', () => {
   it('W65: after a push, a plain /zforge comes first when zforge has not finished that code', () => {
     const text = outComment({ why: 'pushed-after', id: 3, tip: 'a'.repeat(40), changeId: 'issue-1' });
-    expect(text).toContain('If zforge has not said since the push that the change is ready, comment `/zforge` first (a push alone may start no run)');
+    expect(text).toContain('If zforge has not said since the push that the change is ready, comment `/zforge` before that: a push alone may start no run.');
     expect(text).toContain('comment `/zforge merge` again');
   });
 

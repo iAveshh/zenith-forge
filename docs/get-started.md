@@ -89,14 +89,14 @@ Acceptance criteria:
 
 3. Add the label `zforge` and submit. A workflow run starts in the Actions tab.
 
-   **Answer `3` only:** no agent runs on GitHub. Run `zforge run --issue <number>` again after each approval. Run it too whenever zforge comments that a stage is ready for a local run. See [local runs](guides/local-runs.md).
+   **Answer `3` only:** no agent runs on GitHub. Run `zforge run --issue <number>` again after each approval. Run it too whenever a zforge comment says `Your turn: run the next step on your computer.` See [local runs](guides/local-runs.md).
 4. Wait for a pull request from zforge. An agent step takes minutes, and one agent run stops after 20 minutes at most. What a stopped build had done is saved on the branch, and the next run goes on from it.
 5. Read `spec.md` in `zforge-evidence/issue-<number>/` on that pull request.
 6. Add the label `zforge:spec-approved` to the **pull request**, not the issue. A review approval does not count.
-7. Wait for the comment `Plan drafted`. Read `plan.md`, then add `zforge:plan-approved`. A low-risk change skips this gate.
+7. Wait for the comment `Plan ready`. Read `plan.md`, then add `zforge:plan-approved`. A low-risk change skips this gate.
 8. Wait. The agent builds and verifies, and zforge runs your tests itself.
-9. With Claude Code, an AI reviewer then comments on the pull request. It loops with the builder until it posts `AI review: approved`. If it asks for a decision, see [daily use](daily-use.md).
-10. Wait for `Change verified`, or `High-risk change verified`. A high-risk change or a deploy asks you for one more step, and the comment says which.
+9. With Claude Code, an AI reviewer then comments on the pull request. It loops with the builder until it posts `AI review: approved, nothing open.` If it asks for a decision, see [daily use](daily-use.md).
+10. Wait for the comment `The change is built and its checks passed`, or `Ready for review: high-risk change`. A high-risk change or a deploy asks you for one more step, and the comment says which.
 11. Read the diff. If GitHub asks for a review, approve the pull request. If the change was deployed, approve after the deploy: the deploy adds a commit that can dismiss an earlier approval. Then merge. The merge closes the issue.
 
 ## If your own checks do not start

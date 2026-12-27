@@ -20,6 +20,7 @@
  *   comment is in --out). A failed lookup is stop: this check is a gate.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
+import { signed } from '../github/signature.js';
 import { join } from 'node:path';
 import { hasJiraId } from '../evidence/document.js';
 import { writeEvidence } from '../evidence/folder.js';
@@ -27,6 +28,7 @@ import { secretValuesFrom } from '../evidence/secrets.js';
 import { readCi } from '../checks/read.js';
 import { approvalsFromEvents, GhCliClient } from '../github/client.js';
 import { voiceFromEnv } from '../github/voice.js';
+import { stopText } from '../github/layout.js';
 import { blockedStop, featureContext, postOnce, relationLines } from '../github/relations.js';
 import { changedComment, changeSummary, deliveredStop, LOGIN_RE, recordStartedBy, parseSnapshot, PEOPLE_MAX, readTicket, requesters, snapshotRecord, starterCheck, ticketFile, TICKET_HEADER, type TicketParts } from '../github/ticket.js';
 import { approverCheck } from '../github/client.js';
@@ -34,7 +36,7 @@ import { Blocked, COMMON_OPTS, config, folderFor, parse, parsePr, required, requ
 import { lostApproval, GATE_KINDS, gateInputProblems, notCountedApproval, postGate, type GateInput, type GateKind } from '../github/gate.js';
 import { spawnRunner } from './runner.js';
 import { isJiraChange, issueNumberOf } from '../change-id.js';
-import { specPlanApprovers } from '../config/schema.js';
+import { hasCiAgent, specPlanApprovers } from '../config/schema.js';
 import { JiraError, jiraClient } from '../jira/client.js';
 import { jiraEnvProblem, jiraFromEnv, jiraNumber, postJiraOnce, readJiraTicket } from '../jira/ticket.js';
 import { encodeFacts, jiraRelationsClient } from '../jira/relations.js';
@@ -256,8 +258,8 @@ export async function ticketJiraId(argv: string[]): Promise<number> {
   }
   if (hasJiraId(`${s.title}\n${s.body}`, key)) return 0;
   // Zforge text and the configured key only: nothing of the ticket goes into the comment.
-  const again = typeof v['pr'] === 'string' && v['pr'] !== '' ? 'comment /zforge on this pull request' : 'remove the label zforge from the issue and add it again';
-  process.stdout.write(`Zforge stopped: this project needs a Jira id on every ticket, and this one has none. Add \`${key}-<number>\` to the text of the issue, then ${again}. The agent was not run.\n`);
+  const again = typeof v['pr'] === 'string' && v['pr'] !== '' ? 'comment `/zforge` on this pull request' : 'remove the label `zforge` from the issue and add it again';
+  process.stdout.write(`${stopText({ why: 'this ticket has no Jira id', todo: `add \`${key}-<number>\` to the text of the issue, then ${again}.`, more: 'This project needs a Jira id on every ticket. The agent was not run.' })}\n`);
   return 0;
 }
 
@@ -296,7 +298,7 @@ export async function ticketGuard(argv: string[]): Promise<number> {
     process.stdout.write('go\n');
     return 0;
   }
-  writeFileSync(out, stop);
+  writeFileSync(out, signed(stop));
   process.stdout.write('stop\n');
   return 0;
 }
@@ -312,7 +314,7 @@ export async function ticketStarter(argv: string[]): Promise<number> {
     process.stdout.write('go\n');
     return 0;
   }
-  writeFileSync(out, r.comment);
+  writeFileSync(out, signed(r.comment));
   process.stdout.write('stop\n');
   return 0;
 }
@@ -350,6 +352,8 @@ export async function gateCmd(argv: string[]): Promise<number> {
   const str = (k: string): string | undefined => (typeof v[k] === 'string' && v[k] !== '' ? (v[k] as string) : undefined);
   const g: GateInput = { kind, pr, requesters: (str('requesters') ?? '').split(' ').filter(Boolean) };
   for (const k of ['at', 'tier', 'code', 'stage', 'id', 'deployed'] as const) if (str(k) !== undefined) g[k] = str(k);
+  // A change run on a member's computer (the job's ZFORGE_LOCAL), or an install with no CI agent: a label starts nothing.
+  if (process.env['ZFORGE_LOCAL'] === '1' || ((kind === 'spec-ready' || kind === 'plan-ready') && str('config') !== undefined && !hasCiAgent(config(v)))) g.local = true;
   if (kind === 'await-review') {
     const cfg = config(v);
     g.reviewers = cfg.reviewers;
@@ -406,6 +410,16 @@ export async function gateCmd(argv: string[]): Promise<number> {
       /* no time: the comment says so */
     }
   }
+  // A plan or code that exists already: nothing is written again, so the comment does not offer it.
+  if (kind === 'spec-ready' || kind === 'plan-ready') {
+    try {
+      const f = JSON.parse(str('facts') ?? '') as { planDrafted?: unknown; built?: unknown } | null;
+      if (f?.planDrafted === true) g.planned = true;
+      if (f?.built === true) g.built = true;
+    } catch {
+      /* unknown: the comment says it as for a first draft */
+    }
+  }
   if (kind === 'ticket-changed') {
     const s = snapshotFrom(v);
     if (s === null || s.sig !== required(v, 'sig')) throw new Blocked('the ticket snapshot is unreadable or does not match its signature');
@@ -454,6 +468,11 @@ export async function gateCmd(argv: string[]): Promise<number> {
     }
   }
   const bad = gateInputProblems(g);
+  // The document on the change's branch, for the reader of the spec-ready or plan-ready comment.
+  const server = process.env['GITHUB_SERVER_URL'] ?? 'https://github.com';
+  if ((kind === 'spec-ready' || kind === 'plan-ready') && bad.length === 0 && g.id !== undefined && /^https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?$/.test(server)) {
+    g.docUrl = `${server}/${required(v, 'repo')}/blob/zforge/${g.id}/zforge-evidence/${g.id}/${kind === 'spec-ready' ? 'spec' : 'plan'}.md`;
+  }
   if (bad.length > 0) throw new UsageError(bad.join('; '));
   try {
     process.stdout.write(`${kind}: ${await postGate(gh, g, warn)}\n`);

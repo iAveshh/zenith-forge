@@ -11,9 +11,12 @@ describe('limitComment', () => {
   it('says what stopped, when it resets and what to do', () => {
     expect(limitComment(base)).toBe([
       '<!-- zforge:usage-limit 123 -->',
-      'Zforge paused at stage build: the Claude licence reached its 5-hour limit. The limit is what stopped it, not this change.',
+      '**zforge stopped: the Claude licence reached its 5-hour limit.**',
       '',
-      'The limit resets at 3:20am (UTC). After that, comment `/zforge` and zforge goes on from this stage. A run started earlier stops again.',
+      '> [!WARNING]',
+      '> **What to do:** The limit resets at 3:20am (UTC). After that, comment `/zforge` and zforge goes on from where it paused. A run started earlier stops again.',
+      '',
+      "The limit is what stopped it, not this change. It paused at zforge's step `build`.",
       '',
       'This stop is not counted: it uses up no fix round and no redraft. [Open the run](https://github.com/o/r/actions/runs/123)',
     ].join('\n'));
@@ -69,7 +72,7 @@ describe('zforge usage-limit', () => {
   it('prints the comment and an error line for a run that stopped at the limit', async () => {
     const r = await cli('limit.json');
     expect(r.rc, r.err).toBe(0);
-    expect(r.out).toContain('<!-- zforge:usage-limit 9 -->\nZforge paused at stage build: the Claude licence reached its 5-hour limit.');
+    expect(r.out).toContain('<!-- zforge:usage-limit 9 -->\n**zforge stopped: the Claude licence reached its 5-hour limit.**');
     expect(r.err).toBe('::error::the Claude licence reached its 5-hour limit, which resets at 3:20am (UTC). The limit is what stopped it, not this change\n');
   });
   it('names the account with another sign-in, and drops the free-stop sentence with --counted', async () => {

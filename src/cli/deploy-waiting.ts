@@ -2,6 +2,7 @@ import { openDeploy, protectedDiffer } from '../deploy/waiting.js';
 import { fenced } from '../git/branch-update.js';
 import { GhCliClient, type CommandRunner } from '../github/client.js';
 import { isGateRecord } from '../github/identity.js';
+import { box } from '../github/layout.js';
 import { postOnce } from '../github/relations.js';
 import { spawnRunner } from './runner.js';
 import { parse, parseChangeId, required, UsageError } from './context.js';
@@ -10,14 +11,29 @@ import { parse, parseChangeId, required, UsageError } from './context.js';
 function notAsked(o: { change: string; code: string; base: string; defaultBranch: string; pr: number; paths: string[] }): string {
   const branch = `zforge/${o.change}`;
   const next = o.paths.some((p) => p.startsWith('.github/workflows/'))
-    ? `a person with write access runs \`gh pr update-branch ${o.pr}\` (a merge), or merges ${o.defaultBranch} into ${branch} and pushes (\`/zforge update\` cannot push workflow files).`
-    : `comment \`/zforge update\` to merge ${o.defaultBranch} in.`;
+    ? `a person with write access runs \`gh pr update-branch ${o.pr}\` (a merge), or merges \`${o.defaultBranch}\` into \`${branch}\` and pushes. \`/zforge update\` cannot push workflow files.`
+    : `comment \`/zforge update\` to merge \`${o.defaultBranch}\` in.`;
   return [
-    `<!-- zforge:deploy-not-asked ${o.code} ${o.base} -->`,
-    `Zforge: the deploy of ${branch} was not asked for, so there is nothing to approve. The protected files (zforge's own: workflows, zforge.yaml, ...) on ${branch} differ from ${o.defaultBranch} as it is now, so the deploy could only stop. Do not approve an older request for this code. These differ:`,
+    `<!-- zforge:deploy-not-asked ${o.code} ${o.base} -->\n**zforge did not ask for the deploy, so there is nothing to approve.**`,
+    box('IMPORTANT', `**Your turn:** ${next}`),
+    `zforge's protected files (workflows, \`zforge.yaml\` and the like) on \`${branch}\` differ from \`${o.defaultBranch}\` as it is now, so the deploy could only stop. Do not approve an older request for this code. These differ:`,
     fenced(o.paths),
-    `Next: ${next} The merged code is verified again, then the deploy is asked for again. A change that ${branch} itself made to these files must be reverted on the branch.`,
-  ].join('\n');
+    `The merged code is verified again, then the deploy is asked for again. A change that \`${branch}\` itself made to these files must be undone on the branch.`,
+  ].join('\n\n');
+}
+
+/**
+ * The description was written before this job and may still ask for the deploy's approval in the Actions tab: that box
+ * is replaced. Only zforge's own box text is matched; anything else stays.
+ */
+async function unask(gh: GhCliClient, run: CommandRunner, repo: string, pr: number): Promise<void> {
+  const r = await run('gh', ['api', `repos/${repo}/pulls/${pr}`]);
+  if (r.exitCode !== 0) throw new Error('the pull request description could not be read');
+  const body = String((JSON.parse(r.stdout) as { body?: unknown }).body ?? '');
+  const asked = /^> \[!IMPORTANT\]\r?\n> \*\*Your turn: approve the deploy\.\*\* Open the waiting workflow run[^\n]*(?:\n>[^\n]*)*/m;
+  if (!asked.test(body)) return;
+  const edited = await run('gh', ['pr', 'edit', String(pr), '--repo', repo, '--body', body.replace(asked, () => box('IMPORTANT', '**zforge did not ask for the deploy, so there is nothing to approve yet.** The newest zforge comment below says what to do.'))]);
+  if (edited.exitCode !== 0) throw new Error('the pull request description could not be written');
 }
 
 /**
@@ -52,6 +68,7 @@ export async function deployWaitingCmd(argv: string[], run: CommandRunner = spaw
       // Only zforge's own comment counts as said already: anyone can write the marker.
       await postOnce({ issueComments: async (n) => (await gh.issueComments(n)).filter(isGateRecord), comment: (n, b) => gh.comment(n, b) },
         pull.number, notAsked({ change, code, base: moved.base, defaultBranch, pr: pull.number, paths: moved.paths }));
+      await unask(gh, run, repo, pull.number).catch((e: unknown) => out(`::warning::the description still asks for the deploy: ${(e as Error).message.split('\n', 1)[0]}`));
       return no(`no deploy request: the protected files differ from ${defaultBranch}; pull request #${pull.number} says what to do`);
     }
   } catch (e) {

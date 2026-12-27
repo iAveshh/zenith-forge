@@ -61,9 +61,9 @@ zforge posts a comment that says what is missing.
 |---|---|
 | the checks have not started | Start your CI as above |
 | the checks have not finished | Wait, then comment `/zforge` |
-| This run has too little time left to fix it | Comment `/zforge`. The next run starts the fix round |
-| zforge does not try again by itself (no fix rounds left) | Comment `/zforge fix <what to do>`, or push a fix |
-| the checks could not be read | Set `requiredChecks`, then comment `/zforge` |
+| This run had too little time left to fix it | Comment `/zforge`. The next run starts the fix round |
+| zforge will not try again by itself (no fix rounds left) | Comment `/zforge fix <what to do>`, or push a fix |
+| zforge could not read which checks your branch requires | Set `ci.requiredChecks`, then comment `/zforge` |
 
 Re-running a failed check on the same commit does not clear it. zforge takes the worst result for a name on a commit. Push a new commit.
 

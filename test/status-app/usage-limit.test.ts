@@ -1,5 +1,7 @@
 /** A run that paused at a Claude usage limit: how the status app knows it and what it says. */
+import { stopText } from '../../src/github/layout.js';
 import { describe, expect, it } from 'vitest';
+import { signed, SIGNATURE, unsigned } from '../../src/github/signature.js';
 import { limitComment } from '../../src/harness/usage-limit.js';
 import { stopOf, usageLimitOf, type ChangeView, type RawComment, type RawRun } from '../../src/status-app/change.js';
 import { withLocal } from '../../src/status-app/store.js';
@@ -52,6 +54,37 @@ describe('usageLimitOf', () => {
     // The sentences count only where the workflow writes them.
     const moved = `<!-- zforge:usage-limit 123 -->\nx\nZforge paused at stage build: the Claude licence reached its weekly limit.\nThe limit resets at 3am (UTC).`;
     expect(read(moved)).toEqual({ name: null, resets: null });
+  });
+});
+
+describe('the words of 2.x and of now', () => {
+  it('reads a limit comment an older zforge wrote', () => {
+    const old = [
+      '<!-- zforge:usage-limit 123 -->',
+      'Zforge paused at stage build: the Claude licence reached its 5-hour limit. The limit is what stopped it, not this change.',
+      '',
+      'The limit resets at 3:20am (UTC). After that, comment `/zforge` and zforge goes on from this stage. A run started earlier stops again.',
+      '',
+      'This stop is not counted: it uses up no fix round and no redraft. [Open the run](https://github.com/o/r/actions/runs/123)',
+    ].join('\n');
+    expect(read(old)).toEqual({ name: '5-hour', resets: '3:20am (UTC)' });
+  });
+  it('finds the words with the zforge line at the top, at the end (2.x) and without it', () => {
+    const bare = unsigned(limitComment(base));
+    const older = SIGNATURE.replace(/\/v[^/]+\//, '/v2.0.0/');
+    for (const body of [signed(bare), `${bare}\n\n${older}`, bare]) expect(read(body)).toEqual({ name: '5-hour', resets: '3:20am (UTC)' });
+    const at = (min: number) => new Date(Date.parse('2026-12-14T11:00:00Z') + min * 60_000).toISOString();
+    for (const stop of [signed('Zforge run failed; see workflow logs.'), signed('<!-- zforge:stopped -->\nZforge stopped: x.'), `Zforge stopped: x.\n\n${older}`]) {
+      expect(stopOf([comment(signed(bare), { created_at: at(4) }), comment(stop, { created_at: at(20) })], {}, [], at(0), Date.parse(at(25)))?.status, stop).toBe('failed');
+    }
+  });
+  it('a stop in either form after a pause is a failed run; a conflict to solve is not', () => {
+    const at = (min: number) => new Date(Date.parse('2026-12-14T11:00:00Z') + min * 60_000).toISOString();
+    const after = (body: string) => stopOf([comment(limitComment(base), { created_at: at(4) }), comment(body, { created_at: at(20) })], {}, [], at(0), Date.parse(at(25)))?.status;
+    expect(after('Zforge stopped: spec.md or plan.md on the branch is a symlink.')).toBe('failed');
+    expect(after('<!-- zforge:update-off a b -->\n**zforge stopped: automatic updates are off.**')).toBe('failed');
+    expect(after('<!-- zforge:command-failed 7 -->\n**zforge stopped: the run for `/zforge fix` failed.**')).toBe('failed');
+    expect(after('<!-- zforge:conflict-help a b -->\n**zforge stopped: merging main into this change conflicts in 1 file.**')).toBeUndefined();
   });
 });
 
@@ -142,6 +175,27 @@ describe('stopOf', () => {
   it('a second pause the workflow could not mark is paused, with no name or reset', () => {
     const body = 'Zforge paused at stage build: the usage limit was reached. See u';
     expect(of([stop(4), command(5), said(body)])).toEqual({ status: 'limited', since: at(9), limit: { name: null, resets: null } });
+  });
+  it('the workflow\'s stops in the present layout are failed, its unmarked pause is paused, and its notices are neither', () => {
+    const stopped = (why: string, todo = 'comment `/zforge` to try again.'): string => signed(stopText({ why, todo }));
+    for (const why of [
+      'the run failed',
+      'the run failed while building the change',
+      'the run reached its iteration cap (its limit of agent steps)',
+      'the deploy failed',
+      'the deploy ran but its record was not saved',
+      'protected files differ from `main`',
+    ]) expect(of([stop(4), said(stopped(why))]), why).toEqual({ status: 'failed', since: at(9), limit: null });
+    const pause = stopped('the usage limit was reached', 'after the limit resets, comment `/zforge` to try again.');
+    expect(of([stop(4), command(5), said(pause)])).toEqual({ status: 'limited', since: at(9), limit: { name: null, resets: null } });
+    for (const note of [
+      '**Deployed.**\n\n> [!IMPORTANT]\n> **Your turn: merge this change.** Use GitHub\'s merge button.',
+      '**Not marked as verified yet.**\n\nThe verification was not recorded: the trusted tests failed.',
+      '**Saved, on top of a push made at the same time.**\n\nSomeone pushed.',
+      '**The tests already fail before the build changes anything.**',
+      '**The fix was not kept.**\n\n> [!IMPORTANT]\n> If you still want it, comment `/zforge fix`.',
+      '<!-- zforge:resolve-kept a b -->\n**The branch was not put back.**',
+    ]) expect(of([stop(4), said(signed(note))])?.status, note).toBe('limited');
   });
   it('a /zforge with nothing to show for it stops being the agent after the longest run job', () => {
     expect(of([stop(4), command(9)], [], at(0), at(9 + 100))?.status).toBe('agent');

@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { sliceSafe, unmention } from '../cli/pr-body.js';
+import { sliceSafe, unmention } from '../github/safe-text.js';
 import { isZforge, type Identity } from '../github/identity.js';
-import { signed } from '../github/signature.js';
+import { box, cell, fold, stopText, tameFences } from '../github/layout.js';
+import { signed, unsigned } from '../github/signature.js';
 import { withoutPostId } from '../github/voice.js';
 import { GhError, APPROVER_ROLES, isBotLogin, unedited, type IssueComment, type ReviewClient, type ReviewComment, type ReviewThread } from '../github/client.js';
 import type { CriterionVerdict } from './criteria.js';
@@ -20,7 +21,10 @@ import { PORT_IN_USE_ID } from './e2e.js';
  * (PostedIds), because the CI builder holds the job token and can post or edit as the same bot login.
  */
 
-const TAG: Record<Severity, string> = { high: '**HIGH**', medium: '**MEDIUM**', low: '**LOW**', decision: '**◆ DECISION NEEDED**' };
+const TAG: Record<Severity, string> = { high: '**HIGH**', medium: '**MEDIUM**', low: '**LOW**', decision: '**Your decision is needed**' };
+
+/** Every tag a posted first line may start with: threads and comments of earlier releases stay the finding's. */
+const tagsOf = (s: Severity): string[] => (s === 'decision' ? [TAG.decision, '**◆ DECISION NEEDED**'] : [TAG[s]]);
 
 /** Hidden marker of a posted finding (inline comment or review body entry): it maps a thread back to its finding id. */
 export const findingMarker = (id: string): string => `<!-- zforge:finding ${id} -->`;
@@ -62,20 +66,31 @@ const CELL_CAP = 300;
 /** Most rows of the criteria table. */
 const MAX_ROWS = 50;
 
+/** An example answer. An option letter is named only when the reviewer's text really has the options `a)` and `b)`. */
+const exampleAnswer = (body: string): string =>
+  ['a', 'b'].every((o) => new RegExp(`^\\s*(?:[-*]\\s+)?(?:\\*\\*)?${o}\\)`, 'm').test(body)) ? 'a' : 'accept it, because ...';
+
 /**
- * zforge's own line under a posted decision that says how to answer it, by where it is posted: a thread (inline or
- * file-level comment) or an issue comment. Only a new comment that starts with `/decide` is an answer (`readDecide`);
- * an edited comment is not accepted. Trusted text; the id is a plain token (ID_RE).
+ * zforge's box over a posted decision that says how to answer it, by where it is posted: a thread (inline or file-level
+ * comment) or an issue comment. Only a new comment that starts with `/decide` is an answer (`readDecide`); an edited
+ * comment is not accepted. Trusted text; the id is a plain token (ID_RE). `body` only picks the example.
  */
-export function howToAnswer(id: string, form: 'thread' | 'issue'): string {
-  return form === 'thread'
-    ? `To answer, a person with write access replies in this thread with \`/decide <answer>\`, or comments \`/decide ${id} <answer>\` on the pull request. A reply without \`/decide\` is not recorded, and an edited comment is not accepted.`
-    : `Answer with a new comment starting \`/decide ${id} \` followed by your answer. An edited comment is not accepted.`;
+export function howToAnswer(id: string, form: 'thread' | 'issue', body = ''): string {
+  const example = exampleAnswer(body);
+  return box('IMPORTANT', form === 'thread'
+    ? `**To answer:** reply here with \`/decide\` and your choice, for example \`/decide ${example}\`. zforge waits until then.`
+    : `**To answer:** write a new comment on this pull request: \`/decide ${id}\` and your choice, for example \`/decide ${id} ${example}\`. zforge waits until then.`);
+}
+
+/** The small print under a decision: who may answer, and the other way to do it. */
+export function answerNote(id: string, form: 'thread' | 'issue'): string {
+  const elsewhere = form === 'thread' ? ` From elsewhere on the pull request, write \`/decide ${id}\` and your choice.` : '';
+  return `<sub>Only a new comment that starts with \`/decide\` counts, from a person with write access. An edited comment is not accepted.${elsewhere}</sub>`;
 }
 
 /** zforge's line under an open finding of the reviewer that a person can dismiss: the exact command, the id included. */
 export function howToDismiss(id: string): string {
-  return `To close this finding without a fix, a person with write access comments \`/dismiss ${id} <reason>\` on the pull request (a new comment, not a reply here).`;
+  return `<sub>To close this without a fix, a person with write access writes \`/dismiss ${id} <reason>\` as a new comment on the pull request, not as a reply here.</sub>`;
 }
 
 /** A login as GitHub writes it; anything else is shown as `a person`. */
@@ -86,14 +101,14 @@ const PLAIN_LINK = /^https:\/\/[A-Za-z0-9.-]+\/[A-Za-z0-9._~\/#-]{1,300}$/;
 const NAMED_MAX = 20;
 
 /** zforge's line over a builder reply that closed a low, posted in the finding's thread. */
-export const REPLY_CLOSES = "Builder's reply, which closes this low finding:";
-export const LOW_REPLIES_HEAD = 'AI review: the builder answered these low findings with a reason, which closes them.';
+export const REPLY_CLOSES = 'This low finding is now closed. The agent that wrote the code replied:';
+export const LOW_REPLIES_HEAD = 'AI review: these low findings are closed. The agent that wrote the code replied to each with a reason.';
 export const LOW_REPLIES_MAX = 20;
 
 /** The one issue comment for lows closed by a reply that have no thread. The reply is cleaned again, one line, no double quote. */
 export function lowRepliesComment(entries: { f: Finding; reply: { text: string; at: string } }[]): string {
   const lines = entries.flatMap(({ f, reply }) => [
-    `- \`${f.id}\` · ${shownPath(f.file)} · ${f.title}`,
+    `- \`${f.id}\` · ${shownPath(f.file)} · ${titleOf(f)}`,
     `  Reply: "${oneLine(clean(reply.text, 500, [])).replace(/"/g, '\'')}"`,
     replyMarker(f.id, reply.at),
   ]);
@@ -113,24 +128,40 @@ export function dismissedNote(f: Finding): string {
 }
 
 /** zforge's line over a suggestion that cleaning changed (findingText): shown as quoted, cleaned text. */
-const SUGGESTION_CHANGED = 'Suggested change, shown as text and not as a committable suggestion: it held hidden or unusual characters, a very long run of white space, a secret or more than the length limit, which zforge removed or cut.';
+const SUGGESTION_CHANGED = 'Suggested change, shown as plain text. You cannot commit it with one click, because zforge removed or cut part of it: hidden or unusual characters, very long white space, a secret, or text over the length limit.';
 
 /**
- * The text of one finding: tag and title, body, its evidence (or `No evidence given.` on an open high or medium of
- * the reviewer without any), a suggestion block when given, and its hidden marker. A suggestion that cannot be
+ * A finding's title and body as they are posted: cleaned again, so one recorded by an earlier release is made as safe as
+ * a new one. zforge's own findings are zforge's text.
+ */
+const again = (f: Finding, s: string): string => (TRUSTED_FINDING_IDS.includes(f.id) ? s : clean(s, Number.MAX_SAFE_INTEGER, []));
+const titleOf = (f: Finding): string => again(f, f.title);
+const bodyOf = (f: Finding): string => again(f, f.body);
+/** True when `line` is the first line of the finding's post: as posted now, or as an earlier release wrote it. */
+const isTitleLine = (line: string | undefined, f: Finding, severity: Severity): boolean =>
+  tagsOf(severity).some((t) => line === `${t} · ${titleOf(f)}` || line === `${t} · ${f.title}`);
+
+/** What the reviewer saw, folded, or '' without any. */
+function seen(f: Finding): string {
+  const evidence = f.evidence === undefined ? '' : clean(f.evidence, FINDING_EVIDENCE_CAP, []);
+  return evidence.trim() === '' ? '' : fold('What the reviewer saw', evidence);
+}
+
+/**
+ * The text of one finding: tag and title, body, a suggestion block when given, its evidence folded (or `No evidence
+ * given.` on an open high or medium of the reviewer without any), and its hidden marker. A suggestion that cannot be
  * fenced safely (an HTML comment), or that cleaning changed (SUGGESTION_CHANGED), is posted as plain quoted text,
- * cleaned like any finding text. `cut`: the body, evidence and
- * suggestion are left out (CUT_TEXT instead). `thread`: the text opens a thread (inline or file-level comment), so a
- * decision gets the trusted "how to answer" line before its marker; the first line (tag and title), which thread
- * matching reads, is unchanged, and a comment posted without the line still matches (its recorded body hash).
+ * cleaned like any finding text. `cut`: the body, evidence and suggestion are left out (CUT_TEXT instead). `thread`:
+ * the text opens a thread (inline or file-level comment), so a decision gets the trusted box that says how to answer
+ * under its first line, and the small print before its marker. The first line (tag and title) is what thread matching
+ * reads (`tagsOf`); a comment posted by an earlier release still matches (its recorded body hash).
  */
 export function findingText(f: Finding, cut = false, thread = false): string {
-  let s = `${TAG[f.severity]} · ${f.title}\n\n${cut ? CUT_TEXT : f.body}`;
-  if (!cut) {
-    const evidence = f.evidence === undefined ? '' : clean(f.evidence, FINDING_EVIDENCE_CAP, []);
-    if (evidence.trim() !== '') s += `\n\nEvidence: ${evidence}`;
-    else if (f.status === 'open' && (f.severity === 'high' || f.severity === 'medium') && !TRUSTED_FINDING_IDS.includes(f.id)) s += '\n\nNo evidence given.';
-  }
+  const asks = thread && f.severity === 'decision';
+  let s = `${TAG[f.severity]} · ${titleOf(f)}`;
+  if (asks) s += `\n\n${howToAnswer(f.id, 'thread', f.body)}`;
+  // A fence the reviewer left open is closed, so it cannot swallow what zforge writes below.
+  s += `\n\n${cut ? CUT_TEXT : tameFences(bodyOf(f))}`;
   if (f.suggestion !== undefined && !cut) {
     // Made visible again (a record file is not trusted twice). A block is offered only for code nobody changed: not
     // when cleaning changed it, now or at record time (suggestionAsText), so a click never commits text that differs
@@ -145,35 +176,47 @@ export function findingText(f: Finding, cut = false, thread = false): string {
       s += `\n\n${changed ? SUGGESTION_CHANGED : 'Suggested change (not a suggestion block: it holds an HTML comment):'}\n\n${quoted}`;
     }
   }
-  if (thread && f.severity === 'decision') s += `\n\n${howToAnswer(f.id, 'thread')}`;
+  if (!cut) {
+    const evidence = seen(f);
+    if (evidence !== '') s += `\n\n${evidence}`;
+    else if (f.status === 'open' && (f.severity === 'high' || f.severity === 'medium') && !TRUSTED_FINDING_IDS.includes(f.id)) s += '\n\nNo evidence given.';
+  }
+  if (asks) s += `\n\n${answerNote(f.id, 'thread')}`;
   if (f.status === 'open' && f.severity !== 'decision' && !TRUSTED_FINDING_IDS.includes(f.id)) s += `\n\n${howToDismiss(f.id)}`;
   return `${s}\n\n${findingMarker(f.id)}`;
 }
 
-const VERDICT_TEXT: Record<CriterionVerdict['verdict'], string> = { met: 'met', 'not-met': 'not met', unverified: 'unverified' };
+const VERDICT_TEXT: Record<CriterionVerdict['verdict'], string> = { met: 'Met', 'not-met': 'Not met', unverified: 'Not checked' };
 
-/** An evidence cell: one line, cleaned again, cut at CELL_CAP, `|` escaped so the row stays one row; `(none)` when empty. */
-function cell(evidence: string): string {
+/** An evidence cell: one line, cleaned again, cut at CELL_CAP, then made safe for a table; `(none)` when empty. */
+function evidenceCell(evidence: string): string {
   const one = oneLine(clean(evidence, CRITERION_EVIDENCE_CAP, []));
   if (one === '') return '(none)';
-  const short = [...one].length > CELL_CAP ? `${[...one].slice(0, CELL_CAP).join('')}…` : one;
-  return short.replace(/\|/g, '\\|');
+  return cell([...one].length > CELL_CAP ? `${[...one].slice(0, CELL_CAP).join('')}…` : one);
 }
 
+/** How a met criterion was shown, in the table's words. */
+const SHOWN = { live: 'shown live', test: 'shown by a test', code: 'shown in the code' } as const;
+
 /**
- * The acceptance criteria as a line and a table (`full`), or the line only (`cut`). At most MAX_ROWS rows: those not
- * met first, then the met ones, shown in number order; a last line counts the rows left out.
+ * The acceptance criteria as a table (`full`: folded when all are met, open when one is not), or one line (`cut`). At
+ * most MAX_ROWS rows: those not met first, then the met ones, shown in number order; a last line counts the rows left out.
  */
 export function criteriaTable(criteria: CriterionVerdict[]): { full: string; cut: string } {
   const met = criteria.filter((c) => c.verdict === 'met').length;
-  const first = `Acceptance criteria: ${met} of ${criteria.length} met`;
+  const count = `${met} of ${criteria.length} met`;
   const rank = (c: CriterionVerdict): number => (c.verdict === 'met' ? 1 : 0);
   const taken = criteria.map((c, i) => ({ c, i })).sort((a, b) => rank(a.c) - rank(b.c) || a.i - b.i).slice(0, MAX_ROWS)
     .sort((a, b) => a.i - b.i).map((x) => x.c);
-  const rows = taken.map((c) => `| ${c.criterion} | ${VERDICT_TEXT[c.verdict]}${c.by === undefined ? '' : ` (${c.by}${c.answered === undefined ? '' : `, answered ${c.answered.join(', ')}`})`} | ${cell(c.evidence)}${c.why === undefined ? '' : ` · Why nothing can run it: ${cell(c.why)}`} |`);
+  const by = (c: CriterionVerdict): string => (c.by === undefined ? '' : ` (${SHOWN[c.by]}${c.answered === undefined ? '' : `, answered ${c.answered.join(', ')}`})`);
+  const why = (c: CriterionVerdict): string => (c.why === undefined ? '' : ` · Why nothing can run it: ${evidenceCell(c.why)}`);
+  const rows = taken.map((c) => `| ${c.criterion} | ${VERDICT_TEXT[c.verdict]}${by(c)} | ${evidenceCell(c.evidence)}${why(c)} |`);
   const more = criteria.length - taken.length;
-  const lines = [first, '', '| # | Verdict | Evidence |', '|---|---|---|', ...rows, ...(more > 0 ? ['', `(${more} more in the review record ai-review.json)`] : [])];
-  return { full: lines.join('\n'), cut: first };
+  const table = ['| # | Result | What the reviewer saw |', '|---:|---|---|', ...rows, ...(more > 0 ? ['', `(${more} more in the review record ai-review.json)`] : [])].join('\n');
+  return {
+    full: met === criteria.length ? fold(`<b>What the ticket asked</b> (${count})`, table) : `**What the ticket asked** (${count})\n\n${table}`,
+    cut: `**What the ticket asked:** ${count}`,
+  };
 }
 
 /** What the reviewer said it did about load, for a person to question; its texts are cleaned again. */
@@ -245,13 +288,13 @@ function severityCounts(list: Finding[]): string {
 export function notConfirmedList(rec: ReviewRecord): { full: string; cut: string } | null {
   const gone = all(rec).filter((f) => f.closedBy === 'not-confirmed' && f.closedRound === rec.round);
   if (gone.length === 0) return null;
-  const head = 'Not confirmed by the second look, so closed (a person who thinks one is real leaves a review comment and uses `/zforge fix`):';
+  const head = '**Closed, because the second look could not confirm them.** If you think one is real, leave a review comment about it and comment `/zforge fix`.';
   const more = gone.length > NAMED_MAX ? [`and ${gone.length - NAMED_MAX} more in the review record ai-review.json`] : [];
   const cut: string[] = [];
   const full: string[] = [];
   for (const f of gone.slice(0, NAMED_MAX)) {
     const where = f.line === undefined ? shownPath(f.file) : `${shownPath(f.file)}:${f.line}`;
-    const line = `- \`${f.id}\` · ${TAG[f.severity]} · ${where} · ${f.title}`;
+    const line = `- \`${f.id}\` · ${TAG[f.severity]} · ${where} · ${titleOf(f)}`;
     cut.push(line);
     full.push(line, `  Reason: "${oneLine(clean(f.secondLook?.reason ?? '', 500, [])).replace(/"/g, '\'')}"`);
   }
@@ -265,10 +308,36 @@ function dismissedLine(rec: ReviewRecord): string[] {
   return [`Dismissed by a person: ${named.join(', ')}${d.length > NAMED_MAX ? ` and ${d.length - NAMED_MAX} more` : ''}.`];
 }
 
+const many = (n: number, one: string, more = `${one}s`): string => `${n} ${n === 1 ? one : more}`;
+
+/**
+ * The first lines of a round's review: the result in words, then what the reader must do. A box only when a person must
+ * answer; a pause has its own comment (`pausedComment`), which this text cannot know of yet.
+ */
+function resultLines(rec: ReviewRecord, decisions: Decisions): string[] {
+  const asked = unanswered(rec, decisions);
+  const open = all(rec).filter((f) => f.status === 'open' && f.severity !== 'decision').length;
+  const toFix = many(open, 'thing') + ' to fix';
+  if (asked.length > 0) {
+    const ids = asked.slice(0, NAMED_MAX).map((f) => `\`${f.id}\``).join(', ');
+    const id = asked[0]!.id;
+    return [
+      `**AI review: ${many(asked.length, 'question')} for you${open > 0 ? `, and ${toFix}` : ''}.**`,
+      box('IMPORTANT', `**To answer:** reply in a question's thread with \`/decide\` and your choice, or write a new comment: \`/decide ${id}\` and your choice. zforge waits until then.\nWaiting for an answer: ${ids}${asked.length > NAMED_MAX ? ` and ${asked.length - NAMED_MAX} more` : ''}.`),
+    ];
+  }
+  if (rec.green) return ['**AI review: approved, nothing open.**'];
+  if (open === 0) return ['**AI review: not approved yet.**'];
+  return [
+    reviewerOwed(rec) ? `**AI review: not approved yet, ${many(open, 'open finding')}.**` : `**AI review: ${toFix}.**`,
+    'Nothing is needed from you now. If zforge needs a person, it says so in a new comment.',
+  ];
+}
+
 /**
  * The review of the record's round: always a COMMENT. One inline comment per open finding with a line, except those
- * already posted (`posted`: ids with a thread from an earlier round); the body holds the round, the open counts, the
- * e2e result, every open finding without a postable line in full, and the ones closed this round (fixed or accepted;
+ * already posted (`posted`: ids with a thread from an earlier round); the body starts with the result (`resultLines`),
+ * ends with the technical facts (round, commit, counts, e2e, level) in a fold, and holds every open finding without a postable line in full, and the ones closed this round (fixed or accepted;
  * on the first round any closed one) in one line each; closed in an earlier round, they are left out. `inline: false`
  * (GitHub refused an inline line) puts those inline comments in the body too, each with its file:line and marker. The
  * body stays under BODY_CAP: finding texts are cut from the last one back, with a note.
@@ -282,13 +351,19 @@ export function reviewPayload(rec: ReviewRecord, headSha: string, posted: Readon
   const stillNeeded = all(rec).filter((f) => f.severity === 'decision' && !answeredBy.has(f.id)).length;
   const total = rec.e2e.passed + rec.e2e.failed;
   const head = [
-    `AI review · round ${rec.round} · ${c.high} high, ${c.medium} medium, ${c.low} low, ${stillNeeded} decision · e2e ${rec.e2e.passed}/${total}`,
-    `Reviewed commit ${headSha.slice(0, 12)}.`,
-    ...levelLine(rec),
-    ...(secondLookLine(rec) === null ? [] : [secondLookLine(rec)!]),
-    ...dismissedLine(rec),
+    ...resultLines(rec, decisions),
     ...(note === undefined ? [] : [note]),
+    ...(rec.e2e.failed > 0 ? [`⚠️ ${rec.e2e.failed} of ${many(total, 'end-to-end check')} failed.`] : []),
   ];
+  const second = secondLookLine(rec);
+  const facts = fold('Technical facts', [
+    `Round ${rec.round}. Reviewed commit ${headSha.slice(0, 12)}.`,
+    `Open findings: ${c.high} high, ${c.medium} medium, ${c.low} low. Decisions waiting for an answer: ${stillNeeded}.`,
+    total === 0 ? 'End-to-end checks: none ran.' : `End-to-end checks: ${rec.e2e.passed} of ${total} passed.`,
+    ...levelLine(rec),
+    ...(second === null ? [] : [second]),
+    ...dismissedLine(rec),
+  ].map((l) => `- ${l}`).join('\n'));
   const toPost = rec.findings.filter((f) => f.line !== undefined && f.status === 'open' && !posted.has(f.id));
   // The previous round's open fingerprints: a finding closed since is listed in this round's body once.
   const prev = rec.history.length >= 2 ? new Set(rec.history[rec.history.length - 2]!.open) : undefined;
@@ -302,18 +377,18 @@ export function reviewPayload(rec: ReviewRecord, headSha: string, posted: Readon
     const where = f.line === undefined ? shownPath(f.file) : `${shownPath(f.file)}:${f.line}`;
     const answered = f.severity === 'decision' ? answeredBy.get(f.id) : undefined;
     if (f.status === 'open' && answered !== undefined && rec.bodyOnly.includes(f)) {
-      const line = `---\n\n${where} · **◆ DECISION ANSWERED by \`${answered}\`** · ${f.title}`;
+      const line = `---\n\n${where} · **Decision answered by \`${answered}\`** · ${titleOf(f)}`;
       entries.push({ full: line, cut: line });
     } else if (f.status === 'open') {
       entries.push({ full: `---\n\n${where}\n\n${findingText(f)}`, cut: `---\n\n${where}\n\n${findingText(f, true)}` });
     } else if (prev === undefined || prev.has(fingerprint(f)) || f.severity === 'decision') {
       const by = f.severity === 'decision' ? answeredBy.get(f.id) : undefined;
       const dis = f.closedBy === 'dismissed' && f.dismissed !== undefined ? (PLAIN_LOGIN.test(f.dismissed.login) ? `\`${f.dismissed.login}\`` : 'a person') : undefined;
-      const line = dis !== undefined ? `---\n\n${where} · **DISMISSED by ${dis}** · ${TAG[f.severity]} · ${f.title}` : by === undefined ? `---\n\n${where} (${f.status}) · ${TAG[f.severity]} · ${f.title}` : `---\n\n${where} · **◆ DECISION ANSWERED by \`${by}\`** · ${f.title}`;
+      const line = dis !== undefined ? `---\n\n${where} · **Dismissed by ${dis}** · ${TAG[f.severity]} · ${titleOf(f)}` : by === undefined ? `---\n\n${where} (${f.status}) · ${TAG[f.severity]} · ${titleOf(f)}` : `---\n\n${where} · **Decision answered by \`${by}\`** · ${titleOf(f)}`;
       entries.push({ full: line, cut: line });
     }
   }
-  const body = capped(head, entries, [roundMarker(rec.round)], '\n\n');
+  const body = capped(head, entries, [facts, roundMarker(rec.round)], '\n\n');
   const comments = inline ? toPost.map((f) => ({ path: f.file, line: f.line!, side: 'RIGHT' as const, body: findingText(f, false, true) })) : [];
   return { event: 'COMMENT', body, comments };
 }
@@ -368,7 +443,9 @@ export class PostedLog {
   }
   /** zforge's own comment with exactly this text, recorded or not; another author or another text never counts. */
   wrote(c: ReviewComment, body: string): boolean {
-    return isZforge(c, this.who) && bodyHash(c.body) === bodyHash(body);
+    // The line may stand elsewhere, or be of another release, in a post of an earlier run.
+    const text = (b: string): string => bodyHash(unsigned(b).trimEnd());
+    return isZforge(c, this.who) && text(c.body) === text(body);
   }
   /** A review comment zforge posted (inline in its review, a file comment or a reply), unedited. */
   isComment(c: ReviewComment): boolean {
@@ -383,14 +460,18 @@ export class PostedLog {
 
 /** The comment posted once when a round is green. */
 export function approvedComment(rec: ReviewRecord, decisions: Decisions = {}): string {
-  const answered = all(rec).filter((f) => f.severity === 'low' && f.status === 'accepted').length;
+  const lows = all(rec).filter((f) => f.severity === 'low' && f.status === 'accepted').length;
   const d = answeredDecisions(rec, decisions).size;
-  const dec = d === 0 ? '' : `; ${d} ${d === 1 ? 'decision' : 'decisions'} answered`;
   const k = all(rec).filter((f) => f.closedBy === 'dismissed').length;
-  const dis = k === 0 ? '' : `; ${k} dismissed by a person`;
   const nc = all(rec).filter((f) => f.closedBy === 'not-confirmed');
-  const notConfirmed = nc.length === 0 ? '' : `; ${nc.length} not confirmed by the second look${severityCounts(nc)}`;
-  return `AI review: approved after ${rec.round} ${rec.round === 1 ? 'round' : 'rounds'} (no open high or medium; ${answered} low answered${dec}${notConfirmed}${dis})`;
+  const facts = [
+    `The review took ${many(rec.round, 'round')}.`,
+    ...(lows > 0 ? [`${many(lows, 'low finding')} closed with a reason instead of a change.`] : []),
+    ...(d > 0 ? [`${many(d, 'decision')} answered.`] : []),
+    ...(nc.length > 0 ? [`${nc.length} not confirmed by the second look${severityCounts(nc)}.`] : []),
+    ...(k > 0 ? [`${k} dismissed by a person.`] : []),
+  ];
+  return `**AI review: approved, nothing open.**\n\n${facts.join(' ')}`;
 }
 
 /** The decisions of the round a person answered (answers from the trusted record, bound to the decision's fingerprint), by id. */
@@ -405,7 +486,7 @@ function answeredDecisions(rec: ReviewRecord, decisions: Decisions): Map<string,
 
 /** The text an approved comment becomes when a later round is not green. */
 export const supersededComment = (n: number, m: number): string =>
-  `AI review: approval from round ${n} no longer holds: round ${m} has open findings or decisions.\n\n<!-- zforge:ai-review-approved-superseded ${n} -->`;
+  `**AI review: the approval from round ${n} no longer holds.**\n\nRound ${m} has open findings or decisions.\n\n<!-- zforge:ai-review-approved-superseded ${n} -->`;
 
 const statusOf = (e: unknown): number | undefined => (e instanceof GhError ? e.status : undefined);
 
@@ -451,8 +532,8 @@ async function findingThreads(gh: ReviewClient, pr: number, rec: ReviewRecord, l
     const body = lf(root.body);
     const f = all(rec).find((x) => body.includes(findingMarker(x.id)));
     if (f === undefined || root.path !== f.file) continue;
-    const firstLine = body.split('\n', 1)[0]!;
-    const tag = (Object.keys(TAG) as Severity[]).find((t) => firstLine === `${TAG[t]} · ${f.title}`);
+    const firstLine = unsigned(body).split('\n', 1)[0]!;
+    const tag = (Object.keys(TAG) as Severity[]).find((s) => isTitleLine(firstLine, f, s));
     if (tag === undefined) continue;
     const replies = comments.filter((c) => c.inReplyTo === root.id);
     if ((tag === 'decision') !== (f.severity === 'decision')) {
@@ -474,9 +555,13 @@ type Answers = Record<string, { login: string; at: string; text: string }>;
 /** An open decision with no postable line: on a changed file (file-level comment) or on the PR description (issue comment). */
 const lineless = (rec: ReviewRecord): Finding[] => rec.bodyOnly.filter((f) => f.severity === 'decision' && f.status === 'open');
 
-/** The issue comment of a decision that cannot be anchored to a file: its text, where it is, the answer form, its marker. */
+/** The issue comment of a decision that cannot be anchored to a file: the answer box, its text, where it is, its marker. */
 export function decisionIssueText(f: Finding): string {
-  return `${TAG[f.severity]} · ${f.title}\n\n${f.body}\n\nOn: ${shownPath(f.file)}\n\n${howToAnswer(f.id, 'issue')}\n\n${findingMarker(f.id)}`;
+  const evidence = seen(f);
+  return [
+    `${TAG[f.severity]} · ${titleOf(f)}`, howToAnswer(f.id, 'issue', f.body), tameFences(bodyOf(f)), `On: ${shownPath(f.file)}`,
+    ...(evidence === '' ? [] : [evidence]), answerNote(f.id, 'issue'), findingMarker(f.id),
+  ].join('\n\n');
 }
 
 /**
@@ -489,7 +574,7 @@ function decisionIssueComments(comments: IssueComment[], rec: ReviewRecord, log:
     if (f.severity !== 'decision') continue;
     for (const c of comments) {
       const body = lf(c.body);
-      if (!log.isIssueComment(c) || !body.includes(findingMarker(f.id)) || body.split('\n', 1)[0] !== `${TAG[f.severity]} · ${f.title}`
+      if (!log.isIssueComment(c) || !body.includes(findingMarker(f.id)) || !isTitleLine(unsigned(body).split('\n', 1)[0], f, f.severity)
         || !body.includes(`\n\nOn: ${shownPath(f.file)}\n\n`)) continue;
       const had = out.get(f.id);
       if (had === undefined || Date.parse(c.at) < Date.parse(had.at)) out.set(f.id, c);
@@ -522,7 +607,7 @@ export function reviewCommentUnedited(c: { at: string; updatedAt?: string; revie
 
 export { unedited };
 
-export const DECIDE_HELP = 'To answer a decision of the AI reviewer, a person with write access writes `/decide <id> <answer>` as a new comment on the pull request, or `/decide <answer>` as a reply in the decision\'s thread. An edited comment is not accepted.';
+export const DECIDE_HELP = 'To answer a decision of the AI reviewer, write `/decide <id> <answer>` as a new comment on the pull request. Or reply in the decision\'s thread with `/decide <answer>`. You need write access, and an edited comment does not count.';
 export const DECIDE_NOTES_MAX = 20;
 
 /**
@@ -551,19 +636,29 @@ export interface DecideNote {
 
 const decideHintMarker = (id: string): string => `<!-- zforge:decide-hint ${id} -->`;
 
-/** The text of one note: a hidden marker, then the sentence of spec B3; every refusal ends with DECIDE_HELP. */
+/**
+ * The text of one note: a hidden marker, then what to do, then why (spec B3); every refusal ends with DECIDE_HELP. No box
+ * when there is nothing to answer (an unknown id).
+ */
 export function decideNoteText(n: DecideNote): string {
   if (n.kind === 'hint') {
-    return `${decideHintMarker(n.id ?? '')}\nZforge: this reply is not recorded as the answer of \`${n.id}\`. To answer, reply here with \`/decide <answer>\` (a new reply, not an edit).`;
+    return `${decideHintMarker(n.id ?? '')}\n${box('IMPORTANT', `**To answer:** reply here with \`/decide <answer>\`, as a new reply and not an edit.`)}\n\nzforge did not record the reply above as the answer of \`${n.id}\`, because it does not start with \`/decide\`.`;
   }
   const who = PLAIN_LOGIN.test(n.login) ? `@${n.login}` : 'a person';
   const why: Record<Exclude<DecideNote['kind'], 'hint'>, string> = {
-    edited: 'the comment was edited; write it again as a new comment.',
+    edited: 'the comment was edited.',
     empty: 'it gives no answer.',
     unknown: `the latest review has no decision \`${n.named}\`.`,
-    'other-thread': `this thread is for decision \`${n.id}\`; answer \`${n.named}\` in its own thread or with a comment \`/decide ${n.named} <answer>\`.`,
+    'other-thread': `this thread is for decision \`${n.id}\`.`,
   };
-  return `<!-- zforge:decide-answered ${n.where} ${n.comment} -->\nZforge: the \`/decide\` of ${who} (comment ${n.comment}) was not recorded: ${why[n.kind]}\n\n${DECIDE_HELP}`;
+  const todo: Record<Exclude<DecideNote['kind'], 'hint'>, string> = {
+    edited: 'write your answer again as a new comment.',
+    empty: 'write `/decide` again, with your choice after it.',
+    unknown: '',
+    'other-thread': `answer \`${n.named}\` in its own thread, or with a new comment \`/decide ${n.named} <answer>\`.`,
+  };
+  const ask = todo[n.kind] === '' ? '' : `${box('IMPORTANT', `**To answer:** ${todo[n.kind]}`)}\n\n`;
+  return `<!-- zforge:decide-answered ${n.where} ${n.comment} -->\n${ask}The \`/decide\` of ${who} (comment ${n.comment}) was not recorded: ${why[n.kind]}\n\n${DECIDE_HELP}`;
 }
 
 const ID_TOKEN = /^[A-Za-z0-9_.-]{1,64}$/;
@@ -897,7 +992,7 @@ export async function postReview(gh: ReviewClient, pr: number, rec: ReviewRecord
     if (t === undefined) continue;
     const m = replyMarker(id, reply.at);
     if (ts.some((x) => x.replies.some((c) => c.body.includes(m) && log.isComment(c)))) continue;
-    const body = signed(`${REPLY_CLOSES}\n\n${reply.text}\n\n${m}`);
+    const body = signed(`${REPLY_CLOSES}\n\n${tameFences(reply.text)}\n\n${m}`);
     log.comment(await gh.replyToReviewComment(pr, t.root.id, body), body);
     replied++;
   }
@@ -952,8 +1047,8 @@ const PAUSED_QUOTED = 5;
 const pausedCodeMarker = (code: string): string => `<!-- zforge:ai-review-paused-code ${code} -->`;
 
 /**
- * The comment of a paused review: the open findings (record text, already cleaned), the builder's replies to them, and
- * the three ways on. `code` is the tip's CODE SIG. It stays under BODY_CAP: replies are cut from the last one back,
+ * The comment of a paused review, in the form of every stop: the ways on, why it paused, the open findings (record text,
+ * already cleaned) and the builder's replies to them. `code` is the tip's CODE SIG. It stays under BODY_CAP: replies are cut from the last one back,
  * then finding lines left out, with a note.
  */
 export function pausedComment(rec: ReviewRecord, replies: Replies, code: string, decisions: Decisions = {}): string {
@@ -965,8 +1060,8 @@ export function pausedComment(rec: ReviewRecord, replies: Replies, code: string,
   const owed = reviewerOwed(rec);
   // Only start findings (and reviewer-owed ones) block: the app could not be tried; /zforge runs the reviewer again.
   const untried = startBlocked(rec);
-  const why = !noop ? 'the same findings stayed open without progress'
-    : rec.fixNoop?.lost === true ? 'the builder\'s last fix run committed changes that did not reach the branch (its push was refused or did not happen)' : 'the builder\'s last fix run changed no code and replied to nothing';
+  const why = !noop ? 'The same findings stayed open without progress'
+    : rec.fixNoop?.lost === true ? 'The last fix run committed changes that did not reach the branch (the push was refused or did not happen)' : 'The last fix run changed no code and replied to nothing';
   // Criteria the reviewer said it could not check (an explicit unverified with evidence): quoted, and a person decides.
   const couldNot = open.some((f) => f.id === 'criteria-unverified') ? (rec.criteria ?? []).filter((c) => c.verdict === 'unverified' && c.evidence !== '' && c.proofFailed !== true) : [];
   const incomplete = open.some((f) => f.id === 'findings-dropped') || (rec.criteria ?? []).some((c) => c.verdict === 'unverified' && (c.evidence === '' || c.proofFailed === true));
@@ -982,39 +1077,43 @@ export function pausedComment(rec: ReviewRecord, replies: Replies, code: string,
     ...(more > 0 ? [`- and ${more} more (see the table in the review)`] : []),
   ];
   const changedFiles = open.some((f) => f.id === CHANGED_FILES_ID);
-  const first = owed && !noop
+  const cannot = 'The agent that wrote the code cannot fix that, so a person decides.';
+  const because = owed && !noop
     ? changedFiles && couldNot.length === 0 && !incomplete
-      ? `AI review paused after round ${rec.round}: files outside zforge-work/ changed during the review run, so the reviewer's findings were not recorded; a person decides.`
+      ? 'Files outside zforge-work/ changed during the review run, so the reviewer\'s findings were not recorded. A person decides.'
       : couldNot.length > 0
-      ? `AI review paused after round ${rec.round}: the reviewer could not check acceptance ${couldNot.length === 1 ? 'criterion' : 'criteria'} ${nums}${incomplete ? ' and its other output was incomplete' : ''}, which the builder cannot fix; a person decides.`
-      : `AI review paused after round ${rec.round}: the reviewer's own output was incomplete, which the builder cannot fix.`
-    : `AI review paused after round ${rec.round}: ${why}, so zforge stopped asking the builder to fix them.`;
-  const head = [first, ...reasons, '', 'Open findings:'];
+      ? `The reviewer could not check acceptance ${couldNot.length === 1 ? 'criterion' : 'criteria'} ${nums}${incomplete ? ', and its other output was incomplete' : ''}. ${cannot}`
+      : `The reviewer's own output was incomplete. ${cannot}`
+    : `${why}, so zforge stopped asking for another fix.`;
+  const port = open.some((f) => f.id === PORT_IN_USE_ID);
+  const first = !untried ? 'choose one of these.' : port
+    ? 'free the port on the machine that runs the review, then comment `/zforge`. The app could not be tried because its port was already in use.\nOr choose another way:'
+    : 'check the install and the start command, then comment `/zforge`. The app could not be tried.\nOr choose another way:';
+  const todo = [
+    first,
+    '- Push a fix to this branch.',
+    `- Comment \`/zforge\` to ${owed || untried ? 'run the reviewer again' : 'have the open findings fixed once more'}.`,
+    '- Add the label `zforge:ai-review-override` to accept the change as it is. It counts for the current code only, and the pull request\'s history shows who added it.',
+    // `/dismiss` closes neither zforge's own findings nor a decision (dismissable): say what does.
+    ...(open.some((f) => f.severity !== 'decision' && !TRUSTED_FINDING_IDS.includes(f.id)) ? ['- Close one finding with `/dismiss <id> <reason>`. The id is shown under each finding in the review.'] : []),
+    '',
+    'You need write access.',
+  ].join('\n');
+  const own = open.filter((f) => TRUSTED_FINDING_IDS.includes(f.id)).map((f) => `\`${f.id}\``);
+  const cannotDismiss = own.length === 0 ? [] : ['', `\`/dismiss\` cannot close zforge's own findings (${own.join(', ')}): only the label \`zforge:ai-review-override\` covers them.`];
+  const head = [stopText({ why: `the AI review is paused after round ${rec.round}`, todo }), ...cannotDismiss, '', `**Why:** ${because}`, ...reasons, '', '**Open findings:**'];
   const entries: { full: string; cut: string }[] = open.map((f) => {
-    const line = `- ${TAG[f.severity]} · ${shownPath(f.file)}${f.line === undefined ? '' : `:${f.line}`} · ${f.title}`;
+    const line = `- ${TAG[f.severity]} · ${shownPath(f.file)}${f.line === undefined ? '' : `:${f.line}`} · ${titleOf(f)}`;
     return { full: line, cut: line };
   });
   const answered = open.filter((f) => replies[f.id] !== undefined);
   if (answered.length > 0) {
-    entries.push({ full: '\nBuilder replies:', cut: '\nBuilder replies:' });
-    for (const f of answered) entries.push({ full: `- ${f.id}: ${replies[f.id]!.text}`, cut: `- ${f.id}: (cut)` });
+    const title = '\n**What the agent that wrote the code replied:**';
+    entries.push({ full: title, cut: title });
+    // One line each, as lowRepliesComment: a reply that starts with a fence must not take the lines after it.
+    for (const f of answered) entries.push({ full: `- ${f.id}: "${oneLine(clean(replies[f.id]!.text, 500, [])).replace(/"/g, '\'')}"`, cut: `- ${f.id}: (cut)` });
   }
-  // `/dismiss` closes neither zforge's own findings nor a decision (dismissable): say what does.
-  const own = open.filter((f) => TRUSTED_FINDING_IDS.includes(f.id)).map((f) => `\`${f.id}\``);
-  const dismiss = open.some((f) => f.severity !== 'decision' && !TRUSTED_FINDING_IDS.includes(f.id))
-    ? '; (4) a person with write access closes one finding with `/dismiss <id> <reason>` (the id is under each finding in the review)' : '';
-  const cannot = own.length === 0 ? '' : ` \`/dismiss\` cannot close zforge's own findings (${own.join(', ')}): only the label \`zforge:ai-review-override\` covers them.`;
-  const tail = [
-    ...(!untried ? [] : ['', open.some((f) => f.id === PORT_IN_USE_ID)
-      ? 'The app could not be tried because its port was already in use. Free the port on the machine that runs the review, then comment `/zforge`.'
-      : 'The app could not be tried. Check the install and the start command, then comment `/zforge`.']),
-    '',
-    `Ways on: (1) push a fix to this branch; (2) comment \`/zforge\` to ${owed || untried ? 'run the reviewer again' : 'have the builder try the open findings once more'}; (3) a person with write access adds the label \`zforge:ai-review-override\`, which counts as green for the current code only (the pull request's history shows who added it)${dismiss}.${cannot}`,
-    '',
-    PAUSED_MARKER,
-    pausedCodeMarker(code),
-  ];
-  return capped(head, entries, tail, '\n');
+  return capped(head, entries, ['', PAUSED_MARKER, pausedCodeMarker(code)], '\n');
 }
 
 /** Posts the paused comment once per CODE SIG (only zforge's own, unedited comments count). True when it posted. */
@@ -1030,7 +1129,7 @@ export async function postPaused(gh: ReviewClient, pr: number, rec: ReviewRecord
   if (mine.some((c) => c.body.includes(at))) return false;
   // W18: paused again for the same code: one sentence, not the whole list again.
   const text = mine.length === 0 ? pausedComment(rec, replies, code, decisions)
-    : [`AI review paused again after round ${rec.round} on the same code. The ways on are in the comment above.`, '', PAUSED_MARKER, m].join('\n');
+    : [stopText({ why: `the AI review paused again after round ${rec.round}, on the same code`, todo: 'choose one of the ways in the comment above.' }), '', PAUSED_MARKER, m].join('\n');
   const body = signed(`${text}\n${at}${ccLine(mention)}`);
   log.issueComment(await gh.postComment(pr, body), body);
   return true;
@@ -1067,14 +1166,14 @@ export function waitingComment(rec: ReviewRecord, decisions: Decisions, local = 
     const line = `- \`${f.id}\`${place} · ${plain(oneLine(clean(f.title, 200, [])))}`;
     return { full: line, cut: line };
   });
-  const head = [`**zforge waits for ${n} ${n === 1 ? 'answer' : 'answers'}.** Nothing more happens on this change until a person with write access answers.`, ''];
   const how = `\`/decide ${open[0]?.id ?? '<id>'} <your answer>\``;
-  const each = `Answer each one with its own new comment, for example ${how}.`;
   const next = 'zforge then says here which stage is ready to run on your computer. No `/zforge` is needed.';
-  const last = n === 1
-    ? `Answer with a new comment: ${how}. ${local ? next : 'zforge then goes on by itself, so no `/zforge` is needed.'}`
-    : `${each} ${local ? `After the last answer, ${next.replace('then ', '')}` : 'zforge goes on by itself after the last answer, so no `/zforge` is needed.'}`;
-  const tail = ['', last, '', WAITING_MARKER, ...open.map(waitingKeyMarker)];
+  const todo = n === 1
+    ? `write a new comment: ${how}. ${local ? next : 'zforge then goes on by itself, so no `/zforge` is needed.'}`
+    : `answer each question with its own new comment, for example ${how}. ${local ? `After the last answer, ${next.replace('then ', '')}` : 'zforge goes on by itself after the last answer, so no `/zforge` is needed.'}`;
+  const head = [`**zforge waits for ${n} ${n === 1 ? 'answer' : 'answers'}.** Nothing more happens on this change until a person with write access answers.`,
+    '', box('IMPORTANT', `**To answer:** ${todo}`), ''];
+  const tail = ['', WAITING_MARKER, ...open.map(waitingKeyMarker)];
   return capped(head, entries, tail, '\n');
 }
 

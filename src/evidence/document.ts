@@ -130,6 +130,67 @@ export function missingCriteria(spec: string, pr: string): number[] {
   return missing;
 }
 
+/** The `## ` sections of a document, in order (fences respected as in the check). */
+export const sectionsOf = (text: string): { name: string; body: string }[] => parse(text).sections;
+
+/**
+ * The text of each acceptance criterion (the items `criteriaCount` counts), one line each with its wrapped and nested
+ * lines, without its list marker, checkbox or own `AC<n>` label.
+ */
+export function criteriaTexts(spec: string): string[] {
+  const s = parse(spec).sections.find((x) => x.name === 'Acceptance criteria');
+  const out: string[] = [];
+  let open = false;
+  for (const l of s === undefined ? [] : unfenced(s.body)) {
+    if (LIST_ITEM.test(l) && !THEMATIC_BREAK.test(l)) {
+      out.push(l.replace(/^ ?(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(?:(?:\*\*)?AC\d+(?:\*\*)?\s*[:.)]?(?:\*\*)?\s+)?/, '').trim());
+      open = true;
+    } else if (open && /^\s+\S/.test(l)) out[out.length - 1] += ` ${l.trim()}`;
+    else if (l.trim() !== '') open = false;
+  }
+  return out;
+}
+
+export interface VerifiedPoint { how: string; result: 'Passed' | 'Failed' | 'Not verified' }
+
+/**
+ * The `AC<n>: <how> - <result>` lines of a "How verified" body for criteria 1 to `n`, and every other line (`rest`).
+ * Null unless each number has exactly one line in that form and no other `AC<n>` line exists: then nothing is read.
+ */
+export function verifiedPoints(body: string, n: number): { points: VerifiedPoint[]; rest: string } | null {
+  if (n === 0) return null;
+  const items: string[] = [];
+  const rest: string[] = [];
+  let open: string | null = null;
+  let item = false;
+  for (const line of body.replace(/\r\n?/g, '\n').split('\n')) {
+    const f = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+    if (open === null && f === null && /^\s*(?:[-*+]\s+)?(?:\*\*)?AC\d+\b/.test(line)) {
+      items.push(line.trim());
+      item = true;
+      continue;
+    }
+    if (open === null && f === null && item && /^\s+(?![-*+]\s)\S/.test(line)) {
+      items[items.length - 1] += ` ${line.trim()}`;
+      continue;
+    }
+    item = false;
+    if (open === null) {
+      if (f !== null) open = f[1]!;
+    } else if (f !== null && f[1]![0] === open[0] && f[1]!.length >= open.length && f[2]!.trim() === '') open = null;
+    rest.push(line);
+  }
+  const points: (VerifiedPoint | undefined)[] = new Array<VerifiedPoint | undefined>(n);
+  for (const t of items) {
+    const m = /^(?:[-*+]\s+)?(?:\*\*)?AC(\d+)(?:\*\*)?\s*[:.)]?(?:\*\*)?\s*(.*?)\s+(?:-{1,3}|\u2013|\u2014)\s+(?:\*\*)?(passed|failed|not verified)(?:\*\*)?\s*\.?$/i.exec(t);
+    const i = m === null ? 0 : Number(m[1]);
+    if (m === null || i < 1 || i > n || points[i - 1] !== undefined || m[2] === '') return null;
+    const r = m[3]!.toLowerCase();
+    points[i - 1] = { how: m[2]!, result: r === 'passed' ? 'Passed' : r === 'failed' ? 'Failed' : 'Not verified' };
+  }
+  return items.length === n ? { points: points as VerifiedPoint[], rest: rest.join('\n').trim() } : null;
+}
+
 const JIRA_ANY = /(?:^|[\s(,])([A-Z][A-Z0-9_]{1,9}-[1-9][0-9]*)(?=$|[\s),])/;
 
 /** The title line of a spec and the Jira id in it (null when none), or null when there is no title line. */

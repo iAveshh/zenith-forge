@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { clean, oneLine } from '../review/findings.js';
+import { stopText } from '../github/layout.js';
 import type { EvidenceFolder } from '../evidence/folder.js';
 import { matcher, seenIn, type Answer } from './answers.js';
 import {
@@ -150,14 +151,16 @@ export function confirmRecords(o: ConfirmInput): Confirmed {
   if (lost.length === 0) return { status: 'ok', note: '' };
   const halt = o.stage === 'verify' && missingCheckpoints(o.folder, requiredCheckpointsBefore('done', o.tier)).length > 0;
   const named = lost.map((r) => `\`${r.id}\` (${r.source === 'advisor' ? 'advisor' : 'reviewer'})`).join(', ');
-  const next = halt ? 'The verification is not recorded: comment /zforge to run verify again, which asks for it again.'
-    : o.stage === 'deploy' ? 'Nothing is deployed: comment /zforge to try again, which asks again.'
-      : o.stage === 'verify' ? 'The deploy job asks for it again.'
-        : 'The next agent run asks for it again before it goes on.';
-  return {
-    status: halt ? 'unconfirmed' : 'ok',
-    note: `Zforge: ${NO_ANSWER} behind the record of checkpoint ${named}, so it does not count. The work of stage ${o.stage} is kept. ${next}`,
-  };
+  const why = `${NO_ANSWER} behind the record of checkpoint ${named}, so it does not count. The work of the step \`${o.stage}\` is kept.`;
+  // A person acts only where this run ends for it: an unsaved verification, or a deploy that does not happen.
+  const note = halt || o.stage === 'deploy'
+    ? stopText({
+      why: `the record of checkpoint ${named} does not count`,
+      todo: halt ? 'comment `/zforge` to run verify again.' : 'comment `/zforge` to try the deploy again.',
+      more: `${why} ${halt ? 'The verification is not recorded.' : 'Nothing is deployed.'} The new run asks for the record again.`,
+    })
+    : `${why}\n\nNothing is needed from you: ${o.stage === 'verify' ? 'the deploy job asks for it again.' : 'the next agent run asks for it again before it goes on.'}`;
+  return { status: halt ? 'unconfirmed' : 'ok', note };
 }
 
 export const stopMarker = (stops: CheckpointRecord[]): string =>
@@ -177,10 +180,15 @@ export function stopNote(stops: CheckpointRecord[], secrets: string[], defaultBr
   const code = stops.some((s) => STOP_DOCS[s.id] === undefined);
   return [
     stopMarker(stops),
-    `Zforge stopped: ${stops.every((s) => s.source === 'advisor') ? 'the advisor' : 'a reviewer'} said STOP, so nothing is deployed and the change is not announced as ready for review.`,
+    stopText({
+      why: `${stops.every((s) => s.source === 'advisor') ? 'the advisor' : 'a reviewer'} said STOP`,
+      todo: `change what it is about (${change}). Or overrule it: a person with write access comments \`/dismiss stop <reason>\` as a new comment, then \`/zforge\`.`,
+      more: [
+        ...(code ? [`If the cause is on \`${defaultBranch}\`, not in this change: once it is fixed there, comment \`/zforge update\`. That brings it in, and the next verify asks for the checkpoint again.`] : []),
+        code ? `The STOP holds until the code changes (by a fix, a push or a merge of \`${defaultBranch}\`) or it is overruled.` : 'The STOP holds until what it is about changes or it is overruled.',
+        'Nothing is deployed and the change is not announced as ready for review.',
+      ].join('\n\n'),
+    }),
     ...said,
-    `To go on, change what it is about (${change}), or overrule it: a person with write access comments \`/dismiss stop <reason>\` as a new comment, then \`/zforge\`.`,
-    ...(code ? [`If the cause is on \`${defaultBranch}\`, not in this change: once it is fixed there, comment \`/zforge update\`. That brings it in, and the next verify asks for the checkpoint again.`] : []),
-    code ? `The STOP holds until the code changes (by a fix, a push or a merge of \`${defaultBranch}\`) or it is overruled.` : 'The STOP holds until what it is about changes or it is overruled.',
   ].join('\n\n');
 }

@@ -1,8 +1,8 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { AFTER_VERDICT, LEFT, agentRuns, approve, bodies, branchOf, clone, command, conflicting, dispatched, finish, git, limitComments, lineState, main, ok, onMain, onMainNow, patch, prOf, restarting, say, tick, tipOfBranch, turn, turnWith, verifyRuns, write } from './helpers/merge-line.js';
-import { LABELED, localPush, pipeline, sh, toLocalBuild, usePipelineBundle } from './helpers/workflow-exec-pipeline.js';
+import { AFTER_VERDICT, LEFT, agentRuns, approve, bodies, branchOf, clone, command, conflicting, dispatched, finish, git, limitComments, lineState, main, ok, onMain, onMainNow, patch, prOf, read, restarting, say, tick, tipOfBranch, turn, turnWith, verifyRuns, write } from './helpers/merge-line.js';
+import { ISSUE, LABELED, localPush, pipeline, sh, toLocalBuild, usePipelineBundle } from './helpers/workflow-exec-pipeline.js';
 
 usePipelineBundle();
 
@@ -26,7 +26,10 @@ describe('the merge line in the workflow (4)', { timeout: 900_000 }, () => {
     const agents = agentRuns(p);
     const t = turn(p);
     ok(t.run);
-    expect(bodies(p, 2, 'runs locally')).toHaveLength(1);
+    expect(bodies(p, 2, 'its steps run on your computer')).toHaveLength(1);
+    // It gave up its turn: the description must not say that it is in turn and that nothing is needed.
+    expect(read(p, 2).prBody).not.toContain('zforge merges it in its turn');
+    expect(read(p, 2).prBody).toContain('The newest zforge comment below says where this change stands.');
     expect(t.line).toContain('issue-2: gave up its turn');
     expect(agentRuns(p)).toBe(agents);
     expect(onMain(p, 'src/two.js')).toBe(false);
@@ -97,7 +100,7 @@ describe('the merge line in the workflow (4)', { timeout: 900_000 }, () => {
     finish(p, 1, 'one.js');
     const hook = join(p.dir, 'push.sh');
     writeFileSync(hook, `cd "${p.dir}" && git clone -q -b ${branchOf(1)} "${p.origin}" late && cd late && git config user.email h@h && git config user.name human && echo x > person.txt && git add person.txt && git commit -qm person && PUSHER=alice git push -q origin HEAD\n`);
-    const anchor = '[ -z "$PR" ] || { pr_text && gh pr edit';
+    const anchor = '[ -z "$PR" ] || [ -n "$PR_QUIET" ] || pr_edit';
     const main0 = main(p);
     const first = command(p, 1, '/zforge merge', {
       mutate: (run) => {
@@ -127,7 +130,7 @@ describe('the merge line in the workflow (4)', { timeout: 900_000 }, () => {
     onMainNow(p, '.github/CODEOWNERS', '* @alice');
     const t = turn(p);
     expect(t.line, t.run.out.slice(-3000)).toContain('issue-2: merged');
-    expect(bodies(p, 2, 'modified protected files')).toEqual([]);
+    expect(bodies(p, 2, "the agent changed protected files or git's own state")).toEqual([]);
   });
 
   it('a locally run change: only the run that tests the code reports it verified, and an unchanged one still merges', () => {
@@ -160,5 +163,22 @@ describe('the merge line in the workflow (4)', { timeout: 900_000 }, () => {
     const t = turn(p);
     expect(t.line, t.run.out.slice(-3000)).toContain('issue-3: merged');
     expect(t.line).toContain('issue-2: it is its turn');
+  });
+
+  it('a /zforge merge comment on an unfinished change starts no agent and leaves its description; the finished one is redrawn', () => {
+    const p = pipeline('line-desc');
+    ok(p.job('run', ISSUE));
+    approve(p, 1, 'spec');
+    ok(p.job('run', LABELED));
+    approve(p, 1, 'plan');
+    const before = p.gh()['prBody'];
+    const agents = agentRuns(p);
+    ok(command(p, 1, '/zforge merge').run);
+    expect(agentRuns(p)).toBe(agents);
+    expect(p.gh()['prBody']).toBe(before);
+    ok(p.job('run', LABELED));
+    ok(p.job('deploy', LABELED));
+    ok(command(p, 1, '/zforge merge').run);
+    expect(p.gh()['prBody']).toContain('If you already commented `/zforge merge`');
   });
 });

@@ -14,7 +14,7 @@ describe('deploy approval by label (deploy.approval: label)', { timeout: 600_000
     expect(j.rc, j.out).toBe(0);
     expect(j.out).toContain('stage await-review');
     const asked = (p.gh()['comments'] as string[]).find((c) => c.includes('<!-- zforge:await-review -->'));
-    expect(asked).toContain('(2) comment /zforge to resume; (3) a person with write access adds the label zforge:deploy-approved (zforge resumes on it; it counts only when added after the current code was verified, so a label added before that must be removed and added again). An approval counts only');
+    expect(asked).toContain('2. Comment `/zforge`, so zforge goes on.\n> 3. A person with write access adds the label `zforge:deploy-approved`, and zforge goes on by itself. It counts only when added after the current code was verified: a label added before that must be removed and added again.\n\nAn approval counts only');
     expect(asked).not.toContain('protected environment');
   });
   it('waits after verify (one comment across two runs); a label by alice deploys; the deploy agent evidence commit keeps the approval', () => {
@@ -23,7 +23,7 @@ describe('deploy approval by label (deploy.approval: label)', { timeout: 600_000
     awaiting(j3);
     expect(j3.out).toContain('stage verify');
     expect(marks(p)).toHaveLength(1);
-    expect(marks(p)[0]).toContain(`code ${p.codeSig(p.tip())}`);
+    expect(marks(p)[0]).toContain(`\`${p.codeSig(p.tip())}\``);
     awaiting(p.job('run', COMMENT));
     expect(marks(p)).toHaveLength(1);
     p.approve('deploy');
@@ -82,7 +82,7 @@ describe('deploy approval by label (deploy.approval: label)', { timeout: 600_000
     expect(j.out).toContain('stage verify');
     awaiting(j);
     expect(marks(p)).toHaveLength(2);
-    expect(marks(p)[1]).toContain(`code ${p.codeSig(p.tip())}`);
+    expect(marks(p)[1]).toContain(`\`${p.codeSig(p.tip())}\``);
     refusedDeploy(p, p.job('deploy', LABELED));
     p.setGh((s) => { s.events.push({ id: s.events.length + 1, event: 'unlabeled', label: { name: 'zforge:deploy-approved' }, actor: { login: 'alice' }, created_at: new Date().toISOString() }); });
     p.approve('deploy');
@@ -136,9 +136,9 @@ describe('deploy approval by label (deploy.approval: label)', { timeout: 600_000
     expect(j.out).toContain('stage verify');
     awaiting(j);
     expect(marks(p)).toHaveLength(3);
-    expect(marks(p)[2]).toContain(`code ${p.codeSig(p.tip())}`);
+    expect(marks(p)[2]).toContain(`\`${p.codeSig(p.tip())}\``);
     expect(marks(p)[2]).toContain('remove it and add it again');
-    expect(marks(p)[0]).toContain(`code ${p.codeSig(p.tip())}`);
+    expect(marks(p)[0]).toContain(`\`${p.codeSig(p.tip())}\``);
     // Same verification: no further comment.
     awaiting(p.job('run', COMMENT));
     expect(marks(p)).toHaveLength(3);
@@ -174,17 +174,17 @@ describe('deploy approval by label (deploy.approval: label)', { timeout: 600_000
     };
     awaiting(p.job('run', LABELED, {}, noTime));
     expect(marks(p)).toHaveLength(1);
-    expect(marks(p)[0]).toContain(`code ${p.codeSig(p.tip())}`);
-    expect(marks(p)[0]).toContain('the time of that verification could not be read');
-    expect(marks(p)[0]).toContain('comment /zforge');
-    expect(marks(p)[0]).not.toContain('approvals after');
-    expect(marks(p)[0]).not.toContain('adds the label');
+    expect(marks(p)[0]).toContain(`\`${p.codeSig(p.tip())}\``);
+    expect(marks(p)[0]).toContain('it could not read when this code was verified');
+    expect(marks(p)[0]).toContain('comment `/zforge`');
+    expect(marks(p)[0]).not.toContain('Approvals count after');
+    expect(marks(p)[0]).not.toContain('Add the label');
     awaiting(p.job('run', COMMENT, {}, noTime));
     expect(marks(p)).toHaveLength(1);
     // Once the time is readable again, the normal request follows.
     awaiting(p.job('run', COMMENT));
     expect(marks(p)).toHaveLength(2);
-    expect(marks(p)[1]).toContain('adds the label zforge:deploy-approved');
+    expect(marks(p)[1]).toContain('Add the label `zforge:deploy-approved`');
   });
   it('revoke_approvals also removes zforge:deploy-approved', () => {
     const p = pipeline('dep-revoke', { deployApproval: 'label' });
@@ -236,7 +236,7 @@ describe('the job environment is fixed at install, zforge.yaml is read at run ti
     refusedDeploy(p, d);
     expect(d.out).toContain('re-run the zforge install');
     expect(d.out).not.toContain('--- harness');
-    expect((p.gh()['comments'] as string[]).some((c) => c.includes('re-run the zforge install'))).toBe(true);
+    expect((p.gh()['comments'] as string[]).some((c) => c.includes('run the zforge install again'))).toBe(true);
   });
 });
 
@@ -265,7 +265,7 @@ describe('the sign-in is fixed at install, zforge.yaml is read at run time', { t
     expect(d.out).toContain('--- harness');
     expect(d.out).toContain('re-run the zforge install');
     expect(readFileSync(p.log, 'utf8')).not.toContain('claude stage=deploy');
-    expect((p.gh()['comments'] as string[]).some((c) => c.includes('re-run the zforge install'))).toBe(true);
+    expect((p.gh()['comments'] as string[]).some((c) => c.includes('run the zforge install again'))).toBe(true);
   });
 });
 
@@ -331,7 +331,7 @@ describe('a held deploy (F12): "Request changes" while the deploy waits for its 
     const j = toVerified(p);
     expect(j.stage, j.out).toBe('deploy');
     p.setGh((s) => { s.reviews.push({ id: 71, author: { login: 'rev1' }, state: 'CHANGES_REQUESTED', body: 'not yet', submittedAt: new Date().toISOString(), commit_id: null }); });
-    const held = (): string[] => (p.gh()['comments'] as string[]).filter((c) => c.includes('Zforge holds the deploy: `rev1` requests changes.'));
+    const held = (): string[] => (p.gh()['comments'] as string[]).filter((c) => c.includes('**zforge holds the deploy: `rev1` requests changes.**'));
     refusedDeploy(p, p.job('deploy', LABELED));
     expect(held()).toHaveLength(1);
     refusedDeploy(p, p.job('deploy', LABELED));

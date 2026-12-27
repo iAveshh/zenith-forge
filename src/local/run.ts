@@ -18,7 +18,7 @@ import { stackCommandPrefixes } from '../ci/prefixes.js';
 import { requiredGates, type Stage } from '../gates/gates.js';
 import { identityOf, isZforgeAuthorEmail, WORKFLOW_BOT, type Identity } from '../github/identity.js';
 import { approvalsFromEvents, type ChecksClient, type CommandRunner, type LocalGithubClient } from '../github/client.js';
-import { changedComment, changeSummary, deliveredStop, parentUnreadStop, readTicket, recordHasParent, snapshotRecord, TICKET_HEADER, ticketFile, ticketName, type TicketSnapshot } from '../github/ticket.js';
+import { changedComment, changeSummary, deliveredStop, parentUnreadStop, terminalStop, readTicket, recordHasParent, snapshotRecord, TICKET_HEADER, ticketFile, ticketName, type TicketSnapshot } from '../github/ticket.js';
 import { compareVersions, getAdapter, localVersionOk, REVIEWER_HARNESSES } from '../harness/index.js';
 import { modelNeeds } from '../harness/model-needs.js';
 import { limitLine } from '../harness/usage-limit.js';
@@ -32,7 +32,7 @@ import { planMovedLocal, planMovedComment, planNote } from '../github/plan-moved
 import { serverUrl } from '../cli/jira.js';
 import { ANSWERS_MAX, answerLines, commandDone, judgeFix, pendingCommand, peopleFor, UNANSWERED_RETRIES, type FixJudged, type PendingResult } from '../github/command.js';
 import { changedConfig, changedHooks, disposeSnapshot, replaceRefs, snapshotGitConfig, snapshotHooks, type GitSnapshot } from './hardened-git.js';
-import { buildPrText, PR_SOURCES, READ_MAX } from '../cli/pr-body.js';
+import { buildPrText, deployedCodeSig, PR_SOURCES, READ_MAX } from '../cli/pr-body.js';
 import { integrityCounts, testIntegrity } from '../evidence/test-integrity.js';
 import { featureContext, postOnce, relationLines, type FeatureContext, type RelationsClient } from '../github/relations.js';
 import {
@@ -309,7 +309,7 @@ export function streamHandler(
  * The pull request's title and body (buildPrText) from the evidence and the code of the committed `tip` (as CI reads
  * the remote tip; never the worktree files), read with `git` (the hardened runner once the agent has run).
  */
-async function prText(git: Git, worktree: string, baseSha: string, tip: string, id: string, config: ZforgeConfig, env: NodeJS.ProcessEnv, more: { relations?: string[]; runGit?: RunGit } = {}): Promise<{ title: string; body: string }> {
+async function prText(git: Git, worktree: string, baseSha: string, tip: string, id: string, config: ZforgeConfig, env: NodeJS.ProcessEnv, more: { relations?: string[]; runGit?: RunGit; repo?: string; stage?: string } = {}): Promise<{ title: string; body: string }> {
   const numstat = await git(['diff', '--numstat', `${baseSha}...${tip}`, '--', '.', ':(exclude)zforge-evidence']).catch(() => null);
   // The test-integrity line, as CI's pr-body. The member's git config applies here: no external diff, no textconv, and
   // the usual a/ b/ prefixes. --text, as in CI, so a binary-looking test file shows its lines. A patch as large as CI's
@@ -323,8 +323,15 @@ async function prText(git: Git, worktree: string, baseSha: string, tip: string, 
     const t = (await git(['rev-parse', `${tip}^{commit}`]).catch(() => '')).trim();
     line = baseLine(/^[0-9a-f]{40}$/.test(t) ? await measure(more.runGit, t, baseSha, PROTECTED_PATHS).catch(() => null) : null, config.codeHost.defaultBranch);
   }
+  // The commit the text is built from, and its CODE SIG: what the description may say about reviews and deploys.
+  const commit = (await git(['rev-parse', `${tip}^{commit}`]).catch(() => '')).trim();
+  const sig = await codeSig(git, tip, id).catch(() => undefined);
+  const deployedCode = await deployedCodeSig(git, files['deploy.json'] ?? null, id);
   return buildPrText({
     id, evidenceDir: join(worktree, 'zforge-evidence', id), numstat, config, secrets: secretValuesFrom(env), files,
+    ...(sig === undefined ? {} : { code: sig }), ...(deployedCode === undefined ? {} : { deployedCode }),
+    ...(more.repo === undefined ? {} : { repo: more.repo }),
+    ...(more.stage === undefined ? {} : { state: { stage: more.stage, failed: false, tip: commit } }),
     integrity: testIntegrity(patch !== null && Buffer.byteLength(patch) < READ_MAX ? patch : null),
     ...(more.relations === undefined ? {} : { relations: more.relations }), ...(line === undefined ? {} : { baseLine: line }),
   });
@@ -578,6 +585,12 @@ async function onTopOfBaseline(gitWith: (extra: NodeJS.ProcessEnv) => Git, tmp: 
   return true;
 }
 
+/** The approval the change waits at once `stage` is pushed, when that is certain: the description's box. */
+const waitingAfter = (stage: Stage, config: ZforgeConfig, tier: Tier): string | undefined => {
+  const gate = stage === 'draft-spec' ? 'spec' : stage === 'draft-plan' ? 'plan' : null;
+  return gate !== null && requiredGates(config, tier).includes(gate) ? `await-${gate}-approval` : undefined;
+};
+
 /** What comes after a pushed stage: its human gate, or another run. */
 export function nextStep(stage: Stage, config: ZforgeConfig, tier: Tier): string {
   const gates = requiredGates(config, tier);
@@ -782,7 +795,7 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
         err(`warning: the pull requests of ${branch} could not be read; the re-label check uses ${defaultBranch} only`);
       }
       const stop = deliveredStop({ issue: ticketNo, repo: o.repo, defaultBranch, evidenceOnDefault, prs });
-      if (stop !== null) throw new Stop(stop.replace(/^<!-- zforge:stopped -->\n/, '').replace('the agent was not run', 'nothing was run'));
+      if (stop !== null) throw new Stop(terminalStop(stop));
     } else {
       // A Jira key or another id: as CI's resolve, a merged or closed pull request with none open gets no agent run.
       const own = (await d.gh.pullsByHead?.(branch).catch(() => {
@@ -860,7 +873,7 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
       try {
         const jira = (d.jira ?? jiraClient)({ site: jiraCfg.site, cloudId: jiraCfg.cloudId, email, token, projectKey: jiraCfg.projectKey });
         const t = await readJiraTicket(jira, config, id, (l) => d.gh.permission(l), (m) => err(`warning: ${m}`));
-        if (t.stop !== null) throw new Stop(t.stop.text.replace('The agent was not run.', 'Nothing was run.'));
+        if (t.stop !== null) throw new Stop(terminalStop(t.stop.text));
         ticketText = ticketFile(t.parts);
         snapshot = t.snapshot;
         // Item 5 for Jira, as CI's ticket step: parent, parts and blockers (a stop is said here only, nothing goes to Jira).
@@ -871,7 +884,7 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
             n: jiraNumber(id), parent: t.parent, repo: o.repo, defaultBranch, project: jiraCfg.projectKey, prOpen: (await d.gh.prForBranch(branch).catch(() => null)) !== null,
             blob: (m, name) => g(['cat-file', 'blob', `${baseSha}:zforge-evidence/${jiraCfg.projectKey}-${m}/${name}`]),
           }).catch(() => null);
-          if (feature?.stop) throw new Stop(feature.stop.text.replace(/\n\n/g, ' ').replace('The agent was not run.', 'Nothing was run.'));
+          if (feature?.stop) throw new Stop(terminalStop(feature.stop.text));
           if (rc.childrenUnread) err(`warning: the child tickets of ${id} could not be read; no parts check was made`);
         }
       } catch (e) {
@@ -881,7 +894,7 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
     }
     if (issueNumber !== null && feature?.stop) {
       await issueNotice(d.gh, issueNumber, feature.stop.text).catch((e: unknown) => err(`warning: the comment could not be posted on #${issueNumber}: ${firstLine(e)}`));
-      throw new Stop(feature.stop.text.replace(/^<!-- zforge:[^\n]* -->\n/, '').replace('The agent was not run.', 'Nothing was run.'));
+      throw new Stop(terminalStop(feature.stop.text));
     }
     const relations = issueNumber === null ? (feature === null ? undefined : relationLines(feature.relations)) : feature === null ? relationLines({ self: issueNumber, read: false, parent: null, parts: [], blockers: [], openOwnParts: 0 }) : relationLines(feature.relations);
     // Item 8: git that measures and merges in the worktree, before the agent (the member's own configuration).
@@ -889,7 +902,7 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
     let pr = await d.gh.prForBranch(branch);
     // A pushed spec always has its pull request (an earlier run may have pushed it and then failed to open one).
     if (pr === null && startRemote !== null && (await wt(['ls-tree', '--name-only', start, '--', `zforge-evidence/${id}/spec.md`])).trim() !== '') {
-      pr = await openPr(d.gh, branch, defaultBranch, id, await prText(wt, path, baseSha, start, id, config, env, { relations, runGit: rg }), o.repo);
+      pr = await openPr(d.gh, branch, defaultBranch, id, await prText(wt, path, baseSha, start, id, config, env, { relations, runGit: rg, ...(o.repo === undefined ? {} : { repo: o.repo }) }), o.repo);
     }
     // The ticket against its snapshot on this change (item 1), as CI's loop does before any agent.
     const snapSig = await ticketSnap(wt, start, baseSha, id);
@@ -899,7 +912,7 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
     // C1, as CI: a snapshot signed with a parent that cannot be read now cannot be compared.
     if (snapshot !== null && snapSig !== null && snapSig !== snapshot.sig && parentUnread
       && recordHasParent(await wt(['cat-file', 'blob', `${start}:zforge-evidence/${id}/ticket.md`]).catch(() => null))) {
-      throw new Stop(parentUnreadStop(snapshot.number).replace('The agent was not run. Comment /zforge to try again.', 'Nothing was run. Run again later.'));
+      throw new Stop(terminalStop(parentUnreadStop(snapshot.number)).replace('comment `/zforge` to try again.', 'run again later.'));
     }
     if (snapshot !== null && snapSig !== null && snapSig !== snapshot.sig) {
       // I1: record the changed ticket now (its commit's date is the bar a spec approval must pass), say so, and stop.
@@ -1585,14 +1598,16 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
 
     // 13. The pull request, once a spec is on the branch (idempotent: only when there is none); an open one gets the
     // title and body of what was just pushed (a failure there is only reported).
+    const waiting = waitingAfter(stage, config, st.tier);
+    const about = { relations, runGit: hrg, ...(o.repo === undefined ? {} : { repo: o.repo }), ...(waiting === undefined ? {} : { stage: waiting }) };
     if (pr === null && (await hw(['ls-tree', '--name-only', 'HEAD', '--', `zforge-evidence/${id}/spec.md`])).trim() !== '') {
       try {
-        await openPr(d.gh, branch, defaultBranch, id, await prText(hw, path, baseSha, 'HEAD', id, config, env, { relations, runGit: hrg }), o.repo);
+        await openPr(d.gh, branch, defaultBranch, id, await prText(hw, path, baseSha, 'HEAD', id, config, env, about), o.repo);
       } catch (e) {
         throw new Stop(`Pushed ${stage} for ${id}, but ${firstLine(e)}. Run again to open it.`);
       }
     } else if (pr !== null) {
-      await d.gh.editPr(pr, await prText(hw, path, baseSha, 'HEAD', id, config, env, { relations, runGit: hrg })).catch((e: unknown) => out(`warning: the description of #${pr} was not updated: ${firstLine(e)}`));
+      await d.gh.editPr(pr, await prText(hw, path, baseSha, 'HEAD', id, config, env, about)).catch((e: unknown) => out(`warning: the description of #${pr} was not updated: ${firstLine(e)}`));
     }
 
     // 14.

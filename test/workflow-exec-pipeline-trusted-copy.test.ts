@@ -18,7 +18,7 @@ describe('D1: the deploy step after the trusted tests rewrite the CLI copy', { t
     const dep = p.job('deploy', LABELED);
     expect(existsSync(join(p.dir, 'origin.gone')), dep.out).toBe(true);
     expect(dep.rc, dep.out).not.toBe(0);
-    expect(dep.out).toContain('zforge: Zforge stopped: after the trusted tests the trusted copy of the zforge CLI could not be made again; nothing was deployed. Comment /zforge to try again.');
+    expect(dep.out).toContain("zforge: **zforge stopped: it could not prepare its own tool after the tests.**");
     expect(existsSync(join(p.dir, 'deployed.json'))).toBe(false);
   });
   it('the planted CLI never runs, never sees the deploy secret, and the deploy goes through', () => {

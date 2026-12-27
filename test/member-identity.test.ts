@@ -11,7 +11,6 @@ import { installZforge } from '../src/install/install.js';
 import { appJwt, appOf, installedOn } from '../src/member/app-api.js';
 import { IDENTITY_USAGE, type IdentityDeps } from '../src/member/identity.js';
 import { memberMain } from '../src/member/main.js';
-import { ZFORGE_VERSION } from '../src/version.js';
 import { freshRegistry } from './helpers/fresh-fixture.js';
 
 const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -253,7 +252,7 @@ describe('zforge identity', () => {
     expect(s.proposed()['github']).toEqual({ app: { enabled: true, slug: 'zforge-o-1', clientId: CLIENT_ID, botId: 4242 } });
     expect(r.out).toContain('https://github.com/apps/zforge-o-1/installations/new');
     expect(r.out).toContain('https://github.com/settings/apps/zforge-o-1');
-    expect(r.out).toContain(`https://raw.githubusercontent.com/iAveshh/zenith-forge/v${ZFORGE_VERSION}/docs/images/zforge-logo.png`);
+    expect(r.out).toContain('https://raw.githubusercontent.com/iAveshh/zenith-forge/aa61f6b5992bb7e13f5fe050567738d87adcada2/docs/images/zforge-logo.png');
     expect(r.out.indexOf('zforge-logo.png')).toBeGreaterThan(r.out.indexOf('pull/12'));
     keyOnlyOnInput(s, r);
     expect(process.env['GH_HOST']).toBe('github.com');

@@ -66,7 +66,7 @@ describe('an advisor or reviewer answer counts only when the run shows it', () =
     expect(r.status).toBe('unconfirmed');
     expect(r.note).toContain('zforge saw no answer');
     expect(r.note).toContain('`pre-done` (advisor)');
-    expect(r.note).toContain('comment /zforge to run verify again');
+    expect(r.note).toContain('comment `/zforge` to run verify again');
     expect(records().map((x) => x.unconfirmed)).toEqual(['zforge saw no answer', 'zforge saw no answer']);
     expect(check().out).toContain('checkpoint:pre-done');
   });

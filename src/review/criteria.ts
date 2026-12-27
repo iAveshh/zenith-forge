@@ -1,4 +1,4 @@
-import { sliceSafe } from '../cli/pr-body.js';
+import { sliceSafe } from '../github/safe-text.js';
 import { clean, oneLine, PR_DESCRIPTION, withTrustedFinding, type Finding } from './findings.js';
 
 export type Verdict = 'met' | 'not-met' | 'unverified';

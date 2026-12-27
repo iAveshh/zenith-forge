@@ -412,7 +412,10 @@ describe('zforge run', () => {
     // No pr.md yet: the fallback title and body, with the measured facts.
     expect(create).toMatch(/--title Zforge change issue-1 --body-file \S+$/);
     const prBody = readFileSync(join(s.dir, 'pr-body'), 'utf8');
-    expect(prBody.startsWith(SIGNATURE + '\n\nZforge change issue-1 for #1. Tier: medium. Evidence: zforge-evidence/issue-1/.\n\nThe description is not ready yet (pr.md missing or incomplete).\n')).toBe(true);
+    expect(prBody.startsWith(SIGNATURE + '\n\n> [!IMPORTANT]\n> **Your turn: approve the spec.** Read [the spec](https://github.com/o/r/blob/zforge/issue-1/zforge-evidence/issue-1/spec.md), then add the label `zforge:spec-approved`.')).toBe(true);
+    expect(prBody).toContain('| **Risk level** | Medium |');
+    expect(prBody).toContain('\nCloses #1\n');
+    expect(prBody).toContain('\nThe description of the change is not written yet. It follows when the change is built.\n');
     const meta = JSON.parse(s.remoteFile(BR, `zforge-evidence/${ID}/meta.json`)!);
     // A local run has no network limit: the record says so, so the facts never claim one (network design, "Local runs").
     expect(meta.localRun).toEqual({ harness: 'claude-code', version: '2.1.319', model: null, network: 'none' });
@@ -530,7 +533,8 @@ echo forged > zforge-evidence/${ID}/ticket.md`);
     const s = scenario('relabel', DRAFT_SPEC);
     const r = await run(s, {}, Object.assign(fakeGh(), { pullsByHead: async () => [{ number: 12, state: 'closed', merged: true, headRepo: 'o/r' }] }));
     expect(r.code).toBe(1);
-    expect(r.err).toContain('this ticket was already delivered (its pull request #12 was merged)');
+    expect(r.err).toContain('this ticket was already delivered. What to do:')
+    expect(r.err).toContain('its pull request #12 was merged');
     expect(r.err).not.toContain('<!--');
     expect(s.ran()).toBe(false);
     expect(s.remoteTip(BR)).toBeNull();
@@ -1035,7 +1039,7 @@ echo fixed > app.txt && git add app.txt && git commit -qm fix`;
     // The commit that changed the code, not the evidence commit on top of it.
     const fixed = sh(s.dir, `git --git-dir="${s.origin}" log -1 --format=%H "refs/heads/${BR}" -- . ':(exclude)zforge-evidence'`).trim();
     expect(fixed).not.toBe(s.remoteTip(BR));
-    expect(gh.bodies.find((b) => b.includes('<!-- zforge:command-answered 601 -->'))).toContain(`the commit that followed it is ${fixed}`);
+    expect(gh.bodies.find((b) => b.includes('<!-- zforge:command-answered 601 -->'))).toContain(`The commit that followed the run is \`${fixed.slice(0, 12)}\``);
     expect(s.remoteFile(BR, `zforge-evidence/${ID}/review-fix-empty.json`)).toBeNull();
     expect((JSON.parse(s.remoteFile(BR, `zforge-evidence/${ID}/cost.json`)!) as { runs: { stage: string }[] }).runs.map((x) => x.stage)).toEqual(['human-fix']);
   }, 60_000);
@@ -1140,7 +1144,7 @@ else touch "$DIR/tried"; ${change}; printf %s '{"h1":{"result":"not-fixed","text
     const all = gh.bodies.find((b) => b.startsWith('<!-- zforge:fix-answers 601 -->'));
     if (ok) {
       expect(again.code, again.out + '|' + again.err).toBe(0);
-      expect(all, gh.bodies.join('\n')).toContain(`an earlier try of this command did (commit ${pushed})`);
+      expect(all, gh.bodies.join('\n')).toContain(`arlier try of this command did (commit \`${pushed.slice(0, 12)}\`)`);
     } else {
       expect(again.err).toContain('points without an answer (h2)');
       expect(all).toBeUndefined();
@@ -1162,10 +1166,10 @@ else touch "$DIR/tried"; echo fixed >> app.txt && git add app.txt && git commit 
     expect(again.code, again.out + '|' + again.err).toBe(1);
     expect(all).toBeUndefined();
     const open = two.bodies.find((b) => b.startsWith('<!-- zforge:fix-unanswered 602 '))?.replace(/\u200b/g, '');
-    expect(open, again.out + '|' + again.err + two.bodies.join('\n')).toContain('left 1 of 2 points without an answer');
+    expect(open, again.out + '|' + again.err + two.bodies.join('\n')).toContain('1 of 2 points of `/zforge fix` have no answer');
     expect(open).toContain('- h2, The /zforge fix comment of alice: the agent said fixed, but the run changed no code');
     expect(open).toContain('- h1, The /zforge fix comment of alice: fixed. The agent says: a');
-    expect(open).toContain(`an earlier try of this command did (commit ${pushed})`);
+    expect(open).toContain(`arlier try of this command did (commit \`${pushed.slice(0, 12)}\`)`);
     // The try that claimed the newer comment changed no code: a further retry credits it with nothing.
     sh(s.work, `for w in $(git worktree list --porcelain | sed -n 's/^worktree //p' | tail -n +2); do git worktree remove --force "$w"; done; git branch -q -D ${BR} || true`);
     const third = await run(s, {}, two);
@@ -1233,7 +1237,7 @@ mkdir -p test && printf '// \\000 nul\\nit.skip("x", f);\\n' > test/a.test.ts &&
     const gh = fakeGh();
     const r = await run(s, {}, gh);
     expect(r.code, r.err).toBe(0);
-    expect(gh.bodies[0]).toContain('\nWarning: test integrity: 1 skip or focus marker added (test/a.test.ts:2). Check each before approving.\n');
+    expect(gh.bodies[0]).toContain('| **Existing tests** | ⚠️ 1 skip or focus marker added (test/a.test.ts:2). Check each before approving. |');
   }, 60_000);
 
   it('zforge run opens the PR with the built title and body, and updates an open one', async () => {
@@ -1247,12 +1251,12 @@ echo 'x' > feature.txt && git add feature.txt && git commit -qm feat`;
     expect(r.code, r.err).toBe(0);
     expect(gh.calls).toContain(`openPr ${BR} main Add a thing (issue-1)`);
     const body = gh.bodies[0]!;
-    expect(body).toContain('## Why\nUsers asked for it, @\u200balice.');
+    expect(body).toContain('**Why:** Users asked for it, @\u200balice.');
     expect(body).toContain('Closes #1');
-    expect(body).toContain('Size: +1 −0 in 1 files');
-    expect(body).toContain('\nTest integrity: no test file deleted or renamed, no skip marker added\n');
-    expect(body).toContain('Tier: medium');
-    expect(body).toContain('Evidence: zforge-evidence/issue-1/');
+    expect(body).toContain('| **Size** | 1 line added, 0 removed, in 1 file |');
+    expect(body).toContain('| **Existing tests** | None removed, renamed or skipped |');
+    expect(body).toContain('| **Risk level** | Medium |');
+    expect(body).toContain('zforge-evidence/issue-1/');
     // A run with the pull request already open updates its title and body after the push.
     const s2 = scenario('pr-edit', withPr);
     s2.env['PR_MD'] = GOOD_PR;
@@ -1697,7 +1701,7 @@ git push -q origin ${BR} && git switch -q main`);
     const gh = { ...fakeGh(), ...rel({ blockers: [{ number: 9, title: 'Nine', body: '', state: 'open', reason: null, sameRepo: true }] }), postComment: async (n: number, body: string) => (posted.push(`${n} ${body}`), 1) };
     const r = await run(b, {}, gh);
     expect(r.code).toBe(1);
-    expect(r.err).toContain('this ticket is blocked by #9, not closed yet. Nothing was run. When the blocking issue is closed (merged), remove the label zforge from this ticket and add it again.');
+    expect(r.err).toContain('this ticket is blocked by #9, not closed yet. What to do: when the blocking issue is closed (merged), remove the label `zforge` from this ticket and add it again. Nothing was run.');
     expect(posted).toHaveLength(1);
     expect(posted[0]).toMatch(/^1 <!-- zforge:blocked 9 -->\n/);
     expect(b.ran()).toBe(false);

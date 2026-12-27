@@ -85,7 +85,12 @@ describe('notCountedApproval', () => {
 });
 
 describe('gate comments', () => {
-  const OFF_SPEC = '<!-- zforge:spec-ready T1 -->\nSpec drafted (tier low). A person with write access approves it by adding the label zforge:spec-approved. Approve with the label, not with a pull request review: a review does not move zforge. To have it redrafted instead, comment `/zforge revise` with what to change.';
+  const OFF_SPEC = [
+    '<!-- zforge:spec-ready T1 -->\n### Spec ready',
+    '> [!IMPORTANT]\n> **Your turn: approve the spec, or ask for a change.**\n> - **Approve:** add the label `zforge:spec-approved`. Planning starts by itself.\n> - **Change it:** comment `/zforge revise` and say what should be different.',
+    '**What you approve:** the spec (risk level low)',
+    '<details>\n<summary>I approved, and nothing happens</summary>\n\nOnly the label counts. GitHub\'s own "Approve" review does not start the next step. The label must be added by a person with write access. If the label is already there, it is too old: remove it and add it again.\n\n</details>',
+  ].join('\n\n');
 
   it('off: the text is as before and there is no second comment', async () => {
     const f = fake();
@@ -96,8 +101,9 @@ describe('gate comments', () => {
   it.each(['spec', 'plan'] as const)('on: the %s-ready comment names the reviewers', async (doc) => {
     const f = fake();
     await postGate(f.gh, { kind: `${doc}-ready`, pr: 4, at: 'T1', tier: 'low', requesters: [], approvers: ['alice', 'bob'] });
-    expect(f.posted[0]).toContain(`A reviewer with write access (alice, bob) approves it by adding the label zforge:${doc}-approved.`);
-    expect(f.posted[0]).not.toContain('A person with write access');
+    expect(f.posted[0]).toContain(`add the label \`zforge:${doc}-approved\`.`);
+    expect(f.posted[0]).toContain(`Here only a reviewer with write access (alice, bob) can approve.`);
+    expect(f.posted[0]).not.toContain('a person with write access');
     expect(f.posted).toHaveLength(1);
   });
 
@@ -108,7 +114,7 @@ describe('gate comments', () => {
     const ignored = { ...g, notCounted: { actor: 'dev', at: '2026-01-03T00:00:00Z' } };
     expect(await postGate(f.gh, ignored)).toBe('posted');
     expect(f.posted).toHaveLength(2);
-    expect(f.posted[1]).toBe('<!-- zforge:approval-not-counted spec 2026-01-03T00:00:00Z -->\nThe label zforge:spec-approved was added by dev and does not count: here only a reviewer with write access (alice, bob) approves the spec (approvals.reviewersOnly). A reviewer who agrees removes the label and adds it again.');
+    expect(f.posted[1]).toBe('<!-- zforge:approval-not-counted spec 2026-01-03T00:00:00Z -->\n**That approval does not count.**\n\n> [!IMPORTANT]\n> **Your turn: a reviewer who agrees removes the label `zforge:spec-approved` and adds it again.**\n\nThe label was added by dev. Here only a reviewer with write access (alice, bob) approves the spec (the setting `approvals.reviewersOnly`).');
     expect(await postGate(f.gh, ignored)).toBe('skipped');
     expect(f.posted).toHaveLength(2);
     expect(await postGate(f.gh, { ...g, notCounted: { actor: 'dev', at: '2026-01-04T00:00:00Z' } })).toBe('posted');
@@ -127,7 +133,7 @@ describe('gate comments', () => {
   it('a login zforge does not accept is not called a bot', async () => {
     const f = fake();
     await postGate(f.gh, { kind: 'plan-ready', pr: 4, at: 'T1', tier: 'low', requesters: [], approvers: ['alice'], notCounted: { actor: 'jo_corp' } });
-    expect(f.posted[1]).toContain('was added by somebody whose login zforge does not accept and does not count');
+    expect(f.posted[1]).toContain('was added by somebody whose login zforge does not accept.');
     expect(f.posted[1]).not.toContain('a bot');
     expect(f.posted[1]).not.toContain('jo_corp');
   });
@@ -170,8 +176,8 @@ else process.exit(9);
   it('on: reads the label events and says whose label does not count', () => {
     const r = gate(true, ready, 'dev');
     expect(r.code, r.err).toBe(0);
-    expect(r.comments).toContain('A reviewer with write access (alice, bob) approves it');
-    expect(r.comments).toContain('was added by dev and does not count');
+    expect(r.comments).toContain('Here only a reviewer with write access (alice, bob) can approve.');
+    expect(r.comments).toContain('The label was added by dev.');
   });
 
   it('on: says nothing about a reviewer label', () => {
@@ -182,12 +188,12 @@ else process.exit(9);
   it('a label that is older than the document: the ready comment says it does not count and to add it again', () => {
     const r = gate(false, ['--kind', 'spec-ready', '--at', '2026-01-04T00:00:00Z', '--tier', 'low'], 'alice');
     expect(r.code, r.err).toBe(0);
-    expect(r.comments).toContain('\n\nThe label zforge:spec-approved is already on and does not count: it was added before spec.md last changed (2026-01-04T00:00:00Z). Remove it and add it again.');
+    expect(r.comments).toContain('remove the label `zforge:spec-approved` and add it again. It is on already but does not count: it was added before spec.md last changed (2026-01-04T00:00:00Z).');
   });
 
   it('off: only the ready comment, as before', () => {
     const r = gate(false, ready, 'dev');
-    expect(r.comments).toContain('A person with write access approves it');
+    expect(r.comments).toContain('must be added by a person with write access');
     expect(r.comments).not.toContain('does not count');
   });
 });
@@ -200,7 +206,8 @@ describe('the other texts', () => {
     const url = 'https://github.com/o/r/commit/abc';
     const unplanned = changedComment(live, 'its title changed', false, undefined, url);
     expect(unplanned).toContain(`[What changed](${url})`);
-    expect(unplanned).toContain('The spec still fits');
+    expect(unplanned).toContain('> **Your turn: read the change, then choose below.**\n\n');
+    expect(unplanned).toContain('- The spec still fits: remove the label `zforge:spec-approved` and add it again');
     expect(unplanned).toContain('comment `/zforge revise <what is new>`');
     expect(unplanned).not.toContain('/zforge fix');
     const planned = changedComment(live, 'its title changed', true, undefined, url);
@@ -208,13 +215,15 @@ describe('the other texts', () => {
     expect(planned).not.toContain('/zforge revise');
     expect(planned).toContain('approve again, then comment `/zforge fix <what is new>`');
     expect(planned).toContain('edit spec.md and plan.md');
+    expect(planned.split('remove the label')).toHaveLength(2);
+    expect(planned).toMatch(/still fit the edited ticket: remove the label/);
     expect(planned).not.toContain('secret words');
     expect(changedComment(live, 'title', false)).not.toContain('What changed');
   });
 
   it('the changed-ticket comment', () => {
-    expect(changedComment(live, 'title', false)).toContain('A person with write access reads the change and approves the spec again');
-    expect(changedComment(live, 'title', false, ['alice'])).toContain('A reviewer with write access (alice) reads the change and approves the spec again');
+    expect(changedComment(live, 'title', false)).toContain('A person with write access approves the spec again.');
+    expect(changedComment(live, 'title', false, ['alice'])).toContain('A reviewer with write access (alice) approves the spec again.');
   });
 
   it('what zforge run says it waits for', () => {

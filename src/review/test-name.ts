@@ -8,7 +8,7 @@
  * not found.
  */
 
-import { sliceSafe } from '../cli/pr-body.js';
+import { sliceSafe } from '../github/safe-text.js';
 
 export type TestFound = 'runs' | 'skipped' | 'absent';
 

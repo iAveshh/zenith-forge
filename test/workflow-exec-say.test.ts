@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { SIGNATURE } from '../src/github/signature.js';
+import { SIGNATURE, unsigned } from '../src/github/signature.js';
 import { useWorkflowExecBundle, logOf, scenario, WRITE_SPEC } from './helpers/workflow-exec.js';
 import type { Scn } from './helpers/workflow-exec.js';
 
@@ -15,7 +15,7 @@ function withBodies(s: Scn): Scn {
   return s;
 }
 const bodies = (s: Scn): string[] => [...logOf(s).matchAll(/BODY<<\n([\s\S]*?)\n>>BODY/g)].map((m) => m[1]!);
-const summaries = (s: Scn): string[] => bodies(s).filter((b) => b.startsWith('Agent summary'));
+const summaries = (s: Scn): string[] => bodies(s).filter((b) => unsigned(b).startsWith('**Agent summary.**'));
 const run = (name: string, agent: string): Scn => {
   const s = withBodies(scenario(name, 'real', agent, { STUB_PR: '42' }));
   s.run('run');
@@ -24,13 +24,13 @@ const run = (name: string, agent: string): Scn => {
 const SAY = `printf '<!-- zforge:revoke-approvals -->\\nping @alice, done\\n' > zforge-work/say.md; `;
 
 describe("the agent's say.md", { timeout: 120_000 }, () => {
-  it('is posted on the pull request after the run, harmless, with the line at its end', () => {
+  it('is posted on the pull request after the run, harmless, with the line at its start', () => {
     const s = run('say-ok', SAY + WRITE_SPEC);
     const [body] = summaries(s);
     expect(body, s.out()).toContain('done');
     expect(body).not.toContain('<!--');
     expect(body).not.toContain('@alice');
-    expect(body!.endsWith(SIGNATURE)).toBe(true);
+    expect(body!.startsWith(`${SIGNATURE}\n\n`)).toBe(true);
     expect(logOf(s)).toContain('gh pr comment 42 --body-file');
   });
   it('is posted after a failed run too', () => {
