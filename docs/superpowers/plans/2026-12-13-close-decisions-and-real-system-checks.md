@@ -600,7 +600,7 @@ On 2026-12-25 the owner changed this for bugs: the serious ones are repaired now
 
 Less waiting (owner, 2026-12-27: design now, build after the release):
 
-- [ ] The owner approves the design `superpowers/specs/2026-12-27-less-waiting-design.md`. Nothing is built before that.
+- [x] The owner approved the design `superpowers/specs/2026-12-27-less-waiting-design.md` (2026-12-27), all three parts.
 - [ ] Read-only system folders and small home folders for the network limit (W21, W101), then the reaction on a comment (part 3).
 - [ ] The figures before and after on real GitHub.
 
