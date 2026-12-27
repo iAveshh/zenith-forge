@@ -1218,6 +1218,15 @@ git commit -q --allow-empty -m 'note' -m 'Zforge-Fix-Answer: 5 0123456789abcdef0
     expect(s.remoteTip(BR)).toBeNull();
   }, 60_000);
 
+  it('an agent commit with a Zforge-Road line is refused', async () => {
+    const s = scenario('u-road-forged', `${DRAFT_SPEC}
+git commit -q --allow-empty -m 'note' -m 'Zforge-Road: full'`);
+    const r = await run(s);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('Zforge-Road');
+    expect(s.remoteTip(BR)).toBeNull();
+  }, 60_000);
+
   it('B1: zforge run claims the command before the agent; a run that then fails says once to comment it again', async () => {
     const s = scenario('revise-fails', 'exit 3');
     sh(s.work, `git switch -q -c ${BR} && mkdir -p zforge-evidence/${ID} && echo '{"zforgeVersion":"0","harness":null,"auth":null,"tier":"medium","gates":["spec","plan","deploy"]}' > zforge-evidence/${ID}/meta.json && echo '# Spec' > zforge-evidence/${ID}/spec.md && git add -A && git commit -qm spec && git push -q origin ${BR} && git switch -q main && git branch -q -D ${BR}`);

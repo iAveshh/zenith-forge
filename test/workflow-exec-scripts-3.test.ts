@@ -46,11 +46,11 @@ echo "exec $n \${pre[*]} -- \${own}\${names[*]}" >> "$LOG"
 
 describe('executed workflow scripts', { timeout: 120_000 }, () => {
   it('(WGF2) I2: an agent commit carrying Zforge-Command-Handled or Zforge-Ticket-Sig fails the run and is rewound; a CLI refusal is recorded by a trusted commit', () => {
-    for (const line of ['Zforge-Command-Handled: revise-spec 1', `Zforge-Ticket-Sig: ${'b'.repeat(64)}`, 'Zforge-Usage-Limit: command 1', 'Zforge-Fix-Unanswered: command 1']) {
+    for (const line of ['Zforge-Command-Handled: revise-spec 1', `Zforge-Ticket-Sig: ${'b'.repeat(64)}`, 'Zforge-Usage-Limit: command 1', 'Zforge-Fix-Unanswered: command 1', 'Zforge-Road: full']) {
       const s = scenario(`wgf-i2-${line.slice(8, 15)}`, 'fake', `echo x > code.txt; git add -A; git commit -qm x -m '${line}'; git push -q origin HEAD; cat "$FIXTURE"`, { STUB_PR: '42', STAGES: 'build', ZFORGE_TICKET_SIG: '' }, { setup: WITH_SPEC() });
       const before = remoteRef(s);
       expect(s.run('run'), line).not.toBe(0);
-      expect(logOf(s), line).toContain("carries a line that only zforge's own commits may carry (Zforge-Command-Handled, Zforge-Ticket-Sig, Zforge-Usage-Limit, Zforge-Fix-Unanswered or Zforge-Fix-Answer)");
+      expect(logOf(s), line).toContain("carries a line that only zforge's own commits may carry (Zforge-Command-Handled, Zforge-Ticket-Sig, Zforge-Usage-Limit, Zforge-Fix-Unanswered, Zforge-Fix-Answer or Zforge-Road)");
       expect(remoteRef(s), line).toBe(before);
     }
     const r = scenario('wgf-refused', 'fake', 'echo AGENT >> "$LOG"; cat "$FIXTURE"', { STUB_PR: '42', STAGES: 'await-spec-approval', CMD_PENDING: 'refused 79', ZFORGE_TICKET_SIG: '' }, { setup: WITH_SPEC() });

@@ -69,11 +69,13 @@ export async function checkpointCheck(argv: string[]): Promise<number> {
 /**
  * Trusted, workflow only: before a verify run the earlier pre-deploy records go. Verify runs only for code that is not
  * verified, so what they said was about other code; a later STOP (which records nothing) must not be covered by them.
+ * pre-done goes when a change that grew past the short road is accepted as built: its full check needs a new one.
  */
 export async function checkpointDrop(argv: string[]): Promise<number> {
   const v = parse(argv, { ...COMMON_OPTS, id: { type: 'string' } });
-  if (required(v, 'id') !== 'pre-deploy') throw new UsageError('--id must be pre-deploy');
-  process.stdout.write(dropCheckpoint(folderFor(v), 'pre-deploy') ? 'dropped pre-deploy\n' : 'none\n');
+  const id = required(v, 'id');
+  if (id !== 'pre-deploy' && id !== 'pre-done') throw new UsageError('--id must be pre-deploy or pre-done');
+  process.stdout.write(dropCheckpoint(folderFor(v), id) ? `dropped ${id}\n` : 'none\n');
   return 0;
 }
 

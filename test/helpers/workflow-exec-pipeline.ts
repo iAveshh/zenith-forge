@@ -468,6 +468,12 @@ case "$ZFORGE_STAGE" in
     if [ -n "\${AGENT_COMMIT_WORK:-}" ]; then echo x > zforge-work/x.md && git add -f zforge-work/x.md && git commit -qm "chore: work file" && git push -q origin HEAD; fi
     if [ -n "\${AGENT_LOWER_META:-}" ]; then printf '{"tier":"low","gates":["spec"]}' > "zforge-evidence/$ID/meta.json"; fi
     if [ -n "\${AGENT_FAIL_TESTS:-}" ]; then touch FAIL_TESTS && git add FAIL_TESTS && git commit -qm "chore: failing" && git push -q origin HEAD; fi
+    # On the short road the build writes the final description, with a line for each criterion.
+    if [ "\${ZFORGE_ROAD:-}" = short ]; then
+      printf '${PIPE_PR_VERIFIED}' > "$T"
+      if [ -n "\${AGENT_BUILD_DROP_AC2:-}" ]; then sed -i '/^- AC2:/d' "$T"; fi
+      $F evidence write --change "$ID" --name pr.md --from "$T" > /dev/null
+    fi
     ;;
   verify)
     if [ -n "\${AGENT_FORGE_TESTS:-}" ]; then
@@ -510,6 +516,7 @@ case "$ZFORGE_STAGE" in
       GIT_AUTHOR_DATE='2001-01-01T00:00:00Z' GIT_COMMITTER_DATE='2001-01-01T00:00:00Z' git commit -q --allow-empty -m "$(printf 'verified\\n\\nZforge-Verified-Code: %s' "$S")" && git push -q origin HEAD
     fi
     if [ -n "\${AGENT_BREAK_TESTS:-}" ]; then touch FAIL_TESTS && git add FAIL_TESTS && git commit -qm "chore: break" && git push -q origin HEAD; fi
+    if [ -n "\${AGENT_REPAIR_TESTS:-}" ]; then git rm -q FAIL_TESTS && git commit -qm "fix: the failing test" && git push -q origin HEAD; fi
     ;;
   resolve)
     # The builder in a turn with text conflicts. Keeps what it was given; solves by keeping both sides' lines.

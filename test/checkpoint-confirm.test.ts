@@ -232,6 +232,15 @@ describe('a STOP is kept', () => {
     expect(run(['checkpoint', 'drop', '--change', 'c1', '--id', 'pre-deploy']).code).toBe(0);
     expect(records().map((x) => x.verdict)).toEqual(['stop']);
   });
+
+  it('checkpoint drop takes pre-done too (a change accepted as built), no other record', () => {
+    init();
+    record('pre-design');
+    record('pre-done');
+    expect(run(['checkpoint', 'drop', '--change', 'c1', '--id', 'pre-done']).code).toBe(0);
+    expect(records().map((x) => x.id)).toEqual(['pre-design']);
+    expect(run(['checkpoint', 'drop', '--change', 'c1', '--id', 'pre-design']).code).not.toBe(0);
+  });
 });
 
 describe('the Stop hook reads the transcript', () => {
