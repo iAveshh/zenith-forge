@@ -605,7 +605,13 @@ After the next release (owner, 2026-12-27: "Cheaper small tickets" first, and a 
 - [ ] The short road for small tickets (W74) and the setting for the thinking effort.
 - [ ] A trial with six small tickets on real GitHub, two of them with a planted trap; the owner is asked before it, because of the cost.
 - [ ] The cheaper round after an answer (W112), a pull request of its own.
-- [ ] Later, in an order the owner chooses: less waiting, changes that meet, learning from zforge's own runs.
+- [ ] Later, in an order the owner chooses: changes that meet, learning from zforge's own runs.
+
+Less waiting (owner, 2026-12-27: design now, build after the release):
+
+- [x] The owner approved the design `superpowers/specs/2026-12-27-less-waiting-design.md` (2026-12-27), all three parts.
+- [ ] Read-only system folders and small home folders for the network limit (W21, W101), then the reaction on a comment (part 3).
+- [ ] The figures before and after on real GitHub.
 
 The waves:
 

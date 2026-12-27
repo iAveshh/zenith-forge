@@ -209,7 +209,7 @@ What worked:
 | W98 | Without a git name and e-mail the agent works for a minute and only then the commit fails. The message does not say what to set. | Open |
 | W99 | A finding about the start of the application cannot be dismissed, but it shows an id and the text about `/dismiss`. The three ways that do work, `/zforge` among them, are named only after a paid repair round. | Open |
 | W100 | Laptop: a local review leaves its tables, products and accounts in the database that it was given. The next review does not start with an empty one. | Open |
-| W101 | An approval or a refused approval is answered after 4 to 6 minutes, because the network limit is set up first. The repair of W21 made no measurable difference here (3:51 to 4:40 minutes). | Open |
+| W101 | An approval or a refused approval is answered after 4 to 6 minutes, because the network limit is set up first. The repair of W21 made no measurable difference here (3:51 to 4:40 minutes). | Open; the cause is measured (a cold read of the whole disk, and an 821 MB template copied into two home folders), design: `docs/superpowers/specs/2026-12-27-less-waiting-design.md` |
 | W110 | A hostile text that stands on main gives a high finding and a paid fix round in a change that reads the file (PR 197), until a person removes it. Nobody can mark it as known. Another change to the same page (PR 198) was not stopped. | Open |
 | W111 | A person is asked to approve a deploy of a change that already conflicts with main (PR 198). The comment does not say so. After the deploy the change needs a turn in the merge line, and what is merged was not deployed. | Open |
 | W112 | One answered question costs a second complete review, load check included, although the code is the same (PR 199). | Open |
