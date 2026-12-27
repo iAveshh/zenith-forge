@@ -16,7 +16,7 @@ H="$RUNNER_TEMP/home-zforge-code"
 ls -ld /etc/skel/.rustup /etc/skel/.cargo /etc/skel/.dotnet "$HOME/.cargo/bin/cargo" | sed 's/^/OUT /'; sudo ls -A /etc/skel/.dotnet /etc/skel/.cargo /etc/skel/.cargo/bin | tr '\n' ' ' | sed 's/^/OUT skel /'; echo
 b() { echo "OUT $1: $(sudo -n -u zforge-code -- env HOME="$H" PATH="$HOME/.cargo/bin:$PATH" bash -c 'cd ~ && rm -rf c && mkdir -p c/src && cd c && printf "[package]\nname=\"c\"\nversion=\"0.1.0\"\nedition=\"2021\"\n" > Cargo.toml && echo "fn main(){println!(\"BUILT\")}" > src/main.rs && cargo run 2>&1 | tail -3 | tr "\n" " "; cargo --version 2>&1 | tail -1' 2>&1)"; }
 b "no toolchain in the home"
-sudo ln -s /etc/skel/.rustup "$H/.rustup"
+sudo rm -rf "$H/.rustup" "$H/.cargo"; sudo ln -s /etc/skel/.rustup "$H/.rustup"
 b "link to the toolchain"
 s=$SECONDS; sudo cp -a /etc/skel/.cargo "$H/.cargo"; sudo chown -R zforge-code "$H/.cargo"; echo "OUT copy cargo $((SECONDS-s)) s"
 b "link and .cargo"
