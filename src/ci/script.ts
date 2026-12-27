@@ -1352,11 +1352,18 @@ const ROAD_FUNCTIONS = `ROAD_ARGS=()
 ROAD_STOP=""
 ROAD_DIFF=""
 ROAD_FORMAT=""
+HANDLED_WHY="a commit pushed during the run carries a line that only zforge's own commits may carry (Zforge-Command-Handled, Zforge-Ticket-Sig, Zforge-Usage-Limit, Zforge-Fix-Unanswered, Zforge-Fix-Answer or Zforge-Road)"
+# The newest commit of zforge at $1 or before it with a line that matches $2 (format $3).
+road_commit_with() {
+  fgit log -E --all-match --topo-order -1 --format="$3" --grep="$(own_re)" --grep="$2" "$1" --not "$BASE_SHA"
+}
+ROAD_STOPPED='^Zforge-Road: stopped [0-9a-f]{64}$'
 # Sets ROAD_ARGS, what \`facts\` decides the road from, out of the fresh repo's refs/remotes/tip: the Zforge-Road lines of
-# the change's own commits, whether any commit of the branch ever touched the plan, the time of the newest record that the
-# present code was stopped as too large (ROAD_STOP), and the diff of a change built short. 1: a read failed.
+# the change's own commits, whether any commit of the branch ever touched the plan, the diff of a change built short,
+# and the times of the stop records that an approval must be later than. ROAD_STOP is the time of the newest one, only
+# while its code is the present one and no other code stood on the branch since. 1: a read failed.
 road_read() {
-  local log planned mb diff
+  local log planned mb diff at stop c
   ROAD_DIFF=""
   log="$(own_log refs/remotes/tip --not "$BASE_SHA")" || return 1
   planned="$(fgit log --full-history -1 --format=%H refs/remotes/tip --not "$BASE_SHA" -- "$EV/plan.md")" || return 1
@@ -1364,13 +1371,24 @@ road_read() {
   ROAD_ARGS=(--road-planned "$planned")
   if grep -qx 'Zforge-Road: full' <<< "$log"; then
     ROAD_ARGS+=(--road-line full)
-  elif grep -qx 'Zforge-Road: short' <<< "$log"; then
-    mb="$(fgit merge-base "$BASE_SHA" refs/remotes/tip)" && diff="$(mktemp "$RUNNER_TEMP/road.XXXXXX")" \\
+    c="$(road_commit_with refs/remotes/tip '^Zforge-Road: full$' %H)" && at="$(road_commit_with "$c" "$ROAD_STOPPED" %cI)" || return 1
+    [ -z "$at" ] || ROAD_ARGS+=(--road-full-stop "$at")
+  fi
+  if grep -qx 'Zforge-Road: short' <<< "$log"; then
+    # Against main as it was merged into the branch: newer than the job's start after an "Update branch".
+    fgit fetch -q --no-tags "$ORIGIN_URL" "+refs/heads/$DEFAULT_BRANCH:refs/remotes/main" \\
+      && mb="$(fgit merge-base refs/remotes/main refs/remotes/tip)" && diff="$(mktemp "$RUNNER_TEMP/road.XXXXXX")" \\
       && fgit ${ROAD_DIFF_ARGS.map(shellQuote).join(' ')} "$mb" refs/remotes/tip > "$diff" || return 1
     ROAD_ARGS+=(--road-line short --road-diff "$diff")
     ROAD_DIFF="$diff"
   fi
-  ROAD_STOP="$(fgit log -E --all-match --date-order -1 --format=%cI --grep="$(own_re)" --grep="^Zforge-Road: stopped $TIP_CODE\\$" refs/remotes/tip --not "$BASE_SHA")" || return 1
+  ROAD_STOP=""
+  stop="$(road_commit_with refs/remotes/tip "$ROAD_STOPPED" %H)" || return 1
+  [ -n "$stop" ] || return 0
+  log="$(fgit log -1 --format=%B "$stop")" && c="$(fgit rev-list --first-parent "$stop..refs/remotes/tip")" || return 1
+  grep -qx "Zforge-Road: stopped $TIP_CODE" <<< "$log" || return 0
+  for c in $c; do [ "$(code_sig "$c")" = "$TIP_CODE" ] || return 0; done
+  ROAD_STOP="$(fgit log -1 --format=%cI "$stop")" || return 1
   [ -z "$ROAD_STOP" ] || ROAD_ARGS+=(--road-stop "$ROAD_STOP")
 }
 # A commit of zforge on the tip this iteration read, with the lines $1, pushed with a lease; the workspace follows. With
@@ -1403,9 +1421,13 @@ road_commit() {
   tgit update-ref "refs/remotes/origin/zforge/$ID" "$commit" || return 1
   tgit reset -q --mixed "$commit"
 }
+# A comment of zforge about the road: the kind and what it needs.
+road_say() {
+  tcli gate --repo "$GITHUB_REPOSITORY" --pr "$PR" --requesters "\${REQUESTERS:-}" --id "$ID" --tier "$TIER" --config "$ZFORGE_CONFIG" --kind "$@"
+}
 # Once per code (its marker): what a person is asked about a change that no longer fits the short road.
 road_stop_say() {
-  tcli gate --repo "$GITHUB_REPOSITORY" --pr "$PR" --requesters "\${REQUESTERS:-}" --id "$ID" --tier "$TIER" --config "$ZFORGE_CONFIG" --kind road-stop --code "$1" --facts "$FACTS" || echo "::warning::the comment about the short road could not be posted"
+  road_say road-stop --code "$1" --facts "$FACTS" || echo "::warning::the comment about the short road could not be posted"
 }
 # The AI review on the short road: what is missing on purpose, what it checks besides, and what was merged in.
 road_note() {
@@ -1432,12 +1454,13 @@ small_saved() {
   [ "$ZFORGE_ROAD" = short ] || return 0
   [ "\${ZFORGE_LOCAL:-0}" != 1 ] || EV_AT="$(tgit rev-parse -q --verify HEAD)"
   small_deploy && persist_evidence deploy "" && return 0
-  ${stopCall('the record before the deploy could not be saved, so nothing was deployed', TRY, `\${RUN_LOG}`)}
+  ${stopCall('the record before the deploy could not be saved, so nothing was deployed', TRY, `${RUN_LOG}`)}
   return 1
 }
-# A label that came too late or sits on a high-risk change is told once; the CLI says whether this is one.
+# A label that came too late or sits on a high-risk change, or that opened the short road after "spec ready", is told
+# once; the CLI says whether there is anything to say.
 road_late() {
-  [ -z "$PR" ] || [[ "$FACTS" != *'"asked":true'* ]] || gate road-ignored --facts "$FACTS"
+  [ -z "$PR" ] || { [ "$ZFORGE_ROAD" != short ] && [[ "$FACTS" != *'"asked":true'* ]]; } || gate road-ignored --facts "$FACTS"
 }
 # The deploy on the short road asks for zforge's own record: only for this code, with its tests and AI review green.
 small_deploy() {
@@ -1448,7 +1471,8 @@ small_deploy() {
 # recorded (read the branch again); 1: it waits for a person; 2: the record could not be saved.
 road_over() {
   if [ "$(node -e 'process.stdout.write(String(JSON.parse(process.argv[1]).road?.accepted===true))' "$FACTS")" = true ]; then
-    road_commit $'Zforge-Road: full\\nZforge-Verified-Code: none' accepted || return 2
+    # The comment first: without it the line in the commit does not count (acceptedAsBuilt).
+    road_say road-accepted && road_commit $'Zforge-Road: full\\nZforge-Verified-Code: none' accepted || return 2
     return 0
   fi
   [ -n "$ROAD_STOP" ] || road_commit "Zforge-Road: stopped $TIP_CODE" || return 2
@@ -1458,7 +1482,7 @@ road_over() {
 # Stage verify on the short road: zforge's tests and the evidence check alone. 0: verified, next pass; 1: the verify agent
 # runs in this pass (red tests, incomplete evidence, or nothing that can be recorded); 2: the records could not be saved.
 short_verify() {
-  local ran attempt pok="" raced=""
+  local attempt pok="" raced=""
   TESTS_RAN="" TESTED_SIG="" SYNC_FAILED="" FMT_COMMITTED=""
   sync_to_pushed || return 1
   [ -z "$DISCARDED" ] || side_comment "$(discarded_note)"
@@ -1466,21 +1490,25 @@ short_verify() {
   [ -z "\${ROAD_FORMAT:-}" ] || "$ROAD_FORMAT"
   tested_code
   [ -n "$TESTED_SIG" ] && [ -z "$DEPS_STALE" ] || return 1
-  ran="$RTIP"
   # The formatter, and then the tests, ran the repository's code: a new copy of the CLI each time.
   extract_trusted && trusted_tests && extract_trusted || return 1
   if grep -q '"stop"' "$EV/checkpoints.json" 2> /dev/null; then
-    tcli checkpoint stops --change "$ID" --code "$TESTED_SIG" --config "$ZFORGE_CONFIG" > /dev/null || echo "::warning::the STOP records could not be refreshed"
+    tcli checkpoint stops --change "$ID" --code "$TESTED_SIG" \${PR:+--pr "$PR" --repo "$GITHUB_REPOSITORY"} --config "$ZFORGE_CONFIG" > /dev/null || echo "::warning::the STOP records could not be refreshed"
   fi
   tcli evidence verify --change "$ID" --exclude deploy.json --config "$ZFORGE_CONFIG" || return 1
   PERSIST_SENT=-
   for attempt in 1 2 3; do
-    if persist_evidence verify "$ran"; then pok=1; break; fi
+    if persist_evidence verify "$TIP_SHA"; then pok=1; break; fi
     if [ -n "$PERSIST_LEASE_FAIL" ]; then raced=1; elif [ -z "\${PERSIST_NET_FAIL:-}" ]; then break; fi
   done
   PERSIST_SENT=""
   if [ -z "$pok" ]; then
-    ${stopCall('the records of step verify could not be saved', TRY, `\\${RUN_LOG}`)}
+    if [ -n "\${PERSIST_HANDLED:-}" ]; then
+      PRE_HEAD="$TIP_SHA" PRE_REMOTE_TIP="$TIP_SHA" REWIND_PENDING=1
+      rewind_unpersisted "$HANDLED_WHY"
+    else
+      ${stopCall('the records of step verify could not be saved', TRY, `${RUN_LOG}`)}
+    fi
     return 2
   fi
   if [ -n "$raced" ]; then
@@ -1488,7 +1516,8 @@ short_verify() {
     LAST=""
   fi
   [ -z "$PERSIST_FORGED" ] || comment "${dq(CLEARED + 'zforge cleared the verification record at step `verify`: ' + FORGED + '.')}"
-  [ "$PERSIST_VCODE" != none ] || return 1
+  # After a race the branch is read again first: nobody has measured the code that came in.
+  [ "$PERSIST_VCODE" != none ] || { [ -n "$raced" ]; return; }
   [ "$(type -t own_verified)" != function ] || own_verified
 }
 `;
@@ -2175,7 +2204,7 @@ evidence_times() {
     IFS=, read -r TICKET_CHANGED_AT SPEC_SENT PLAN_SENT SPEC_AT PLAN_AT <<< "$at"
     TIP_CODE="$(code_sig refs/remotes/tip)" || return 1
     if ! road_read; then
-      ${stopCall('the records of the short road on zforge/$ID could not be read', TRY, `No agent was run. \${RUN_LOG}`)}
+      ${stopCall('the records of the short road on zforge/$ID could not be read', TRY, `No agent was run. ${RUN_LOG}`)}
       exit 1
     fi
     if [ "$(verified_trailer refs/remotes/tip)" = "$TIP_CODE" ]; then
@@ -3542,7 +3571,7 @@ ${line ? `  # A failed turn that left the branch as it was keeps the record of i
     if [ -n "$PERSIST_LEASE_FAIL" ]; then
       concurrent_push_stop "$stage"
     elif [ -n "\${PERSIST_HANDLED:-}" ]; then
-      rewind_unpersisted "a commit pushed during the run carries a line that only zforge's own commits may carry (Zforge-Command-Handled, Zforge-Ticket-Sig, Zforge-Usage-Limit, Zforge-Fix-Unanswered, Zforge-Fix-Answer or Zforge-Road)"
+      rewind_unpersisted "$HANDLED_WHY"
     else
       rewind_unpersisted "the records of step $stage could not be saved"
     fi
@@ -4666,7 +4695,7 @@ ${ai === null && !ci ? '' : `  # One pass past the cap: a stage that runs no age
     case "$ROAD_RC" in
       0) LAST=""; continue ;;
       1) DONE=1; break ;;
-      *) ${stopCall('the record of the short road could not be saved', TRY, `\${RUN_LOG}`)}; FAILED=1; break ;;
+      *) ${stopCall('the record of the short road could not be saved', TRY, `${RUN_LOG}`)}; FAILED=1; break ;;
     esac
   fi
 ${line ? LINE_LOCAL_TURN : ''}  if [ -z "$LOCAL_MODE" ] && [ -n "$PR" ] && { [ "\${CMD%% *}" = update ] || [ -z "$UPDATED" ]; }; then

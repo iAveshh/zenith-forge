@@ -111,6 +111,60 @@ describe('the road in the spec ready comment', () => {
   });
 });
 
+describe('gate: the comments of the road that only zforge\'s own count for', () => {
+  const stranger = (posted: string[], theirs: string) => ({
+    ...fake().gh,
+    issueComments: async () => [{ login: 'mallory', at: '2026-01-01T00:00:00Z', body: theirs }, ...posted.map((body) => ({ login: 'github-actions[bot]', at: '2026-01-01T00:00:00Z', body }))],
+    comment: async (_pr: number, body: string) => void posted.push(body),
+  });
+  const road: RoadFacts = { road: 'over', why: 'size', lines: 61, files: 5, ...max };
+
+  it('a stranger\'s marker does not silence the stop comment', async () => {
+    const posted: string[] = [];
+    expect(await postGate(stranger(posted, `<!-- zforge:road-stop ${code} -->`), { kind: 'road-stop', pr: 4, requesters: [], code, road })).toBe('posted');
+  });
+  it('a stop again for code that had its comment before another: said again', async () => {
+    const f = fake();
+    const g: GateInput = { kind: 'road-stop', pr: 4, requesters: [], code, road };
+    await postGate(f.gh, g);
+    await postGate(f.gh, { ...g, code: 'd'.repeat(64) });
+    expect(await postGate(f.gh, g)).toBe('posted');
+    expect(await postGate(f.gh, g)).toBe('skipped');
+  });
+  it('the acceptance is said once, whatever a stranger wrote', async () => {
+    const posted: string[] = [];
+    const gh = stranger(posted, '<!-- zforge:road-accepted -->');
+    expect(await postGate(gh, { kind: 'road-accepted', pr: 4, requesters: [] })).toBe('posted');
+    expect(await postGate(gh, { kind: 'road-accepted', pr: 4, requesters: [] })).toBe('skipped');
+    expect(posted[0]!.split('\n')[0]).toBe('<!-- zforge:road-accepted -->');
+    expect(posted[0]).toContain('`zforge:plan-approved`');
+  });
+
+  const short: RoadFacts = { road: 'short', by: 'alice', ...max };
+  const ready = (line: string): string => `<!-- zforge:spec-ready x -->\nSpec ready.\n\n${line}`;
+  const LINE = 'Short road: no separate plan and no own check, chosen by alice.';
+  const late = async (before: string[], r: RoadFacts = short): Promise<string[]> => {
+    const f = fake();
+    f.posted.push(...before);
+    await postGate(f.gh, { kind: 'road-ignored', pr: 4, requesters: [], road: r });
+    await postGate(f.gh, { kind: 'road-ignored', pr: 4, requesters: [], road: r });
+    return f.posted.slice(before.length);
+  };
+
+  it('the label added after "spec ready": the short road and who chose it are said, once', async () => {
+    const said = await late([ready('')]);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain(`**${LINE}**`);
+  });
+  it.each([
+    ['"spec ready" said it', [ready(LINE)], short],
+    ['there is no "spec ready" comment yet', [], short],
+    ['the road is not the short one', [ready('')], { road: 'normal', why: 'no-label', ...max } as RoadFacts],
+  ])('%s: nothing more is said', async (_n, before, r) => {
+    expect(await late(before, r)).toEqual([]);
+  });
+});
+
 describe('gate --kind road-ignored', () => {
   const post = async (road: RoadFacts, before: string[] = []) => {
     const f = fake();

@@ -874,6 +874,7 @@ echo "$*" >> '${join(dir, 'gh.log')}'
 case "$*" in
   */issues/7/events*) ${broken ? 'exit 1' : `cat '${join(dir, 'pr.json')}'`} ;;
   */issues/5/events*) cat '${join(dir, 'issue.json')}' ;;
+  */issues/7/comments*) cat '${join(dir, 'comments.json')}' 2> /dev/null || echo '[[]]' ;;
   */collaborators/alice/permission*) echo '{"permission":"write","role_name":"write"}' ;;
   */collaborators/bob/permission*) ${bob} ;;
   *) echo '[[]]' ;;
@@ -984,15 +985,48 @@ esac
     const none = `echo '{"message":"Not Found","status":"404"}'; exit 1`;
     expect(read(fakeGh(addedByBob, [], false, none), np).road).toMatchObject({ road: 'normal', why: 'not-allowed' });
   });
-  it.each([
-    ['the setting off', [] as string[], { road: 'normal', why: 'disabled', ...max }],
-    ['the line full', ['--road-line', 'full'], { road: 'full', ...max }],
-  ])('%s: no label event and no permission is read', (_n, args, road) => {
-    if (args.length === 0) writeFileSync(join(dir, 'zforge.yaml'), `${readFileSync(join(dir, 'zforge.yaml'), 'utf8')}\nsmallTickets:\n  enabled: false\n`);
-    expect(read(fakeGh(approved, [], true, down), ['--issue', '5', ...args]).road).toEqual(road);
+  it('the setting off: no label event and no permission is read', () => {
+    writeFileSync(join(dir, 'zforge.yaml'), `${readFileSync(join(dir, 'zforge.yaml'), 'utf8')}\nsmallTickets:\n  enabled: false\n`);
+    expect(read(fakeGh(approved, [], true, down), ['--issue', '5']).road).toEqual({ road: 'normal', why: 'disabled', ...max });
     const log = readFileSync(join(dir, 'gh.log'), 'utf8');
     expect(log).not.toContain('/events');
     expect(log).not.toContain('/permission');
+  });
+  describe('the line full', () => {
+    const stopped = '2099-01-03T00:00:00Z';
+    const later = '2099-01-04T00:00:00Z';
+    const full = () => ['--road-line', 'full', '--road-line', 'short', ...diffFile(small), '--road-full-stop', stopped];
+    const comment = (login = 'github-actions[bot]') => writeFileSync(join(dir, 'comments.json'), JSON.stringify([[{ id: 1, body: '<!-- zforge:road-accepted -->\nx', user: { login }, created_at: later }]]));
+    const plan = (at: string, actor = 'alice', event = 'labeled') => label('zforge:plan-approved', at, actor, event);
+
+    it('counts with the stop, a later plan approval and the comment of zforge: also with the label taken off, the setting off and an approver who left', () => {
+      writeFileSync(join(dir, 'zforge.yaml'), `${readFileSync(join(dir, 'zforge.yaml'), 'utf8')}\nsmallTickets:\n  enabled: false\n`);
+      comment();
+      const env = fakeGh([...approved, plan(later, 'bob'), plan('2099-01-05T00:00:00Z', 'bob', 'unlabeled')], [], false, down);
+      expect(read(env, full()).road).toEqual({ road: 'full', ...max });
+      expect(readFileSync(join(dir, 'gh.log'), 'utf8')).not.toContain('/permission');
+    });
+    it.each([
+      ['no plan approval', [], 'github-actions[bot]'],
+      ['a plan approval from before the stop', [plan('2099-01-02T12:00:00Z')], 'github-actions[bot]'],
+      ['a plan label of a bot', [plan(later, 'some-app[bot]')], 'github-actions[bot]'],
+      ['no comment of zforge', [plan(later)], 'mallory'],
+    ])('%s: the line is not believed', (_n, events, author) => {
+      comment(author);
+      expect(read(fakeGh([...approved, ...events]), full()).road?.['road']).not.toBe('full');
+    });
+    it.each([
+      ['no short line', ['--road-line', 'full', '--road-full-stop', stopped]],
+      ['no stop record', ['--road-line', 'full', '--road-line', 'short', '--road-diff', 'road.diff']],
+    ])('%s: the line is not believed', (_n, args) => {
+      comment();
+      diffFile(small);
+      expect(read(fakeGh([...approved, plan(later)]), args).road?.['road']).not.toBe('full');
+    });
+    it('the label events cannot be read: an error, not a road', () => {
+      comment();
+      expect(exec(fakeGh(approved, [], true), full()).status).not.toBe(0);
+    });
   });
   it('a plan was drafted: said by the workflow, by no flag, or by a plan.md on the branch', () => {
     const env = fakeGh(approved);
@@ -1019,9 +1053,6 @@ esac
     const late = [approved[1]!, label('zforge:small', '2099-01-04T00:00:00Z')];
     expect(read(fakeGh(late), ['--issue', '5', ...np]).road).toMatchObject({ why: 'late' });
     expect(read(fakeGh(late), ['--issue', '5', ...np, '--ticket-changed-at', '2099-01-05T00:00:00Z']).road).toMatchObject({ road: 'short' });
-  });
-  it('the line full', () => {
-    expect(read(fakeGh([]), ['--road-line', 'short', '--road-line', 'full']).road).toEqual({ road: 'full', ...max });
   });
   it('verified without a plan and a review on short only', () => {
     wr('r', 'test-output.txt', 'ok');

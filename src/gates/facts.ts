@@ -10,7 +10,7 @@ import { approvalsFromEvents, approverCheck, reviewApproved, WORKFLOW_BOT, type 
 import { changeRequesters } from '../line/reviews.js';
 import { answeredIds, descriptionRepaired, readDecisions, readReplies, readReviewRecord, reviewerOwed, startBlocked, waitingFindings, REVIEWER_OWED_IDS, type Decisions, type Replies, type ReviewRecord } from '../review/records.js';
 import { fingerprint, noProgress } from '../review/findings.js';
-import { authorisedOrThrow, decideRoad, measureChange, smallLabel, type RoadFacts, type SmallLabel } from '../road/road.js';
+import { acceptedAsBuilt, authorisedOrThrow, decideRoad, measureChange, smallLabel, type RoadFacts, type SmallLabel } from '../road/road.js';
 import { countingApprovals, requiredGates, type AiReviewFacts, type Approval, type CiFacts, type RunFacts } from './gates.js';
 
 function nonBlank(path: string): boolean {
@@ -74,12 +74,14 @@ export interface RoadInput {
   lines: readonly ('short' | 'full')[];
   /** The time of the record of the stop for the present code. */
   stopAt?: string | undefined;
+  /** With the line full: the time of the stop record before it. */
+  fullStopAt?: string | undefined;
   /** false: none of the change's own commits ever touched its plan.md. Absent counts as true. */
   planned?: boolean | undefined;
   /** The diff of the change (ROAD_DIFF_ARGS); null: not given or not readable, an error once the size is needed. */
   diff: string | null;
   /** For the label events; absent without a pull request and a ticket. */
-  gh?: (Pick<GithubClient, 'labelEvents'> & Pick<ReviewClient, 'permissionStrict'>) | undefined;
+  gh?: (Pick<GithubClient, 'labelEvents'> & Pick<ReviewClient, 'permissionStrict' | 'issueComments'>) | undefined;
   pr?: number | undefined;
   issue?: number | undefined;
 }
@@ -91,7 +93,9 @@ export interface RoadInput {
  */
 async function roadFacts(o: FactsInput, road: RoadInput, facts: RunFacts): Promise<RoadFacts> {
   const approvers = specPlanApprovers(o.config);
-  const full = road.lines.includes('full');
+  const full = road.lines.includes('full') && road.gh !== undefined && road.pr !== undefined
+    && acceptedAsBuilt({ lines: road.lines, stopAt: road.fullStopAt, events: await road.gh.labelEvents(road.pr), comments: await road.gh.issueComments(road.pr) });
+  const lines = full ? (['full'] as const) : road.lines.filter((l) => l !== 'full');
   const built = !full && road.lines.includes('short');
   let label: SmallLabel = { on: false, adds: [] };
   let approval: { at?: string | undefined } | undefined;
@@ -119,7 +123,7 @@ async function roadFacts(o: FactsInput, road: RoadInput, facts: RunFacts): Promi
   }
   return decideRoad({
     config: o.config.smallTickets, aiReview: o.config.aiReview.enabled, tier: o.tier, gates,
-    lines: road.lines, label, approval, planDrafted: planned,
+    lines, label, approval, planDrafted: planned,
     change: built ? measureChange(road.diff, o.config.smallTickets, o.folder.changeId) : null,
     planApprovedAt, stopAt: road.stopAt,
   });

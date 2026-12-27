@@ -43,6 +43,10 @@ describe('the short road in the workflow', { timeout: 900_000 }, () => {
     expect(messages(p)).toContain('Zforge-Road: short');
     expect(verified(p)).toMatch(/^[0-9a-f]{64}$/);
     expect(j.out).not.toContain('repeated without progress');
+    // The commit of the verify without an agent says the road too.
+    expect(git(p, `log --format=%B --grep='(verify)$' main..${B}`)).toContain('Zforge-Road: short');
+    // The label came after "spec ready": the short road is said on its own, once.
+    expect(comments(p).filter((c) => c.includes('<!-- zforge:road-taken -->'))).toEqual([expect.stringContaining('chosen by alice.')]);
   });
 
   it('red tests after the build: the verify agent runs in the same pass and repairs them', () => {
@@ -100,6 +104,7 @@ describe('the short road in the workflow', { timeout: 900_000 }, () => {
     expect(full.stage, full.out).toBe('deploy');
     expect(agents(p)).toEqual(['draft-spec', 'build', 'verify', 'ai-review']);
     expect(messages(p)).toContain('Zforge-Road: full');
+    expect(comments(p).filter((c) => c.includes('<!-- zforge:road-accepted -->'))).toHaveLength(1);
     expect(verified(p)).toMatch(/^[0-9a-f]{64}$/);
   });
 

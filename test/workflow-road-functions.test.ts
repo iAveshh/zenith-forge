@@ -1,0 +1,240 @@
+// The shell functions of the short road, run alone: the facts they read from git, and the order of what they do.
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { loadConfig } from '../src/config/load.js';
+import { PRELUDE_CORE } from '../src/ci/script.js';
+import { renderWorkflow } from '../src/ci/workflow.js';
+import { claudeCodeAdapter } from '../src/harness/claude-code.js';
+
+const from = PRELUDE_CORE.indexOf('ROAD_ARGS=()');
+const FUNCTIONS = PRELUDE_CORE.slice(from, PRELUDE_CORE.indexOf('EV="zforge-evidence/$ID"', from));
+
+let dir: string;
+beforeEach(() => void (dir = mkdtempSync(join(tmpdir(), 'road-fn-'))));
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+/** Runs `script` after the road functions and `stubs`, with the options of the workflow's steps. */
+const bash = (stubs: string, script: string): { rc: number; out: string } => {
+  writeFileSync(join(dir, 'run.sh'), `set -euo pipefail\n${FUNCTIONS}\n${stubs}\n${script}\n`);
+  const r = spawnSync('bash', [join(dir, 'run.sh')], { cwd: dir, encoding: 'utf8', env: { PATH: process.env['PATH']!, HOME: dir } });
+  return { rc: r.status ?? -1, out: `${r.stdout}${r.stderr}` };
+};
+
+/** A repository with `origin` (main and the change's branch) and a fresh one at `fr`, like the workflow's. */
+const REPO = `export GIT_AUTHOR_NAME=a GIT_AUTHOR_EMAIL=a@a GIT_COMMITTER_NAME=a GIT_COMMITTER_EMAIL=a@a
+ID=issue-1 EV=zforge-evidence/issue-1 DEFAULT_BRANCH=main RUNNER_TEMP="$PWD"
+git init -q --bare -b main origin.git
+git clone -q origin.git w 2> /dev/null
+w() { git -C w "$@"; }
+# commit FILE LINES [MESSAGE]
+put() { mkdir -p "w/$(dirname "$1")"; seq "$2" > "w/$1"; w add -A; w commit -q -m "\${3:-c}"; }
+own() { w commit -q --allow-empty -m "zforge: evidence for $ID (build)" -m "$1"; }
+put a.txt 1 base
+w push -q origin HEAD:main
+BASE_SHA="$(w rev-parse HEAD)"
+w checkout -qb zforge/issue-1
+ORIGIN_URL="$PWD/origin.git"
+git init -q --bare fr.git
+fgit() { git --git-dir="$RUNNER_TEMP/fr.git" "$@"; }
+own_re() { printf '^zforge: ([a-z][a-z ]* for |update zforge/)%s( |$)' "$ID"; }
+own_log() { fgit log -E --grep="$(own_re)" --format=%B "$@"; }
+code_sig() { fgit ls-tree -r "$1" | { grep -v zforge-evidence/ || true; } | sha256sum | cut -c1-64; }
+# Pushes the branch and reads the facts of its tip.
+facts() {
+  w push -qf origin HEAD:zforge/issue-1
+  fgit fetch -q --no-tags "$ORIGIN_URL" "+refs/heads/zforge/$ID:refs/remotes/tip"
+  TIP_CODE="$(code_sig refs/remotes/tip)"
+  road_read || { echo "READ FAILED"; return 0; }
+  echo "ARGS \${ROAD_ARGS[*]}"
+  echo "STOP [$ROAD_STOP]"
+}
+stop_here() { w push -qf origin HEAD:zforge/issue-1; fgit fetch -q "$ORIGIN_URL" +refs/heads/zforge/issue-1:refs/remotes/tip; own "Zforge-Road: stopped $(code_sig refs/remotes/tip)"; }`;
+
+describe('road_read', () => {
+  it('measures against the main that was merged into the branch, not the main the job started with', () => {
+    const r = bash(REPO, `put src/a.js 2
+own 'Zforge-Road: short'
+w checkout -q main; put big.txt 99; w push -q origin HEAD:main
+put later.txt 7; w checkout -q zforge/issue-1; w merge -q --no-ff -m 'Update branch' main~0
+w checkout -q main; put newer.txt 5; w push -q origin HEAD:main; w checkout -q zforge/issue-1
+facts
+tr '\\0' '\\n' < "$ROAD_DIFF"`);
+    expect(r.out, r.out).toContain('src/a.js');
+    expect(r.out).not.toContain('big.txt');
+    expect(r.out).not.toContain('later.txt');
+    expect(r.out).not.toContain('newer.txt');
+  });
+
+  it('a main that cannot be fetched is a failed read', () => {
+    const r = bash(REPO, `put src/a.js 2
+own 'Zforge-Road: short'
+DEFAULT_BRANCH=gone
+facts`);
+    expect(r.out, r.out).toContain('READ FAILED');
+  });
+
+  it('a stop record counts while its code is on the branch, also after commits of records alone', () => {
+    const r = bash(REPO, `put src/a.js 40
+own 'Zforge-Road: short'
+stop_here
+put zforge-evidence/issue-1/cost.json 1
+facts`);
+    expect(r.out, r.out).toMatch(/STOP \[\d{4}-/);
+    expect(r.out).toContain('--road-stop 2');
+  });
+
+  it.each([
+    ['other code was stopped since', `put src/a.js 50; stop_here; put src/a.js 40`],
+    ['other code stood on the branch since', `put src/a.js 50; put src/a.js 40`],
+  ])('%s: the record of this code no longer counts', (_n, between) => {
+    const r = bash(REPO, `put src/a.js 40
+own 'Zforge-Road: short'
+stop_here
+${between}
+facts`);
+    expect(r.out, r.out).toContain('STOP []');
+    expect(r.out).not.toContain('--road-stop ');
+  });
+
+  it('a change with the line full is still measured, and the stop before that line is named', () => {
+    const r = bash(REPO, `put src/a.js 40
+own 'Zforge-Road: short'
+stop_here
+own 'Zforge-Road: full'
+put src/a.js 60
+facts`);
+    expect(r.out, r.out).toContain('--road-line full --road-full-stop 2');
+    expect(r.out).toContain('--road-line short --road-diff ');
+  });
+
+  it('a line full without a stop record names none', () => {
+    const r = bash(REPO, `put src/a.js 2
+own 'Zforge-Road: full'
+facts`);
+    expect(r.out, r.out).toContain('--road-line full');
+    expect(r.out).not.toContain('--road-full-stop');
+  });
+});
+
+/** short_verify with every other function recording its name in `calls`; `knobs` set what they do. */
+const VERIFY = `RUNNER_TEMP="$PWD" ID=issue-1 EV=ev ZFORGE_CONFIG=c PR=4 GITHUB_REPOSITORY=o/r ZFORGE_ROAD=short DEFAULT_BRANCH=main
+TIP_SHA=tip-read RTIP=tip-tested TIP_CODE=code RUN_URL=https://run DISCARDED="" PERSIST_LEASE_FAIL="" PERSIST_NET_FAIL="" PERSIST_HANDLED="" PERSIST_FORGED="" PERSIST_VCODE=""
+DEPS="" SIG=sig VCODE=sig RACE="" HANDLED="" SAVE=0
+mkdir -p ev
+echo '[{"id":"stop"}]' > ev/checkpoints.json
+call() { echo "$*" >> calls; }
+sync_to_pushed() { :; }
+tested_code() { TESTED_SIG="$SIG"; DEPS_STALE="$DEPS"; }
+extract_trusted() { call extract; }
+trusted_tests() { call tests; }
+tcli() { call "tcli $*"; }
+persist_evidence() { call "persist $*"; PERSIST_VCODE="$VCODE"; PERSIST_LEASE_FAIL="$RACE"; PERSIST_HANDLED="$HANDLED"; [ "$SAVE" = 0 ] || return 1; if [ -n "$RACE" ] && [ ! -e raced ]; then touch raced; return 1; fi; PERSIST_LEASE_FAIL=""; }
+raced_note() { call raced_note; }
+rewind_unpersisted() { call "rewind \${REWIND_PENDING:-no} $PRE_REMOTE_TIP"; }
+own_verified() { call own_verified; }
+comment() { call comment; }
+side_comment() { :; }
+stopped() { call "stopped $1 | \${3:-}"; }
+try_again() { echo again; }`;
+const verify = (knobs: string): { rc: string; calls: string[]; out: string } => {
+  const r = bash(VERIFY, `${knobs}
+rc=0; short_verify || rc=$?
+echo "RC $rc LAST \${LAST-unset}"
+cat calls`);
+  const lines = r.out.split('\n');
+  const at = lines.findIndex((l) => l.startsWith('RC '));
+  return { rc: at < 0 ? '' : lines[at]!.split(' ')[1]!, calls: lines.slice(at + 1).filter(Boolean), out: r.out };
+};
+const names = (calls: string[]): string[] => calls.map((c) => (c.startsWith('tcli ') ? c.split(' ').slice(0, 3).join(' ') : c.split(' ')[0]!));
+
+describe('short_verify', () => {
+  it('tests with a new trusted copy before and after, and records against the tip that was read', () => {
+    const r = verify('');
+    expect(r.rc, r.out).toBe('0');
+    expect(names(r.calls)).toEqual(['extract', 'tests', 'extract', 'tcli checkpoint stops', 'tcli evidence verify', 'persist', 'own_verified']);
+    expect(r.calls).toContain('persist verify tip-read');
+    // With the pull request, so that a STOP that a person overruled is read as overruled.
+    expect(r.calls.find((c) => c.startsWith('tcli checkpoint stops'))).toContain('--pr 4 --repo o/r');
+  });
+
+  it.each([
+    ['the dependencies are stale', 'DEPS=1'],
+    ['there is no code to record', 'SIG=""'],
+  ])('%s: no test run, and the agent verifies', (_n, knobs) => {
+    const r = verify(knobs);
+    expect(r.rc, r.out).toBe('1');
+    expect(r.calls).not.toContain('tests');
+    expect(r.calls.join()).not.toContain('persist');
+  });
+
+  it('a commit that records no verification: the agent verifies', () => {
+    const r = verify('VCODE=none');
+    expect(r.rc, r.out).toBe('1');
+    expect(r.calls).not.toContain('own_verified');
+  });
+
+  it('a raced push: the branch is read again before any agent runs', () => {
+    const r = verify('RACE=1 VCODE=none');
+    expect(r.rc, r.out).toBe('0');
+    expect(r.out).toContain('RC 0 LAST \n');
+    expect(r.calls).toContain('raced_note');
+  });
+
+  it('a pushed commit with a line of zforge: the branch is put back', () => {
+    const r = verify('SAVE=1 HANDLED=1');
+    expect(r.rc, r.out).toBe('2');
+    expect(r.calls).toContain('rewind 1 tip-read');
+  });
+
+  it('records that cannot be saved: the run stops and links the run log', () => {
+    const r = verify('SAVE=1');
+    expect(r.rc, r.out).toBe('2');
+    expect(r.calls.find((c) => c.startsWith('stopped '))).toContain('[run log](https://run)');
+  });
+});
+
+const OVER = `RUNNER_TEMP="$PWD" ID=issue-1 PR=4 GITHUB_REPOSITORY=o/r ZFORGE_CONFIG=c TIER=low TIP_CODE=code
+FACTS='{"road":{"accepted":true}}' FAIL=""
+call() { echo "$*" >> calls; }
+tcli() { call "tcli $1 \${*: -1}"; [ "$FAIL" != say ]; }
+road_commit() { call "commit $1"; [ "$FAIL" != commit ]; }`;
+
+describe('road_over', () => {
+  const over = (knobs: string): string => bash(OVER, `${knobs}\nrc=0; road_over || rc=$?\necho "RC $rc"; cat calls`).out;
+
+  it('an accepted change: zforge says it on the pull request, then records it', () => {
+    const out = over('');
+    expect(out, out).toContain('RC 0');
+    expect(out).toMatch(/tcli gate road-accepted\ncommit Zforge-Road: full\n/);
+  });
+
+  it('the comment cannot be posted: nothing is recorded', () => {
+    const out = over('FAIL=say');
+    expect(out, out).toContain('RC 2');
+    expect(out).not.toContain('commit');
+  });
+
+  it('a record that cannot be saved', () => {
+    const out = over('FAIL=commit');
+    expect(out, out).toContain('RC 2');
+  });
+});
+
+describe('the rendered steps', () => {
+  const config = loadConfig(resolve('test/fixtures/zforge.valid.yaml'));
+  const text = renderWorkflow({ ...config, aiReview: { ...config.aiReview, enabled: true } }, claudeCodeAdapter, { inlinePrelude: true });
+
+  it('a change at the stop is looked at before main is merged in', () => {
+    const at = text.indexOf('road_over || ROAD_RC');
+    expect(at).toBeGreaterThan(0);
+    expect(at).toBeLessThan(text.indexOf('branch_update || {'));
+  });
+
+  it('every link to the run log is one the shell fills in', () => {
+    expect(text).not.toContain('${RUN_LOG}');
+    expect(text).not.toContain('\\[run log]');
+  });
+});

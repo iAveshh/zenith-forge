@@ -7,7 +7,7 @@ import { approverWords, type ZforgeConfig } from '../config/schema.js';
 import { fenced, mergedNote } from '../git/branch-update.js';
 import { box, fold } from '../github/layout.js';
 import { LOGIN_RE } from '../github/ticket.js';
-import { SMALL_LABEL, type RoadFacts } from './road.js';
+import { ROAD_ACCEPTED, SMALL_LABEL, type RoadFacts } from './road.js';
 
 const LABEL = `\`${SMALL_LABEL}\``;
 /** Said once per pull request that the label does not count; the spec ready comment carries it when it says so. */
@@ -70,9 +70,24 @@ const NOT_COUNTED: typeof IGNORED = {
   disabled: 'the short road is switched off',
 };
 
+const shortLine = (by: string): string => `Short road: no separate plan and no own check, chosen by ${by}.`;
+/** For a label added after "spec ready": said once, when that comment did not name the short road. */
+export const ROAD_TAKEN = '<!-- zforge:road-taken -->';
+
+/** The comment that the short road was taken; null: the change is not on it, or nobody to name. */
+export function roadTakenText(r: RoadFacts | undefined): { line: string; text: string } | null {
+  if (r?.road !== 'short' || r.by === undefined || !LOGIN_RE.test(r.by)) return null;
+  const line = shortLine(r.by);
+  return { line, text: `${ROAD_TAKEN}\n**${line}**` };
+}
+
+/** What zforge says, and keeps as its record, when a person accepted a change that no longer fitted. */
+export const roadAcceptedText = `${ROAD_ACCEPTED}\n**zforge accepted this change as built, because \`zforge:plan-approved\` was added. The full check runs now.**`;
+
 /** The line of the spec ready comment; '' without the label. `once`: no further comment need say it. */
 export function roadLine(r: RoadFacts | undefined): { text: string; once: boolean } {
-  if (r?.road === 'short' && r.by !== undefined && LOGIN_RE.test(r.by)) return { text: `Short road: no separate plan and no own check, chosen by ${r.by}.`, once: false };
+  const taken = roadTakenText(r);
+  if (taken !== null) return { text: taken.line, once: false };
   const why = r?.road === 'normal' && r.asked === true && r.why !== undefined ? NOT_COUNTED[r.why] : undefined;
   return why === undefined ? { text: '', once: false } : { text: `The label ${LABEL} does not count: ${why}.`, once: IGNORED[r!.why!] !== undefined };
 }

@@ -1531,6 +1531,24 @@ describe('lineStep: the short road is looked at again before the merge', () => {
   beforeEach(() => void (config.aiReview.enabled = true));
   afterEach(() => void (config.aiReview.enabled = false));
 
+  it.each([
+    ['the line full alone is not believed', false, 0],
+    ['a change accepted as built is merged whatever its size', true, 1],
+  ])('%s', async (_n, accepted, merges) => {
+    change('issue-1', 1, { 'a.txt': 'a\n'.repeat(40) });
+    onChange('issue-1', {});
+    for (const line of ['short', `stopped ${'c'.repeat(64)}`, 'full']) run(['commit', '-q', '--allow-empty', '-m', `zforge: road for issue-1\n\nZforge-Road: ${line}`]);
+    const before = run(['rev-parse', 'HEAD~3']);
+    run(['push', '-q', 'origin', 'zforge/issue-1']);
+    hub.moved('zforge/issue-1', before);
+    ask(1);
+    const later = { id: 3, label: 'zforge:plan-approved', action: 'labeled' as const, actor: 'alice', createdAt: '2099-01-01T00:00:00Z' };
+    hub.labelEvents = (async () => [...small, ...(accepted ? [later] : [])]) as never;
+    if (accepted) await hub.comment(1, '<!-- zforge:road-accepted -->\nAccepted.');
+    await step(ended('issue-1'));
+    expect(hub.merges).toHaveLength(merges);
+  });
+
   it('a change that is still small is merged', async () => {
     asked(small);
     const log = await step(ended('issue-1'));

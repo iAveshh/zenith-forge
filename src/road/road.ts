@@ -7,9 +7,12 @@ import picomatch from 'picomatch';
 import type { Gate, Tier, ZforgeConfig } from '../config/schema.js';
 import { RECORD_NAMES, RECORD_PATTERNS } from '../evidence/record-names.js';
 import type { Approval } from '../gates/gates.js';
-import { authorisedApprovals, orderedEvents, type LabelEvent } from '../github/client.js';
+import { authorisedApprovals, isBotLogin, orderedEvents, type LabelEvent } from '../github/client.js';
+import { isGateRecord } from '../github/identity.js';
 
 export const SMALL_LABEL = 'zforge:small';
+/** The record that zforge accepted a change as built, after it saw that who added the label may approve. */
+export const ROAD_ACCEPTED = '<!-- zforge:road-accepted -->';
 export const ROADS = ['normal', 'short', 'over', 'full'] as const;
 export type Road = (typeof ROADS)[number];
 export type RoadWhy =
@@ -152,6 +155,26 @@ export async function smallLabel(
     if (allowed.length > 0) out.adds.push({ by: last.actor, ...at });
   }
   return out;
+}
+
+/**
+ * Whether a `Zforge-Road: full` of the branch is one that zforge wrote. The line alone is not believed: a commit of an
+ * agent can carry it and outlive a run that was killed. It needs a change built short, a stop before it, a plan approval
+ * that a person gave on GitHub after that stop (it need not be on now), and zforge's own comment of the acceptance. The
+ * comment also stands for "may approve": a person who leaves the repository later does not undo what they accepted.
+ */
+export function acceptedAsBuilt(o: {
+  lines: readonly ('short' | 'full')[];
+  /** The time of the stop record that the line followed. */
+  stopAt: string | undefined;
+  /** The label events of the pull request. */
+  events: readonly LabelEvent[];
+  comments: readonly { login: string; body: string }[];
+}): boolean {
+  const stop = Date.parse(o.stopAt ?? '');
+  return o.lines.includes('full') && o.lines.includes('short')
+    && o.events.some((e) => e.label === 'zforge:plan-approved' && e.action === 'labeled' && e.actor !== '' && !isBotLogin(e.actor) && Date.parse(e.createdAt ?? '') > stop)
+    && o.comments.some((c) => isGateRecord(c) && c.body.includes(ROAD_ACCEPTED));
 }
 
 export function decideRoad(o: {

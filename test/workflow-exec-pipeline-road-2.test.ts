@@ -25,6 +25,8 @@ describe('the deploy job on the short road', { timeout: 900_000 }, () => {
     expect(deployed(p)).toBe(true);
     expect(agents(p)).toEqual(before);
     expect(records(p).filter((r) => r.id === 'pre-deploy')).toEqual([expect.objectContaining({ source: 'zforge' })]);
+    // "spec ready" named the short road: no comment says it again.
+    expect(comments(p).some((c) => c.includes('<!-- zforge:road-taken -->'))).toBe(false);
     expect(ignored(p)).toEqual([]);
   });
 
