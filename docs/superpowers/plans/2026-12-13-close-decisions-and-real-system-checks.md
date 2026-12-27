@@ -413,6 +413,7 @@ Four commands (`setup`, `check`, `settings`, `update`) and an assistant hide the
 - [x] Batch 3: `factory update` and `factory settings set` (plan: `docs/superpowers/plans/2026-12-22-front-door-update-and-set.md`; merged, factory PR 40, 2026-12-22; rows FU1 to FU6 not run)
 - [x] Batch 4: `factory setup` (plan: `docs/superpowers/plans/2026-12-22-front-door-setup.md`; merged, factory PR 43, 2026-12-23; tested offline only, rows FS1 to FS5 not run)
 - [x] Batch 5: the assistant (plan: `docs/superpowers/plans/2026-12-23-front-door-assistant.md`; merged, factory PR 45, 2026-12-23; rows FA2 to FA5 passed with a real model and the licence on 2026-12-23; FA1 not run, the API key account has no credit; FA6, Windows, passed on 2026-12-23 with published 1.4.0 and a licence sign-in, trial pull request 159, closed unmerged; 1.4.0 released: the owner accepted on 2026-12-23, decision card "Merge, then release 1.4.0", that it is released with FA1 open and named as open)
+- [x] Repair what a new user stumbles over in `zforge setup` (plan: `docs/superpowers/plans/2026-12-27-setup-for-newcomers.md`; tested offline and in a Linux terminal, 2026-12-27)
 - [ ] Real GitHub rows with the API key and the licence, and a set-up by someone new to the factory
 - [ ] Small: `factory check` on a project with a newer version names the address of that version's release without looking if it exists (seen 2026-12-23 with a test build of 1.4.0: the address gave 404)
 
@@ -606,7 +607,9 @@ After release 2.2.0 (owner, 2026-12-27: "Cheaper small tickets" first, and a sma
 - [ ] The short road for small tickets (W74) and the setting for the thinking effort.
 - [ ] A trial with six small tickets on real GitHub, two of them with a planted trap; the owner is asked before it, because of the cost.
 - [ ] The cheaper round after an answer (W112), a pull request of its own.
-- [ ] Later, in an order the owner chooses: changes that meet, learning from zforge's own runs.
+- [x] The owner approved the design for changes that meet (W5, W43, W58, W59, W61, W67) on 2026-12-27, all four parts: `superpowers/specs/2026-12-27-changes-that-meet-design.md`.
+- [ ] Changes that meet, in three pull requests after the short road and less waiting are merged: repairs and accepted criteria, numbered files, the comment after a merge by hand.
+- [ ] Learning from zforge's own runs: its design follows after that one.
 
 Less waiting (owner, 2026-12-27: design now, build after release 2.2.0):
 

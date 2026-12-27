@@ -96,7 +96,7 @@ export const lacks = (found: DetectedStack | null): string | undefined => found?
 const askInstall = (x: Context, suggestion?: string): Promise<string | undefined> => typedCommand(x, 'Command that installs its dependencies first', 'installCommand', suggestion, '--install <command|none>');
 
 function sayAlso(found: DetectedStack | null): void {
-  if (found !== null && found.also.length > 0) say(`Also found: ${plain(found.also.join(', '))}. These commands do not cover that part: if it has tests, give one command that runs everything.`);
+  if (found !== null && found.also.length > 0) say(`Also found: ${plain(found.also.join(', '))}. If that part has tests, give one command that runs everything.`);
 }
 
 /** The commands: the flags, else what was detected and the member accepted or typed. undefined: the detected ones as they are. */

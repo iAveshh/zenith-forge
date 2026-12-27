@@ -68,6 +68,8 @@ Seen: `npm init` writes a test script that always fails (`echo "Error: no test s
 - [ ] The scheduled run, in "After the merge" and after `zforge is set up`: `zforge also runs by itself for a moment every day, without an AI agent: it looks after its merge line and, once a week, checks its own settings.` With `mergeLine.enabled: false`: `zforge also runs by itself for a moment once a week, without an AI agent: it checks its own settings.`
 - [ ] Correct `FIRST_RUN` and `SECOND_RUN`; run `test/member-setup.test.ts`, commit.
 
+After the review the daily run is described more exactly (it can start a change that waits to be merged, which can use an agent), and a Python or other project with a `package.json` only for tooling keeps its own type. The code holds the final texts.
+
 ### Task 5: documents
 
 - [ ] `docs/cli.md` (help, `--dry-run`, exit codes), `docs/get-started.md` (delete the branch, the daily run, the questions' new words, put a project on GitHub first), `docs/troubleshooting.md` (the new messages), `CHANGELOG.md` the way the repository keeps unreleased changes, if it does.
