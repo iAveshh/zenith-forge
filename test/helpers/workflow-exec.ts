@@ -211,6 +211,8 @@ function scenario(name: string, cliContent: 'real' | 'fake', claude: string, ext
   for (const d of [rt, bin, work]) mkdirSync(d, { recursive: true });
   writeFileSync(log, '');
   sh(dir, `git init -q --bare -b main "${origin}"`);
+  // What GitHub's activity list holds: every push the origin received.
+  writeFileSync(join(origin, 'hooks', 'post-receive'), `#!/bin/bash\nwhile read -r old new ref; do printf '{"ref":"%s","before":"%s","after":"%s","actor":{"login":"x"},"timestamp":"%s"}\\n' "$ref" "$old" "$new" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "${origin}.activity"; done\n`, { mode: 0o755 });
   sh(work, `git init -q -b main && git config user.email a@b && git config user.name n && git remote add origin "${origin}"`);
   mkdirSync(join(work, '.zforge'));
   mkdirSync(join(work, '.claude'));
@@ -236,6 +238,7 @@ case "$*" in
   "api repos/"*"/events"*) echo '[[]]' ;;
   "api repos/o/r/commits?"*) echo "\${COMMITS_JSON:-[]}" ;;
   "api repos/"*"/comments"*) echo "\${COMMENTS_JSON:-[[]]}" ;;
+  "api repos/o/r/activity?ref="*) ref="\${2#*ref=}"; printf '[[%s]]' "$(grep -F "\\"ref\\":\\"\${ref%%&*}\\"" "$ORIGIN_PATH.activity" 2> /dev/null | tac | paste -sd, -)" ;;
   "api -X GET repos/o/r/activity "*) cat "$LOG.activity" 2> /dev/null || exit 1 ;;
   "api repos/"*"/permission") if [ "\${PERM:-}" = fail ]; then exit 1; fi; echo '{"permission":"'"\${PERM:-write}"'"}' ;;
   *".head.repo.full_name"*) if [ -n "\${GATE_FAIL:-}" ]; then exit 1; fi; echo "\${GATE_INFO-o/r zforge/issue-1}" ;;
