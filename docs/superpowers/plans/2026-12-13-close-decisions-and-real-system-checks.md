@@ -411,9 +411,9 @@ Four commands (`setup`, `check`, `settings`, `update`) and an assistant hide the
 - [ ] Batch 2: releases and `factory check` (plan written and reviewed: `docs/superpowers/plans/2026-12-22-front-door-check-and-releases.md`; merged, factory PR 34, 2026-12-22; first release 1.3.0 on 2026-12-23; row FC4 passed, FC1 to FC3 and FC5 not run)
 - [x] Short test before batch 3: one shared reusable workflow. Answered from eight renders, not run on GitHub: no (reasons in the batch 3 plan)
 - [x] Batch 3: `factory update` and `factory settings set` (plan: `docs/superpowers/plans/2026-12-22-front-door-update-and-set.md`; merged, factory PR 40, 2026-12-22; rows FU1 to FU6 not run)
-- [x] Batch 4: `factory setup` (plan: `docs/superpowers/plans/2026-12-22-front-door-setup.md`; merged, factory PR 43, 2026-12-23; tested offline only, rows FS1 to FS5 not run)
+- [x] Batch 4: `factory setup` (plan: `docs/superpowers/plans/2026-12-22-front-door-setup.md`; merged, factory PR 43, 2026-12-23; rows FS1 and FS5 passed on 2026-12-27, FS3 and FS4 in part, FS2 waits for API credit)
 - [x] Batch 5: the assistant (plan: `docs/superpowers/plans/2026-12-23-front-door-assistant.md`; merged, factory PR 45, 2026-12-23; rows FA2 to FA5 passed with a real model and the licence on 2026-12-23; FA1 not run, the API key account has no credit; FA6, Windows, passed on 2026-12-23 with published 1.4.0 and a licence sign-in, trial pull request 159, closed unmerged; 1.4.0 released: the owner accepted on 2026-12-23, decision card "Merge, then release 1.4.0", that it is released with FA1 open and named as open)
-- [x] Repair what a new user stumbles over in `zforge setup` (plan: `docs/superpowers/plans/2026-12-27-setup-for-newcomers.md`; tested offline and in a Linux terminal, 2026-12-27)
+- [x] Repair what a new user stumbles over in `zforge setup` (plan: `docs/superpowers/plans/2026-12-27-setup-for-newcomers.md`; tested offline and in a Linux terminal, 2026-12-27; run on real GitHub in a Windows terminal the same day, with three more faults found and repaired)
 - [ ] Real GitHub rows with the API key and the licence, and a set-up by someone new to the factory
 - [ ] Small: `factory check` on a project with a newer version names the address of that version's release without looking if it exists (seen 2026-12-23 with a test build of 1.4.0: the address gave 404)
 

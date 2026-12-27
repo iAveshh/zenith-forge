@@ -36,7 +36,7 @@ It exits with Claude Code's exit code; 1 when it cannot start, 2 for wrong use. 
 - `--client <name>`: the client name in `zforge.yaml` (default: the repository's name).
 - `--test <command>`, `--install <command|none>`, `--build <command|none>`: the project's commands, in place of the detected ones. Each is one plain command, with no password in it.
 - `--agents <key|licence|local>`: who runs the agents: GitHub with an Anthropic API key, GitHub with one person's Claude subscription, or each member's own computer.
-- `--deploy <command|none>`: the command that deploys a change before the merge, or none. `--environment <name>`: its GitHub environment (default `staging`). `--deploy-approval <environment|label>`: who approves a deploy; `label` is weaker and is never chosen for you. `--deploy-secret <NAME>` (repeatable): a secret of the deploy, added to `deploy.secrets`.
+- `--deploy <command|none>`: the command that deploys a change before the merge, or none. `--environment <name>`: its GitHub environment (default `staging`). `--deploy-approval <environment|label>`: who approves a deploy; `label` is weaker and is never chosen for you. When GitHub does not name a personal account's plan, `environment` skips the label question and lets GitHub decide. `--deploy-secret <NAME>` (repeatable): a secret of the deploy, added to `deploy.secrets`.
 - `--owner <@owner>`: who owns zforge's files in CODEOWNERS (default: you).
 - `--reviewer <login>` (repeatable, at most six): who approves high-risk changes and deploys.
 - `--high-risk <path|none>` (repeatable): the files or folders where every change needs a person's approval.

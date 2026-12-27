@@ -33,15 +33,15 @@ Batch 3 (`factory update` and `factory settings set`), plan `docs/superpowers/pl
 | FU5 | a login without the `workflow` permission | stops before anything is pushed, with the right advice | not run |
 | FU6 | FU2 and FU3 on Windows (the owner's computer) | the same | not run |
 
-Batch 4 (`factory setup`), plan `docs/superpowers/plans/2026-12-22-front-door-setup.md`, Task 5. **None of these rows has been run yet.** They change repository settings, so they run on the owner's computer.
+Batch 4 (`factory setup`), plan `docs/superpowers/plans/2026-12-22-front-door-setup.md`, Task 5. They change repository settings, so they run on the owner's computer. **Run on 2026-12-27 there** (Windows PowerShell 5.1, a build of main 3c5ca5b, two new private repositories of a personal account on GitHub Pro): FS1 and FS5 passed, FS3 and FS4 in part, FS2 waits for API credit.
 
 | Row | What | Passes when | Seen |
 |---|---|---|---|
-| FS1 | `setup` on a new private repository, API key | pull request, labels, switch and secret are there; after the merge the second run finishes | not run |
-| FS2 | the first ticket there | reaches a merged change | not run |
-| FS3 | `setup` with the licence on another repository, and its first ticket | the same | in part, see Z5 in `zenith-forge.md` |
-| FS4 | deploy with an environment on a plan without reviewers | the `label` question comes before the list; if GitHub made anything before refusing, it is named. With a deploy secret and a plan without environments: a refused environment is named, `deploy.secrets` can only be repository secrets there, and the rest is made | not run |
-| FS5 | `setup` on the trial repository | nothing existing is changed | not run |
+| FS1 | `setup` on a new private repository, API key | pull request, labels, switch and secret are there; after the merge the second run finishes | passed: the owner typed every answer (`iAveshh/zforge-trial-key`, PR 1). The second run added the branch rule and ended with "zforge is set up"; `zforge check`: 16 ok. The key was made up, so no agent could run there |
+| FS2 | the first ticket there | reaches a merged change | not run: the API key account has no credit |
+| FS3 | `setup` with the licence on another repository, and its first ticket | the same | in part: `iAveshh/zforge-trial-licence`. A first try with answer `1` by mistake was closed; setup was started over by Claude, without a terminal, and went well with the labels and environment already there. The second run named the left branch, added the rule and ended cleanly; `zforge check`: 16 ok. Ticket: issue 3, PR 4, deployed with the label and merged as b5e2393: 30 minutes from the label to "Deployed", about 19 of them waiting for the three approvals; five agent runs, one AI review round without findings, about 1.05 USD at API prices, on the licence. The owner let Claude approve and merge. GitHub's rule holds `require_extra_approval_for_unattributed_changes: true`, which `setup` does not send; it did not stop the merge. Not seen: answer `2` typed, and the token pasted at the prompt of `setup` (the owner set it with `gh secret set`) |
+| FS4 | deploy with an environment on a plan without reviewers | the `label` question comes before the list; if GitHub made anything before refusing, it is named. With a deploy secret and a plan without environments: a refused environment is named, `deploy.secrets` can only be repository secrets there, and the rest is made | in part: GitHub refused the reviewers (422), `setup` named the environment that was left, asked for the label and went on. **Fault:** the label question came after the list, because GitHub names no plan (`plan: null`) to a normal `gh` sign-in. Repaired, and seen on real GitHub the same day with `--dry-run` on a private repository without zforge (`iAveshh/zforge-bench`): the question came before the list, and nothing was changed. Not run: a deploy secret on a plan without environments |
+| FS5 | `setup` on the trial repository | nothing existing is changed | passed with `--dry-run` on `iAveshh/zforge-trial-setup` (zforge 2.1.0): it lists no change and names the left branch |
 
 Batch 5 (the assistant): rows FA1 to FA6 are in [`assistant.md`](assistant.md). **FA2 to FA5 passed on 2026-12-23; FA6 (Windows) passed later that day, and FA1 is not run.**
 

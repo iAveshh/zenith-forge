@@ -26,7 +26,7 @@ Links with the old repository names lead to the new ones.
 
 ## What a new user stumbles over in `zforge setup`
 
-The first eight were seen in row Z5, the others on 2026-12-27 in a walk through setup in a Linux terminal against a stand-in for GitHub. Repairs: plan `docs/superpowers/plans/2026-12-27-setup-for-newcomers.md`. They are tested offline and walked through in that terminal only, **not seen on real GitHub or on Windows**; rows FS1 to FS5 in [`front-door.md`](front-door.md) will show them.
+The first eight were seen in row Z5, the others on 2026-12-27 in a walk through setup in a Linux terminal against a stand-in for GitHub. Repairs: plan `docs/superpowers/plans/2026-12-27-setup-for-newcomers.md`. The last three came up on 2026-12-27 on real GitHub in a Windows terminal, where the owner typed the answers (rows FS1 to FS5 in [`front-door.md`](front-door.md)). That run also showed the guessed commands, the line about the left branch and `Not finished`; the other repairs are tested offline and in the Linux terminal only, of the last three, the first two were seen on real GitHub in a dry run, the third offline only.
 
 | Seen | Now |
 |---|---|
@@ -40,3 +40,6 @@ The first eight were seen in row Z5, the others on 2026-12-27 in a walk through 
 | "The step that installs dependencies took four minutes" | this was wrong. In the three agent runs of that ticket (2026-12-24) the slow step was "Set up the network limit", 177 to 243 seconds; the install took under 13. It is W21 in [`stress-test.md`](stress-test.md), and `docs/superpowers/specs/2026-12-27-less-waiting-design.md` covers it |
 | `npm test` is suggested for a `package.json` without a test script, or with the failing one that `npm init` writes: every change would fail its tests | repaired: setup asks for the command. A Python project with a `package.json` only for tooling gets its Python commands |
 | A wrong option prints the whole usage line and does not name the option | repaired for `setup` and `check` |
+| On a personal account the question about the deploy label comes after the list, once GitHub has refused the reviewers, and the list is then shown and accepted twice | repaired: GitHub names no plan to a normal `gh` sign-in, so a private repository of a personal account is asked before the list |
+| A wrong answer to "who runs the agents" shows only in the pull request | repaired: a line before the go-ahead says who runs and pays them |
+| The prompt for the secret does not say what the value looks like, so a token can end up as an API key | repaired: it says how each starts (`sk-ant-api`, `sk-ant-oat`) |
