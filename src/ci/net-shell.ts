@@ -752,8 +752,25 @@ net_open_system() {
     sudo -n mount -o remount,bind,rw "$d" || return 1
   done
 }
+# The accounts' home template without Rust and .NET, which are most of its size: made in the new folder $1 (root's). 1 when
+# the whole template must be used: a file name on the branch or on the default branch shows Rust or .NET, or the names
+# cannot be read, or the copy failed. Only names are read (-z: git quotes no name).
+NET_SKEL=/etc/skel
+net_skel() {
+  local to="$1" names rc=0
+  names="$(mktemp "$RUNNER_TEMP/names.XXXXXX")" || return 1
+  { tgit ls-tree -r -z --full-tree --name-only HEAD && tgit ls-tree -r -z --full-tree --name-only "$BASE_SHA"; } > "$names" || { rm -f -- "$names"; return 1; }
+  LC_ALL=C grep -zE '(^|/)(Cargo\\.toml|rust-toolchain(\\.toml)?|global\\.json|[^/]*\\.(csproj|fsproj|vbproj|sln|slnx))$' "$names" > /dev/null || rc=$?
+  rm -f -- "$names"
+  # 1: no such name. 0: one was found. Anything else: grep could not tell.
+  [ "$rc" -eq 1 ] || return 1
+  sudo -n mkdir -m 755 -- "$to" || return 1
+  sudo -n find "$NET_SKEL" -mindepth 1 -maxdepth 1 ! -name .rustup ! -name .cargo ! -name .dotnet -exec cp -a -t "$to" -- {} + && return 0
+  sudo -n rm -rf -- "$to" || true
+  return 1
+}
 net_setup_run() {
-  local m="$1" u h hosts t0 t1
+  local m="$1" u h hosts t0 t1 skel="$RUNNER_TEMP/zforge-skel" from=()
   mkdir -p -- "$NETD" && chmod 755 "$NETD" || return 1
   printf '%s\\n' "$m" > "$NETD/mode" || return 1
   : > "$NETD/deps" && : > "$NETD/tests" || return 1
@@ -765,13 +782,15 @@ net_setup_run() {
   read -r -a hosts <<< "\${ZFORGE_NET_AGENT:-}"
   for h in "\${hosts[@]}"; do [[ "$h" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] || return 1; printf '%s\\n' "$h" >> "$NETD/agent"; done
   t0=$SECONDS
+  if net_skel "$skel"; then from=(-k "$skel"); fi
   for u in zforge-agent zforge-code; do
-    sudo -n useradd -m -d "$RUNNER_TEMP/home-$u" -s /usr/sbin/nologin "$u" || return 1
+    sudo -n useradd -m "\${from[@]}" -d "$RUNNER_TEMP/home-$u" -s /usr/sbin/nologin "$u" || return 1
     sudo -n chmod 700 "$RUNNER_TEMP/home-$u" || return 1
     # No cron or at job for the accounts (one would outlive the step that started it).
     sudo -n tee -a /etc/cron.deny <<< "$u" > /dev/null || return 1
     sudo -n tee -a /etc/at.deny <<< "$u" > /dev/null || return 1
   done
+  [ "\${#from[@]}" -eq 0 ] || sudo -n rm -rf -- "$skel" || return 1
   # The one grant the accounts need to reach the work tree and the tools (N4); execute only, nothing readable.
   sudo -n chmod o+x "$NET_RHOME" || return 1
   # Before any code of the pull request runs.

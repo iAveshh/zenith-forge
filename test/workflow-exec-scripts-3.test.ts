@@ -338,6 +338,8 @@ ${NET_FUNCTIONS}
 # net_lock_tools over an empty folder (net-tools.test.ts runs it for real); the box's own tools are under /tmp.
 # NET_LINK_BAD: the PATH here holds folders of the checkout the tests run from, which may itself be under /tmp.
 NET_LOCK_ROOTS=("${rt}") NET_LOCK_SKIP=() NET_MOUNTS=/dev/null NET_LINK_BAD=()
+# No home template to copy (never the machine's own); the tests of net_skel set one.
+NET_SKEL="${dir}/no-skel"
 ${body}
 `;
     return {
@@ -579,6 +581,95 @@ ${body}
     expect(r.out).toContain('AFTER');
     expect(r.out.match(/::warning::.*the search takes longer/g)).toHaveLength(2);
     expect(systemFile(b)).toBe('/usr\n/opt\n');
+  });
+
+  // Small home folders (design 2026-12-27-less-waiting, part 2). Here sudo really makes, fills and removes the template, and
+  // useradd records what the template holds when it is called.
+  const SKEL_SUDO = `#!/bin/bash
+echo "sudo cwd=$PWD $*" >> "$LOG"
+case " $* " in *" \${FAKE_FAIL:-@@@} "*) exit 1 ;; esac
+case "$*" in *FXDONE*) echo FXDONE; exit 0 ;; esac
+case "$2" in
+  mkdir | rm) shift; exec "$@" ;;
+  find) if [ "$3" = "$SKEL" ]; then shift; exec "$@"; fi ;;
+  useradd) if [ "$4" = -k ]; then echo "template $(cd "$5" && find . -type f | sort | tr '\\n' ' ')" >> "$LOG"; fi ;;
+esac
+exit 0
+`;
+  /** A repository whose first commit (BASE_SHA) holds `base` and whose HEAD holds `head` instead, and a template with the three large folders. */
+  const skelBox = (name: string, base: string[] = [], head: string[] = []) => {
+    const b = box(`skel-${name}`);
+    writeFileSync(join(b.dir, 'bin/sudo'), SKEL_SUDO, { mode: 0o755 });
+    const skel = join(b.dir, 'skel');
+    for (const f of ['.profile', '.cargo/x', '.rustup/x', '.dotnet/x', '.nvm/x']) {
+      mkdirSync(join(skel, f, '..'), { recursive: true });
+      writeFileSync(join(skel, f), 'x');
+    }
+    const repo = join(b.dir, 'repo');
+    mkdirSync(repo);
+    const git = (...args: string[]): string => {
+      const r = spawnSync('git', ['-C', repo, '-c', 'user.email=a@b', '-c', 'user.name=n', ...args], { encoding: 'utf8' });
+      if (r.status !== 0) throw new Error(r.stderr);
+      return r.stdout.trim();
+    };
+    git('init', '-q', '-b', 'main');
+    const commit = (files: string[]): void => {
+      for (const f of files) {
+        mkdirSync(join(repo, f, '..'), { recursive: true });
+        writeFileSync(join(repo, f), 'x');
+      }
+      git('add', '-A');
+      git('commit', '-q', '--allow-empty', '-m', 'c');
+    };
+    commit(['src/a.ts', ...base]);
+    const sha = git('rev-parse', 'HEAD');
+    // A name that is only on the default branch is gone from HEAD.
+    for (const f of base) git('rm', '-q', '--', f);
+    commit(head);
+    const pre = `tgit() { git -C "${repo}" "$@"; }\nNET_SKEL="${skel}"; export SKEL="${skel}"\n`;
+    return { b, pre, env: { ...SETUP_ENV, BASE_SHA: sha } };
+  };
+  const made = (b: Box): string => join(b.rt, 'made');
+  const ASK = 'net_skel "$RUNNER_TEMP/made" && echo SMALL || echo WHOLE';
+  const users = (b: Box): string[] => b.calls().filter((l) => / -n useradd /.test(l));
+
+  it('net_setup: without a Rust or .NET file name both accounts get the template without its large folders, which is removed again', () => {
+    const { b, pre, env } = skelBox('small', ['xCargo.toml'], ['sub/Cargo.toml.bak']);
+    const r = b.run(`${pre}net_setup`, env);
+    stopProxy(b);
+    expect(r.status, r.out).toBe(0);
+    expect(users(b)).toEqual(['zforge-agent', 'zforge-code'].map((u) => `sudo cwd=${b.work} -n useradd -m -k ${b.rt}/zforge-skel -d ${b.rt}/home-${u} -s /usr/sbin/nologin ${u}`));
+    expect(b.calls().filter((l) => l.startsWith('template '))).toEqual(Array(2).fill('template ./.nvm/x ./.profile '));
+    expect(existsSync(join(b.rt, 'zforge-skel'))).toBe(false);
+  });
+
+  it('net_skel: a Rust or .NET file name in any folder, on either commit, gives the whole template', () => {
+    const names = ['Cargo.toml', 'rust-toolchain', 'rust-toolchain.toml', 'a.csproj', 'a.fsproj', 'a.vbproj', 'a.sln', 'a.slnx', 'global.json'];
+    const places = ['', 'sub/dir/', 'é"x/'];
+    const cases: [string, string][] = [...names.map((n, i): [string, string] => [`${places[i % 3]}${n}`, i % 2 ? 'head' : 'base']), ['a\nb.csproj', 'head'], ['é.csproj', 'base']];
+    cases.forEach(([file, on], i) => {
+      const { b, pre, env } = skelBox(`name${i}`, on === 'base' ? [file] : [], on === 'head' ? [file] : []);
+      const r = b.run(`${pre}${ASK}`, env);
+      expect(r.out, `${file} on ${on}`).toContain('WHOLE');
+      expect(existsSync(made(b)), file).toBe(false);
+    });
+    const { b, pre, env } = skelBox('other', ['xCargo.toml', 'Cargo.toml.bak', 'sln', 'a.sln/x'], ['myglobal.json']);
+    const r = b.run(`${pre}${ASK}`, env);
+    expect(r.out).toContain('SMALL');
+    expect(existsSync(join(made(b), '.profile'))).toBe(true);
+    expect(existsSync(join(made(b), '.cargo'))).toBe(false);
+  });
+
+  it('net_setup: the whole template, without -k, when the names cannot be read or the copy fails', () => {
+    for (const [name, over] of [['nobase', { BASE_SHA: 'b'.repeat(40) }], ['copy', { FAKE_FAIL: 'cp' }], ['mkdir', { FAKE_FAIL: 'mkdir' }]] as const) {
+      const { b, pre, env } = skelBox(name);
+      const r = b.run(`${pre}net_setup`, { ...env, ...over });
+      stopProxy(b);
+      expect(r.status, r.out).toBe(0);
+      expect(users(b), name).toHaveLength(2);
+      expect(users(b).filter((l) => / -k /.test(l)), name).toEqual([]);
+      expect(existsSync(join(b.rt, 'zforge-skel')), name).toBe(false);
+    }
   });
 
   it('net_setup: a failing useradd, or a mode that is not report or enforce, stops the same way', () => {
