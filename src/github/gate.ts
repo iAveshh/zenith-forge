@@ -18,6 +18,8 @@ import { scrubSecrets } from '../evidence/scrub.js';
 import { inert } from '../checks/results.js';
 import { CI_FIX_ROUNDS, type CiCheck, type CiState } from '../checks/state.js';
 import { requiredChecksNote } from './required-checks-note.js';
+import type { RoadFacts } from '../road/road.js';
+import { ROAD_IGNORED, roadIgnoredText, roadLine, roadStopMarker, roadStopText } from '../road/texts.js';
 
 export interface GateClient {
   issueComments(pr: number): Promise<IssueComment[]>;
@@ -27,8 +29,8 @@ export interface GateClient {
   prAuthor(pr: number): Promise<string>;
 }
 
-export type GateKind = 'spec-ready' | 'plan-ready' | 'review-ready' | 'await-review' | 'deploy-approval' | 'deploy-wait' | 'ticket-changed' | 'ci';
-export const GATE_KINDS: readonly GateKind[] = ['spec-ready', 'plan-ready', 'review-ready', 'await-review', 'deploy-approval', 'deploy-wait', 'ticket-changed', 'ci'];
+export type GateKind = 'spec-ready' | 'plan-ready' | 'review-ready' | 'await-review' | 'deploy-approval' | 'deploy-wait' | 'ticket-changed' | 'ci' | 'road-stop' | 'road-ignored';
+export const GATE_KINDS: readonly GateKind[] = ['spec-ready', 'plan-ready', 'review-ready', 'await-review', 'deploy-approval', 'deploy-wait', 'ticket-changed', 'ci', 'road-stop', 'road-ignored'];
 
 export interface GateInput {
   kind: GateKind;
@@ -81,6 +83,8 @@ export interface GateInput {
   id?: string;
   /** spec-ready / plan-ready: the document's text, for its "Open questions" section (item 4, S2). */
   doc?: string;
+  /** spec-ready, road-stop, road-ignored: the road of a small ticket (the `road` fact). */
+  road?: RoadFacts;
   /** Values to scrub from quoted document text. */
   secrets?: string[];
   /** spec-ready / plan-ready: the link to the document on the change's branch, when it can be built. */
@@ -190,7 +194,7 @@ function readyText(g: GateInput, doc: 'spec' | 'plan'): string {
   const who = g.approvers === undefined ? '' : ` Here only ${approverWords(g.approvers)} can approve.`;
   const after = doc === 'spec' ? 'Planning' : 'Building';
   // A plan under this spec, or code for this plan, exists already: it is kept, and `/zforge revise` is refused.
-  const kept = doc === 'spec' ? g.planned === true : g.built === true;
+  const kept = doc === 'spec' ? g.planned === true || g.built === true : g.built === true;
   const starts = g.local === true
     ? `${kept ? 'The next step' : after} starts when the person who runs this change runs \`node .zforge/zforge.mjs run ${id ?? '<id>'}\`.`
     : kept ? 'zforge goes on by itself.' : `${after} starts by itself.`;
@@ -199,7 +203,9 @@ function readyText(g: GateInput, doc: 'spec' | 'plan'): string {
   const list = g.doc === undefined ? [] : points(g.doc, doc, g.secrets ?? []);
   const what = list.length === 0 ? `**What you approve:** the ${doc} ${where}` : `**What you approve** ${where}\n\n${list.map((p) => `- ${p}`).join('\n')}`;
   const q = g.doc === undefined ? '' : openQuestions(g.doc, doc, g.secrets, !kept);
+  const road = doc === 'spec' ? roadLine(g.road) : { text: '', once: false };
   return [
+    ...(road.once ? [ROAD_IGNORED] : []),
     `### ${doc === 'spec' ? 'Spec' : 'Plan'} ready${n === 0 ? '' : `: ${n} question${n === 1 ? '' : 's'} for you`}`,
     box('IMPORTANT', [
       `**Your turn: approve the ${doc}, or ask for a change.**`,
@@ -208,6 +214,7 @@ function readyText(g: GateInput, doc: 'spec' | 'plan'): string {
         : `- **Approve:** add the label \`zforge:${doc}-approved\`. ${starts}`,
       kept ? `- **Change it:** edit the ${doc} on the branch.${who}` : `- **Change it:** comment \`/zforge revise\` and say what should be different.${who}`,
     ].join('\n')),
+    ...(road.text === '' ? [] : [road.text]),
     ...(q === '' ? [] : [q]),
     tameFences(what),
     fold('I approved, and nothing happens', `Only the label counts. GitHub's own "Approve" review does not start the next step. The label must be added by ${approverWords(g.approvers)}. If the label is already there, it is too old: remove it and add it again.`),
@@ -514,6 +521,15 @@ export async function postGate(gh: GateClient, g: GateInput, warn: (m: string) =
       const key = `<!-- zforge:await-ci ${code} ${kind} -->`;
       if (has(key)) return 'skipped';
       return post(`${key}\n${text}`);
+    }
+    case 'road-stop': {
+      if (g.road === undefined || !/^[0-9a-f]{64}$/.test(g.code ?? '')) return 'skipped';
+      if (has(roadStopMarker(g.code!))) return 'skipped';
+      return post(roadStopText({ road: g.road, code: g.code!, local: g.local === true, id: g.id, approvers: g.approvers }));
+    }
+    case 'road-ignored': {
+      const text = roadIgnoredText(g.road);
+      return text === null || has(ROAD_IGNORED) ? 'skipped' : post(text);
     }
     case 'ticket-changed': {
       // Once per recorded ticket: the marker (first line) holds its signature, so a failed post is retried (n2).

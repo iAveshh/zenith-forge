@@ -63,9 +63,9 @@ const cutDiff = (): Error => new Error('the diff of the change cannot be read: m
 
 /**
  * The size of a change from the output of ROAD_DIFF_ARGS. Throws when that is not a whole diff (a failed read must not
- * pick a road); null when it is whole but cannot be judged (a name that is not UTF-8).
+ * pick a road); null when it is whole but cannot be judged (a name that is not UTF-8). `left` gets the files not counted.
  */
-export function measureChange(diff: string | null, config: ZforgeConfig['smallTickets'], changeId: string): ChangeSize | null {
+export function measureChange(diff: string | null, config: ZforgeConfig['smallTickets'], changeId: string, left?: string[]): ChangeSize | null {
   if (diff === DIFF_TOO_LARGE) return { lines: 0, files: 0, huge: true };
   // A change that was built always differs from its base, so an empty diff is a failed one.
   if (diff === null || !diff.endsWith('\0')) throw cutDiff();
@@ -101,7 +101,10 @@ export function measureChange(diff: string | null, config: ZforgeConfig['smallTi
     const never = matches(path, config.never);
     if (never) out.never ??= path;
     if (odd) out.big ??= path;
-    if (!never && !odd && matches(path, config.notCounted)) continue;
+    if (!never && !odd && matches(path, config.notCounted)) {
+      left?.push(path);
+      continue;
+    }
     out.files += 1;
     out.lines += count ?? 0;
   }

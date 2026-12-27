@@ -229,12 +229,15 @@ export type Verdict =
  * waits for: the spec only while no plan exists, the plan only before anything is built. Fix runs once the change is
  * built and was verified, whatever the stage (done and after a deploy included).
  */
-export function decide(cmd: CommandComment, o: { stage: Stage; facts: Pick<RunFacts, 'planDrafted' | 'built' | 'verified'>; changeId: string; revisions: { spec: number; plan: number }; verifiedOnce: boolean }): Verdict {
+export function decide(cmd: CommandComment, o: { stage: Stage; facts: Pick<RunFacts, 'planDrafted' | 'built' | 'verified' | 'road'>; changeId: string; revisions: { spec: number; plan: number }; verifiedOnce: boolean }): Verdict {
   const id = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(o.changeId) ? o.changeId : 'the change';
   const refuse = (why: string): Verdict => ({ action: 'refuse', cmd, text: `${handledMarker(cmd.id)}\n${notRun(cmd, why)}` });
   const later = 'Use `/zforge fix` for the code once it is verified, or close this change and open a follow-up ticket.';
   const now = `(zforge's current step: \`${o.stage}\`)`;
+  // Built on the short road and no longer fitting it: the fix is one of the two ways out, verified or not.
+  const atStop = o.stage === 'await-plan-approval' && o.facts.road?.road === 'over';
   if (cmd.kind === 'fix') {
+    if (atStop) return { action: 'fix', cmd };
     // b2: never new code under a spec or plan whose approval is stale (a changed ticket, an edited document).
     if (o.stage === 'await-spec-approval' || o.stage === 'await-plan-approval') {
       const doc = o.stage === 'await-spec-approval' ? 'spec' : 'plan';
@@ -243,7 +246,10 @@ export function decide(cmd: CommandComment, o: { stage: Stage; facts: Pick<RunFa
     if (o.facts.built && (o.facts.verified || o.verifiedOnce)) return { action: 'fix', cmd };
     return refuse(`the change is not built and verified yet ${now}. This command fixes review comments on verified code. Write it again once the change is verified.`);
   }
+  if (atStop) return refuse('the code is already built, and this change has no plan. Use `/zforge fix` and say what to change, or close this change and open a new ticket.');
   if (o.stage === 'await-spec-approval') {
+    // Built without a plan (the short road): the same refusal as once a plan exists.
+    if (o.facts.built && !o.facts.planDrafted) return refuse('the change is already built, so a new spec would leave that code built for the old one. For a ticket that changed: approve the spec again, then use `/zforge fix` and say what to change. Or close this change and open a new ticket.');
     if (o.facts.planDrafted) return refuse(`a plan already exists for this spec, so a new spec would leave the plan (and any code) built for the old one. Approve the spec as it is (approving it again says the plan and code still fit it), or close this change and open a follow-up ticket.`);
     if (o.revisions.spec >= REVISE_CAP) return refuse(`the spec was already written again ${REVISE_CAP} times for this change (that is the limit, and runs that failed count too). Edit \`zforge-evidence/${id}/spec.md\` on the branch yourself, or approve it as it is.`);
     return { action: 'revise', doc: 'spec', cmd };

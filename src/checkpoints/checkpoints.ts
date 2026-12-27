@@ -156,8 +156,11 @@ export function unaskedCheckpoints(folder: EvidenceFolder, required: CheckpointI
  * Trusted (`checkpoint small-deploy`): the pre-deploy record of the short road, in place of an older one. A STOP stays.
  */
 export function recordSmallDeploy(folder: EvidenceFolder, code: string, now: Date): void {
-  dropCheckpoint(folder, 'pre-deploy');
   const reason = `Short road: the tests and the independent AI review of code ${code} are green.`;
+  // A record that already says this stays as it is: the deploy step must not change the verified tree.
+  const own = loadCheckpoints(folder).filter((r) => r.id === 'pre-deploy' && r.verdict !== 'stop');
+  if (own.length === 1 && own[0]!.source === 'zforge' && own[0]!.reason === reason) return;
+  dropCheckpoint(folder, 'pre-deploy');
   recordCheckpoint(folder, { id: 'pre-deploy', source: 'zforge', summary: reason, reason, at: now.toISOString() });
 }
 

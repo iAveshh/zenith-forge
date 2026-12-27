@@ -378,6 +378,20 @@ export async function gateCmd(argv: string[]): Promise<number> {
     // With ci.enabled zforge has waited for the checks on this code. null: none, or the rules cannot be read.
     if (g.stage === 'done' && !cfg.ci.enabled && (await gh.requiredChecks(cfg.codeHost.defaultBranch).catch(() => null)) !== null) g.checksOn = cfg.codeHost.defaultBranch;
   }
+  if (kind === 'spec-ready' || kind === 'road-stop' || kind === 'road-ignored') {
+    try {
+      // The facts of zforge itself (compute_facts).
+      const road = (JSON.parse(str('facts') ?? '{}') as { road?: GateInput['road'] }).road;
+      if (road !== undefined) g.road = road;
+    } catch {
+      warn('the facts could not be read');
+    }
+    if (kind === 'road-stop') {
+      const approvers = approversOf(v);
+      if (approvers !== undefined) g.approvers = approvers;
+    }
+    if (kind !== 'spec-ready') g.secrets = secretValuesFrom();
+  }
   if (v['in-turn'] === true) g.inTurn = true;
   if (v['asked'] === true) g.asked = true;
   if (kind === 'deploy-wait') {

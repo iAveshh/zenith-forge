@@ -73,11 +73,13 @@ export function stateBox(state: PrState, config: ZforgeConfig, facts: StateFacts
       return you([
         `**Your turn: approve the ${doc}.** Read ${url === null ? `the ${doc}` : `[the ${doc}](${url})`}, then add the label \`zforge:${doc}-approved\`.${approvers === undefined ? '' : ` Only ${approverWords(approvers)} can approve it.`} A pull request review does not count.`,
         `If the label is already there, it is too old: remove it and add it again.`,
-        (doc === 'spec' ? facts.planned : facts.built) === true
+        (doc === 'spec' ? facts.planned === true || facts.built === true : facts.built === true)
           ? `To change it, edit the ${doc} on the branch. ${NEWEST} has the details.`
           : `To have it written again, comment \`/zforge revise\` and say what to change. ${NEWEST} has the details.`,
       ].join('\n'));
     }
+    case 'await-road':
+      return you(`**Your turn: this change no longer fits the short road.** ${NEWEST} says why and what you can choose.${done()}`);
     case 'await-decision':
       return you(`**To answer: the AI reviewer's questions.** Write \`/decide <id> <answer>\` as a new comment for each one. The zforge comments below show each question and its id.`);
     case 'await-ai-review-help':

@@ -65,7 +65,7 @@ function endsWithNul(path: string, size: number): boolean {
 }
 
 /** The diff the workflow wrote; null when it is not a readable file, or one that is too large and cut off. */
-function readDiff(path: unknown): string | null {
+export function readDiff(path: unknown): string | null {
   if (typeof path !== 'string') return null;
   try {
     const st = statSync(path);
