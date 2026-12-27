@@ -204,7 +204,8 @@ export function detectStack(root: string): DetectedStack | null {
     simple(first('composer.json'), 'php', 'composer test', 'composer install --no-interaction'),
   ].filter((c): c is Commands => c !== undefined);
   // A package.json without a test script, beside a type with a test command, is likely there for tooling only.
-  const tested = found[0]?.warning === NO_TEST_WARNING ? found.findIndex((c) => c.testCommand !== TEST_COMMAND_UNSET) : -1;
+  // A type with a warning of its own is no better: its command would not work as it is.
+  const tested = found[0]?.warning === NO_TEST_WARNING ? found.findIndex((c) => c.testCommand !== TEST_COMMAND_UNSET && c.warning === undefined) : -1;
   if (tested > 0) found.unshift(...found.splice(tested, 1));
   const [chosen, ...others] = found;
   if (chosen === undefined) return null;

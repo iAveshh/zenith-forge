@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { parse } from 'yaml';
 import { fullRunner, type FullRunner, type OnTerminal } from '../src/cli/runner.js';
 import { askTerminal, Stopped } from '../src/member/ask.js';
+import { UNTESTED } from '../src/member/setup/text.js';
 import { memberMain } from '../src/member/main.js';
 import { freshRegistry } from './helpers/fresh-fixture.js';
 import { SETUP_GH, startState } from './helpers/setup-gh.js';
@@ -1390,6 +1391,18 @@ describe('zforge setup, a package.json without a test script that works', () => 
     expect(r.out.slice(0, r.out.indexOf('Command that runs all its tests'))).toContain('Also found: Gemfile.');
   });
 
+  it('a package.json beside a pyproject.toml only for a tool: --yes stops and names --test', async () => {
+    const s = scene({ ...INIT, 'pyproject.toml': '[tool.ruff]\n' });
+    refused(s, await setup(s, ['--yes']), 2, /--test/);
+  });
+
+  it('--test: the other type is still named', async () => {
+    const s = scene({ ...INIT, Gemfile: '' });
+    const r = await setup(s, [...AGENT.slice(0, 2), '--test', 'bundle exec rspec', '--yes', '--yes-github']);
+    expect(r, r.err).toMatchObject({ code: 0 });
+    expect(r.out).toContain('Also found: Gemfile.');
+  });
+
   it('--yes alone is refused and names --test; with --test the detected install and build commands are kept', async () => {
     const s = scene(INIT);
     refused(s, await setup(s, ['--yes']), 2, /--test/);
@@ -1460,6 +1473,14 @@ describe('zforge setup: a first run with a secret missing is not finished', () =
     const end = r.out.slice(r.out.indexOf('Next:')).trimEnd().split('\n');
     expect(end).toContain('That run also tries again what was not done above.');
     expect(end.at(-1)).toBe(NOT_SET);
+  });
+
+  it('with a test command that tests nothing, the line on what was not done comes directly after Next', async () => {
+    const s = scene(NODE, { fail: ['^POST repos/o/r/labels', 500, 'boom'] });
+    const r = await setup(s, [...AGENT.slice(0, 2), '--test', 'true', '--yes', '--yes-github']);
+    const end = r.out.slice(r.out.indexOf('Next:')).split('\n');
+    expect(end[1], r.out).toBe('That run also tries again what was not done above.');
+    expect(r.out.slice(r.out.indexOf(end[1]!))).toContain(UNTESTED);
   });
 
   it('a login that is not an admin still ends with 0', async () => {

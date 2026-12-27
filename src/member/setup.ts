@@ -213,8 +213,8 @@ async function first(x: Context): Promise<number> {
     say(`\nOpened pull request${number === undefined ? '' : ` #${number}`}: ${url}`);
     await sayChecks(x);
     say(`\nNext: read zforge.yaml in the pull request (the other files are zforge's own, and lines it adds to yours), merge it and press "Delete branch" there, then ${finish(x)}.`);
-    if (untested(prepared.cfg)) say(UNTESTED);
     if (done.failed !== undefined || done.refused.length > 0) say('That run also tries again what was not done above.');
+    if (untested(prepared.cfg)) say(UNTESTED);
     // Last, as they are why the run did not finish. `missing` is empty for a login that is not an admin.
     const set = settings.changes.filter((c) => c.kind === 'secret' && missing.includes(c.name!));
     // gh cannot set a secret in an environment that was not made, so then no command is given.

@@ -62,6 +62,9 @@ const ROWS: Row[] = [
   ['php', { 'composer.json': '{}' }, { language: 'php', installCommand: 'composer install --no-interaction', testCommand: 'composer test', from: 'composer.json' }],
 ];
 
+const NO_SCRIPT = 'package.json has no test script that works: add one, or give the command that runs your tests';
+const NPM_INIT = String.raw`{"scripts":{"test":"echo \"Error: no test specified\" && exit 1","build":"y"}}`;
+
 describe('detectStack', () => {
   it.each(ROWS)('%s', (_name, files, expected) => {
     const found = detectStack(project(files));
@@ -167,9 +170,6 @@ describe('detectStack', () => {
     expect(big.buildCommand).toBeUndefined();
   });
 
-  const NO_SCRIPT = 'package.json has no test script that works: add one, or give the command that runs your tests';
-  const NPM_INIT = String.raw`{"scripts":{"test":"echo \"Error: no test specified\" && exit 1","build":"y"}}`;
-
   it.each([
     ['no scripts', '{}'], ['no test script', '{"scripts":{"build":"y"}}'], ['an empty one', '{"scripts":{"test":"  ","build":"y"}}'],
     ['the one npm init writes', NPM_INIT], ['one that is no text', '{"scripts":{"test":5}}'],
@@ -235,6 +235,12 @@ describe('a package.json without a test script beside another project type', () 
     const found = detectStack(project({ 'package.json': '{}', Gemfile: '', 'composer.json': '{}', 'go.mod': '' }))!;
     expect(found.from).toBe('go.mod');
     expect(found.also).toEqual(['package.json', 'Gemfile', 'composer.json']);
+  });
+
+  it('a type that has a warning of its own does not replace it; one without does', () => {
+    const tooling = { 'package.json': NPM_INIT, 'pyproject.toml': '[tool.ruff]\n' };
+    expect(detectStack(project(tooling))).toMatchObject({ testCommand: TEST_COMMAND_UNSET, warning: NO_SCRIPT, from: 'package.json', also: ['pyproject.toml'] });
+    expect(detectStack(project({ 'package.json': NPM_INIT, 'requirements.txt': 'pytest\n' }))).toMatchObject({ testCommand: 'python3 -m pytest', also: ['package.json'] });
   });
 
   it('with no other test command package.json stays', () => {

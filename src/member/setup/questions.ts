@@ -118,6 +118,8 @@ export async function commands(x: Context, found: DetectedStack | null): Promise
       say(`I could not tell how this project's tests are run.${warned === '' ? '' : `\n${warned}`}`);
       sayAlso(found);
       command = (await typedCommand(x, 'Command that runs all its tests', 'testCommand', undefined, '--test <command>'))!;
+    } else {
+      sayAlso(found);
     }
     const asked = test === undefined && install === undefined && taken(x) === undefined;
     // A project whose test script is missing still has its install and build commands.
