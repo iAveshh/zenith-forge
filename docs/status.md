@@ -4,7 +4,7 @@ Up to 1.4.0 the product was called adaptive-software-factory and its command `fa
 
 This page says what was seen on real GitHub, what is untested and why, and what is proven only offline. It describes `main` at f584c8a (version 2.2.0, the last published release). **New to this project?** Start with [`handoff.md`](handoff.md).
 
-**Read this first:** most runs below were made before the rename. For version 2 the releases, the move of our three repositories to 2.0.0, `zforge check`, a `zforge update` from 2.0.0 to 2.0.1, two tickets from start to merge, one from Jira, and on 2.1.0 the setup of a new repository with its first ticket, and on 2.2.0 one ticket up to the sandbox deploy, are seen; the team trial reports more (`acceptance/zenith-forge.md`). The details of each run are in the files under `acceptance/`.
+**Read this first:** most runs below were made before the rename. For version 2 the releases, the move of our three repositories to 2.0.0, `zforge check`, a `zforge update` from 2.0.0 to 2.0.1, two tickets from start to merge, one from Jira, and on 2.1.0 the setup of a new repository with its first ticket, and on 2.2.0 one ticket from start to merge, are seen; the team trial reports more (`acceptance/zenith-forge.md`). The details of each run are in the files under `acceptance/`.
 
 The agents are Claude Code and Copilot. Cursor stays deferred. OpenCode support was removed on 2026-12-16 ([`decisions.md`](decisions.md)).
 

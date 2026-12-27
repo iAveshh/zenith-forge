@@ -14,5 +14,5 @@ Design: `docs/superpowers/specs/2026-12-25-github-text-design.md`; approved samp
 | GT6 | A pull request opened by 2.1, continued by the new version | no second copy of a comment that is posted once; `/decide` still works; the description is redrawn | open |
 | GT7 | A long description (many criteria, a long `pr.md`) | GitHub accepts it; the box and the measured table are whole; every fold is closed | open |
 | GT8 | Stop a ticket before the pull request exists (label `zforge` added without write access, or a blocked ticket) | the comment on the ticket says `zforge stopped: ...` with a box that says what to do | open |
-| GT9 | Merge a pull request whose description has `Closes #n` | the ticket closes | open |
+| GT9 | Merge a pull request whose description has `Closes #n` | the ticket closes | pass (2026-12-27, PR 168 closed issue 167, merged by hand) |
 | GT10 | A Jira ticket through the same stages | the Jira comments are unchanged, and none is posted twice | open |
