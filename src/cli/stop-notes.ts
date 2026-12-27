@@ -97,7 +97,8 @@ export function verifyNote(o: VerifyNote): string {
   const why = clean(oneLine(o.why), 2000, o.secrets);
   const said = `The verification was not recorded: ${why}.`;
   if (o.output === undefined) {
-    const todo = o.act || (why.includes('/zforge') ? 'do what the reason below says.' : 'comment `/zforge` to run verify again.');
+    // The act follows "What to do:", so it starts in lower case.
+    const todo = (o.act && o.act[0]!.toLowerCase() + o.act.slice(1)) || (why.includes('/zforge') ? 'do what the reason below says.' : 'comment `/zforge` to run verify again.');
     return stopText({ why: 'the change is not marked as verified', todo, more: said });
   }
   const push = `push a fix to \`zforge/${o.id}\` and comment \`/zforge\``;
@@ -121,6 +122,8 @@ export interface DeployNote {
   checksOn?: string | undefined;
   /** The branch still holds the deployed code: merging is then the next step. */
   current?: boolean;
+  /** The pull request was closed or merged while the deploy waited: nothing is asked. */
+  closed?: boolean;
   mergeLine?: boolean;
   runUrl?: string | undefined;
 }
@@ -129,6 +132,7 @@ export function deployNote(o: DeployNote): string {
   const r = o.record;
   const see = `\`zforge-evidence/${o.id}/deploy.json\``;
   if (r.success === true) {
+    if (o.closed === true) return ['**Deployed.**', 'The pull request was closed or merged before the deploy finished.', `The deploy record is ${see}.`].join('\n\n');
     const next = o.current === true
       ? box('IMPORTANT', `**Your turn: merge this change.** ${mergeHow(o.mergeLine === true)}`)
       : 'Before you merge, look at the newest zforge comment: the branch may have changed since this deploy.';
@@ -177,7 +181,7 @@ export async function verifyNoteCmd(argv: string[]): Promise<number> {
 }
 
 export async function deployNoteCmd(argv: string[]): Promise<number> {
-  const v = parse(argv, { ...COMMON_OPTS, commit: { type: 'string' }, current: { type: 'boolean' }, 'run-url': { type: 'string' } });
+  const v = parse(argv, { ...COMMON_OPTS, commit: { type: 'string' }, current: { type: 'boolean' }, closed: { type: 'boolean' }, 'run-url': { type: 'string' } });
   const folder = folderFor(v);
   const cfg = config(v);
   const record = JSON.parse(readFileSync(join(folder.root, 'deploy.json'), 'utf8')) as DeployNote['record'] & { commit?: unknown };
@@ -189,6 +193,6 @@ export async function deployNoteCmd(argv: string[]): Promise<number> {
     const rules = await (async () => ghClient(v).requiredChecks(cfg.codeHost.defaultBranch))().catch(() => null);
     if (rules !== null) checksOn = cfg.codeHost.defaultBranch;
   }
-  process.stdout.write(`${deployNote({ id: folder.changeId, record, secrets: secretsFor(cfg.deploy.secrets), checksOn, current: v['current'] === true, mergeLine: cfg.mergeLine.enabled, runUrl: typeof v['run-url'] === 'string' ? v['run-url'] : undefined })}\n`);
+  process.stdout.write(`${deployNote({ id: folder.changeId, record, secrets: secretsFor(cfg.deploy.secrets), checksOn, current: v['current'] === true, closed: v['closed'] === true, mergeLine: cfg.mergeLine.enabled, runUrl: typeof v['run-url'] === 'string' ? v['run-url'] : undefined })}\n`);
   return 0;
 }

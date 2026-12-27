@@ -206,7 +206,8 @@ describe('the other texts', () => {
     const url = 'https://github.com/o/r/commit/abc';
     const unplanned = changedComment(live, 'its title changed', false, undefined, url);
     expect(unplanned).toContain(`[What changed](${url})`);
-    expect(unplanned).toContain('The spec still fits');
+    expect(unplanned).toContain('> **Your turn: read the change, then choose below.**\n\n');
+    expect(unplanned).toContain('- The spec still fits: remove the label `zforge:spec-approved` and add it again');
     expect(unplanned).toContain('comment `/zforge revise <what is new>`');
     expect(unplanned).not.toContain('/zforge fix');
     const planned = changedComment(live, 'its title changed', true, undefined, url);
@@ -214,6 +215,8 @@ describe('the other texts', () => {
     expect(planned).not.toContain('/zforge revise');
     expect(planned).toContain('approve again, then comment `/zforge fix <what is new>`');
     expect(planned).toContain('edit spec.md and plan.md');
+    expect(planned.split('remove the label')).toHaveLength(2);
+    expect(planned).toMatch(/still fit the edited ticket: remove the label/);
     expect(planned).not.toContain('secret words');
     expect(changedComment(live, 'title', false)).not.toContain('What changed');
   });

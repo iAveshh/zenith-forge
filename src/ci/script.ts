@@ -1310,9 +1310,11 @@ give_back() {
 `;
 /** The checkpoint checks; in the prelude, so that no step carries them. */
 const CKPT_FUNCTIONS = `# A reviewer's STOP in checkpoints.json (checkpoint stops) holds back the step $1 (plan, build or done): returns 0 then,
-# its comment posted once; 1 when none holds. A person's /dismiss stop read here is persisted. A failed check holds back.
+# its comment posted once; 1 when none holds. A person's /dismiss stop read here is persisted. A failed check holds back
+# and is not run again (CKPT_FAILED); PR_AT then names no state.
 ckpt_blocked() {
   local was note tip rc=0
+  [ -z "\${CKPT_FAILED:-}" ] || { PR_AT=none; return 0; }
   grep -q '"stop"' "$EV/checkpoints.json" 2> /dev/null || return 1
   was="$(sha256sum < "$EV/checkpoints.json")"
   note="$(mktemp "$RUNNER_TEMP/stop.XXXXXX")" || return 0
@@ -1324,7 +1326,7 @@ ckpt_blocked() {
   case "$rc" in
     0) return 1 ;;
     3) PR_AT=stopped-by-reviewer; [ ! -s "$note" ] || comment "$(cat -- "$note")" ;;
-    *) ${stopCall('the STOP records of zforge/$ID could not be checked', 'comment `/zforge` to try again.', `The ${RUN_LOG} says why.`)} ;;
+    *) CKPT_FAILED=1 PR_AT=none; ${stopCall('the STOP records of zforge/$ID could not be checked', 'comment `/zforge` to try again.', `The ${RUN_LOG} says why.`)} ;;
   esac
 }
 # Trusted: what the checkpoint records of this run are worth, judged by its output (checkpoint confirm). Sets CKPT (ok,
@@ -1669,6 +1671,12 @@ deployed_older() {
   sig="$(code_sig "$c" || true)"
   if [[ "$sig" =~ ^[0-9a-f]{64}$ ]] && [ "$sig" != "$TIP_CODE" ]; then printf '%s' "$c"; fi
 }
+# The run's last word on the description: left alone (PR_QUIET) once closed or merged; a STOP (or an unread one) replaces
+# a PR_STAGE that invites an approval or a merge.
+pr_state() {
+  ! pr_gone || { PR_QUIET=1; return 0; }
+  case "$PR_STAGE" in await-review | await-deploy-approval | deploy | done) ! ckpt_blocked done || PR_STAGE="$PR_AT" ;; esac
+}
 # A pull request closed or merged while this run works gets no further paid run or post (a failed read goes on).
 pr_gone() { [ -n "$PR" ] && [ "$(tcli command classify --repo "$GITHUB_REPOSITORY" --pr "$PR" --event run)" = closed ]; }
 `;
@@ -1708,7 +1716,7 @@ stamped_comment() {
   if [ -z "$changed" ]; then text="**zforge recorded $fresh. An approval older than that text does not count.**"
   else
     if [ "$of" = "$changed" ]; then if [[ "$of" == *" and "* ]]; then it=them; fi; else it="$of"; fi
-    text="**\${changed^} changed. Approvals of $it from before the change no longer count.**"$'\\n\\n''> [!IMPORTANT]'$'\\n'"> **Your turn: approve $of again**, unless you did so after the change."
+    text="**\${changed^} changed. Approvals of $it from before the change no longer count.**"$'\\n\\n''> [!IMPORTANT]'$'\\n'"> **Your turn: approve $of again**, unless the label was added after this comment, or zforge goes on by itself."
     [ -z "$fresh" ] || text+=$'\\n\\n'"zforge also recorded $fresh. An approval older than that text does not count."
   fi
   comment "<!-- zforge:stamped spec=\${r[0]} plan=\${r[1]} ticket=\${r[2]} -->
@@ -4681,7 +4689,8 @@ PR_FLAGS=()
 [ "$FAILED" -eq 0 ] || PR_FLAGS+=(--failed)
 ${ci ? `# The run ended at the client's CI with no fix round running: its comment says what to do (line_stage keeps the stage).
 [ -z "$CI_END" ] || PR_STAGE=await-ci
-` : ''}${line ? '# A STOP holds also a change that a /zforge merge run found finished.\n[ "$PR_STAGE" != done ] || ! ckpt_blocked done || PR_STAGE=stopped-by-reviewer\n# A /zforge merge run starts no agent: an unfinished change keeps its description.\n[[ -z "$MERGE_RUN" || "$PR_STAGE" == done || "$PR_STAGE" == await-* || "$PR_STAGE" == stopped-* ]] || PR_QUIET=merge\n' : ''}[ -z "$PR" ] || [ -n "$PR_QUIET" ] || pr_edit "$PR_STAGE" "\${PR_FLAGS[@]}" \${LOCAL_MODE:+--local}${line ? ' \${TURN_ON:+--in-turn}' : ''}
+` : ''}[ -z "$PR" ] || [ -n "$PR_QUIET" ] || pr_state
+${line ? '# A /zforge merge run starts no agent: an unfinished change keeps its description.\n[[ -z "$MERGE_RUN" || -n "$PR_AT" || "$PR_STAGE" == done || "$PR_STAGE" == await-* || "$PR_STAGE" == stopped-* ]] || PR_QUIET=merge\n' : ''}[ -z "$PR" ] || [ -n "$PR_QUIET" ] || pr_edit "$PR_STAGE" "\${PR_FLAGS[@]}" \${LOCAL_MODE:+--local}${line ? ' \${TURN_ON:+--in-turn}' : ''}
 ${line ? 'line_out\n' : ''}exit "$FAILED"
 `;
 }
@@ -5204,14 +5213,16 @@ fi
 SPEND="$(tcli cost show --change "$ID" --config "$ZFORGE_CONFIG" 2> /dev/null || true)"
 [ -z "$SPEND" ] || SPEND=$'\\n\\n''<details>'$'\\n''<summary>What it cost</summary>'$'\\n\\n'"$SPEND"$'\\n\\n''</details>'
 # The description still asks for the deploy: it says now that the change can be merged, or that the deploy failed.
-if [ -n "$PR" ]; then
+GONE=""
+if pr_gone; then GONE=--closed
+elif [ -n "$PR" ]; then
   TIP_CODE="$ZFORGE_VERIFIED_CODE"
   if [ "$DRC" -eq 0 ]; then pr_edit done; else pr_edit "" --failed; fi
 fi
 # Merging is the next step only while the branch still holds the code that was deployed.
 CUR=""
 if [ "$DRC" -eq 0 ] && fresh_repo && fetch_tip && [ "$(code_sig "$RTIP" || true)" = "$ZFORGE_VERIFIED_CODE" ]; then CUR=--current; fi
-if ! MSG="$(tcli deploy-note --change "$ID" --commit "$DEPLOY_TIP" --run-url "$RUN_URL" $CUR --config "$ZFORGE_CONFIG")"; then
+if ! MSG="$(tcli deploy-note --change "$ID" --commit "$DEPLOY_TIP" --run-url "$RUN_URL" $CUR $GONE --config "$ZFORGE_CONFIG")"; then
   if [ "$DRC" -eq 0 ]; then MSG="${dq('**Deployed.**\n\nBefore you merge, look at the newest zforge comment. The deploy record is `zforge-evidence/$ID/deploy.json`.')}"
   else MSG=${stopWord({ why: 'the deploy failed', todo: `open the ${RUN_LOG} and \`zforge-evidence/$ID/deploy.json\`, then comment \`/zforge\` to try again.`, more: 'The deploy command ended with exit code $DRC.' })}; fi
 fi

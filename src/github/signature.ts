@@ -8,13 +8,15 @@
  */
 /**
  * The logo's one address, at a commit and not at a release tag: a tag does not exist before its release (GitHub answers
- * 404), and a commit never changes. A new logo means a new commit id here.
+ * 404), and a commit never changes. A new logo means a new commit id, first in
+ * LOGO_COMMITS; the older ones stay there, so a body with their line is still known.
  */
-export const LOGO_URL = 'https://raw.githubusercontent.com/iAveshh/zenith-forge/aa61f6b5992bb7e13f5fe050567738d87adcada2/docs/images/zforge-logo.png';
+const LOGO_COMMITS = ['aa61f6b5992bb7e13f5fe050567738d87adcada2'];
+export const LOGO_URL = `https://raw.githubusercontent.com/iAveshh/zenith-forge/${LOGO_COMMITS[0]}/docs/images/zforge-logo.png`;
 export const SIGNATURE = `<img width=16 alt=logo src=${LOGO_URL}> **zforge**`;
 
-/** The line with the logo at a commit, or at a release's tag as 2.1 wrote it: a body that has one keeps it. */
-const LINE = '<img width=16 alt=logo src=https://raw\\.githubusercontent\\.com/iAveshh/zenith-forge/(?:[0-9a-f]{40}|v[0-9A-Za-z.-]+)/docs/images/zforge-logo\\.png> \\*\\*zforge\\*\\*';
+/** The line with the logo at one of zforge's commits, or at a release's tag as 2.1 wrote it: a body that has one keeps it. */
+const LINE = '<img width=16 alt=logo src=https://raw\\.githubusercontent\\.com/iAveshh/zenith-forge/(?:' + LOGO_COMMITS.join('|') + '|v[0-9A-Za-z.-]+)/docs/images/zforge-logo\\.png> \\*\\*zforge\\*\\*';
 const AT_END = new RegExp(`(?:(?:\\r?\\n){1,2}|^)${LINE}\\s*$`);
 const AT_START = new RegExp(`^${LINE}(?:\\r?\\n(?:\\r?\\n)?|$)`);
 /** The lines a body starts with that hold only hidden comments. The workflow's shell takes them the same way (`sign`). */

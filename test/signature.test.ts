@@ -24,6 +24,12 @@ describe('the zforge line', () => {
   const OLD = '<img width=16 alt=logo src=https://raw.githubusercontent.com/iAveshh/zenith-forge/v1.0.0/docs/images/zforge-logo.png> **zforge**';
   const MARK = '<!-- zforge:a -->\n<!-- zforge:b 1 -->\n';
 
+  it('knows only the commits the logo was ever named at', () => {
+    const other = SIGNATURE.replace(/[0-9a-f]{40}/, 'f'.repeat(40));
+    expect(unsigned(`${other}\n\na`)).toBe(`${other}\n\na`);
+    expect(signed(`a\n\n${other}`)).toBe(`${SIGNATURE}\n\na\n\n${other}`);
+  });
+
   it('is added once, first, after the lines that are only hidden comments', () => {
     expect(signed('a\n')).toBe(`${SIGNATURE}\n\na\n`);
     expect(signed(`${MARK}a\n\n<!-- zforge:c -->`)).toBe(`${MARK}${SIGNATURE}\n\na\n\n<!-- zforge:c -->`);

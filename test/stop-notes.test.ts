@@ -245,3 +245,15 @@ process.stdout.write(a.includes('--slurp') ? '[[]]' : '[]');
     }
   });
 });
+
+it('deploy-note of a pull request closed or merged while the deploy waited asks for nothing', () => {
+  const c = deployNote({ id: 'issue-1', record: { success: true }, secrets: [], checksOn: 'main', current: true, closed: true });
+  expect(c).toContain('**Deployed.**');
+  expect(c).toContain('zforge-evidence/issue-1/deploy.json');
+  for (const not of ['merge this change', 'Before you merge', 'Your turn', 'check']) expect(c).not.toContain(not);
+});
+
+it('verify-note starts "What to do:" in lower case', () => {
+  const c = verifyNote({ id: 'issue-1', why: 'the code has a symlink', act: 'Remove the symlink, push, and comment `/zforge`.', defaultBranch: 'main', verifiedOnce: false, secrets: [] });
+  expect(c).toContain('**What to do:** remove the symlink');
+});

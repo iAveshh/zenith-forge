@@ -10,7 +10,7 @@ const say = (names: string, was: string): string =>
 
 describe('what a new stamp says, decided per document', () => {
   const NEW = (what: string): string => `**zforge recorded ${what}. An approval older than that text does not count.**`;
-  const box = (what: string): string => `> [!IMPORTANT]\n> **Your turn: approve ${what} again**, unless you did so after the change.`;
+  const box = (what: string): string => `> [!IMPORTANT]\n> **Your turn: approve ${what} again**, unless the label was added after this comment, or zforge goes on by itself.`;
   it('a first plan beside a recorded spec is not called changed', () => {
     expect(say(' plan.md', 'abc none')).toBe(NEW('the plan'));
     expect(say(' spec.md plan.md', 'none none')).toBe(NEW('the spec and the plan'));

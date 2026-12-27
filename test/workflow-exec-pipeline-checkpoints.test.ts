@@ -1,8 +1,11 @@
 // An advisor or reviewer answer counts only when zforge saw it in the run, and a STOP holds (W3, W4).
-import { existsSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { bodies, branchOf, command, dispatched, finish, git, ok, onMain, say as sayOn, turn } from './helpers/merge-line.js';
+import { runHarnessScript } from '../src/ci/script.js';
 import { COMMENT, EV, ISSUE, LABELED, comments, pipeline, toVerified, trailer, usePipelineBundle, zforgeYaml, type Obj, type Pipe } from './helpers/workflow-exec-pipeline.js';
 
 usePipelineBundle();
@@ -149,5 +152,96 @@ describe('a reviewer STOP holds (W4)', { timeout: 600_000 }, () => {
     expect(j.out).toContain('stage await-spec-approval');
     expect(records(p).find((r) => r['id'] === 'pre-design')?.['unconfirmed']).toBe('zforge saw no answer');
     expect(about(p, 'zforge saw no answer')).toHaveLength(1);
+  });
+});
+
+/** The description's last word, in one place: whatever path a run took, it never invites past a STOP. */
+describe('the state a run leaves in the description', { timeout: 600_000 }, () => {
+  const state = (p: Pipe): string => String(p.gh()['prBody']);
+  const invites = (body: string): void => {
+    for (const not of ['**Your turn', 'deploy comes next', 'a reviewer said STOP']) expect(body).not.toContain(not);
+  };
+
+  it('a STOP holds at await-deploy-approval in a /zforge merge run', () => {
+    const p = pipeline('ck-desc-label', { yaml: zforgeYaml('label') });
+    const j = toVerified(p, { AGENT_STOP: 'verify' });
+    ok(j);
+    const merge = command(p, 1, '/zforge merge');
+    ok(merge.run);
+    expect(merge.run.out).toContain('at stage await-deploy-approval');
+    stopped(p, merge.run.out);
+  });
+
+  it('a STOP holds at await-review in a /zforge merge run', () => {
+    const p = pipeline('ck-desc-review');
+    p.setGh((s) => { s.issueLabels = ['risk:high']; });
+    ok(toVerified(p, { AGENT_STOP: 'verify' }));
+    const merge = command(p, 1, '/zforge merge');
+    ok(merge.run);
+    expect(merge.run.out).toContain('at stage await-review');
+    stopped(p, merge.run.out);
+  });
+
+  it('STOP records that cannot be checked: no state is named, the check runs once, one comment', () => {
+    const p = pipeline('ck-desc-unread');
+    ok(toVerified(p, { AGENT_STOP: 'verify' }));
+    const merge = command(p, 1, '/zforge', { mutate: (r) => {
+      const out = r.replace('  tcli checkpoint stops --change "$ID" --code "${TIP_CODE:-unknown}" --before', '  false --before');
+      expect(out).not.toBe(r);
+      return out;
+    } });
+    ok(merge.run);
+    invites(state(p));
+    expect(state(p)).toContain('says where this change stands.');
+    expect(about(p, 'STOP records of zforge/issue-1 could not be checked')).toHaveLength(1);
+  });
+
+  it('closed or merged after the last agent run: left alone', () => {
+    const p = pipeline('ck-desc-gone');
+    const j = toVerified(p, {}, (r) => r.replace('  if [ "$STAGE" = draft-spec ] && [ -z "$PR" ]; then open_pr', '  [ "$STAGE" != verify ] || touch "$RUNNER_TEMP/mm"\n  if [ "$STAGE" = draft-spec ] && [ -z "$PR" ]; then open_pr')
+      .replaceAll('pr_gone() {', 'pr_gone() { [ ! -e "$RUNNER_TEMP/mm" ] || return 0;'));
+    ok(j);
+    expect(state(p)).toContain('zforge is working');
+  });
+
+  it('a merge while the deploy waited: the description is left alone and "Deployed" asks for nothing', () => {
+    const p = pipeline('ck-desc-merged');
+    expect(toVerified(p).stage).toBe('deploy');
+    const before = state(p);
+    // The stand-in GitHub has no read of one pull request: pr_gone says "closed or merged" here.
+    ok(p.job('deploy', LABELED, { MUTATE_DEPLOY_STEP: '1' }, (r) => r.replaceAll('pr_gone() {', 'pr_gone() { return 0;')));
+    expect(state(p)).toBe(before);
+    const last = comments(p).at(-1)!;
+    expect(last).toContain('**Deployed.**');
+    for (const not of ['merge this change', 'Before you merge', 'Your turn']) expect(last).not.toContain(not);
+  });
+});
+
+describe('pr_state and a failed STOP check, as shell', () => {
+  const script = runHarnessScript('cmd', '', null, [], 'local');
+  const fn = (name: string): string => new RegExp(`^${name}\\(\\) \\{\\n[\\s\\S]*?\\n\\}\\n`, 'm').exec(script)![0];
+  const sh = (body: string): string => execFileSync('bash', ['-euo', 'pipefail', '-c', body], { encoding: 'utf8' });
+  const decide = (stage: string, stop: string, gone = 1): string => sh(`PR_QUIET="" PR_AT="" PR_STAGE=${stage}
+pr_gone() { return ${gone}; }
+ckpt_blocked() { ${stop}; }
+${fn('pr_state')}pr_state; printf '%s|%s' "$PR_STAGE" "$PR_QUIET"`);
+
+  it('a STOP replaces every state that invites an approval or a merge, and no other', () => {
+    for (const st of ['await-review', 'await-deploy-approval', 'deploy', 'done']) {
+      expect(decide(st, 'PR_AT=stopped-by-reviewer')).toBe('stopped-by-reviewer|');
+      expect(decide(st, 'PR_AT=none')).toBe('none|');
+      expect(decide(st, 'return 1')).toBe(`${st}|`);
+      expect(decide(st, 'return 1', 0)).toBe(`${st}|1`);
+    }
+    for (const st of ['await-ci', 'await-spec-approval', 'none']) expect(decide(st, 'PR_AT=stopped-by-reviewer')).toBe(`${st}|`);
+  });
+
+  it('a check that failed is not run again', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ck-once-'));
+    expect(sh(`cd ${dir}; EV=. RUNNER_TEMP=${dir} ID=i ZFORGE_CONFIG=c PR= PR_AT="" RUN_URL=u; echo '"stop"' > checkpoints.json
+tcli() { echo run >> runs; return 1; }
+comment() { echo comment >> said; }
+stopped() { comment x; }
+${fn('ckpt_blocked')}ckpt_blocked done; PR_AT=""; ckpt_blocked done; echo "$PR_AT $(wc -l < runs) $(wc -l < said)"`)).toBe('none 1 1\n');
   });
 });

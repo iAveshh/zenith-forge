@@ -211,19 +211,20 @@ export const recordHasParent = (record: string | null): boolean => {
 
 /** `at`: the commit that recorded the new ticket (its diff shows the change; no ticket text is quoted). */
 export function changedComment(live: TicketSnapshot, summary: string, planned: boolean, approvers?: readonly string[], at?: string): string {
+  const again = `remove the label \`zforge:spec-approved\` and add it again (or edit the spec first). ${capital(approverWords(approvers))} approves the spec again.`;
   return [
     `<!-- zforge:ticket-changed ${live.sig} -->\n**The ticket ${ticketName(live)} changed after the spec was drafted.**`,
-    box('IMPORTANT', `**Your turn: read the change and approve the spec again.** Remove the label \`zforge:spec-approved\` and add it again (or edit the spec first). ${capital(approverWords(approvers))} approves the spec again.`),
+    box('IMPORTANT', '**Your turn: read the change, then choose below.**'),
     `The change: ${summary} (${live.key === undefined ? 'issue' : 'ticket'} updated ${live.updatedAt}). zforge saved the new ticket in \`ticket.md\`.${at === undefined ? '' : ` [What changed](${at})`}`,
     'Any spec approval given before this comment no longer counts. Choose:',
     // Each command only where it runs: revise needs a change without a plan, fix a verified change.
     (planned
       ? [
-        '- The spec, the plan and the code built so far still fit the edited ticket: approving again is all. zforge does not redo them.',
+        `- The spec, the plan and the code built so far still fit the edited ticket: ${again} zforge does not redo them.`,
         '- Something is new and the change was verified before: approve again, then comment `/zforge fix <what is new>`.',
         '- Something is new and the change was not verified yet: no command takes it in, so edit spec.md and plan.md on this branch (under `zforge-evidence/`), then approve both again.',
       ]
-      : ['- The spec still fits: approving again is all.', '- Something is new: comment `/zforge revise <what is new>`, and zforge redrafts the spec.']).join('\n'),
+      : [`- The spec still fits: ${again}`, '- Something is new: comment `/zforge revise <what is new>`, and zforge redrafts the spec.']).join('\n'),
   ].join('\n\n');
 }
 

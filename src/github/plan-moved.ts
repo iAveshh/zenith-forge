@@ -6,7 +6,6 @@
  */
 import { fenced, type RunGit } from '../git/branch-update.js';
 import type { CommandRunner } from './client.js';
-import { box } from './layout.js';
 
 /** How many files are named. */
 const MAX = 20;
@@ -40,7 +39,7 @@ export function planNote(m: PlanMoved, defaultBranch: string): string {
 export function planMovedComment(m: PlanMoved, change: string, defaultBranch: string): string {
   return [
     `<!-- zforge:plan-moved ${m.plan} -->\n**\`${defaultBranch}\` changed files that the plan of \`zforge/${change}\` names, since the plan was drafted.**`,
-    box('IMPORTANT', '**Your turn: look at these files when you review the change.** Nothing stops.'),
+    'Nothing is needed from you now, and nothing stops. Look at these files when you review the change.',
     fenced(m.files),
     'zforge asks the builder to read them as they are now and to keep what the other changes brought.',
   ].join('\n\n');
