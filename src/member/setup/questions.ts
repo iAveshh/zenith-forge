@@ -19,10 +19,17 @@ export async function ask(x: Context, question: string, flag: string): Promise<s
   return answer;
 }
 
+/** A dry run with no terminal on both sides: nobody could see the questions, so none is asked. */
+export const unattended = (x: Context): boolean => x.flags.yes !== true && x.flags['dry-run'] === true && !x.tty;
+
+/** Why the suggested answer is taken without asking; undefined: it is asked. */
+const taken = (x: Context): '--yes' | 'suggested' | undefined => (x.flags.yes === true ? '--yes' : unattended(x) ? 'suggested' : undefined);
+
 /** A question with a suggested answer, which `--yes` and Enter take. */
 async function suggested(x: Context, question: string, suggestion: string, flag: string): Promise<string> {
-  if (x.flags.yes === true) {
-    say(`${question}${suggestion} (--yes)`);
+  const by = taken(x);
+  if (by !== undefined) {
+    say(`${question}${suggestion} (${by})`);
     return suggestion;
   }
   return await ask(x, question, flag.startsWith('--yes') ? flag : `${flag}, or --yes for the suggested answer`) || suggestion;
@@ -102,23 +109,23 @@ export async function commands(x: Context, found: DetectedStack | null): Promise
     const warned = why === undefined ? '' : `  ! ${plain(why)}`;
     if (command !== undefined && warned !== '') say(warned);
     if (command === undefined) {
-      if (x.flags.yes === true) throw new WrongUse("I could not tell how this project's tests are run: add --test <command>");
+      if (taken(x) !== undefined) throw new WrongUse("I could not tell how this project's tests are run: add --test <command>");
       say(`I could not tell how this project's tests are run.${warned === '' ? '' : `\n${warned}`}`);
       command = (await typedCommand(x, 'Command that runs all its tests', 'testCommand', undefined, '--test <command>'))!;
     }
-    const asked = test === undefined && install === undefined && x.flags.yes !== true;
+    const asked = test === undefined && install === undefined && taken(x) === undefined;
     // A project whose test script is missing still has its install and build commands.
     return stack(command, asked ? await askInstall(x, found?.installCommand) : given(install, found?.installCommand), given(build, found?.buildCommand));
   }
   const rows: [string, string | undefined][] = [['Install', given(install, detected.installCommand)], ['Tests', given(test, detected.testCommand)], ['Build', given(build, detected.buildCommand)]];
-  say(`Commands for this project, read from ${plain(detected.from)}:`);
+  say(`Commands for this project, guessed from ${plain(detected.from)}. Check them:`);
   for (const [name, command] of rows) if (command !== undefined) say(`  ${`${name}:`.padEnd(9)}${plain(command)}`);
   if (detected.also.length > 0) say(`Also found: ${plain(detected.also.join(', '))}. These commands do not cover that part: if it has tests, give one command that runs everything.`);
   const why = lacks(detected);
   if (why !== undefined) say(`  ! ${plain(why)}`);
   if (flagged) return stack(given(test, detected.testCommand)!, given(install, detected.installCommand), given(build, detected.buildCommand));
   if (await yesNo(x, 'Use these commands?', 'y', '--test <command>')) {
-    if (detected.installCommand !== undefined || x.flags.yes === true) return undefined;
+    if (detected.installCommand !== undefined || taken(x) !== undefined) return undefined;
     const added = await askInstall(x);
     return added === undefined ? undefined : stack(detected.testCommand, added, detected.buildCommand);
   }
@@ -147,7 +154,7 @@ For 1 you need an API key (${KEY_PAGE}), for 2 the token of \`claude setup-token
 
 export async function deployCommand(x: Context): Promise<string | undefined> {
   let answer = x.flags.deploy;
-  if (answer === undefined && x.flags.yes !== true) {
+  if (answer === undefined && taken(x) === undefined) {
     say('\nCan zforge deploy a change to a place for trying it out (staging or a sandbox) before you merge it?');
     for (;;) {
       answer = await ask(x, 'Type the command that deploys, or press Enter for no: ', '--deploy <command> or --deploy none');
@@ -240,7 +247,7 @@ export async function reviewers(x: Context, me: string, runs: Runs, deploys: boo
         break;
       }
       // A suggestion that cannot be used would come again for ever.
-      if (x.flags.yes === true) throw new WrongUse(why);
+      if (taken(x) !== undefined) throw new WrongUse(why);
       say(why);
     }
   }
@@ -266,8 +273,9 @@ export async function labelApproval(x: Context): Promise<boolean> {
   if (flag !== undefined) return flag === 'label';
   const question = `zforge can instead wait for a person to add the label zforge:deploy-approved. ${LABEL_WARNING}\nUse the label? [y/N] `;
   // --yes takes the suggested answer, which is no.
-  if (x.flags.yes === true) {
-    say(`${question}n (--yes)`);
+  const by = taken(x);
+  if (by !== undefined) {
+    say(`${question}n (${by})`);
     return false;
   }
   const answer = await (x.deps.line ?? askLine)(question);

@@ -40,6 +40,12 @@ if (s.fail && new RegExp(s.fail[0]).test(method + ' ' + url)) return no(s.fail[1
 if (url === 'user') return answer({ login: 'octo', plan: { name: s.plan } });
 if (url.startsWith('users/')) return answer({ id: url.length, type: 'User' });
 if (url.startsWith('orgs/')) return answer({ plan: { name: s.plan } });
+// The owner's .github repository: its folders of issue forms, or an answer that is no 404.
+if (url.startsWith('repos/o/.github/contents/')) {
+  if (s.ownerForms === 'refused') return no(403, 'API rate limit exceeded');
+  const list = s.ownerForms[url.slice('repos/o/.github/contents/'.length)];
+  return list ? answer(list) : missing();
+}
 const sub = url.replace(/^repos\\/o\\/r\\/?/, '');
 const p = sub.replace(/\\?.*$/, '');
 let m;
@@ -100,5 +106,5 @@ missing();
 
 export const startState = (): Record<string, unknown> => ({
   labels: [], secrets: [], orgSecrets: [], envSecrets: {}, environments: {}, actions: false, rules: [], checks: [], pulls: [],
-  writers: ['octo', 'alice', 'bob'], readers: ['reader'], bots: [], defaultBranch: 'main', admin: true, push: true, private: false, fork: false, organisation: false, plan: 'free',
+  writers: ['octo', 'alice', 'bob'], readers: ['reader'], bots: [], defaultBranch: 'main', admin: true, push: true, private: false, fork: false, organisation: false, plan: 'free', ownerForms: {},
 });

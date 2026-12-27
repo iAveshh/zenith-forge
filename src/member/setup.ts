@@ -8,6 +8,7 @@ import { plain, shownProblem } from '../cli/settings.js';
 import { agentSecretName, hasCiAgent, specPlanApprovers } from '../config/schema.js';
 import { GhCliClient } from '../github/client.js';
 import { detectStack, TEST_COMMAND_UNSET, type DetectedStack } from '../install/detect.js';
+import { FORM_WARNING } from '../install/github-files.js';
 import { validEnvironment } from '../install/install.js';
 import { OWNER_RE } from '../install/remembered.js';
 import { Stopped } from './ask.js';
@@ -20,8 +21,8 @@ import { installedZforge, judge, say } from './rewrite.js';
 import { apply, goAhead, nothingDone, sayFailed, type Done } from './setup/apply.js';
 import { DOCS, FORM, LOGIN, MAX_REVIEWERS, NOTE, parse, TITLE, writing, type Answers, type Context, type Flags, type SetupDeps } from './setup/context.js';
 import { branchHead, installInto, leftCommit, onTop, otherContent, prepare, sameAsBranch, type Left } from './setup/prepare.js';
-import { commands, deployCommand, DEPLOY_PASSWORD, hasPassword, highRisk, LABEL_WARNING, labelApproval, lacks, noReviewerPlan, NONE, NOT_A_COMMAND, notPlain, reviewers, RUNS, whoRuns } from './setup/questions.js';
-import { finish, missingSecrets, pullText, sayTicket, stops, UNTESTED, unreadSecrets, untested } from './setup/text.js';
+import { commands, deployCommand, DEPLOY_PASSWORD, hasPassword, highRisk, LABEL_WARNING, labelApproval, lacks, noReviewerPlan, NONE, NOT_A_COMMAND, notPlain, reviewers, RUNS, unattended, whoRuns } from './setup/questions.js';
+import { finish, missingSecrets, notSet, pullText, sayTicket, scheduled, sharedForms, stops, UNTESTED, unreadSecrets, untested } from './setup/text.js';
 
 export { SETUP_USAGE, type SetupDeps } from './setup/context.js';
 
@@ -31,6 +32,29 @@ async function sayChecks(x: Context): Promise<void> {
   const required = await new GhCliClient(x.run, x.p.repo).requiredChecks(x.p.defaultBranch);
   if (required === null) return;
   say(`\n${plain(x.p.defaultBranch)} requires checks to pass. GitHub does not start them on pull requests zforge opens: close and reopen such a pull request to start them (${DOCS}/guides/set-up-by-hand.md#what-you-need, point 5).`);
+}
+
+/** Whether the owner's `.github` repository holds issue forms. Any answer but "not there" counts as yes, so the warning stays. */
+async function ownerForms(x: Context): Promise<boolean> {
+  const repo = `${x.p.repo.split('/')[0]!}/.github`;
+  for (const path of ['.github/ISSUE_TEMPLATE', 'ISSUE_TEMPLATE']) {
+    try {
+      if (await api(`repos/${repo}/contents/${path}`, repo, x.run) !== undefined) return true;
+    } catch {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** After the merge the branch of setup has no use. Only said: setup deletes nothing on GitHub. */
+async function sayLeftBranch(x: Context): Promise<void> {
+  try {
+    if (await openPull(x.p, BRANCH, x.run) !== undefined || await branchHead(x) === undefined) return;
+  } catch {
+    return; // a hint only: it must not turn a finished run into a failed one
+  }
+  say(`The branch ${BRANCH} is still on GitHub. zforge does not need it any more: you can delete it at https://github.com/${x.p.repo}/branches`);
 }
 
 // ---------- the two runs ----------
@@ -70,11 +94,12 @@ async function first(x: Context): Promise<number> {
   } finally {
     look1.remove();
   }
+  if (unattended(x)) say('There is no terminal to ask on, so I take the suggested answers.');
   say(`Setting up zforge in ${p.repo}, branch ${plain(p.defaultBranch)}.\n`);
   if (branch !== undefined) say(`The branch ${BRANCH} is on GitHub with no pull request. I open its pull request if it holds what your answers give.\n`);
   const stack = await commands(x, found);
   const runs = await whoRuns(x);
-  if (runs === 'licence') say("One person's subscription then pays for every run. Before you go on: run `claude setup-token` in another terminal. At the end gh asks for the token it prints.");
+  if (runs === 'licence') say("One person's subscription then pays for every run, so use an account kept for this, not a developer's own. Before you go on: run `claude setup-token` in another terminal, signed in with that account. At the end gh asks for the token it prints.");
   const command = await deployCommand(x);
   const environment = flags.environment ?? 'staging';
   const secrets = flags['deploy-secret'] ?? [];
@@ -110,6 +135,9 @@ async function first(x: Context): Promise<number> {
     if (answers.deploy !== null) say(`Deploy command: ${shownProblem(answers.deploy.command)} (GitHub environment ${plain(environment)})`);
     const blockers = prepared.installed.warnings.filter((w) => answers.deploy !== null && /^(add|commit) /.test(w));
     for (const w of blockers) say(`Before the first deploy, ${shownProblem(w)}`);
+    const formWarned = prepared.installed.warnings.includes(FORM_WARNING);
+    const shared = formWarned && await ownerForms(x);
+    if (shared) say(`\n${sharedForms(plain(p.repo.split('/')[0]!))}`);
     if (dry) say(`\nzforge.yaml would be:\n\n${prepared.yaml}`);
     const go = await goAhead(x, settings, 'Send an admin this list: after the merge they run `zforge setup` to make these changes.', true);
     if (dry) {
@@ -155,7 +183,9 @@ async function first(x: Context): Promise<number> {
     const missing = x.admin ? done.noSecret : [];
     // A warning about the detected install command is not true of another one.
     const fixed = stack?.installCommand !== undefined && found?.testCommand !== TEST_COMMAND_UNSET && stack.installCommand !== found?.installCommand;
-    const body = pullText({ warning: fixed ? undefined : lacks(found), answers, cfg: prepared.cfg, installed: prepared.installed, owner, paths, missing, unread, found: settings, done, admin: x.admin });
+    // The installer cannot see the owner's shared forms: without any, its warning is left out.
+    const installed = shared ? prepared.installed : { ...prepared.installed, warnings: prepared.installed.warnings.filter((w) => w !== FORM_WARNING) };
+    const body = pullText({ warning: fixed ? undefined : lacks(found), answers, cfg: prepared.cfg, installed, owner, paths, missing, unread, found: settings, done, admin: x.admin });
     const progress = writing(x);
     // The label may have been chosen after GitHub refused the reviewers, which a next run does not ask.
     const flag = answers.deploy?.approval === 'label' ? ' with --deploy-approval label' : '';
@@ -178,12 +208,14 @@ async function first(x: Context): Promise<number> {
     const number = /\/(\d+)$/.exec(url)?.[1];
     say(`\nOpened pull request${number === undefined ? '' : ` #${number}`}: ${url}`);
     await sayChecks(x);
-    say(`\nNext: read zforge.yaml in the pull request (the other files are zforge's own, and lines it adds to yours), merge it, then ${finish(x)}.`);
-    if (missing.length > 0) say(`${missingSecrets(missing)}, so ${stops(missing, prepared.cfg)} yet: \`zforge setup\` asks again after the merge.`);
-    else if (done.failed !== undefined || done.refused.length > 0) say('That run also tries again what was not done above.');
-    if (done.unreadSecret.length > 0) say(`${unreadSecrets(done.unreadSecret)}: \`zforge setup\` looks again.`);
+    say(`\nNext: read zforge.yaml in the pull request (the other files are zforge's own, and lines it adds to yours), merge it and press "Delete branch" there, then ${finish(x)}.`);
+    if (missing.length === 0 && (done.failed !== undefined || done.refused.length > 0)) say('That run also tries again what was not done above.');
     if (untested(prepared.cfg)) say(UNTESTED);
-    return done.failed === undefined && done.refused.length === 0 ? 0 : 1;
+    // Last, as they are why the run did not finish. `missing` is empty for a login that is not an admin.
+    const set = settings.changes.filter((c) => c.kind === 'secret' && missing.includes(c.name!)).map((c) => c.line!);
+    if (missing.length > 0) say(notSet(missing, prepared.cfg, set));
+    if (done.unreadSecret.length > 0) say(`Not finished: ${unreadSecrets(done.unreadSecret).replace(/^W/, 'w')}. Run \`zforge setup\` again after the merge: it looks again.`);
+    return done.failed === undefined && done.refused.length === 0 && missing.length === 0 && done.unreadSecret.length === 0 ? 0 : 1;
   } finally {
     prepared.clone.remove();
   }
@@ -251,6 +283,7 @@ async function again(x: Context): Promise<number> {
     return 1;
   }
   say(`\nzforge is set up${settings.differs.length + settings.unknown.length > 0 ? ', but look at the points above' : ''}.`);
+  say(scheduled(cfg));
   if (untested(cfg)) say(UNTESTED);
   if (!existsSync(join(p.root, 'zforge.yaml'))) say('Run `git pull` in your clone first: zforge.yaml is on GitHub, not in this folder yet.');
   // zforge records only the files it wrote itself.
@@ -317,7 +350,10 @@ export async function setup(argv: string[], cwd: string, run: FullRunner, deps: 
     throw new ProjectError(`${p.repo} has a zforge.yaml on ${p.defaultBranch} that \`zforge setup\` did not write: move it away on ${p.defaultBranch}, then run this again. Nothing was changed`);
   }
   try {
-    return yaml || manifest ? await again(x) : await first(x);
+    if (!yaml && !manifest) return await first(x);
+    const code = await again(x);
+    await sayLeftBranch(x);
+    return code;
   } finally {
     x.progress.release?.();
   }
