@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { classifyRisk, raiseOnly } from '../risk/tier.js';
+import { ROADS } from '../road/road.js';
 import { humanReviewerRequired, nextStage, requiredGates, type Approval, type RunFacts } from '../gates/gates.js';
 import { filledFromModel, reviewerHarnesses, specPlanApprovers, type Harness, type ZforgeConfig } from '../config/schema.js';
 import { approvalsFromEvents, authorisedApprovals, GhCliClient } from '../github/client.js';
@@ -463,7 +464,14 @@ export function parseFacts(text: string): RunFacts {
   }
   if (r['aiReview'] !== undefined) parseAiReview(r['aiReview']);
   if (r['ci'] !== undefined) parseCi(r['ci']);
+  if (r['road'] !== undefined) parseRoad(r['road']);
   return r as unknown as RunFacts;
+}
+
+/** Only what nextStage reads; an unknown road must not read as the normal one. */
+function parseRoad(x: unknown): void {
+  const road = typeof x === 'object' && x !== null ? (x as Record<string, unknown>)['road'] : undefined;
+  if (!(ROADS as readonly unknown[]).includes(road)) throw new UsageError(`--facts.road.road must be one of ${ROADS.join(', ')}`);
 }
 
 const CI_STATES = ['green', 'pending', 'missing', 'failed', 'unknown'];

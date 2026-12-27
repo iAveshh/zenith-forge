@@ -1,0 +1,175 @@
+/**
+ * The road of a change: the short one for a small ticket, or the normal one
+ * (docs/superpowers/specs/2026-12-27-small-tickets-design.md). Nothing here reads a file of the branch or a text of the
+ * agent to decide; what cannot be read is never small.
+ */
+import picomatch from 'picomatch';
+import type { Gate, Tier, ZforgeConfig } from '../config/schema.js';
+import { RECORD_NAMES, RECORD_PATTERNS } from '../evidence/record-names.js';
+import { authorisedApprovals, orderedEvents, type LabelEvent } from '../github/client.js';
+
+export const SMALL_LABEL = 'zforge:small';
+export const ROADS = ['normal', 'short', 'over', 'full'] as const;
+export type Road = (typeof ROADS)[number];
+export type RoadWhy =
+  | 'disabled' | 'ai-review-off' | 'high-risk' | 'no-spec-gate' | 'no-label' | 'not-allowed' | 'late' | 'plan-exists' | 'size'
+  | 'never-path' | 'unreadable';
+
+export interface RoadFacts {
+  road: Road;
+  why?: RoadWhy;
+  /** Who added the label that counts. */
+  by?: string;
+  /** The label is on, though the change is not on the short road. */
+  asked?: boolean;
+  lines?: number;
+  files?: number;
+  maxLines: number;
+  maxFiles: number;
+  /** The file that alone makes the change not small. */
+  path?: string;
+  /** road 'over': an approval of the plan later than the record of this stop. */
+  accepted?: boolean;
+}
+
+export interface ChangeSize {
+  lines: number;
+  files: number;
+  /** A file of `never`. */
+  never?: string;
+  /** A file that is too large by itself. */
+  big?: string;
+}
+
+const RECORD_RE = new RegExp(`^(?:${RECORD_PATTERNS.join('|')})$`);
+const isRecord = (name: string): boolean => RECORD_NAMES.includes(name) || RECORD_RE.test(name);
+
+/** `git diff --raw --numstat -z --no-renames --no-ext-diff --no-textconv <merge base> <tip>`; null: could not be read. */
+export function measureChange(diff: string | null, config: ZforgeConfig['smallTickets'], changeId: string): ChangeSize | null {
+  // A change that was built always differs from its base: empty, cut off, or a name that is not UTF-8 is not a reading.
+  if (diff === null || !diff.endsWith('\0') || diff.includes('\uFFFD')) return null;
+  const tokens = diff.slice(0, -1).split('\0');
+  const modes = new Map<string, string[]>();
+  const counts = new Map<string, number | null>();
+  for (let i = 0; i < tokens.length; i++) {
+    const raw = /^:([0-7]{6}) ([0-7]{6}) [0-9a-f]+ [0-9a-f]+ [AMDT]$/.exec(tokens[i]!);
+    if (raw !== null) {
+      const path = tokens[++i];
+      if (path === undefined || path === '') return null;
+      modes.set(path, [raw[1]!, raw[2]!]);
+      continue;
+    }
+    const num = /^(\d+|-)\t(\d+|-)\t([\s\S]+)$/.exec(tokens[i]!);
+    if (num === null) return null;
+    // '-': a binary file.
+    counts.set(num[3]!, num[1] === '-' || num[2] === '-' ? null : Number(num[1]) + Number(num[2]));
+  }
+  if (modes.size !== counts.size || [...modes.keys()].some((p) => !counts.has(p))) return null;
+  const own = `zforge-evidence/${changeId}/`;
+  const matches = (path: string, patterns: string[]): boolean => patterns.length > 0 && picomatch.isMatch(path, patterns, { dot: true });
+  const out: ChangeSize = { lines: 0, files: 0 };
+  for (const [path, both] of modes) {
+    // Only what the CODE SIG leaves out: a regular, not executable record directly in this change's folder.
+    if (path.startsWith(own) && isRecord(path.slice(own.length)) && both.every((m) => m === '100644' || m === '000000')) continue;
+    const count = counts.get(path)!;
+    const odd = path.startsWith('zforge-evidence/') || count === null || both.some((m) => m === '120000' || m === '160000');
+    const never = matches(path, config.never);
+    if (never) out.never ??= path;
+    if (odd) out.big ??= path;
+    if (!never && !odd && matches(path, config.notCounted)) continue;
+    out.files += 1;
+    out.lines += count ?? 0;
+  }
+  return out;
+}
+
+export interface SmallLabel {
+  /** The label is on, on the pull request or on the ticket, whoever added it. */
+  on: boolean;
+  /** The adds that are on and were made by a person who may approve. */
+  adds: { by: string; at?: string }[];
+}
+
+/**
+ * The label on each of `places` (the events of the pull request, and of the ticket): it is on where its last event is an
+ * add, and counts where a person added it who may approve a spec (the same check as for the approval labels).
+ */
+export async function smallLabel(
+  places: readonly LabelEvent[][],
+  permission: (login: string) => Promise<string | null>,
+  approvers: readonly string[] | undefined,
+): Promise<SmallLabel> {
+  const out: SmallLabel = { on: false, adds: [] };
+  for (const events of places) {
+    const last = orderedEvents(events).filter((e) => e.label === SMALL_LABEL).pop();
+    if (last?.action !== 'labeled') continue;
+    out.on = true;
+    const at = last.createdAt === undefined ? {} : { at: last.createdAt };
+    const allowed = await authorisedApprovals([{ gate: 'spec', actor: last.actor, ...at }], permission, [], approvers);
+    if (allowed.length > 0) out.adds.push({ by: last.actor, ...at });
+  }
+  return out;
+}
+
+export function decideRoad(o: {
+  config: ZforgeConfig['smallTickets'];
+  aiReview: boolean;
+  tier: Tier;
+  gates: Gate[];
+  /** The `Zforge-Road:` lines of the change's own trusted commits. */
+  lines: readonly ('short' | 'full')[];
+  /** null: the label events could not be read. */
+  label: SmallLabel | null;
+  /** The spec approval that counts now; absent: none does yet. */
+  approval?: { at?: string | undefined } | undefined;
+  planDrafted: boolean;
+  /** The measured change (measureChange); only looked at once the change was built on the short road. */
+  change: ChangeSize | null;
+  /** The times of the plan approvals that count now. */
+  planApprovedAt: readonly (string | undefined)[];
+  /** The time of the record of the stop for the present code. */
+  stopAt?: string | undefined;
+}): RoadFacts {
+  const max = { maxLines: o.config.maxLines, maxFiles: o.config.maxFiles };
+  if (o.lines.includes('full')) return { road: 'full', ...max };
+  const built = o.lines.includes('short');
+  const approval = o.approval;
+  // Older than the approval, so that the approver knew which steps are dropped. Without an approval that counts the
+  // stage waits for one anyway.
+  const counting = approval === undefined
+    ? o.label?.adds[0]
+    : o.label?.adds.find((a) => Date.parse(a.at ?? '') < Date.parse(approval.at ?? ''));
+  const closed: RoadWhy | undefined = !o.config.enabled ? 'disabled'
+    : !o.aiReview ? 'ai-review-off'
+      : o.tier === 'high' ? 'high-risk'
+        : !o.gates.includes('spec') ? 'no-spec-gate'
+          : o.label === null ? 'unreadable'
+            : !o.label.on ? 'no-label'
+              : o.label.adds.length === 0 ? 'not-allowed'
+                : counting === undefined ? 'late' : undefined;
+  const who = counting === undefined ? {} : { by: counting.by };
+  const asked = o.label?.on === true ? { asked: true } : {};
+  if (!built) {
+    if (closed === undefined && !o.planDrafted) return { road: 'short', ...who, ...max };
+    return { road: 'normal', why: closed ?? 'plan-exists', ...who, ...asked, ...max };
+  }
+  const size = o.change;
+  const measured = size === null ? {} : { lines: size.lines, files: size.files };
+  const why: RoadWhy | undefined = closed ?? (size === null ? 'unreadable'
+    : size.never !== undefined ? 'never-path'
+      : size.big !== undefined || size.lines > o.config.maxLines || size.files > o.config.maxFiles ? 'size' : undefined);
+  if (why === undefined) return { road: 'short', ...who, ...measured, ...max };
+  const path = why === 'never-path' ? size!.never : why === 'size' ? size!.big : undefined;
+  const stop = Date.parse(o.stopAt ?? '');
+  return {
+    road: 'over', why, ...who, ...(closed === undefined ? {} : asked), ...measured, ...(path === undefined ? {} : { path }), ...max,
+    // An approval given before the stop was not given for this code.
+    accepted: o.planApprovedAt.some((at) => Date.parse(at ?? '') > stop),
+  };
+}
+
+/** From the environment, for the trusted commands: anything but short or full is normal. */
+export function roadFromEnv(env: NodeJS.ProcessEnv = process.env): 'normal' | 'short' | 'full' {
+  const v = env['ZFORGE_ROAD'];
+  return v === 'short' || v === 'full' ? v : 'normal';
+}

@@ -3,6 +3,7 @@ import { writeEvidence } from '../evidence/folder.js';
 import { secretValuesFrom } from '../evidence/secrets.js';
 import { verifyEvidence } from '../evidence/verify.js';
 import { requiredGates } from '../gates/gates.js';
+import { roadFromEnv } from '../road/road.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { missingBefore } from './checkpoints-shared.js';
@@ -61,7 +62,7 @@ function deployChecks(folder: ReturnType<typeof folderFor>, cfg: ReturnType<type
       throw new Blocked(m, [m]);
     }
   }
-  const ev = verifyEvidence(folder, tier, requiredGates(cfg, tier), { exclude: ['deploy.json'], jiraKey: cfg.jira?.projectKey, jiraTickets: cfg.jira?.tickets === true });
+  const ev = verifyEvidence(folder, tier, requiredGates(cfg, tier), { exclude: ['deploy.json'], jiraKey: cfg.jira?.projectKey, jiraTickets: cfg.jira?.tickets === true, road: roadFromEnv() });
   const cks = missingBefore('deploy', folder);
   const reasons = [...ev.missing, ...cks.filter((c) => !ev.missing.includes(c))];
   if (reasons.length > 0) throw new Blocked('deploy refused', reasons);

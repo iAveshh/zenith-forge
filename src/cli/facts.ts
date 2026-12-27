@@ -47,6 +47,22 @@ function isoFlag(v: Record<string, unknown>, name: string): string | undefined {
   return new Date(Date.parse(x)).toISOString();
 }
 
+function parseIssue(x: string): number {
+  if (!/^[1-9][0-9]{0,9}$/.test(x)) throw new UsageError('--issue must be an issue number');
+  return Number(x);
+}
+
+/** The diff the workflow wrote; null (not small) when it is not a readable file of a sane size. */
+function readDiff(path: unknown): string | null {
+  if (typeof path !== 'string') return null;
+  try {
+    const st = statSync(path);
+    return st.isFile() && st.size <= MAX_INPUT ? readFileSync(path, 'utf8') : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function factsCmd(argv: string[]): Promise<number> {
   const v = parse(argv, {
     ...COMMON_OPTS,
@@ -65,6 +81,10 @@ export async function factsCmd(argv: string[]): Promise<number> {
     'ci-commits': { type: 'string' },
     'ci-rounds': { type: 'string' },
     'ci-waited': { type: 'string' },
+    'road-line': { type: 'string', multiple: true },
+    'road-stop': { type: 'string' },
+    'road-diff': { type: 'string' },
+    issue: { type: 'string' },
   });
   // --code (workflow, trusted): the CODE SIG of the tip; the AI review records count only when bound to it.
   const code = v['code'];
@@ -116,7 +136,20 @@ export async function factsCmd(argv: string[]): Promise<number> {
   const ciCommits = typeof v['ci-commits'] === 'string' ? parseCommits(v['ci-commits'], 'ci-commits') : undefined;
   if (v['ci-commits'] !== undefined && ciCommits === undefined) throw new UsageError('--ci-commits must be a comma-separated list of 40-hex commit SHAs');
   const ci: FactsInput['ci'] = review !== undefined && ciCommits !== undefined ? { gh: ghClientFor(v), commits: ciCommits, rounds: Number(rounds ?? 0), waited: waited === 'yes' } : undefined;
-  const facts = await deriveFacts({ folder, tier, config: cfg, codeVerified: codeVerified === 'yes', specUpdatedAt, planUpdatedAt, specWrittenAt, planWrittenAt, codeVerifiedAt, review, code, ticketChangedAt, ci });
+  // --road-line, --road-stop, --road-diff, --issue (workflow, trusted): what the road of a small ticket is decided from.
+  // Without any of them there is no `road` fact.
+  let road: FactsInput['road'];
+  if (['road-line', 'road-stop', 'road-diff', 'issue'].some((n) => v[n] !== undefined)) {
+    const lines = (v['road-line'] ?? []) as unknown as string[];
+    if (lines.some((l) => l !== 'short' && l !== 'full')) throw new UsageError('--road-line must be short or full');
+    const issue = typeof v['issue'] === 'string' ? parseIssue(v['issue']) : undefined;
+    const pr = review?.pr;
+    road = {
+      lines: lines as ('short' | 'full')[], stopAt: isoFlag(v, 'road-stop'), diff: readDiff(v['road-diff']),
+      ...(pr === undefined && issue === undefined ? {} : { gh: ghClientFor(v), pr, issue }),
+    };
+  }
+  const facts = await deriveFacts({ folder, tier, config: cfg, codeVerified: codeVerified === 'yes', specUpdatedAt, planUpdatedAt, specWrittenAt, planWrittenAt, codeVerifiedAt, review, code, ticketChangedAt, ci, road });
   process.stdout.write(JSON.stringify(facts) + '\n');
   return 0;
 }

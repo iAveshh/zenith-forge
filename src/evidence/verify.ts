@@ -6,8 +6,12 @@ import { parseCost } from './cost.js';
 import { checkDocument, docOpts, missingCriteria } from './document.js';
 import { missingCheckpoints, requiredCheckpointsBefore, unaskedCheckpoints } from '../checkpoints/checkpoints.js';
 import type { DeployRecord } from '../deploy/adapter.js';
+import type { Road } from '../road/road.js';
 
 const RANK: Record<Tier, number> = { low: 0, medium: 1, high: 2 };
+
+/** What a road does not ask for: the short one has no plan and no own check, a change accepted as built has no plan. */
+const WAIVED: Partial<Record<Road, readonly string[]>> = { short: ['plan.md', 'review.md', 'security.md'], full: ['plan.md'] };
 
 export function requiredEvidence(tier: Tier, gates: Gate[]): string[] {
   const out = ['meta.json', 'spec.md', 'plan.md', 'test-output.txt', 'test-result.json', 'review.md', 'cost.json', 'checkpoints.json'];
@@ -42,7 +46,7 @@ export function verifyEvidence(
   folder: EvidenceFolder,
   tier: Tier,
   gates: Gate[],
-  opts?: { exclude?: string[]; jiraKey?: string | undefined; jiraTickets?: boolean; /** A STOP counts as answered (the gate facts; `checkpoint stops` holds it back). */ stopsAnswer?: boolean },
+  opts?: { exclude?: string[]; jiraKey?: string | undefined; jiraTickets?: boolean; /** A STOP counts as answered (the gate facts; `checkpoint stops` holds it back). */ stopsAnswer?: boolean; /** The road of the change (trusted); absent: normal. */ road?: Road },
 ): { complete: boolean; missing: string[] } {
   const exclude = new Set(opts?.exclude ?? []);
   for (const n of exclude) {
@@ -84,8 +88,9 @@ export function verifyEvidence(
     }
   }
 
+  const road = opts?.road ?? 'normal';
   for (const name of requiredEvidence(tier, allGates)) {
-    if (exclude.has(name)) continue;
+    if (exclude.has(name) || WAIVED[road]?.includes(name) === true) continue;
     const text = readNonEmpty(folder, name);
     if (text === undefined) {
       missing.add(name);
@@ -138,14 +143,14 @@ export function verifyEvidence(
   if (!exclude.has('checkpoints.json') && readNonEmpty(folder, 'checkpoints.json') !== undefined) {
     try {
       const lacking = opts?.stopsAnswer === true ? unaskedCheckpoints : missingCheckpoints;
-      for (const id of lacking(folder, requiredCheckpointsBefore('done', tier))) {
+      for (const id of lacking(folder, requiredCheckpointsBefore('done', tier, road), true)) {
         missing.add(`checkpoint:${id}`);
       }
     } catch {
       missing.add('checkpoints.json (unreadable)');
     }
   } else if (!exclude.has('checkpoints.json')) {
-    for (const id of requiredCheckpointsBefore('done', tier)) missing.add(`checkpoint:${id}`);
+    for (const id of requiredCheckpointsBefore('done', tier, road)) missing.add(`checkpoint:${id}`);
   }
 
   const list = [...missing].sort();

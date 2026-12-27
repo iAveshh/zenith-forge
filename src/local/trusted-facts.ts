@@ -16,21 +16,12 @@ import { approvalsFromEvents, authorisedApprovals, WORKFLOW_BOT, type BranchPush
 import { classifyRisk, raiseOnly } from '../risk/tier.js';
 import { deriveFacts } from '../gates/facts.js';
 import { issueNumberOf } from '../change-id.js';
+import { RECORD_NAMES, RECORD_PATTERNS } from '../evidence/record-names.js';
 
 /** Runs git with these arguments in the repository; resolves to stdout, rejects on a non-zero exit. */
 export type Git = (args: string[]) => Promise<string>;
 
-/** The zforge record files (the workflow's RECORD_NAMES): excluded from the CODE SIG. */
-export const RECORD_NAMES: readonly string[] = [
-  'meta.json', 'spec.md', 'plan.md', 'review.md', 'security.md', 'test-output.txt', 'test-result.json', 'cost.json', 'checkpoints.json',
-  'deploy.json', 'pr.md', 'ticket.md', 'baseline.json', 'ai-review.json', 'ai-review-replies.json', 'ai-review-decisions.json', 'ai-review-posted.json', 'review-findings.json', 'review-e2e.md', 'review-e2e.json', 'review-e2e-log.jsonl',
-  'review-replies-input.json', 'review-fix-empty.json', 'network.json',
-];
-/**
- * Record file names given as patterns, after RECORD_NAMES in the workflow's list (extended regular expressions that
- * grep -E and JavaScript read alike): the reviewer's e2e screenshots. Also excluded from the CODE SIG.
- */
-export const RECORD_PATTERNS: readonly string[] = ['review-e2e-[0-9]+\\.png'];
+export { RECORD_NAMES, RECORD_PATTERNS };
 
 /** codeSig cannot reproduce the shell's bytes: a path name of the commit is not UTF-8. */
 class UndecodablePaths extends Error {

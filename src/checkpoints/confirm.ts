@@ -17,6 +17,7 @@ import {
   stopsInForce, VERDICTS, type CheckpointId, type CheckpointRecord,
 } from './checkpoints.js';
 import type { Tier } from '../config/schema.js';
+import type { Road } from '../road/road.js';
 
 export const NO_ANSWER = 'zforge saw no answer';
 export const STOP_REASON_CAP = 1500;
@@ -77,6 +78,8 @@ export interface ConfirmInput {
   confirmable: boolean;
   stage: string;
   tier: Tier;
+  /** The road of the change (trusted); absent: normal. */
+  road?: Road;
   /** CODE SIG of the code after the run. */
   code: string;
   now: Date;
@@ -146,10 +149,11 @@ export function confirmRecords(o: ConfirmInput): Confirmed {
   if (all.length > 0 || after.length > 0) saveCheckpoints(o.folder, all);
   if (stopsInForce(o.folder, all).length > 0) return { status: 'stop', note: '' };
   if (unconfirmed.length === 0) return { status: 'ok', note: '' };
-  const missing = missingCheckpoints(o.folder, requiredCheckpointsBefore('deploy', o.tier));
+  const missing = missingCheckpoints(o.folder, requiredCheckpointsBefore('deploy', o.tier, o.road), true);
   const lost = [...new Map(unconfirmed.filter((r) => missing.includes(r.id) || r.id === 'stuck').map((r) => [r.id, r])).values()];
   if (lost.length === 0) return { status: 'ok', note: '' };
-  const halt = o.stage === 'verify' && missingCheckpoints(o.folder, requiredCheckpointsBefore('done', o.tier)).length > 0;
+  // The short road asks for no checkpoint of verify: only a STOP (above) stops its run.
+  const halt = o.stage === 'verify' && o.road !== 'short' && missingCheckpoints(o.folder, requiredCheckpointsBefore('done', o.tier, o.road)).length > 0;
   const named = lost.map((r) => `\`${r.id}\` (${r.source === 'advisor' ? 'advisor' : 'reviewer'})`).join(', ');
   const why = `${NO_ANSWER} behind the record of checkpoint ${named}, so it does not count. The work of the step \`${o.stage}\` is kept.`;
   // A person acts only where this run ends for it: an unsaved verification, or a deploy that does not happen.

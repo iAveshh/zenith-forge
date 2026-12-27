@@ -270,3 +270,17 @@ describe('evidence write / checkpoint record require an initialised change', () 
     expect(existsSync(join(dir, 'zforge-evidence', 'nope'))).toBe(false);
   });
 });
+
+describe('hooks on the short road', () => {
+  it('stop at verify asks for pre-design only, pre-deploy for no review', () => {
+    init('c1', 'medium');
+    ckpt('c1', 'pre-design');
+    expect(hook('stop', 'verify', {}).code).toBe(2);
+    expect(hook('stop', 'verify', {}, { ZFORGE_ROAD: 'short' })).toMatchObject({ code: 0 });
+    const deploy = { tool_input: { command: 'node .zforge/zforge.mjs deploy --change c1' } };
+    expect(hook('pre-deploy', 'deploy', deploy).err).toContain('review.md');
+    const short = hook('pre-deploy', 'deploy', deploy, { ZFORGE_ROAD: 'short' }).err;
+    expect(short).not.toContain('review.md');
+    expect(short).not.toContain('pre-done');
+  });
+});

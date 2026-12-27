@@ -861,3 +861,85 @@ describe('cost record', () => {
     expect(run(['cost', 'record', '--change', 'c6']).code).toBe(2);
   });
 });
+
+describe('facts: the road of a small ticket', () => {
+  const spec = '2099-01-02T00:00:00Z';
+  const label = (name: string, at: string, actor = 'alice', event = 'labeled') => ({ event, label: { name }, actor: { login: actor }, created_at: at });
+  // A gh that answers: label events of the pull request 7 and the ticket 5, alice writes, no reviews, no comments.
+  const fakeGh = (pr: object[], issue: object[] = [], broken = false) => {
+    writeFileSync(join(dir, 'pr.json'), JSON.stringify([pr]));
+    writeFileSync(join(dir, 'issue.json'), JSON.stringify([issue]));
+    writeFileSync(join(dir, 'gh'), `#!/bin/sh
+case "$*" in
+  */issues/7/events*) ${broken ? 'exit 1' : `cat '${join(dir, 'pr.json')}'`} ;;
+  */issues/5/events*) cat '${join(dir, 'issue.json')}' ;;
+  */collaborators/alice/permission*) echo '{"permission":"write","role_name":"write"}' ;;
+  *) echo '[[]]' ;;
+esac
+`, { mode: 0o755 });
+    return { ...process.env, PATH: `${dir}:${process.env['PATH']}` };
+  };
+  const small = ':100644 100644 aaaaaaa bbbbbbb M\0src/a.ts\x001\t1\tsrc/a.ts\0';
+  const read = (env: NodeJS.ProcessEnv, args: string[]) => {
+    const r = spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), CLI, 'facts', '--change', 'r', '--pr', '7', '--repo', 'o/r', ...args], { cwd: dir, encoding: 'utf8', env });
+    expect(r.status, r.stderr).toBe(0);
+    return JSON.parse(r.stdout) as { road?: Record<string, unknown>; verified: boolean };
+  };
+  const approved = [label('zforge:small', '2099-01-01T00:00:00Z'), label('zforge:spec-approved', spec)];
+  const max = { maxLines: 25, maxFiles: 3 };
+  beforeEach(() => {
+    // The AI review on: the short road needs it.
+    writeFileSync(join(dir, 'zforge.yaml'), withoutAiOff(readFileSync(FIXTURE, 'utf8')));
+    gitInit();
+    init('r', 'medium');
+    wr('r', 'spec.md', GOOD_SPEC);
+  });
+  const diffFile = (text: string) => {
+    writeFileSync(join(dir, 'road.diff'), text);
+    return ['--road-diff', 'road.diff'];
+  };
+
+  it('no road flag: no road fact', () => {
+    expect(read(fakeGh(approved), []).road).toBeUndefined();
+  });
+  it('the label on the pull request or on the ticket', () => {
+    expect(read(fakeGh(approved), ['--issue', '5']).road).toEqual({ road: 'short', by: 'alice', ...max });
+    expect(read(fakeGh([approved[1]!], [approved[0]!]), ['--issue', '5']).road).toEqual({ road: 'short', by: 'alice', ...max });
+  });
+  it('built small stays short, built large is over until a later plan approval', () => {
+    const env = fakeGh(approved);
+    expect(read(env, ['--road-line', 'short', ...diffFile(small)]).road).toEqual({ road: 'short', by: 'alice', lines: 2, files: 1, ...max });
+    const large = [...diffFile(':100644 100644 aaaaaaa bbbbbbb M\0src/a.ts\x0030\t0\tsrc/a.ts\0'), '--road-line', 'short', '--road-stop', '2099-01-03T00:00:00Z'];
+    expect(read(env, large).road).toEqual({ road: 'over', why: 'size', by: 'alice', lines: 30, files: 1, accepted: false, ...max });
+    expect(read(fakeGh([...approved, label('zforge:plan-approved', '2099-01-04T00:00:00Z')]), large).road).toMatchObject({ road: 'over', accepted: true });
+  });
+  it('a diff that is not there, and label events that cannot be read, are not small', () => {
+    expect(read(fakeGh(approved), ['--road-line', 'short', '--road-diff', 'none.diff']).road).toMatchObject({ road: 'over', why: 'unreadable' });
+    expect(read(fakeGh(approved, [], true), ['--issue', '5']).road).toEqual({ road: 'normal', why: 'unreadable', ...max });
+  });
+  it('a label added again after the approval is late', () => {
+    const again = [...approved, label('zforge:small', '2099-01-03T00:00:00Z', 'alice', 'unlabeled'), label('zforge:small', '2099-01-04T00:00:00Z')];
+    expect(read(fakeGh(again), ['--issue', '5']).road).toEqual({ road: 'normal', why: 'late', asked: true, ...max });
+  });
+  it('an approval made stale by a changed ticket does not make the label late', () => {
+    const late = [approved[1]!, label('zforge:small', '2099-01-04T00:00:00Z')];
+    expect(read(fakeGh(late), ['--issue', '5']).road).toMatchObject({ why: 'late' });
+    expect(read(fakeGh(late), ['--issue', '5', '--ticket-changed-at', '2099-01-05T00:00:00Z']).road).toMatchObject({ road: 'short' });
+  });
+  it('the line full', () => {
+    expect(read(fakeGh([]), ['--road-line', 'short', '--road-line', 'full']).road).toEqual({ road: 'full', ...max });
+  });
+  it('verified without a plan and a review on short only', () => {
+    wr('r', 'test-output.txt', 'ok');
+    writeFileSync(ev('r', 'test-result.json'), JSON.stringify({ exitCode: 0 }));
+    wr('r', 'pr.md', GOOD_PR.replace('## How verified\n', '## How verified\n- AC1: test\n'));
+    writeFileSync(ev('r', 'cost.json'), JSON.stringify({ costUsd: 1 }));
+    expect(run(['checkpoint', 'record', '--change', 'r', '--id', 'pre-design', '--source', 'reviewer-subagent', '--summary', 's']).code).toBe(0);
+    const env = fakeGh(approved);
+    expect(read(env, ['--code-verified', 'yes', '--issue', '5']).verified).toBe(true);
+    expect(read(env, ['--code-verified', 'yes']).verified).toBe(false);
+  });
+  it('a wrong --road-line is refused', () => {
+    expect(run(['facts', '--change', 'r', '--road-line', 'over']).code).toBe(2);
+  });
+});

@@ -1,5 +1,6 @@
 import type { ZforgeConfig, Gate, Tier } from '../config/schema.js';
 import { CI_FIX_ROUNDS, type CiState } from '../checks/state.js';
+import type { RoadFacts } from '../road/road.js';
 
 export interface Approval {
   gate: Gate;
@@ -39,6 +40,8 @@ export interface RunFacts {
   aiReview?: AiReviewFacts;
   /** The client's own CI checks on the verified code (trusted, read by the CLI); absent or disabled: no ci stages. */
   ci?: CiFacts;
+  /** The road of a small ticket (trusted, decideRoad); absent: the normal road. */
+  road?: RoadFacts;
 }
 
 export interface CiFacts {
@@ -124,6 +127,21 @@ export function humanReviewerRequired(tier: Tier): boolean {
   return tier === 'high';
 }
 
+/** The approvals of `gate` that count now: by a person, and later than what they approve. */
+export function countingApprovals(gate: Gate, approvals: Approval[], botActors: string[], facts: RunFacts): Approval[] {
+  const bots = new Set(botActors.map((b) => b.toLowerCase()));
+  const ai = facts.aiReview?.enabled === true ? facts.aiReview : undefined;
+  const updatedAt = { spec: laterOf(facts.specUpdatedAt, facts.ticketChangedAt), plan: facts.planUpdatedAt, deploy: deployAfter(facts.deployUpdatedAt, ai) }[gate];
+  return approvals.filter((a) => {
+    if (a.gate !== gate || bots.has(a.actor.toLowerCase()) || /\[bot\]$/i.test(a.actor)) return false;
+    // A deploy approval needs a verification time to post-date: without one it never counts (fail closed).
+    if (updatedAt === undefined) return gate !== 'deploy';
+    // Fail closed: an approval with no timestamp cannot prove it post-dates the redraft. Approval and commit times
+    // have one-second resolution, so an approval in the SAME second as the redraft is stale (strictly later only).
+    return a.at !== undefined && Date.parse(a.at) > Date.parse(updatedAt);
+  });
+}
+
 export function nextStage(
   required: Gate[],
   approvals: Approval[],
@@ -132,24 +150,21 @@ export function nextStage(
   tier?: Tier,
   deployApproval: 'environment' | 'label' = 'environment',
 ): Stage {
-  const bots = new Set(botActors.map((b) => b.toLowerCase()));
-  const ai = facts.aiReview?.enabled === true ? facts.aiReview : undefined;
-  const approved = (gate: Gate): boolean => {
-    const updatedAt = { spec: laterOf(facts.specUpdatedAt, facts.ticketChangedAt), plan: facts.planUpdatedAt, deploy: deployAfter(facts.deployUpdatedAt, ai) }[gate];
-    return approvals.some((a) => {
-      if (a.gate !== gate || bots.has(a.actor.toLowerCase()) || /\[bot\]$/i.test(a.actor)) return false;
-      // A deploy approval needs a verification time to post-date: without one it never counts (fail closed).
-      if (updatedAt === undefined) return gate !== 'deploy';
-      // Fail closed: an approval with no timestamp cannot prove it post-dates the redraft. Approval and commit times
-      // have one-second resolution, so an approval in the SAME second as the redraft is stale (strictly later only).
-      return a.at !== undefined && Date.parse(a.at) > Date.parse(updatedAt);
-    });
-  };
+  const road = facts.road?.road ?? 'normal';
+  const reviewed = facts.aiReview?.enabled === true ? facts.aiReview : undefined;
+  // The override does not count on the short road: nobody but the builder would have looked at the code.
+  const ai = reviewed !== undefined && road === 'short' ? { ...reviewed, overridden: false } : reviewed;
+  const approved = (gate: Gate): boolean => countingApprovals(gate, approvals, botActors, { ...facts, ...(ai === undefined ? {} : { aiReview: ai }) }).length > 0;
 
   if (!facts.specDrafted) return 'draft-spec';
   if (required.includes('spec') && !approved('spec')) return 'await-spec-approval';
-  if (!facts.planDrafted) return 'draft-plan';
-  if (required.includes('plan') && !approved('plan')) return 'await-plan-approval';
+  // Too large for the short road: a person accepts the change (the plan approval) before anything goes on.
+  if (road === 'over') return 'await-plan-approval';
+  // short has no plan; full was accepted as built.
+  if (road === 'normal') {
+    if (!facts.planDrafted) return 'draft-plan';
+    if (required.includes('plan') && !approved('plan')) return 'await-plan-approval';
+  }
   if (!facts.built) return 'build';
   if (!facts.verified) return 'verify';
   if (ai !== undefined && !ai.overridden && !ai.green) {

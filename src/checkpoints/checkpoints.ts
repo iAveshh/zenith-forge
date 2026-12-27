@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { Tier } from '../config/schema.js';
 import { writeEvidence, type EvidenceFolder } from '../evidence/folder.js';
 import { scrubSecrets } from '../evidence/scrub.js';
+import type { Road } from '../road/road.js';
 
 export const CHECKPOINT_IDS = ['pre-design', 'post-plan', 'stuck', 'pre-done', 'pre-deploy'] as const;
 export type CheckpointId = (typeof CHECKPOINT_IDS)[number];
@@ -36,10 +37,13 @@ const FILE = 'checkpoints.json';
 export function requiredCheckpointsBefore(
   stage: 'plan' | 'build' | 'done' | 'deploy',
   tier: Tier,
+  road: Road = 'normal',
 ): CheckpointId[] {
   const out: CheckpointId[] = ['pre-design'];
-  if (stage === 'plan') return out;
-  if (tier !== 'low') out.push('post-plan');
+  // The short road has no plan and no own check of the builder: tests and the independent review stand in.
+  if (stage === 'plan' || road === 'short') return out;
+  // full: the change was accepted as built, without a plan.
+  if (tier !== 'low' && road !== 'full') out.push('post-plan');
   if (stage === 'build') return out;
   out.push('pre-done');
   if (stage === 'done') return out;
@@ -107,17 +111,18 @@ export function stopsInForce(folder: EvidenceFolder, records: CheckpointRecord[]
 
 /**
  * The STOPs that hold back a step that needs `required`: a STOP about the spec or plan where that checkpoint is needed,
- * and a STOP about the code wherever finished code is (`pre-done` is needed).
+ * and a STOP about the code wherever finished code is (`finished`; on the short road `pre-done` is never needed, so the
+ * caller says it there).
  */
-export function blockingStops(folder: EvidenceFolder, required: CheckpointId[], records?: CheckpointRecord[]): CheckpointRecord[] {
-  return stopsInForce(folder, records).filter((r) => required.includes(r.id) || (STOP_DOCS[r.id] === undefined && required.includes('pre-done')));
+export function blockingStops(folder: EvidenceFolder, required: CheckpointId[], records?: CheckpointRecord[], finished = required.includes('pre-done')): CheckpointRecord[] {
+  return stopsInForce(folder, records).filter((r) => required.includes(r.id) || (STOP_DOCS[r.id] === undefined && finished));
 }
 
-export function missingCheckpoints(folder: EvidenceFolder, required: CheckpointId[]): CheckpointId[] {
+export function missingCheckpoints(folder: EvidenceFolder, required: CheckpointId[], finished?: boolean): CheckpointId[] {
   const records = loadCheckpoints(folder);
   const done = new Set(records.filter(satisfies).map((r) => r.id));
   const missing = required.filter((id) => !done.has(id));
-  return [...new Set([...missing, ...blockingStops(folder, required, records).map((r) => r.id)])];
+  return [...new Set([...missing, ...blockingStops(folder, required, records, finished).map((r) => r.id)])];
 }
 
 /** Required checkpoints with no answer at all: what the Stop hook asks the agent for. A STOP is an answer. */

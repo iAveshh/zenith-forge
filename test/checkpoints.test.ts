@@ -8,6 +8,7 @@ import {
   recordCheckpoint,
   missingCheckpoints,
   fallbackNeeded,
+  blockingStops,
   type CheckpointRecord,
 } from '../src/checkpoints/checkpoints.js';
 
@@ -98,5 +99,29 @@ describe('checkpoint records', () => {
     recordCheckpoint(folder, rec({ source: 'reviewer-subagent' }));
     recordCheckpoint(folder, rec({ advisorError: 'late' }));
     expect(missingCheckpoints(folder, ['pre-design'])).toEqual([]);
+  });
+});
+
+describe('checkpoints on the roads', () => {
+  const stages = ['plan', 'build', 'done', 'deploy'] as const;
+  it('short asks for pre-design only, at every stage', () => {
+    for (const t of ['low', 'medium', 'high'] as const) for (const s of stages) expect(requiredCheckpointsBefore(s, t, 'short')).toEqual(['pre-design']);
+  });
+  it('full leaves post-plan out', () => {
+    expect(requiredCheckpointsBefore('build', 'medium', 'full')).toEqual(['pre-design']);
+    expect(requiredCheckpointsBefore('deploy', 'medium', 'full')).toEqual(['pre-design', 'pre-done', 'pre-deploy']);
+  });
+  it('over and normal are as before', () => {
+    for (const s of stages) {
+      expect(requiredCheckpointsBefore(s, 'medium', 'over')).toEqual(requiredCheckpointsBefore(s, 'medium'));
+      expect(requiredCheckpointsBefore(s, 'medium', 'normal')).toEqual(requiredCheckpointsBefore(s, 'medium'));
+    }
+  });
+  it('a STOP about the code holds back finished code on short, and nothing before it', () => {
+    recordCheckpoint(folder, rec({ id: 'stuck', source: 'reviewer-subagent', verdict: 'stop' }));
+    const need = requiredCheckpointsBefore('done', 'medium', 'short');
+    expect(blockingStops(folder, need, undefined, true).map((r) => r.id)).toEqual(['stuck']);
+    expect(blockingStops(folder, need, undefined, false)).toEqual([]);
+    expect(missingCheckpoints(folder, need, true)).toEqual(['pre-design', 'stuck']);
   });
 });

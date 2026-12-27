@@ -7,6 +7,7 @@ import { secretValuesFrom } from '../evidence/secrets.js';
 import { verifyEvidence } from '../evidence/verify.js';
 import { requiredGates } from '../gates/gates.js';
 import { raiseOnly } from '../risk/tier.js';
+import { roadFromEnv } from '../road/road.js';
 import { ZFORGE_VERSION } from '../version.js';
 import { Blocked, COMMON_OPTS, config, folderFor, parse, parseTier, required, requireInitialised, tierFromMeta, UsageError } from './context.js';
 import { resolve } from 'node:path';
@@ -85,7 +86,7 @@ export async function evidenceVerify(argv: string[]): Promise<number> {
   const tier = tierFromMeta(folder);
   const ex = v['exclude'];
   if (ex !== undefined && ex !== 'deploy.json') throw new UsageError('--exclude only accepts deploy.json');
-  const r = verifyEvidence(folder, tier, requiredGates(cfg, tier), { ...(ex ? { exclude: ['deploy.json'] } : {}), jiraKey: cfg.jira?.projectKey, jiraTickets: cfg.jira?.tickets === true });
+  const r = verifyEvidence(folder, tier, requiredGates(cfg, tier), { ...(ex ? { exclude: ['deploy.json'] } : {}), jiraKey: cfg.jira?.projectKey, jiraTickets: cfg.jira?.tickets === true, road: roadFromEnv() });
   if (!r.complete) throw new Blocked('evidence incomplete', r.missing);
   process.stdout.write('complete\n');
   return 0;

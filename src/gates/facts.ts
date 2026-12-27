@@ -1,16 +1,17 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ZforgeConfig, Tier } from '../config/schema.js';
+import { specPlanApprovers, type ZforgeConfig, type Tier } from '../config/schema.js';
 import { checkDocument, docOpts } from '../evidence/document.js';
 import { folderDocStandard, type EvidenceFolder } from '../evidence/folder.js';
 import { verifyEvidence } from '../evidence/verify.js';
 import { readCi } from '../checks/read.js';
 import type { CiCommit } from '../checks/state.js';
-import { approverCheck, reviewApproved, type ChecksClient, type GithubClient, type LabelEvent, type Review, type ReviewClient } from '../github/client.js';
+import { approvalsFromEvents, approverCheck, authorisedApprovals, reviewApproved, WORKFLOW_BOT, type ChecksClient, type GithubClient, type LabelEvent, type Review, type ReviewClient } from '../github/client.js';
 import { changeRequesters } from '../line/reviews.js';
 import { answeredIds, descriptionRepaired, readDecisions, readReplies, readReviewRecord, reviewerOwed, startBlocked, waitingFindings, REVIEWER_OWED_IDS, type Decisions, type Replies, type ReviewRecord } from '../review/records.js';
 import { fingerprint, noProgress } from '../review/findings.js';
-import { requiredGates, type AiReviewFacts, type CiFacts, type RunFacts } from './gates.js';
+import { decideRoad, measureChange, smallLabel, type RoadFacts, type SmallLabel } from '../road/road.js';
+import { countingApprovals, requiredGates, type AiReviewFacts, type CiFacts, type RunFacts } from './gates.js';
 
 function nonBlank(path: string): boolean {
   try {
@@ -64,6 +65,51 @@ export interface FactsInput {
   ticketChangedAt?: string | undefined;
   /** The client's CI: the commits whose CODE SIG is the verified one (newest first), the fix rounds spent, and whether the wait ran. */
   ci?: { gh: ChecksClient; commits: readonly (string | CiCommit)[]; rounds: number; waited: boolean } | undefined;
+  /** The road of a small ticket (see roadFacts); absent: no `road` fact, the normal road. */
+  road?: RoadInput | undefined;
+}
+
+export interface RoadInput {
+  /** The `Zforge-Road:` lines of the change's own trusted commits. */
+  lines: readonly ('short' | 'full')[];
+  /** The time of the record of the stop for the present code. */
+  stopAt?: string | undefined;
+  /** `git diff --raw --numstat -z` of the change; null: could not be read. */
+  diff: string | null;
+  /** For the label events; absent without a pull request and a ticket. */
+  gh?: Pick<GithubClient, 'labelEvents' | 'permission'> | undefined;
+  pr?: number | undefined;
+  issue?: number | undefined;
+}
+
+/**
+ * The road from the trusted inputs and the labels as GitHub has them now. `facts` must hold the times that make an
+ * approval stale (revocations included). Label events that cannot be read: not small.
+ */
+async function roadFacts(o: FactsInput, road: RoadInput, facts: RunFacts): Promise<RoadFacts> {
+  const approvers = specPlanApprovers(o.config);
+  const permission = (login: string): Promise<string | null> => road.gh!.permission(login);
+  let label: SmallLabel | null = { on: false, adds: [] };
+  let approval: { at?: string | undefined } | undefined;
+  let planApprovedAt: (string | undefined)[] = [];
+  if (road.gh !== undefined) {
+    try {
+      const pr = road.pr === undefined ? [] : await road.gh.labelEvents(road.pr);
+      const issue = road.issue === undefined ? [] : await road.gh.labelEvents(road.issue);
+      label = await smallLabel([pr, issue], permission, approvers);
+      // As for the stage: approvals are the pull request's.
+      const approvals = await authorisedApprovals(approvalsFromEvents(pr), permission, [], approvers);
+      approval = countingApprovals('spec', approvals, [WORKFLOW_BOT], facts)[0];
+      planApprovedAt = countingApprovals('plan', approvals, [WORKFLOW_BOT], facts).map((a) => a.at);
+    } catch {
+      label = null;
+    }
+  }
+  return decideRoad({
+    config: o.config.smallTickets, aiReview: o.config.aiReview.enabled, tier: o.tier, gates: requiredGates(o.config, o.tier),
+    lines: road.lines, label, approval, planDrafted: facts.planDrafted, change: measureChange(road.diff, o.config.smallTickets, o.folder.changeId),
+    planApprovedAt, stopAt: road.stopAt,
+  });
 }
 
 /** The CI fact: absent with ci off; `unknown` (never green) without input, without a commit or when a read fails. */
@@ -190,11 +236,8 @@ export async function deriveFacts(o: FactsInput): Promise<RunFacts> {
     specDrafted: specDrafted(o.folder, jiraKey, o.config.jira?.tickets === true),
     planDrafted: nonBlank(p('plan.md')),
     built: nonBlank(p('test-output.txt')),
-    // codeVerified (workflow, trusted): the newest Zforge-Verified-Code trailer on the remote branch equals the
-    // CODE SIG of its tip, i.e. this exact code passed a trusted verify-stage test run. Evidence files alone never
-    // suffice: without the flag, verified is false (fail closed). A STOP does not undo the verification (verifying the
-    // same code again changes nothing): `checkpoint stops` holds back what follows it.
-    verified: verifyEvidence(o.folder, o.tier, requiredGates(o.config, o.tier), { exclude: ['deploy.json'], jiraKey, jiraTickets: o.config.jira?.tickets === true, stopsAnswer: true }).complete && o.codeVerified,
+    // Filled below: what the evidence must hold depends on the road.
+    verified: false,
     deployed,
   };
   if (o.specUpdatedAt !== undefined) facts.specUpdatedAt = o.specUpdatedAt;
@@ -255,6 +298,16 @@ export async function deriveFacts(o: FactsInput): Promise<RunFacts> {
       if (facts.deployUpdatedAt !== undefined) facts.deployUpdatedAt = later(facts.deployUpdatedAt, newest);
     }
   }
+  if (o.road !== undefined) {
+    facts.road = await roadFacts(o, o.road, facts);
+    // The override of the AI review does not count on the short road.
+    if (facts.road.road === 'short' && facts.aiReview !== undefined) facts.aiReview.overridden = false;
+  }
+  // codeVerified (workflow, trusted): the newest Zforge-Verified-Code trailer on the remote branch equals the
+  // CODE SIG of its tip, i.e. this exact code passed a trusted verify-stage test run. Evidence files alone never
+  // suffice: without the flag, verified is false (fail closed). A STOP does not undo the verification (verifying the
+  // same code again changes nothing): `checkpoint stops` holds back what follows it.
+  facts.verified = verifyEvidence(o.folder, o.tier, requiredGates(o.config, o.tier), { exclude: ['deploy.json'], jiraKey, jiraTickets: o.config.jira?.tickets === true, stopsAnswer: true, ...(facts.road === undefined ? {} : { road: facts.road.road }) }).complete && o.codeVerified;
   const ci = await ciFacts(o.config, o.ci);
   if (ci !== undefined) facts.ci = ci;
   return facts;

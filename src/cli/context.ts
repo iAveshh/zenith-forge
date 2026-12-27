@@ -25,7 +25,7 @@ export class Blocked extends Error {
   }
 }
 
-export type OptSpec = Record<string, { type: 'string' | 'boolean' }>;
+export type OptSpec = Record<string, { type: 'string' | 'boolean'; multiple?: boolean }>;
 
 export function parse(argv: string[], options: OptSpec): Record<string, string | boolean | undefined> {
   try {

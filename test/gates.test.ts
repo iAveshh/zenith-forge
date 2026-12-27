@@ -364,3 +364,63 @@ describe('nextStage ci', () => {
   });
   it('never before verify', () => expect(stage({ verified: false, ci: ciOf('failed') })).toBe('verify'));
 });
+
+describe('nextStage on the roads', () => {
+  const all = ['spec', 'plan', 'deploy'] as const;
+  const spec = { gate: 'spec' as const, actor: 'alice', at: '2026-01-02T00:00:00Z' };
+  const roadOf = (road: 'normal' | 'short' | 'over' | 'full') => ({ road, maxLines: 25, maxFiles: 3 });
+  const ai = {
+    enabled: true, reviewedCode: true, green: true, greenAt: '2026-01-03T00:00:00Z', repliesNewer: false, onlyDecisionsOpen: false,
+    onlyAnsweredDecisions: false, fixNoop: false, resumeRequested: false, paused: false, overridden: false,
+  };
+  const drafted = { ...fresh, specDrafted: true };
+  const built = { ...drafted, built: true };
+  const verified = { ...built, verified: true, deployUpdatedAt: '2026-01-02T00:00:00Z', aiReview: ai };
+  const at = (road: 'normal' | 'short' | 'over' | 'full', facts: RunFacts, approvals: Parameters<typeof nextStage>[1] = [spec], deployApproval: 'environment' | 'label' = 'environment') =>
+    nextStage([...all], approvals, bots, { ...facts, road: roadOf(road) }, 'medium', deployApproval);
+
+  it.each(['normal', 'short', 'over', 'full'] as const)('%s: the spec is drafted and approved first', (road) => {
+    expect(at(road, fresh, [])).toBe('draft-spec');
+    expect(at(road, verified, [])).toBe('await-spec-approval');
+  });
+  it.each([
+    ['nothing after the spec', drafted, 'draft-plan', 'build', 'await-plan-approval', 'build'],
+    ['built', built, 'draft-plan', 'verify', 'await-plan-approval', 'verify'],
+    ['verified, review not green', { ...verified, aiReview: { ...ai, green: false, reviewedCode: false } }, 'draft-plan', 'ai-review', 'await-plan-approval', 'ai-review'],
+    ['review green', verified, 'draft-plan', 'deploy', 'await-plan-approval', 'deploy'],
+    ['deployed', { ...verified, deployed: true }, 'draft-plan', 'done', 'await-plan-approval', 'done'],
+  ])('%s', (_n, facts, normal, short, over, full) => {
+    expect(at('normal', facts)).toBe(normal);
+    expect(at('short', facts)).toBe(short);
+    expect(at('over', facts)).toBe(over);
+    expect(at('full', facts)).toBe(full);
+  });
+  it('a plan that exists waits for its approval on normal only', () => {
+    const planned = { ...drafted, planDrafted: true };
+    expect(at('normal', planned)).toBe('await-plan-approval');
+    expect(at('short', planned)).toBe('build');
+    expect(at('full', planned)).toBe('build');
+  });
+  it('over waits for the plan approval although one is there, and on a tier without that gate', () => {
+    const both = [spec, { gate: 'plan' as const, actor: 'alice', at: '2026-01-09T00:00:00Z' }];
+    expect(at('over', { ...verified, planDrafted: true }, both)).toBe('await-plan-approval');
+    expect(nextStage(['spec'], [spec], bots, { ...verified, road: roadOf('over') }, 'low')).toBe('await-plan-approval');
+  });
+  it('the override of the AI review does not count on short', () => {
+    const facts = { ...verified, aiReview: { ...ai, green: false, greenAt: undefined, reviewedCode: false, overridden: true } };
+    expect(at('short', facts)).toBe('ai-review');
+    expect(at('full', facts)).toBe('deploy');
+    expect(at('normal', { ...facts, planDrafted: true }, [spec, { gate: 'plan', actor: 'alice' }])).toBe('deploy');
+  });
+  it('on short a deploy approval must still be later than the green review', () => {
+    const facts = { ...verified, aiReview: { ...ai, overridden: true } };
+    const early = [spec, { gate: 'deploy' as const, actor: 'alice', at: '2026-01-02T12:00:00Z' }];
+    expect(at('short', facts, early, 'label')).toBe('await-deploy-approval');
+    expect(at('full', facts, early, 'label')).toBe('deploy');
+  });
+  it.each(['short', 'full'] as const)('%s: ci, the human review and the deploy approval as today', (road) => {
+    expect(at(road, { ...verified, ci: { enabled: true, state: 'pending', fixRounds: 0, waited: false } })).toBe('ci');
+    expect(nextStage([...all], [spec], bots, { ...verified, road: roadOf(road) }, 'high')).toBe('await-review');
+    expect(at(road, verified, [spec], 'label')).toBe('await-deploy-approval');
+  });
+});

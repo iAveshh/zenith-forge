@@ -332,3 +332,23 @@ describe('validate-config: model', () => {
     expect(r.err).toContain('warning: model: claude-sonnet-5-6 goes to copilot in CI and to claude-code in local runs');
   });
 });
+
+describe('ZFORGE_ROAD in the trusted commands', () => {
+  const check = (road: string | undefined) => {
+    const env: Record<string, string> = road === undefined ? {} : { ZFORGE_ROAD: road };
+    return run(['evidence', 'verify', '--change', 'rd'], { env }).err + run(['checkpoint', 'check', '--change', 'rd', '--before', 'done'], { env }).err;
+  };
+  it('short and full waive what the road does not ask for; anything else is normal', () => {
+    expect(run(['evidence', 'init', '--change', 'rd', '--tier', 'medium']).code).toBe(0);
+    const normal = check(undefined);
+    for (const x of ['plan.md', 'review.md', 'security.md', 'checkpoint:post-plan', 'checkpoint:pre-done']) expect(normal).toContain(x);
+    expect(check('over')).toBe(normal);
+    const short = check('short');
+    for (const x of ['plan.md', 'review.md', 'security.md', 'post-plan', 'pre-done']) expect(short).not.toContain(x);
+    expect(short).toContain('checkpoint:pre-design');
+    const full = check('full');
+    expect(full).toContain('review.md');
+    expect(full).not.toContain('plan.md');
+    expect(full).not.toContain('post-plan');
+  });
+});
