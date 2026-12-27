@@ -8,7 +8,7 @@ zenith-forge is early. Version 2 has run whole tickets on real GitHub in trial r
 
 ## Before you start
 
-- A GitHub repository with GitHub Actions and at least one commit on its default branch.
+- A GitHub repository with GitHub Actions and at least one commit on its default branch. A project that is only on your computer: commit it, then put it there with `gh repo create --source . --private --push`.
 - Write access to it. Admin access too, or an admin who runs one command for you.
 - [Node 22](https://nodejs.org) or later, git and the [GitHub CLI](https://cli.github.com).
 - An Anthropic API key or a Claude subscription. Agent runs cost money or use: see [what it costs](../README.md#what-it-costs).
@@ -41,9 +41,9 @@ zforge setup
 
 | zforge asks | A good answer |
 |---|---|
-| `Use these commands? [Y/n]` (it found your commands) | Enter, if they are right. `n` to type your own |
+| `Use these commands? [Y/n]` (it guessed your commands) | read them, then Enter if they are right. `n` to type your own |
 | After `n`: `Command that runs all the tests [npm test]:`, `Command that installs dependencies first [npm ci] (- for none):`, `Command that builds the project` | Enter keeps the command in brackets. `-` means none (not for tests) |
-| If none was found: `Command that runs all its tests:`, `Command that installs its dependencies first (press Enter for none):` | your commands, such as `npm test` and `npm ci`. Enter means no install command |
+| If no test command was found (also when `package.json` has no test script that works): `Command that runs all its tests:`, `Command that installs its dependencies first` | your commands, such as `npm test` and `npm ci`. Enter takes the install command in brackets, if there is one |
 | `Type 1, 2 or 3 [1]:` (who runs the agents) | `1` for an API key, `2` for one person's subscription, `3` for each member's own computer |
 | `Type the command that deploys, or press Enter for no:` | Enter, for a first try |
 | `Use the label? [y/N]` (a deploy, on a plan without required reviewers) | read [deploy](guides/deploy.md) first. Enter stops the setup |
@@ -51,7 +51,7 @@ zforge setup
 | `Who approves changes in those folders and deploys?` then `Their logins [you]:` | your GitHub login or a teammate's. These people also approve deploys |
 | `Their GitHub login (press Enter for nobody):` (answer `3` with risky folders) | someone else's login: you cannot approve your own pull request |
 
-For answer `2`, run `claude setup-token` in another terminal first. You paste that token later.
+For answer `2`, run `claude setup-token` in another terminal first, signed in with an account kept for this, not your own: its subscription pays for every run. You paste that token later.
 
 A test command must be one plain command, without `;`, `|`, `&`, `$` or redirects. If your project has no tests yet, type `true`. Every change then counts as tested, so zforge has no proof that the change works. Add a real test command soon: `zforge settings set stack.testCommand '<command>'`.
 
@@ -64,11 +64,13 @@ A test command must be one plain command, without `;`, `|`, `&`, `$` or redirect
 ## Merge the setup
 
 1. Open the pull request. Read `zforge.yaml`. The other new files belong to zforge.
-2. Merge it. If your branch already requires an approval, ask someone else: you cannot approve your own pull request.
+2. Merge it, and press **Delete branch** there. If your branch already requires an approval, ask someone else: you cannot approve your own pull request.
 3. Run `git pull` in your clone.
 4. Run `zforge setup` again. It lists what is still missing, such as the branch rule. If it asks `Go ahead? [y/N]`, type `y`.
 5. You see `zforge is set up` and the address for your first ticket.
 6. Run `zforge check`. Each line should say `ok`. Fix every `missing` line that is not marked optional. Read each `warning` and run its fix if it applies to you. `unknown` means your login or plan could not read it.
+
+zforge also runs by itself for a moment every day: it starts a change that still waits to be merged, if there is one, and checks its own settings once a week. Without such a change no AI agent runs. With `mergeLine.enabled: false` it runs once a week only, without an AI agent: it checks its own settings.
 
 zforge's pull requests and comments show `github-actions[bot]` as their author. To give them zforge's name and logo, see [zforge's name and logo](guides/identity.md).
 

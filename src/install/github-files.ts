@@ -332,11 +332,12 @@ export function githubRunWarnings(g: GithubFiles, config: ZforgeConfig): string[
   return [...out, ...staleWarnings(g)];
 }
 
+/** What an install that adds the first issue form warns about. */
+export const FORM_WARNING = "the install adds the first file in .github/ISSUE_TEMPLATE: an organisation's default forms no longer show for this repository. Copy the ones you want to keep into that folder.";
+
 /** What the install warns about: `g` as read before the install writes. */
 export function githubWarnings(g: GithubFiles, config: ZforgeConfig): string[] {
-  const form = g.issueForms.length === 0
-    ? ["the install adds the first file in .github/ISSUE_TEMPLATE: an organisation's default forms no longer show for this repository. Copy the ones you want to keep into that folder."]
-    : [];
+  const form = g.issueForms.length === 0 ? [FORM_WARNING] : [];
   return [...form, ...githubRunWarnings(g, config)];
 }
 

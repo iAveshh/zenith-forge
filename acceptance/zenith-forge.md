@@ -26,13 +26,17 @@ Links with the old repository names lead to the new ones.
 
 ## What a new user stumbles over in `zforge setup`
 
-Seen in row Z5. None of these is repaired yet.
+The first eight were seen in row Z5, the others on 2026-12-27 in a walk through setup in a Linux terminal against a stand-in for GitHub. Repairs: plan `docs/superpowers/plans/2026-12-27-setup-for-newcomers.md`. They are tested offline and walked through in that terminal only, **not seen on real GitHub or on Windows**; rows FS1 to FS5 in [`front-door.md`](front-door.md) will show them.
 
-- `--help` is one usage line and ends with exit code 2.
-- Without an `origin`, the message does not say that the project must be on GitHub first.
-- Without a terminal, `--dry-run` needs `--yes`.
-- Without the secret, the first run ends with 0 and the second with 1.
-- Three warnings stand only in the pull request: the commands were guessed; use the token of a dedicated account; the organisation's own issue forms stop showing.
-- The branch `zforge-setup/install` stays after the merge.
-- The weekly scheduled job is not mentioned.
-- The step that installs dependencies took four minutes for an app without packages.
+| Seen | Now |
+|---|---|
+| `--help` is one usage line and ends with exit code 2 | repaired: `zforge <command> --help`, `-h` and `zforge help <command>` explain each option, exit code 0 |
+| Without an `origin`, the message does not say that the project must be on GitHub first | repaired: it says so, with the `gh repo create` command |
+| Without a terminal, `--dry-run` needs `--yes` | repaired: it takes the suggested answers and marks them |
+| Without the secret, the first run ends with 0 and the second with 1 | repaired: both end with 1 and `Not finished: ...` |
+| Three warnings stand only in the pull request | repaired: the guessed commands and the account for the token are named at their question; the shared issue forms are named before the go-ahead, only when the owner has some |
+| The branch `zforge-setup/install` stays after the merge | setup says to press "Delete branch", and a later run names a branch that is left. It deletes nothing itself: setup only adds on GitHub |
+| The weekly scheduled job is not mentioned | repaired: named in the pull request and at the end (with the merge line it runs every day) |
+| "The step that installs dependencies took four minutes" | this was wrong. In the three agent runs of that ticket (2026-12-24) the slow step was "Set up the network limit", 177 to 243 seconds; the install took under 13. It is W21 in [`stress-test.md`](stress-test.md), and `docs/superpowers/specs/2026-12-27-less-waiting-design.md` covers it |
+| `npm test` is suggested for a `package.json` without a test script, or with the failing one that `npm init` writes: every change would fail its tests | repaired: setup asks for the command. A Python project with a `package.json` only for tooling gets its Python commands |
+| A wrong option prints the whole usage line and does not name the option | repaired for `setup` and `check` |

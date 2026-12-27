@@ -25,6 +25,21 @@ export const unreadSecrets = (names: string[]): string => (names.length === 1 ? 
 export const stops = (names: string[], cfg: ZforgeConfig): string =>
   (hasCiAgent(cfg) && names.includes(agentSecretName(cfg.agents[0]!) ?? '') ? 'no change can run' : 'no deploy can run');
 
+/** The end of a run that leaves an admin's secrets unset; `commands` set them, none when they cannot work yet. */
+export const notSet = (names: string[], cfg: ZforgeConfig, commands: string[]): string => {
+  const [them, asks] = names.length === 1 ? ['it', 'it'] : ['them', 'them'];
+  const how = commands.length === 0 ? 'Run' : `Set ${them} with ${commands.map((c) => `\`${c}\``).join(' and ')}, or run`;
+  return `Not finished: ${missingSecrets(names).replace(/^The/, 'the')}, so ${stops(names, cfg)} yet. ${how} \`zforge setup\` again after the merge: it asks for ${asks}.`;
+};
+
+/** zforge's workflow has a schedule, which a new user would else find in the Actions tab without a word. */
+export const scheduled = (cfg: ZforgeConfig): string => `zforge also runs by itself for a moment ${cfg.mergeLine.enabled
+  ? 'every day: it starts a change that still waits to be merged, if there is one, and checks its own settings once a week. Without such a change no AI agent runs.'
+  : 'once a week, without an AI agent: it checks its own settings.'}`;
+
+/** Said before the go-ahead when the owner has issue forms for all its projects. */
+export const sharedForms = (owner: string): string => `After the merge the issue forms that ${owner} shares with all its projects no longer show here, because this project then has a form of its own. Copy the ones you want to keep into .github/ISSUE_TEMPLATE.`;
+
 // ---------- the pull request ----------
 
 const AGENTS: Record<Runs, string> = {
@@ -74,7 +89,7 @@ export function pullText(t: Text): string {
   if (t.warning !== undefined && !warnings.some((w) => w.includes(t.warning!))) warnings.push(t.warning);
   section('Warnings', warnings.length === 0 ? [] : fenced(warnings.map(shownProblem).join('\n'), 'text'));
   section('Settings your project suggests', t.installed.suggestions.flatMap((s) => [`- ${code(s.setting)}: ${shownProblem(s.why)}`, ...(s.yaml === undefined ? [] : fenced(shownProblem(s.yaml), 'yaml').map((l) => `  ${l}`))]));
-  section('After the merge', [`- ${t.admin ? 'Run `zforge setup` again' : 'An admin runs `zforge setup`'}: it adds what is still missing, such as the rule that protects the branch.`, '- Run `zforge check` at any time: it lists what is missing or wrong.']);
+  section('After the merge', ['- Press "Delete branch" below: zforge does not need this branch any more.', `- ${t.admin ? 'Run `zforge setup` again' : 'An admin runs `zforge setup`'}: it adds what is still missing, such as the rule that protects the branch.`, '- Run `zforge check` at any time: it lists what is missing or wrong.', `- ${scheduled(cfg)}`]);
   return lines.join('\n');
 }
 

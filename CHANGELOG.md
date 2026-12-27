@@ -4,6 +4,10 @@ Each release has a section here. Read "Needs your attention" before you update a
 
 ## Unreleased
 
+- **Help for each command.** `zforge <command> --help`, `-h` and `zforge help <command>` work anywhere. A wrong option of `setup` or `check` is named in one line.
+- Fixed: `zforge setup` suggested `npm test` for a `package.json` without a test script that works, so every change would have failed its tests. It now asks for the command. `zforge install` now writes a placeholder there, which `validate-config` refuses until you set `stack.testCommand`. When another project type has a test command and nothing to warn about, such as a Python project with a `package.json` only for tooling, that one is chosen.
+- Fixed: a project that is not on GitHub, or has another `origin`, is told what to do.
+- `zforge setup` says more to a newcomer: the guessed commands are to be checked, a subscription wants an account kept for this, the branch of setup can be deleted, and zforge runs by itself each day. The warning about shared issue forms shows only when the owner has some. `--dry-run` without a terminal takes the suggested answers. **Needs your attention:** a first run that leaves a secret unset now ends with 1, so a script that runs setup sees it.
 - A table that zforge writes on GitHub now shows a backslash before a `|` once in code, not twice.
 
 ## 2.2.0 (2026-12-27)

@@ -10,7 +10,7 @@ Where this page and another disagree, trust the code first, then [`status.md`](s
 
 - **What:** a delivery pipeline that is installed into a client's GitHub repository. A person writes a ticket. An AI agent writes the spec, the plan, the code and the checks. People approve the steps that matter. The workflow tests and deploys, and a person merges or asks zforge to (`/zforge merge`, since the owner's card of 2026-12-24).
 - **Where it stands:** it works on real GitHub with Claude Code, with an API key and with a licence. It has the `zforge` commands, an assistant, Jira tickets, an AI reviewer and local runs. No client uses it yet.
-- **What is next:** the open rows in [`status.md`](status.md) and what a new user stumbles over in `zforge setup` (section 6).
+- **What is next:** the open rows in [`status.md`](status.md) and the list in section 6.
 - **Biggest limits:** Copilot has never run against the real service (no licence). Real cloud accounts are put off. Phases 2 and 3 are not started.
 
 ## 2. What we are building, and why
@@ -126,7 +126,7 @@ The docs rewrite is merged (PR 57). It carries out the docs reminder (added 2026
 - Repeated mistakes (questions asked again after an approval, checks before a person reads, project notes): designed, not built (`superpowers/specs/2026-12-27-repeated-mistakes-design.md`). The owner approved it on 2026-12-27; it is built after changes that meet. `lessons` stays parked.
 - The open points T1 to T13 of the team trial (`acceptance/team-trial.md`). T1 (a clear message at the usage limit), T8 (missed questions) and T9 (a second deploy request) are in 2.2.0; T8 and T9 were seen working on real GitHub on 2026-12-24. T2 and T3 are built too (the merge line) and were seen on real GitHub in wave 3 of the stress test (`acceptance/merge-line.md`).
 - A local run posts no "spec ready" notice on a Jira ticket.
-- `zforge setup`: repair what a new user stumbles over (`acceptance/zenith-forge.md`, "What a new user stumbles over").
+- `zforge setup`: what a new user stumbled over is repaired after 2.2.0 and tested offline (`acceptance/zenith-forge.md`, "What a new user stumbles over"). To be seen for real in rows FS1 to FS5, on the owner's computer.
 - A second user account for untrusted code would close the last gap of the trusted copy: a process that outlives its run could swap a file between the check and its use.
 - Known-bug set: fix four case faults, and decide how a pull request line that names a wrong test is rated (`acceptance/review-bench-results.md`, "Next").
 - When you change `src/ci/script.ts`, watch the workflow size. GitHub refuses a file over 500 KB and the renderer refuses to make one. Our tests stop at 460,000 bytes. Do not raise that limit.
