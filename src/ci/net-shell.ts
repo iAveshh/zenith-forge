@@ -702,8 +702,29 @@ net_lock_tools() {
   echo "network limit, seconds per part: tool folders $((t1 - t0)), default ACLs $((t2 - t1)), repair $((t3 - t2)), the three looks together $((SECONDS - t3))"
   [ -z "$bad" ]
 }
+# The folders that are mounted read-only before the search, so that it can leave them out: nobody writes there. What zforge
+# mounted is in $NETD/system, for the deploy job (net_open_system).
+NET_SYSTEM=(/usr /opt)
+# Never fails the set-up: what /proc/self/mounts does not call read-only is searched, as before.
+net_close_system() {
+  local d mp there warn='::warning::a system folder could not be made read-only, so the search takes longer:'
+  : > "$NETD/system" || return 0
+  for d in "\${NET_SYSTEM[@]}"; do
+    [ -d "$d" ] || continue
+    there=""
+    while read -r _ mp _; do
+      printf -v mp '%b' "$mp"
+      [ "$mp" != "$d" ] || there=1
+    done < "$NET_MOUNTS" || continue
+    # A mount of its own that zforge did not make is left as it is.
+    [ -z "$there" ] || continue
+    sudo -n mount --rbind "$d" "$d" || { echo "$warn $d"; continue; }
+    printf '%s\\n' "$d" >> "$NETD/system" || echo "::warning::$d could not be written down"
+    sudo -n mount -o remount,bind,ro "$d" || echo "$warn $d"
+  done
+}
 net_setup_run() {
-  local m="$1" u h hosts
+  local m="$1" u h hosts t0 t1
   mkdir -p -- "$NETD" && chmod 755 "$NETD" || return 1
   printf '%s\\n' "$m" > "$NETD/mode" || return 1
   : > "$NETD/deps" && : > "$NETD/tests" || return 1
@@ -714,6 +735,7 @@ net_setup_run() {
   : > "$NETD/agent" || return 1
   read -r -a hosts <<< "\${ZFORGE_NET_AGENT:-}"
   for h in "\${hosts[@]}"; do [[ "$h" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] || return 1; printf '%s\\n' "$h" >> "$NETD/agent"; done
+  t0=$SECONDS
   for u in zforge-agent zforge-code; do
     sudo -n useradd -m -d "$RUNNER_TEMP/home-$u" -s /usr/sbin/nologin "$u" || return 1
     sudo -n chmod 700 "$RUNNER_TEMP/home-$u" || return 1
@@ -724,6 +746,9 @@ net_setup_run() {
   # The one grant the accounts need to reach the work tree and the tools (N4); execute only, nothing readable.
   sudo -n chmod o+x "$NET_RHOME" || return 1
   # Before any code of the pull request runs.
+  t1=$SECONDS
+  net_close_system
+  echo "network limit, seconds: accounts $((t1 - t0)), read-only system folders $((SECONDS - t1))"
   net_lock_tools || return 1
   net_close || return 1
   net_rules iptables "$m" || return 1

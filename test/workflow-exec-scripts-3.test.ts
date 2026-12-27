@@ -528,6 +528,59 @@ ${body}
     expect(c.some((l) => l.startsWith('node '))).toBe(false);
     expect(existsSync(join(b.dir, 'ghenv')) && readFileSync(join(b.dir, 'ghenv'), 'utf8')).toBe('');
   });
+  // The system folders read-only, so that the search can leave them out (design 2026-12-27-less-waiting, part 1).
+  const MOUNT = (b: Box, d: string): string[] => [`sudo cwd=${b.work} -n mount --rbind ${d} ${d}`, `sudo cwd=${b.work} -n mount -o remount,bind,ro ${d}`];
+  const mountsOf = (b: Box): string[] => b.calls().filter((l) => / -n mount /.test(l));
+  const systemFile = (b: Box): string => readFileSync(join(b.rt, 'zforge-net/system'), 'utf8');
+
+  it('net_setup: /usr and /opt are mounted read-only, after the accounts and before the search', () => {
+    const b = box('system');
+    const r = b.run('net_setup', SETUP_ENV);
+    stopProxy(b);
+    expect(r.status, r.out).toBe(0);
+    expect(mountsOf(b)).toEqual([...MOUNT(b, '/usr'), ...MOUNT(b, '/opt')]);
+    expect(systemFile(b)).toBe('/usr\n/opt\n');
+    const c = b.calls();
+    const first = c.findIndex((l) => / -n mount /.test(l));
+    const last = c.findIndex((l) => l === MOUNT(b, '/opt')[1]);
+    expect(first).toBeGreaterThan(c.map((l) => / useradd /.test(l)).lastIndexOf(true));
+    expect(last).toBeLessThan(c.findIndex((l) => / -n find -P .* -perm -o=w /.test(l)));
+    expect(r.out).toMatch(/network limit, seconds: accounts \d+, read-only system folders \d+\n/);
+    expect(r.out.indexOf('network limit, seconds: accounts')).toBeLessThan(r.out.indexOf('network limit, seconds per part:'));
+  });
+
+  it('net_setup: a system folder that is a mount of its own already is left as it is', () => {
+    const b = box('system-mounted');
+    const table = join(b.dir, 'mounts');
+    writeFileSync(table, '/dev/sdb1 /usr ext4 ro,relatime 0 0\n');
+    const r = b.run(`NET_MOUNTS="${table}"\nnet_setup`, SETUP_ENV);
+    stopProxy(b);
+    expect(r.status, r.out).toBe(0);
+    expect(mountsOf(b)).toEqual(MOUNT(b, '/opt'));
+    expect(systemFile(b)).toBe('/opt\n');
+  });
+
+  it('net_setup: a bind mount that fails warns, is not written down or remounted, and the set-up goes on', () => {
+    const b = box('system-bind');
+    const r = b.run('net_setup\necho AFTER', { ...SETUP_ENV, FAKE_FAIL: '--rbind' });
+    stopProxy(b);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain('AFTER');
+    expect(r.out.match(/::warning::.*the search takes longer/g)).toHaveLength(2);
+    expect(mountsOf(b).filter((l) => / remount/.test(l))).toEqual([]);
+    expect(systemFile(b)).toBe('');
+  });
+
+  it('net_setup: a remount that fails warns, but the bind is written down, and the set-up goes on', () => {
+    const b = box('system-remount');
+    const r = b.run('net_setup\necho AFTER', { ...SETUP_ENV, FAKE_FAIL: 'remount,bind,ro' });
+    stopProxy(b);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain('AFTER');
+    expect(r.out.match(/::warning::.*the search takes longer/g)).toHaveLength(2);
+    expect(systemFile(b)).toBe('/usr\n/opt\n');
+  });
+
   it('net_setup: a failing useradd, or a mode that is not report or enforce, stops the same way', () => {
     const b = box('adduser');
     expect(b.run('net_setup\necho AFTER', { ...SETUP_ENV, FAKE_FAIL: 'useradd' }).status).toBe(1);

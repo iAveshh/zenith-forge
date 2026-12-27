@@ -245,6 +245,9 @@ describe('net_lock_tools', () => {
     const at = body.indexOf('net_lock_tools || return 1');
     expect(at).toBeGreaterThan(body.indexOf('useradd'));
     expect(at).toBeLessThan(body.indexOf('net_rules iptables'));
+    expect(script).toContain('\nNET_SYSTEM=(/usr /opt)\n');
+    expect(body.indexOf('net_close_system\n')).toBeGreaterThan(-1);
+    expect(body.indexOf('net_close_system\n')).toBeLessThan(at);
   });
 });
 
