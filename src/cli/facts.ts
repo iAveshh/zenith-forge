@@ -52,7 +52,7 @@ function parseIssue(x: string): number {
   return Number(x);
 }
 
-/** The diff the workflow wrote; null (not small) when it is not a readable file of a sane size. */
+/** The diff the workflow wrote; null when it is not a readable file of a sane size. */
 function readDiff(path: unknown): string | null {
   if (typeof path !== 'string') return null;
   try {
@@ -84,6 +84,7 @@ export async function factsCmd(argv: string[]): Promise<number> {
     'road-line': { type: 'string', multiple: true },
     'road-stop': { type: 'string' },
     'road-diff': { type: 'string' },
+    'road-planned': { type: 'string' },
     issue: { type: 'string' },
   });
   // --code (workflow, trusted): the CODE SIG of the tip; the AI review records count only when bound to it.
@@ -136,16 +137,18 @@ export async function factsCmd(argv: string[]): Promise<number> {
   const ciCommits = typeof v['ci-commits'] === 'string' ? parseCommits(v['ci-commits'], 'ci-commits') : undefined;
   if (v['ci-commits'] !== undefined && ciCommits === undefined) throw new UsageError('--ci-commits must be a comma-separated list of 40-hex commit SHAs');
   const ci: FactsInput['ci'] = review !== undefined && ciCommits !== undefined ? { gh: ghClientFor(v), commits: ciCommits, rounds: Number(rounds ?? 0), waited: waited === 'yes' } : undefined;
-  // --road-line, --road-stop, --road-diff, --issue (workflow, trusted): what the road of a small ticket is decided from.
+  // --road-line, --road-stop, --road-diff, --road-planned, --issue (workflow, trusted): what the road of a small ticket is decided from.
   // Without any of them there is no `road` fact.
   let road: FactsInput['road'];
-  if (['road-line', 'road-stop', 'road-diff', 'issue'].some((n) => v[n] !== undefined)) {
+  if (['road-line', 'road-stop', 'road-diff', 'road-planned', 'issue'].some((n) => v[n] !== undefined)) {
     const lines = (v['road-line'] ?? []) as unknown as string[];
     if (lines.some((l) => l !== 'short' && l !== 'full')) throw new UsageError('--road-line must be short or full');
+    const planned = v['road-planned'];
+    if (planned !== undefined && planned !== 'yes' && planned !== 'no') throw new UsageError('--road-planned must be yes or no');
     const issue = typeof v['issue'] === 'string' ? parseIssue(v['issue']) : undefined;
     const pr = review?.pr;
     road = {
-      lines: lines as ('short' | 'full')[], stopAt: isoFlag(v, 'road-stop'), diff: readDiff(v['road-diff']),
+      lines: lines as ('short' | 'full')[], stopAt: isoFlag(v, 'road-stop'), planned: planned !== 'no', diff: readDiff(v['road-diff']),
       ...(pr === undefined && issue === undefined ? {} : { gh: ghClientFor(v), pr, issue }),
     };
   }

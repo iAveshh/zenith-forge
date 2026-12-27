@@ -1,3 +1,4 @@
+import { AGENT_CLI_SUBCOMMANDS } from '../src/harness/claude-code.js';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -350,5 +351,52 @@ describe('ZFORGE_ROAD in the trusted commands', () => {
     expect(full).toContain('review.md');
     expect(full).not.toContain('plan.md');
     expect(full).not.toContain('post-plan');
+  });
+});
+
+describe('checkpoint small-deploy', () => {
+  const CODE = 'c'.repeat(64);
+  const short = { env: { ZFORGE_ROAD: 'short' } };
+  const small = (opts?: { env: Record<string, string> }, code = CODE) => run(['checkpoint', 'small-deploy', '--change', 'sd', '--code', code], opts);
+  const stuck = () => run(['checkpoint', 'record', '--change', 'sd', '--id', 'stuck', '--source', 'reviewer-subagent', '--summary', 's', '--verdict', 'stop']);
+  const init = () => {
+    expect(run(['evidence', 'init', '--change', 'sd', '--tier', 'medium']).code).toBe(0);
+    expect(run(['checkpoint', 'record', '--change', 'sd', '--id', 'pre-design', '--source', 'reviewer-subagent', '--summary', 's']).code).toBe(0);
+  };
+  it('writes the record that the deploy on the short road asks for', () => {
+    init();
+    expect(run(['checkpoint', 'check', '--change', 'sd', '--before', 'deploy'], short).err).toContain('checkpoint:pre-deploy');
+    expect(small(short).code).toBe(0);
+    expect(run(['checkpoint', 'check', '--change', 'sd', '--before', 'deploy'], short).code).toBe(0);
+  });
+  it.each([undefined, 'full', 'over', 'normal'])('is refused when ZFORGE_ROAD is %s', (road) => {
+    init();
+    const r = small(road === undefined ? undefined : { env: { ZFORGE_ROAD: road } });
+    expect(r.code).not.toBe(0);
+    expect(r.err).toContain('short road');
+  });
+  it('wants a CODE SIG', () => {
+    init();
+    expect(small(short, 'abc').code).toBe(2);
+  });
+  it('checkpoint record refuses the source zforge', () => {
+    init();
+    expect(run(['checkpoint', 'record', '--change', 'sd', '--id', 'pre-deploy', '--source', 'zforge', '--summary', 's']).code).toBe(2);
+  });
+  it('is not a command an agent may run', () => {
+    expect(AGENT_CLI_SUBCOMMANDS).not.toContain('checkpoint small-deploy');
+  });
+  it('a STOP about the code holds back finished code on short, in check and in stops', () => {
+    init();
+    expect(stuck().code).toBe(0);
+    for (const before of ['done', 'deploy']) expect(run(['checkpoint', 'check', '--change', 'sd', '--before', before], short).err).toContain('checkpoint:stuck');
+    expect(run(['checkpoint', 'stops', '--change', 'sd', '--code', CODE, '--before', 'done'], short).code).toBe(3);
+    expect(run(['checkpoint', 'stops', '--change', 'sd', '--code', CODE, '--before', 'build'], short).code).toBe(0);
+  });
+  it('a STOP at post-plan holds back finished code on short', () => {
+    init();
+    expect(run(['checkpoint', 'record', '--change', 'sd', '--id', 'post-plan', '--source', 'reviewer-subagent', '--summary', 's', '--verdict', 'stop']).code).toBe(0);
+    expect(run(['checkpoint', 'check', '--change', 'sd', '--before', 'done'], short).err).toContain('checkpoint:post-plan');
+    expect(run(['checkpoint', 'stops', '--change', 'sd', '--code', CODE, '--before', 'done'], short).code).toBe(3);
   });
 });

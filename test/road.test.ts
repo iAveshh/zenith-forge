@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { zforgeConfigSchema } from '../src/config/schema.js';
 import type { LabelEvent } from '../src/github/client.js';
-import { decideRoad, measureChange, roadFromEnv, smallLabel, SMALL_LABEL } from '../src/road/road.js';
+import { authorisedOrThrow, decideRoad, measureChange, ROAD_DIFF_ARGS, roadFromEnv, smallLabel, SMALL_LABEL } from '../src/road/road.js';
 import { RECORD_NAMES } from '../src/local/trusted-facts.js';
 
 const small = zforgeConfigSchema.parse(parse(readFileSync(resolve('test/fixtures/zforge.valid.yaml'), 'utf8'))).smallTickets;
@@ -29,7 +29,7 @@ describe('measureChange', () => {
   let base: string;
   const measure = (cfg = small, id = 'c1') => {
     commit();
-    return measureChange(git('diff', '--raw', '--numstat', '-z', '--no-renames', '--no-ext-diff', '--no-textconv', base, 'HEAD'), cfg, id);
+    return measureChange(git(...ROAD_DIFF_ARGS, base, 'HEAD'), cfg, id);
   };
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'zforge-road-'));
@@ -110,6 +110,28 @@ describe('measureChange', () => {
     const diff = git('diff', '--raw', '--numstat', '-z', '--no-renames', base, 'HEAD');
     expect(measureChange(diff, small, 'c1')).toMatchObject({ big: 'sub' });
   });
+  it('a branch cannot hide a submodule or a binary with .gitmodules and .gitattributes', () => {
+    git('update-index', '--add', '--cacheinfo', `160000,${base},old`);
+    put('src/move.ts', 'm1\nm2\n');
+    git('add', 'src/move.ts');
+    git('commit', '-qm', 'before');
+    base = git('rev-parse', 'HEAD').trim();
+    put('.gitattributes', '*.bin diff\n');
+    put('.gitmodules', '[submodule "old"]\n\tpath = old\n\turl = ./x\n\tignore = all\n[submodule "new"]\n\tpath = new\n\turl = ./y\n\tignore = all\n');
+    put('p.bin', Buffer.from([1, 0, 2, 3]));
+    rmSync(join(dir, 'src/b.ts'));
+    symlinkSync('a.ts', join(dir, 'src/b.ts'));
+    git('mv', 'src/move.ts', 'src/moved.ts');
+    git('add', '.gitattributes', '.gitmodules', 'p.bin', 'src/b.ts');
+    git('update-index', '--add', '--cacheinfo', `160000,${base},old`);
+    git('update-index', '--add', '--cacheinfo', `160000,${base},new`);
+    git('commit', '-qm', 'hostile');
+    const diff = git(...ROAD_DIFF_ARGS, base, 'HEAD');
+    expect(diff).toContain('-\t-\tp.bin\0');
+    for (const path of ['old', 'new', 'src/move.ts', 'src/moved.ts']) expect(diff.split('\0')).toContain(path);
+    expect(diff).toMatch(/:100644 120000 [0-9a-f]+ [0-9a-f]+ T\0src\/b\.ts\0/);
+    expect(measureChange(diff, small, 'c1')).toMatchObject({ files: 8, big: 'new' });
+  });
   it.each([
     ['not read', null],
     ['empty', ''],
@@ -117,9 +139,12 @@ describe('measureChange', () => {
     ['without the final NUL', ':100644 100644 aaaaaaa bbbbbbb M\0src/a.ts\x001\t1\tsrc/a.ts'],
     ['numstat without raw', '1\t1\tsrc/a.ts\0'],
     ['other text', 'fatal: bad revision\0'],
-    ['a name that is not UTF-8', ':100644 100644 aaaaaaa bbbbbbb M\0src/\uFFFD\x001\t1\tsrc/\uFFFD\0'],
-  ])('a diff that is %s cannot be read', (_n, diff) => {
-    expect(measureChange(diff, small, 'c1')).toBeNull();
+    ['cut inside a name that is not UTF-8', ':100644 100644 aaaaaaa bbbbbbb M\0src/\uFFFD'],
+  ])('a diff that is %s is an error', (_n, diff) => {
+    expect(() => measureChange(diff, small, 'c1')).toThrow(/diff of the change/);
+  });
+  it('a complete diff with a name that is not UTF-8 cannot be judged', () => {
+    expect(measureChange(':100644 100644 aaaaaaa bbbbbbb M\0src/\uFFFD\x001\t1\tsrc/\uFFFD\0', small, 'c1')).toBeNull();
   });
 });
 
@@ -144,6 +169,11 @@ describe('smallLabel', () => {
   });
   it.each([['a bot', 'renovate[bot]'], ['a stranger', 'mallory'], ['a reader', 'eve'], ['a ghost', '']])('%s does not count', async (_n, actor) => {
     expect(await read([ev({ actor })])).toEqual({ on: true, adds: [] });
+  });
+  it('a permission that cannot be looked up is an error, not a refusal', async () => {
+    const down = async (): Promise<string | null> => { throw new Error('502'); };
+    await expect(smallLabel([[ev()], []], down, undefined)).rejects.toThrow('502');
+    await expect(authorisedOrThrow([{ gate: 'spec', actor: 'alice' }], down, undefined)).rejects.toThrow('502');
   });
   it('with reviewers only, a writer who is no reviewer does not count', async () => {
     expect(await read([ev()], [], ['bob'])).toEqual({ on: true, adds: [] });
@@ -176,7 +206,6 @@ describe('decideRoad', () => {
     ['not-allowed', { label: { on: true, adds: [] } }, { asked: true }],
     ['late', { approval: { at: '2026-01-01T09:00:00Z' } }, { asked: true }],
     ['plan-exists', { planDrafted: true }, { by: 'alice', asked: true }],
-    ['unreadable', { label: null }, {}],
   ])('normal road: %s', (why, change, extra) => {
     expect(decideRoad({ ...open, ...change })).toEqual({ road: 'normal', why, ...extra, ...max });
   });
@@ -201,7 +230,7 @@ describe('decideRoad', () => {
   });
 
   it('the line full holds for good', () => {
-    expect(decideRoad({ ...open, lines: ['short', 'full'], tier: 'high', label: null, change: null })).toEqual({ road: 'full', ...max });
+    expect(decideRoad({ ...open, lines: ['short', 'full'], tier: 'high', change: null })).toEqual({ road: 'full', ...max });
   });
   it('built short, open and small stays short', () => {
     expect(decideRoad({ ...short, planDrafted: true })).toEqual({ road: 'short', by: 'alice', ...measured, ...max });
@@ -212,7 +241,6 @@ describe('decideRoad', () => {
     ['size', { change: { lines: 0, files: 1, big: 'a.bin' } }, { lines: 0, files: 1, path: 'a.bin', by: 'alice' }],
     ['never-path', { change: { lines: 99, files: 9, never: 'go.mod', big: 'a.bin' } }, { lines: 99, files: 9, path: 'go.mod', by: 'alice' }],
     ['unreadable', { change: null }, { by: 'alice' }],
-    ['unreadable', { label: null }, measured],
     ['no-label', { label: { on: false, adds: [] } }, measured],
     ['no-label', { label: { on: false, adds: [] }, change: { lines: 99, files: 9 } }, { lines: 99, files: 9 }],
     ['not-allowed', { label: { on: true, adds: [] } }, { ...measured, asked: true }],
@@ -275,6 +303,7 @@ describe('the default lists, as measureChange applies them', () => {
     // Tests and documentation
     ['test/a.ts', 'not counted'], ['app/Tests/FooTests.cs', 'not counted'], ['docs/a.txt', 'not counted'], ['README.md', 'not counted'],
     // Ordinary code
+    ['db/migrations/1\n.rb', 'never'], ['.github/workflows/a\nb.yml', 'never'], ['a\nb/package.json', 'never'], ['test/a\r\u2028b.ts', 'not counted'],
     ['src/versions/x.py', 'counted'], ['src/migrate.ts', 'counted'], ['src/setup.ts', 'counted'], ['src/schema.rb', 'counted'],
     ['src/requirements/check.ts', 'counted'], ['src/compose.ts', 'counted'], ['composer.yml', 'counted'], ['src/claude.ts', 'counted'],
   ])('%s: %s', (path, expected) => {

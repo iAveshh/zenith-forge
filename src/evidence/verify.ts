@@ -142,8 +142,8 @@ export function verifyEvidence(
 
   if (!exclude.has('checkpoints.json') && readNonEmpty(folder, 'checkpoints.json') !== undefined) {
     try {
-      const lacking = opts?.stopsAnswer === true ? unaskedCheckpoints : missingCheckpoints;
-      for (const id of lacking(folder, requiredCheckpointsBefore('done', tier, road), true)) {
+      const required = requiredCheckpointsBefore('done', tier, road);
+      for (const id of opts?.stopsAnswer === true ? unaskedCheckpoints(folder, required, road) : missingCheckpoints(folder, required, true, road)) {
         missing.add(`checkpoint:${id}`);
       }
     } catch {

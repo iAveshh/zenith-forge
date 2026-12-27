@@ -6,12 +6,12 @@ import { folderDocStandard, type EvidenceFolder } from '../evidence/folder.js';
 import { verifyEvidence } from '../evidence/verify.js';
 import { readCi } from '../checks/read.js';
 import type { CiCommit } from '../checks/state.js';
-import { approvalsFromEvents, approverCheck, authorisedApprovals, reviewApproved, WORKFLOW_BOT, type ChecksClient, type GithubClient, type LabelEvent, type Review, type ReviewClient } from '../github/client.js';
+import { approvalsFromEvents, approverCheck, reviewApproved, WORKFLOW_BOT, type ChecksClient, type GithubClient, type LabelEvent, type Review, type ReviewClient } from '../github/client.js';
 import { changeRequesters } from '../line/reviews.js';
 import { answeredIds, descriptionRepaired, readDecisions, readReplies, readReviewRecord, reviewerOwed, startBlocked, waitingFindings, REVIEWER_OWED_IDS, type Decisions, type Replies, type ReviewRecord } from '../review/records.js';
 import { fingerprint, noProgress } from '../review/findings.js';
-import { decideRoad, measureChange, smallLabel, type RoadFacts, type SmallLabel } from '../road/road.js';
-import { countingApprovals, requiredGates, type AiReviewFacts, type CiFacts, type RunFacts } from './gates.js';
+import { authorisedOrThrow, decideRoad, measureChange, smallLabel, type RoadFacts, type SmallLabel } from '../road/road.js';
+import { countingApprovals, requiredGates, type AiReviewFacts, type Approval, type CiFacts, type RunFacts } from './gates.js';
 
 function nonBlank(path: string): boolean {
   try {
@@ -74,40 +74,44 @@ export interface RoadInput {
   lines: readonly ('short' | 'full')[];
   /** The time of the record of the stop for the present code. */
   stopAt?: string | undefined;
-  /** `git diff --raw --numstat -z` of the change; null: could not be read. */
+  /** false: none of the change's own commits ever touched its plan.md. Absent counts as true. */
+  planned?: boolean | undefined;
+  /** The diff of the change (ROAD_DIFF_ARGS); null: not given or not readable, an error once the size is needed. */
   diff: string | null;
   /** For the label events; absent without a pull request and a ticket. */
-  gh?: Pick<GithubClient, 'labelEvents' | 'permission'> | undefined;
+  gh?: (Pick<GithubClient, 'labelEvents'> & Pick<ReviewClient, 'permissionStrict'>) | undefined;
   pr?: number | undefined;
   issue?: number | undefined;
 }
 
 /**
  * The road from the trusted inputs and the labels as GitHub has them now. `facts` must hold the times that make an
- * approval stale (revocations included). Label events that cannot be read: not small.
+ * approval stale (revocations included). A read that fails throws: the run can be started again, while a road picked
+ * from half of the facts would last.
  */
 async function roadFacts(o: FactsInput, road: RoadInput, facts: RunFacts): Promise<RoadFacts> {
   const approvers = specPlanApprovers(o.config);
-  const permission = (login: string): Promise<string | null> => road.gh!.permission(login);
-  let label: SmallLabel | null = { on: false, adds: [] };
+  const permission = (login: string): Promise<string | null> => road.gh!.permissionStrict(login);
+  const full = road.lines.includes('full');
+  const built = !full && road.lines.includes('short');
+  let label: SmallLabel = { on: false, adds: [] };
   let approval: { at?: string | undefined } | undefined;
   let planApprovedAt: (string | undefined)[] = [];
-  if (road.gh !== undefined) {
-    try {
-      const pr = road.pr === undefined ? [] : await road.gh.labelEvents(road.pr);
-      const issue = road.issue === undefined ? [] : await road.gh.labelEvents(road.issue);
-      label = await smallLabel([pr, issue], permission, approvers);
-      // As for the stage: approvals are the pull request's.
-      const approvals = await authorisedApprovals(approvalsFromEvents(pr), permission, [], approvers);
-      approval = countingApprovals('spec', approvals, [WORKFLOW_BOT], facts)[0];
-      planApprovedAt = countingApprovals('plan', approvals, [WORKFLOW_BOT], facts).map((a) => a.at);
-    } catch {
-      label = null;
-    }
+  // With the setting off or the line full no label and no approval can change the road.
+  if (!full && o.config.smallTickets.enabled && road.gh !== undefined) {
+    const pr = road.pr === undefined ? [] : await road.gh.labelEvents(road.pr);
+    const issue = road.issue === undefined ? [] : await road.gh.labelEvents(road.issue);
+    label = await smallLabel([pr, issue], permission, approvers);
+    // As for the stage: approvals are the pull request's. Only those that count by their time are looked up.
+    const approvals = approvalsFromEvents(pr);
+    const counting = (gate: 'spec' | 'plan'): Promise<Approval[]> => authorisedOrThrow(countingApprovals(gate, approvals, [WORKFLOW_BOT], facts), permission, approvers);
+    approval = (await counting('spec'))[0];
+    if (built) planApprovedAt = (await counting('plan')).map((a) => a.at);
   }
   return decideRoad({
     config: o.config.smallTickets, aiReview: o.config.aiReview.enabled, tier: o.tier, gates: requiredGates(o.config, o.tier),
-    lines: road.lines, label, approval, planDrafted: facts.planDrafted, change: measureChange(road.diff, o.config.smallTickets, o.folder.changeId),
+    lines: road.lines, label, approval, planDrafted: road.planned !== false || existsSync(join(o.folder.root, 'plan.md')),
+    change: built ? measureChange(road.diff, o.config.smallTickets, o.folder.changeId) : null,
     planApprovedAt, stopAt: road.stopAt,
   });
 }

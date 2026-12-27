@@ -393,4 +393,12 @@ describe('confirm on the short road', () => {
     record('stuck', 'advisor', 'stop');
     expect(confirmShort(stream(advisor(), recordCall('stuck', 'advisor')))).toBe('stop');
   });
+  it('drops a record of zforge that an agent run wrote', () => {
+    init();
+    before();
+    const path = join(dir, 'zforge-evidence', 'c1', 'checkpoints.json');
+    writeFileSync(path, JSON.stringify([{ id: 'pre-deploy', source: 'zforge', summary: 's', at: 'now' }]));
+    expect(confirmShort(stream())).toBe('ok');
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual([]);
+  });
 });

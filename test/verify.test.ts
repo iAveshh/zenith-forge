@@ -209,6 +209,11 @@ describe('verifyEvidence on the roads', () => {
     const f = fill('medium', { skip: ['test-result.json', 'checkpoint:pre-design'] });
     expect(verifyEvidence(f, 'medium', [], { road: 'short' }).missing).toEqual(['checkpoint:pre-design', 'test-result.json']);
   });
+  it.each(['short', 'full'] as const)('%s: a STOP at post-plan holds', (road) => {
+    const f = fill('medium');
+    recordCheckpoint(f, { id: 'post-plan', source: 'reviewer-subagent', summary: 's', at: 'now', verdict: 'stop' });
+    expect(verifyEvidence(f, 'medium', [], { road }).missing).toEqual(['checkpoint:post-plan']);
+  });
   it.each(['short', 'full'] as const)('%s: a STOP about the code holds', (road) => {
     const f = fill('medium');
     recordCheckpoint(f, { id: 'stuck', source: 'reviewer-subagent', summary: 's', at: 'now', verdict: 'stop' });

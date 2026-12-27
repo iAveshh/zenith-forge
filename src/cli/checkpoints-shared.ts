@@ -8,6 +8,7 @@ export function missingBefore(stage: unknown, folder: EvidenceFolder): string[] 
   if (stage !== 'plan' && stage !== 'build' && stage !== 'done' && stage !== 'deploy') {
     throw new UsageError('--before must be plan, build, done or deploy');
   }
-  const required = requiredCheckpointsBefore(stage, tierFromMeta(folder), roadFromEnv());
-  return missingCheckpoints(folder, required, stage === 'done' || stage === 'deploy').map((id) => `checkpoint:${id}`);
+  const road = roadFromEnv();
+  const required = requiredCheckpointsBefore(stage, tierFromMeta(folder), road);
+  return missingCheckpoints(folder, required, stage === 'done' || stage === 'deploy', road).map((id) => `checkpoint:${id}`);
 }

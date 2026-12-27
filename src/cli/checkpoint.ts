@@ -1,7 +1,7 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
-  blockingStops, CHECKPOINT_IDS, dropCheckpoint, loadCheckpoints, recordCheckpoint, requiredCheckpointsBefore, saveCheckpoints,
+  blockingStops, CHECKPOINT_IDS, dropCheckpoint, loadCheckpoints, recordCheckpoint, recordSmallDeploy, requiredCheckpointsBefore, saveCheckpoints,
   stopsInForce, VERDICTS, type CheckpointId, type CheckpointRecord, type Verdict,
 } from '../checkpoints/checkpoints.js';
 import { confirmRecords, refreshStops, stopMarker, stopNote } from '../checkpoints/confirm.js';
@@ -78,6 +78,25 @@ export async function checkpointDrop(argv: string[]): Promise<number> {
 }
 
 /**
+ * Trusted, workflow only: the pre-deploy record of the short road (recordSmallDeploy). The caller says that the tests and
+ * the AI review of --code are green. Not a command of the agent (AGENT_CLI_SUBCOMMANDS).
+ */
+export async function checkpointSmallDeploy(argv: string[]): Promise<number> {
+  const v = parse(argv, { ...COMMON_OPTS, code: { type: 'string' } });
+  const code = required(v, 'code');
+  if (!/^[0-9a-f]{64}$/.test(code)) throw new UsageError('--code must be a CODE SIG (64 lowercase hex characters)');
+  if (roadFromEnv() !== 'short') {
+    const m = 'refused: this record is for the short road only (ZFORGE_ROAD=short)';
+    throw new Blocked(m, [m]);
+  }
+  const folder = folderFor(v);
+  requireInitialised(folder);
+  recordSmallDeploy(folder, code, new Date());
+  process.stdout.write('recorded pre-deploy\n');
+  return 0;
+}
+
+/**
  * Trusted, workflow only: what the records this run added are worth, judged by the run's output (--from) and the records
  * from before it (--before, absent file: none). Prints `ok`, `stop` or `unconfirmed`; --note-out gets the comment.
  */
@@ -115,7 +134,8 @@ export async function checkpointStops(argv: string[], gh?: ReviewClient): Promis
   requireInitialised(folder);
   const list = loadCheckpoints(folder);
   const was = JSON.stringify(list);
-  refreshStops(folder, list, code);
+  const road = roadFromEnv();
+  refreshStops(folder, list, code, road);
   const secrets = secretValuesFrom();
   const pr = typeof v['pr'] === 'string' ? parsePr(v['pr']) : null;
   const who = identityFrom(v);
@@ -129,7 +149,7 @@ export async function checkpointStops(argv: string[], gh?: ReviewClient): Promis
   }
   if (before === undefined) return 0;
   const tier = tierFromMeta(folder);
-  const blocking = blockingStops(folder, requiredCheckpointsBefore(before as (typeof BEFORE)[number], tier, roadFromEnv()), list, before === 'done');
+  const blocking = blockingStops(folder, requiredCheckpointsBefore(before as (typeof BEFORE)[number], tier, road), list, before === 'done', road);
   if (blocking.length === 0) return 0;
   const marker = stopMarker(blocking);
   const posted = pr !== null && (await api().issueComments(pr)).some((c) => isZforge(c, who) && c.body.includes(marker));

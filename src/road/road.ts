@@ -1,11 +1,12 @@
 /**
  * The road of a change: the short one for a small ticket, or the normal one
  * (docs/superpowers/specs/2026-12-27-small-tickets-design.md). Nothing here reads a file of the branch or a text of the
- * agent to decide; what cannot be read is never small.
+ * agent to decide. A read that fails is an error of the caller, never a road; what cannot be judged is never small.
  */
 import picomatch from 'picomatch';
 import type { Gate, Tier, ZforgeConfig } from '../config/schema.js';
 import { RECORD_NAMES, RECORD_PATTERNS } from '../evidence/record-names.js';
+import type { Approval } from '../gates/gates.js';
 import { authorisedApprovals, orderedEvents, type LabelEvent } from '../github/client.js';
 
 export const SMALL_LABEL = 'zforge:small';
@@ -44,10 +45,24 @@ export interface ChangeSize {
 const RECORD_RE = new RegExp(`^(?:${RECORD_PATTERNS.join('|')})$`);
 const isRecord = (name: string): boolean => RECORD_NAMES.includes(name) || RECORD_RE.test(name);
 
-/** `git diff --raw --numstat -z --no-renames --no-ext-diff --no-textconv <merge base> <tip>`; null: could not be read. */
+/**
+ * The diff that measureChange reads: `git <these> <merge base> <tip>`. The attributes come from the empty tree and no
+ * submodule is left out, so that .gitattributes and .gitmodules of the branch cannot make a change look smaller.
+ */
+export const ROAD_DIFF_ARGS: readonly string[] = [
+  '--attr-source=4b825dc642cb6eb9a060e54bf8d69288fbee4904', 'diff', '--raw', '--numstat', '-z', '--no-renames', '--no-ext-diff',
+  '--no-textconv', '--ignore-submodules=none',
+];
+
+const cutDiff = (): Error => new Error('the diff of the change cannot be read: missing, empty or cut off');
+
+/**
+ * The size of a change from the output of ROAD_DIFF_ARGS. Throws when that is not a whole diff (a failed read must not
+ * pick a road); null when it is whole but cannot be judged (a name that is not UTF-8).
+ */
 export function measureChange(diff: string | null, config: ZforgeConfig['smallTickets'], changeId: string): ChangeSize | null {
-  // A change that was built always differs from its base: empty, cut off, or a name that is not UTF-8 is not a reading.
-  if (diff === null || !diff.endsWith('\0') || diff.includes('\uFFFD')) return null;
+  // A change that was built always differs from its base, so an empty diff is a failed one.
+  if (diff === null || !diff.endsWith('\0')) throw cutDiff();
   const tokens = diff.slice(0, -1).split('\0');
   const modes = new Map<string, string[]>();
   const counts = new Map<string, number | null>();
@@ -55,19 +70,22 @@ export function measureChange(diff: string | null, config: ZforgeConfig['smallTi
     const raw = /^:([0-7]{6}) ([0-7]{6}) [0-9a-f]+ [0-9a-f]+ [AMDT]$/.exec(tokens[i]!);
     if (raw !== null) {
       const path = tokens[++i];
-      if (path === undefined || path === '') return null;
+      if (path === undefined || path === '') throw cutDiff();
       modes.set(path, [raw[1]!, raw[2]!]);
       continue;
     }
     const num = /^(\d+|-)\t(\d+|-)\t([\s\S]+)$/.exec(tokens[i]!);
-    if (num === null) return null;
+    if (num === null) throw cutDiff();
     // '-': a binary file.
     counts.set(num[3]!, num[1] === '-' || num[2] === '-' ? null : Number(num[1]) + Number(num[2]));
   }
-  if (modes.size !== counts.size || [...modes.keys()].some((p) => !counts.has(p))) return null;
+  if (modes.size !== counts.size || [...modes.keys()].some((p) => !counts.has(p))) throw cutDiff();
+  if (diff.includes('\uFFFD')) return null;
   const own = `zforge-evidence/${changeId}/`;
   // Without regard to case: frameworks write `Migrations/` and `migrations/`, and a file system may not tell them apart.
-  const matches = (path: string, patterns: string[]): boolean => patterns.length > 0 && picomatch.isMatch(path, patterns, { dot: true, nocase: true });
+  // A line break is a legal character of a name, and no pattern would match across it.
+  const matches = (path: string, patterns: string[]): boolean =>
+    patterns.length > 0 && picomatch.isMatch(path.replace(/[\n\r\u2028\u2029]/g, '_'), patterns, { dot: true, nocase: true });
   const out: ChangeSize = { lines: 0, files: 0 };
   for (const [path, both] of modes) {
     // Only what the CODE SIG leaves out: a regular, not executable record directly in this change's folder.
@@ -92,6 +110,21 @@ export interface SmallLabel {
 }
 
 /**
+ * authorisedApprovals for the road: `permission` throws when it cannot look a login up, and that error comes out instead
+ * of counting as "no access". A road picked without it would be a guess.
+ */
+export async function authorisedOrThrow(
+  approvals: Approval[],
+  permission: (login: string) => Promise<string | null>,
+  approvers: readonly string[] | undefined,
+): Promise<Approval[]> {
+  const failed: unknown[] = [];
+  const out = await authorisedApprovals(approvals, (login) => permission(login).catch((e: unknown) => { failed.push(e); throw e; }), [], approvers);
+  if (failed.length > 0) throw failed[0];
+  return out;
+}
+
+/**
  * The label on each of `places` (the events of the pull request, and of the ticket): it is on where its last event is an
  * add, and counts where a person added it who may approve a spec (the same check as for the approval labels).
  */
@@ -106,7 +139,7 @@ export async function smallLabel(
     if (last?.action !== 'labeled') continue;
     out.on = true;
     const at = last.createdAt === undefined ? {} : { at: last.createdAt };
-    const allowed = await authorisedApprovals([{ gate: 'spec', actor: last.actor, ...at }], permission, [], approvers);
+    const allowed = await authorisedOrThrow([{ gate: 'spec', actor: last.actor, ...at }], permission, approvers);
     if (allowed.length > 0) out.adds.push({ by: last.actor, ...at });
   }
   return out;
@@ -119,10 +152,10 @@ export function decideRoad(o: {
   gates: Gate[];
   /** The `Zforge-Road:` lines of the change's own trusted commits. */
   lines: readonly ('short' | 'full')[];
-  /** null: the label events could not be read. */
-  label: SmallLabel | null;
+  label: SmallLabel;
   /** The spec approval that counts now; absent: none does yet. */
   approval?: { at?: string | undefined } | undefined;
+  /** A plan was ever written for this change. */
   planDrafted: boolean;
   /** The measured change (measureChange); only looked at once the change was built on the short road. */
   change: ChangeSize | null;
@@ -138,18 +171,17 @@ export function decideRoad(o: {
   // Older than the approval, so that the approver knew which steps are dropped. Without an approval that counts the
   // stage waits for one anyway.
   const counting = approval === undefined
-    ? o.label?.adds[0]
-    : o.label?.adds.find((a) => Date.parse(a.at ?? '') < Date.parse(approval.at ?? ''));
+    ? o.label.adds[0]
+    : o.label.adds.find((a) => Date.parse(a.at ?? '') < Date.parse(approval.at ?? ''));
   const closed: RoadWhy | undefined = !o.config.enabled ? 'disabled'
     : !o.aiReview ? 'ai-review-off'
       : o.tier === 'high' ? 'high-risk'
         : !o.gates.includes('spec') ? 'no-spec-gate'
-          : o.label === null ? 'unreadable'
-            : !o.label.on ? 'no-label'
-              : o.label.adds.length === 0 ? 'not-allowed'
-                : counting === undefined ? 'late' : undefined;
+          : !o.label.on ? 'no-label'
+            : o.label.adds.length === 0 ? 'not-allowed'
+              : counting === undefined ? 'late' : undefined;
   const who = counting === undefined ? {} : { by: counting.by };
-  const asked = o.label?.on === true ? { asked: true } : {};
+  const asked = o.label.on ? { asked: true } : {};
   if (!built) {
     if (closed === undefined && !o.planDrafted) return { road: 'short', ...who, ...max };
     return { road: 'normal', why: closed ?? 'plan-exists', ...who, ...asked, ...max };

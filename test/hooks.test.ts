@@ -282,5 +282,11 @@ describe('hooks on the short road', () => {
     const short = hook('pre-deploy', 'deploy', deploy, { ZFORGE_ROAD: 'short' }).err;
     expect(short).not.toContain('review.md');
     expect(short).not.toContain('pre-done');
+    expect(short).toContain('checkpoint:pre-deploy');
+  });
+  it('stop at deploy asks no agent for the record that only zforge writes', () => {
+    init('c1', 'medium');
+    ckpt('c1', 'pre-design');
+    expect(hook('stop', 'deploy', {}, { ZFORGE_ROAD: 'short' })).toMatchObject({ code: 0 });
   });
 });
