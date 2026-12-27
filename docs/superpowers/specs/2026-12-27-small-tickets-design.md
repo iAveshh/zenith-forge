@@ -1,6 +1,6 @@
 # A short road for small tickets, and settings for the thinking effort
 
-Status: design, not built. It is to be built after the next release. The owner chose the direction on 2026-12-27: a small ticket skips the separate plan and the builder's own check; tests and the independent AI review stay. The owner reads this design before anything is built.
+Status: design, not built. It is to be built after release 2.2.0, which is out since 2026-12-27. The owner chose the direction on 2026-12-27: a small ticket skips the separate plan and the builder's own check; tests and the independent AI review stay. The owner reads this design before anything is built.
 
 ## Why
 
