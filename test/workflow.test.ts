@@ -122,15 +122,17 @@ describe('permissions, concurrency, timeouts', () => {
       }
     }
   });
-  it('the gate job only reads pull requests: one step, no checkout, no secret', () => {
+  it('the gate job may write only to issues and pull requests (for its 👀): one step, no checkout, no secret', () => {
     for (const w of [wf, wfReview]) {
       const g = w['jobs']['gate'] as Obj;
-      expect(g['permissions']).toEqual({ 'pull-requests': 'read' });
+      expect(g['permissions']).toEqual({ issues: 'write', 'pull-requests': 'write' });
       expect(g['outputs']).toEqual({ change: '${{ steps.gate.outputs.change }}' });
       expect(g['steps']).toHaveLength(1);
       expect(g['steps'][0]['uses']).toBeUndefined();
       expect(JSON.stringify(g)).not.toContain('secrets.');
       expect(JSON.stringify(g['steps'][0]['env'])).not.toContain('comment.body');
+      expect(g['steps'][0]['env']['COMMENT_ID']).toBe('${{ github.event.comment.id }}');
+      expect(g['steps'][0]['run']).toContain('timeout 20 gh api -X POST');
     }
   });
   it('every job has timeout-minutes', () => {
@@ -1541,10 +1543,14 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-26 (a local change's records follow the laptop's pushes): EV_AT in the run loop and the deploy step, local_ready asks the remote, and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-26 (the stamp of a local change is dated when its text reached GitHub): only local_records, and the prelude's sha256 where it moved (render diff checked).
       // Re-pinned 2026-12-27 (W113): evidence_times reads doc-times (path_time is gone), compute_facts passes commit and arrival times (render diff checked).
+    // Re-pinned 2026-12-27 (less waiting): with the limit off the renders differ only in the prelude's sha256, the gate job (its rights
+    // and the 👀 on a comment) and work_open and work_close, which moved from the harness steps to the prelude for the size limit
+    // (checked by diffing 24 renders against main).
+    // Re-pinned 2026-12-27 (less waiting, review repairs): only the prelude's sha256 changed in these renders (diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '45c3184ebe237427a6587186b3db0b6d000c6fc65b97dec1fb40c61b09797a93'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '866c651609a923a168b830b4b6f8928976b25d39243c100a7a92f2004e81dd4d'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '1946c5a4dcbc053c87073108091de1e34f597f644e6a1c031928bca215ec68e7'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', 'b0423018723f29b21573fd1b4094fad31530e1cc40f605c32ea5e622d4f0ab3b'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '96f6c54f0e1d3e45862ae82df56eddd56d5beb36f2b24647e7b4141898de3fb9'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', 'a74b38e0ee2be07259962eebc05f81072010d06142df27406418cf633f833edf'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -1695,10 +1701,14 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-26 (a local change's records follow the laptop's pushes): EV_AT in the run loop and the deploy step, local_ready asks the remote, and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-26 (the stamp of a local change is dated when its text reached GitHub): only local_records, and the prelude's sha256 where it moved (render diff checked).
       // Re-pinned 2026-12-27 (W113): evidence_times reads doc-times (path_time is gone), compute_facts passes commit and arrival times (render diff checked).
+    // Re-pinned 2026-12-27 (less waiting): with the limit off the renders differ only in the prelude's sha256, the gate job (its rights
+    // and the 👀 on a comment) and work_open and work_close, which moved from the harness steps to the prelude for the size limit
+    // (checked by diffing 24 renders against main).
+    // Re-pinned 2026-12-27 (less waiting, review repairs): only the prelude's sha256 changed in these renders (diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', 'd73f35c75c821db39bfad877ceb360df2d492952f23ee03cb6dcb79ad1554d13'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '8f5d8f48dd08e9ed20ffef0bfc68e49ade310819a4c0cf2207b2a346f6288847'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '9dc49b036edbc16a80e0ee2ae0d2a31facc86eb0c9c4251307fd4c71fb586a69'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '1b0476484f0599963e29eb4b080d86ca4c95911927179904b507ab80cecb04eb'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '6b9a832cfa48a7897f06c286a259ddafcade32541b4968b8892d02a664293274'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '4f7892902e27a7bfa4ea578e78c8079a1586cc4b8a5a892b22f9cd96f5551f5e'],
     ];
     for (const [c, h, want] of cases) {
       const a = getAdapter(h as never);
@@ -2227,11 +2237,14 @@ describe('off render pin (Batch B, network limits)', () => {
   // Re-pinned 2026-12-26 (a local change's records follow the laptop's pushes): EV_AT in the run loop and the deploy step, local_ready asks the remote, and the prelude's sha256 (render diff checked).
   // Re-pinned 2026-12-26 (the stamp of a local change is dated when its text reached GitHub): only local_records, and the prelude's sha256 where it moved (render diff checked).
       // Re-pinned 2026-12-27 (W113): evidence_times reads doc-times (path_time is gone), compute_facts passes commit and arrival times (render diff checked).
+  // Re-pinned 2026-12-27 (less waiting): with the limit off the renders differ only in the prelude's sha256, the gate job (its rights
+  // and the 👀 on a comment) and work_open and work_close, which moved from the harness steps to the prelude for the size limit
+  // (checked by diffing 24 renders against main).
   const PINNED: Record<string, string> = {
-    'anthropic-key': '50a400943baa753da5d05b043b7383c7b335e3e476c5d1569638c73ffc8b0d2d',
-    'claude-licence': 'd60fc0adb70c8cfd906649e8ba90a1bb164655f41e151cc0c25d36e2d0f1bcef',
-    'openrouter-key': '2d27cf9f0c41aee68cb82135627b6c6f4ea29415cc4c60d8982a4fc764821d33',
-    'copilot-licence': 'd8488e980578cff78c8bdbfcd28eff9ba8ada795861ad5b3c4123950c78bd852',
+    'anthropic-key': 'ae08a02b7d4fe1e4872d4673e622ec9095089421610e6f1f626e627d03b9f9e8',
+    'claude-licence': '9ccb7d10567eb77194af65da1b584db2887ef545dc6d7fcc1d5bb3d3871ceec6',
+    'openrouter-key': '4382ca0d4b8d277e1c4534a396bde1e0cf121bd93d6eedef924049cca69af88d',
+    'copilot-licence': 'd8c09c213c9ecdf08a39cc3c57b93ea91a33c643d15ec07f70da90d92847155d',
   };
   // Re-pinned 2026-12-24 (the builder's runs get 120 steps), here and above: only `--max-turns 60` became 120 on the builder's
   // command line in the claude-code renders (render diff against the commit before checked). copilot-licence did not move.
@@ -3279,8 +3292,11 @@ esac
     // Re-pinned 2026-12-26 (a local change's records follow the laptop's pushes): EV_AT in the run loop and the deploy step, local_ready asks the remote, and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-26 (the stamp of a local change is dated when its text reached GitHub): only local_records, and the prelude's sha256 where it moved (render diff checked).
       // Re-pinned 2026-12-27 (W113): evidence_times reads doc-times (path_time is gone), compute_facts passes commit and arrival times (render diff checked).
+    // Re-pinned 2026-12-27 (less waiting): with the limit off the renders differ only in the prelude's sha256, the gate job (its rights
+    // and the 👀 on a comment) and work_open and work_close, which moved from the harness steps to the prelude for the size limit
+    // (checked by diffing 24 renders against main).
     const text = renderWorkflow(zforgeConfigSchema.parse({ client: 'c', harness: 'claude-code', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' } }), adapter);
-    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('8b100b8fd2bf33e3f5e49b7c9770ce568ae6299c6794c055d3ab1acdaa102657');
+    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('430777766b54baa82a4a7a273f13d1285ac06c7aa0e72ba6dfb6422ded532e85');
   });
 
   it('on: every script parses, and the widest render stays under 460,000 bytes', () => {

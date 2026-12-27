@@ -59,6 +59,30 @@ describe('pipeline with the network limit on', () => {
     expect(refused('tests').flat()).toEqual([]);
   }, 240_000);
 
+  it('stops with a comment, and deploys nothing, when the system folders cannot be made writable again', () => {
+    const { on } = limited('net-open-fails');
+    ok(on.job('run', ISSUE));
+    on.approve('spec');
+    ok(on.job('run', LABELED));
+    on.approve('plan');
+    ok(on.job('run', LABELED));
+    on.approve('deploy');
+    // As on a runner where zforge mounted /usr, and the remount is refused.
+    writeFileSync(join(on.dir, 'bin/sudo'), SUDO.replace('case "$1" in', () => 'case " $* " in *" remount,bind,rw "*) exit 1 ;; esac\ncase "$1" in'), { mode: 0o755 });
+    writeFileSync(join(on.dir, 'MOUNTS'), 'x /usr ext4 ro 0 0\n');
+    for (const st of (on.wf['jobs'] as Obj)['deploy'].steps as Obj[]) {
+      if (typeof st['run'] !== 'string') continue;
+      st['run'] = st['run'].replace('\nNET_MOUNTS=/proc/self/mounts\n', () => `\nNET_MOUNTS="${join(on.dir, 'MOUNTS')}"\n`)
+        .replace('\nnet_resume\n', () => '\nnet_resume\n[ ! -d "$NETD" ] || echo /usr > "$NETD/system"\n');
+    }
+    const dep = on.job('deploy', LABELED);
+    expect(dep.rc, dep.out).not.toBe(0);
+    const said = (on.gh()['comments'] as string[]).join('\n');
+    expect(said).toContain('the system folders of the runner could not be made ready for the deploy command');
+    expect(said).toContain('Nothing was deployed.');
+    expect(() => on.remoteFile(`${EV}/deploy.json`)).toThrow();
+  }, 240_000);
+
   it('a /zforge merge run sets up no limit and installs nothing, and still enters the change in the line', () => {
     const { on, netLog } = limited('net-merge');
     // At a change that is not finished: one answer, no agent.

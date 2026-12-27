@@ -433,7 +433,7 @@ export const RESOLVE_SCRIPT = resolveScript(false);
  * Step `gate` (its own job, before anything is checked out): the change id an event belongs to, for the queue of the run
  * and deploy jobs. The same rules as `resolve`, which checks the id again. No change: an empty output, and no job runs.
  * A read that fails fails the job: a run is never queued under a wrong name. Event values come only through env.
- * env: EVENT_NAME, ISSUE_NUMBER, PR_HEAD_REF, GH_TOKEN, DISPATCH_CHANGE (dispatch).
+ * env: EVENT_NAME, ISSUE_NUMBER, PR_HEAD_REF, COMMENT_ID, GH_TOKEN, DISPATCH_CHANGE (dispatch).
  */
 export function gateScript(dispatch: boolean): string {
   return `set -euo pipefail
@@ -459,6 +459,10 @@ ${dispatch ? `  workflow_dispatch) REF="zforge/\${DISPATCH_CHANGE:-}" ;;
 ` : ''}esac
 if [[ "$REF" =~ $BRANCH_RE ]]; then
   echo "change=\${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+  if [[ "$EVENT_NAME" == *_comment && "\${COMMENT_ID:-}" =~ $NUM_RE ]]; then
+    C=pulls; [ "$EVENT_NAME" != issue_comment ] || C=issues
+    timeout 20 gh api -X POST "repos/$GITHUB_REPOSITORY/$C/comments/$COMMENT_ID/reactions" -f content=eyes > /dev/null || echo "::warning::no reaction on the comment"
+  fi
 else
   echo "::notice::this event belongs to no zforge change; nothing is run"
 fi
@@ -3001,6 +3005,31 @@ compute_stage() {
     STAGE="$(tcli next-stage --tier "$TIER" --facts "$FACTS" --approvals '[]' --config "$ZFORGE_CONFIG")"
   fi
 }
+# zforge-work/ is the agent's place inside the repository: the ticket copy and its drafts. Git ignores it, and it
+# exists only while the agent runs, so tests and deploy never see it. In the prelude: the workflow file has a size limit.
+work_close() {
+  # Unlock real directories only (find does not follow links), each before it is read.
+  if [ -d zforge-work ] && [ ! -L zforge-work ]; then find zforge-work -type d -exec chmod u+rwx {} \\; 2> /dev/null || true; fi
+  rm -rf -- zforge-work
+}
+work_open() {
+  if [ -n "$(tgit ls-tree --name-only HEAD -- zforge-work)" ]; then
+    ${stopCall('`zforge-work/` is tracked by git', 'remove it from `zforge/$ID` (and from `$DEFAULT_BRANCH`), then comment `/zforge`.', `The folder is reserved for a run's temporary files. The agent was not run. ${RUN_LOG}`)}
+    return 1
+  fi
+  # Item 5: a part of a feature gets the feature's context (the ticket step wrote it, under its UNTRUSTED header).
+  if ! { work_close && mkdir zforge-work && printf '*\\n' > zforge-work/.gitignore && cp -- "$ZFORGE_TICKET" zforge-work/ticket.md \\
+    && { [ ! -f "$RUNNER_TEMP/feature.md" ] || cp -- "$RUNNER_TEMP/feature.md" zforge-work/feature.md; }; }; then
+    ${stopCall('it could not prepare its work folder `zforge-work/`', TRY, 'The agent was not run.')}
+    return 1
+  fi
+  # What this change touches, for the checkpoint reviewer: without it, files already on $DEFAULT_BRANCH were taken
+  # for part of the change. Three dots: what the default branch gained since the branch was cut is not listed.
+  if ! tgit diff --name-only --no-renames "$BASE_SHA...HEAD" -- . ':(exclude)zforge-evidence' > zforge-work/changed-files.txt; then
+    ${stopCall('it could not list the files this change touches', TRY, 'The agent was not run.')}
+    return 1
+  fi
+}
 ${NET_FUNCTIONS}net_resume
 `;
 
@@ -3054,31 +3083,6 @@ agent_program() {
   AGENT=("$p")
   IFS= read -r -n 128 l < "$p" 2> /dev/null || true
   case "$l" in '#!'*node*) tool_ok NODE; AGENT=("$ZFORGE_NODE" "$p") ;; esac
-}
-# zforge-work/ is the agent's place inside the repository: the ticket copy and its drafts. Git ignores it, and it
-# exists only while the agent runs, so tests and deploy never see it.
-work_close() {
-  # Unlock real directories only (find does not follow links), each before it is read.
-  if [ -d zforge-work ] && [ ! -L zforge-work ]; then find zforge-work -type d -exec chmod u+rwx {} \\; 2> /dev/null || true; fi
-  rm -rf -- zforge-work
-}
-work_open() {
-  if [ -n "$(tgit ls-tree --name-only HEAD -- zforge-work)" ]; then
-    ${stopCall('`zforge-work/` is tracked by git', 'remove it from `zforge/$ID` (and from `$DEFAULT_BRANCH`), then comment `/zforge`.', `The folder is reserved for a run's temporary files. The agent was not run. ${RUN_LOG}`)}
-    return 1
-  fi
-  # Item 5: a part of a feature gets the feature's context (the ticket step wrote it, under its UNTRUSTED header).
-  if ! { work_close && mkdir zforge-work && printf '*\\n' > zforge-work/.gitignore && cp -- "$ZFORGE_TICKET" zforge-work/ticket.md \\
-    && { [ ! -f "$RUNNER_TEMP/feature.md" ] || cp -- "$RUNNER_TEMP/feature.md" zforge-work/feature.md; }; }; then
-    ${stopCall('it could not prepare its work folder `zforge-work/`', TRY, 'The agent was not run.')}
-    return 1
-  fi
-  # What this change touches, for the checkpoint reviewer: without it, files already on $DEFAULT_BRANCH were taken
-  # for part of the change. Three dots: what the default branch gained since the branch was cut is not listed.
-  if ! tgit diff --name-only --no-renames "$BASE_SHA...HEAD" -- . ':(exclude)zforge-evidence' > zforge-work/changed-files.txt; then
-    ${stopCall('it could not list the files this change touches', TRY, 'The agent was not run.')}
-    return 1
-  fi
 }
 # Posts it: on the pull request, before there is one on the ticket. The trusted CLI makes the text harmless. Never fails.
 say_post() {
@@ -5190,7 +5194,7 @@ extract_trusted || { ${stopCall("it could not prepare its own tool after the tes
 # The CLI's own deploy checks (evidence, checkpoints, no prior success) against the real evidence folder FIRST; then
 # the evidence folder is hidden and the deploy command runs (I-1), writing deploy.json into OUT_DIR.
 ZFORGE_DEPLOY_ALLOWED=1 tcli deploy --change "$ID" --check-only --config "$ZFORGE_CONFIG"
-out_dir
+${net ? 'net_open_for_deploy\n' : ''}out_dir
 hide_evidence
 rf_snap
 set +e

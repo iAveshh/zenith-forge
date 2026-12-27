@@ -39,6 +39,8 @@ NET_AGENT_PORT=${NET_AGENT_PORT}
 NET_KEEP="${NET_KEEP_DIR}"
 NET_GIT_BAD=""
 NET_HELD=""
+# Set once the system folders are open again for the deploy command (net_open_system).
+NET_OPENED=""
 NET_ARGS=()
 AGENT_CMD=()
 REVIEW_AS=()
@@ -107,9 +109,14 @@ net_harden() {
     ( cd "$WORKTREE" && sudo -n find -P . -xdev \\( -type d -o -links 1 \\) ! -type l -execdir setfacl -b -- {} + ) || return 1
   fi
 }
+# 1 once the system folders are open again: nothing may run as a network account then.
+net_still_closed() {
+  [ -z "$NET_OPENED" ] || { echo "::error::the system folders are open again for the deploy command; nothing may run as a network account"; return 1; }
+}
 # net_give <account>: nothing of the account runs, then the tree is its.
 net_give() {
   net_active || return 0
+  net_still_closed || return 1
   case "$1" in zforge-agent | zforge-code) ;; *) return 1 ;; esac
   net_kill "$1" || return 1
   # Held before the change of owners: a hand-over that stops half way is still taken back (net_stop).
@@ -362,6 +369,7 @@ net_review_begin() {
   REVIEW_ENV=()
   REVIEW_COPY=""
   net_active || return 0
+  net_still_closed || return 1
   local git_env=(GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=/dev/null GIT_CONFIG_KEY_2=safe.bareRepository GIT_CONFIG_VALUE_2=explicit)
   if ! declare -F review_e2e > /dev/null; then REVIEW_ENV=("\${git_env[@]}"); return 0; fi
   if ! net_review_copy; then
@@ -379,6 +387,7 @@ net_review_remove() {
 }
 net_review_copy() {
   local copy="$RUNNER_TEMP/home-zforge-code/review-app"
+  net_still_closed || return 1
   net_kill zforge-code && net_phase review || return 1
   # Tests ran with .git owned by the account: its config is put back before the reviewer's git reads it.
   if [ "$GITDIR" != "$WORKTREE/.git" ] || [ -L "$GITDIR" ] || [ ! -d "$GITDIR" ]; then echo "::error::.git of the work tree is not a folder of its own"; return 1; fi
@@ -658,9 +667,12 @@ net_lock_tools() {
       *) if [[ ",$opts," == *,ro,* ]]; then mount[$mp]=skip; else mount[$mp]=look; fi ;;
     esac
   done < "$NET_MOUNTS" || return 1
+  # A mount is tested against the places above only, never against a read-only mount found in this loop: a writable mount
+  # below one (/usr) is searched, whatever the order of the loop.
+  local fixed=("\${skip[@]}")
   for mp in "\${!mount[@]}"; do
     [ "$mp" != / ] || continue
-    ! net_within "$mp" "\${skip[@]}" || continue
+    ! net_within "$mp" "\${fixed[@]}" || continue
     if [ "\${mount[$mp]}" = skip ]; then skip+=("$mp"); elif [ -d "$mp" ]; then roots+=("$mp"); fi
   done
   for d in "\${skip[@]}"; do prune+=(-path "$d" -o); done
@@ -699,8 +711,75 @@ net_lock_tools() {
   echo "network limit, seconds per part: tool folders $((t1 - t0)), default ACLs $((t2 - t1)), repair $((t3 - t2)), the three looks together $((SECONDS - t3))"
   [ -z "$bad" ]
 }
+# The folders that are mounted read-only before the search, so that it can leave them out: nobody writes there. What zforge
+# mounted is in $NETD/system, for the deploy job (net_open_system).
+NET_SYSTEM=(/usr /opt)
+# Never fails the set-up: what /proc/self/mounts does not call read-only is searched, as before.
+net_close_system() {
+  local d mp there warn='::warning::a system folder could not be made read-only, so the search takes longer:'
+  : > "$NETD/system" || return 0
+  for d in "\${NET_SYSTEM[@]}"; do
+    [ -d "$d" ] || continue
+    there=""
+    while read -r _ mp _; do
+      printf -v mp '%b' "$mp"
+      [ "$mp" != "$d" ] || there=1
+    done < "$NET_MOUNTS" || continue
+    # A mount of its own that zforge did not make is left as it is.
+    [ -z "$there" ] || continue
+    sudo -n mount --rbind "$d" "$d" || { echo "$warn $d"; continue; }
+    # Not written down: not made read-only, or the deploy job would never open it again.
+    printf '%s\\n' "$d" >> "$NETD/system" || { echo "::warning::$d could not be written down"; continue; }
+    sudo -n mount -o remount,bind,ro "$d" || echo "$warn $d"
+  done
+}
+# Before the deploy command, which may install: with no process of either account left, the folders zforge mounted are
+# writable again (as the image made them). 1 when that could not be done.
+net_open_system() {
+  net_active || return 0
+  local a d mp opts last sys=()
+  for a in zforge-agent zforge-code; do net_kill "$a" || return 1; done
+  NET_OPENED=1
+  # No file: the set-up mounted nothing.
+  [ -e "$NETD/system" ] || return 0
+  mapfile -t sys < "$NETD/system" || return 1
+  for d in "\${sys[@]}"; do
+    last=""
+    while read -r _ mp _ opts _; do
+      printf -v mp '%b' "$mp"
+      [ "$mp" != "$d" ] || last="$opts"
+    done < "$NET_MOUNTS" || return 1
+    [[ ",$last," == *,ro,* ]] || continue
+    sudo -n mount -o remount,bind,rw "$d" || return 1
+  done
+}
+# The accounts' home template without the Rust toolchain and .NET, which are most of its size: made in the new folder $1
+# (root's). .rustup is a link to the image's, which the accounts cannot write through (a dependency may compile Rust). 1 when
+# the whole template must be used: a file name on the branch or on the default branch shows Rust or .NET, or the names
+# cannot be read, or the copy or the link failed. Only names are read (-z: git quotes no name).
+NET_SKEL=/etc/skel
+net_skel() {
+  local to="$1" names rc=0
+  names="$(mktemp "$RUNNER_TEMP/names.XXXXXX")" || return 1
+  { tgit ls-tree -r -z --full-tree --name-only HEAD && tgit ls-tree -r -z --full-tree --name-only "$BASE_SHA"; } > "$names" || { rm -f -- "$names"; return 1; }
+  LC_ALL=C grep -zE '(^|/)(Cargo\\.toml|rust-toolchain(\\.toml)?|global\\.json|[^/]*\\.(csproj|fsproj|vbproj|sln|slnx))$' "$names" > /dev/null || rc=$?
+  rm -f -- "$names"
+  # 1: no such name. 0: one was found. Anything else: grep could not tell.
+  [ "$rc" -eq 1 ] || return 1
+  sudo -n mkdir -m 755 -- "$to" || return 1
+  sudo -n find "$NET_SKEL" -mindepth 1 -maxdepth 1 ! -name .rustup ! -name .dotnet -exec cp -a -t "$to" -- {} + &&
+    { [ ! -d "$NET_SKEL/.rustup" ] || sudo -n ln -s "$NET_SKEL/.rustup" "$to/.rustup"; } && return 0
+  sudo -n rm -rf -- "$to" || true
+  return 1
+}
+# The deploy step's call, before the deploy command (here, not in the workflow file, which has a size limit).
+net_open_for_deploy() {
+  net_open_system && return 0
+  ${stopCall('the system folders of the runner could not be made ready for the deploy command', TRY, 'Nothing was deployed.')}
+  exit 1
+}
 net_setup_run() {
-  local m="$1" u h hosts
+  local m="$1" u h hosts t0 t1 skel="$RUNNER_TEMP/zforge-skel" from=()
   mkdir -p -- "$NETD" && chmod 755 "$NETD" || return 1
   printf '%s\\n' "$m" > "$NETD/mode" || return 1
   : > "$NETD/deps" && : > "$NETD/tests" || return 1
@@ -711,16 +790,22 @@ net_setup_run() {
   : > "$NETD/agent" || return 1
   read -r -a hosts <<< "\${ZFORGE_NET_AGENT:-}"
   for h in "\${hosts[@]}"; do [[ "$h" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] || return 1; printf '%s\\n' "$h" >> "$NETD/agent"; done
+  t0=$SECONDS
+  if net_skel "$skel"; then from=(-k "$skel"); fi
   for u in zforge-agent zforge-code; do
-    sudo -n useradd -m -d "$RUNNER_TEMP/home-$u" -s /usr/sbin/nologin "$u" || return 1
+    sudo -n useradd -m "\${from[@]}" -d "$RUNNER_TEMP/home-$u" -s /usr/sbin/nologin "$u" || return 1
     sudo -n chmod 700 "$RUNNER_TEMP/home-$u" || return 1
     # No cron or at job for the accounts (one would outlive the step that started it).
     sudo -n tee -a /etc/cron.deny <<< "$u" > /dev/null || return 1
     sudo -n tee -a /etc/at.deny <<< "$u" > /dev/null || return 1
   done
+  [ "\${#from[@]}" -eq 0 ] || sudo -n rm -rf -- "$skel" || return 1
   # The one grant the accounts need to reach the work tree and the tools (N4); execute only, nothing readable.
   sudo -n chmod o+x "$NET_RHOME" || return 1
   # Before any code of the pull request runs.
+  t1=$SECONDS
+  net_close_system
+  echo "network limit, seconds: accounts $((t1 - t0)), read-only system folders $((SECONDS - t1))"
   net_lock_tools || return 1
   net_close || return 1
   net_rules iptables "$m" || return 1
