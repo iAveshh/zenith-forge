@@ -42,7 +42,7 @@ New Claude Code projects in TypeScript or JavaScript start with `network.mode: r
 
 `report` refuses no host and only reports. `enforce` refuses hosts that are not listed. Neither limits the AI reviewer or the deploy command. What the agent can read can still leave through the hosts it is allowed. With network limits on, the limited account can still read the workflow's step scripts by name. See [network limits](guides/network.md).
 
-With network limits on, `/usr` and `/opt` are read-only, so neither limited account can change anything there, not even through a permission that zforge's search of the disk does not know. One exception: a named pipe takes writes on a read-only mount too. In the deploy job both folders are open again for the deploy command, after every process of the two accounts has ended.
+With network limits on, `/usr` and `/opt` are read-only, so neither limited account can change anything there, not even through a permission that zforge's search of the disk does not know. Where the mount fails, the folder is searched as before. One exception: a named pipe takes writes on a read-only mount too. In the deploy job both folders are open again for the deploy command, after every process of the two accounts has ended.
 
 The `gate` job may write to issues and pull requests, only to react to a comment. It checks out nothing and runs no code of the change.
 

@@ -102,7 +102,8 @@ The full record is `zforge-evidence/<id>/network.json`. A refused telemetry call
 - A tool that writes to a folder every user can write to fails, because that right is removed.
 - A runner without the `acl` tools (`getfacl`, `setfacl`) stops the run. GitHub runners have them.
 - `/usr` and `/opt` are read-only from the set-up until the deploy command. A step of yours that installs there before the deploy command fails. The deploy command can install as before.
-- The set-up step adds a short time to each run. The step's log says the seconds of each part. A project with Rust or .NET (a file such as `Cargo.toml`, `global.json` or `*.csproj`) pays more, because the two accounts also get those tools: about a minute in all is expected. If a change brings the first such file, the tools are there from its next run on.
+- The set-up step adds a short time to each run. The step's log says the seconds of each part. Measured on real runners: 10 to 21 seconds, and 37 to 59 with Rust or .NET files in the repository (a file such as `Cargo.toml`, `global.json` or `*.csproj`), because the two accounts then get their own copy of those tools. Before, it took about 200. If a change brings the first such file, the tools are there from its next run on.
+- Without a .NET file name in the repository, the accounts' home folders have no `.dotnet`. Only global tools in `~/.dotnet` are missing; `dotnet` itself is in `/usr/share`. If you need them, commit a `global.json`.
 - A `/zforge merge` run skips the set-up and the install, because it runs no agent and nothing of your change.
 
 Some known gaps are still being checked on real runners. See [status](../status.md).

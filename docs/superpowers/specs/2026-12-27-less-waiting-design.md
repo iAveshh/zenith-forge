@@ -1,6 +1,6 @@
 # Less waiting in the GitHub runs
 
-Status: design, not built. The owner approved it on 2026-12-27; building starts after release 2.2.0, which has been out since that day.
+Status: built (2026-12-27). The Rust part of part 2 changed: `.cargo` is copied and `.rustup` is a link to the image's, so that a dependency can compile Rust; measured on real runners, the set-up takes 10 to 21 s, and 37 to 59 s with Rust or .NET files in the repository.
 
 ## Why
 
