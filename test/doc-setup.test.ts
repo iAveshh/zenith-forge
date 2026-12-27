@@ -119,7 +119,7 @@ describe('zforge setup: the documents', () => {
     const first = read('README.md').split(/^## Status$/m)[0]!;
     const at = (part: string): number => first.indexOf(part);
     // One line installs a release that exists: change this version when a new one is published, not before.
-    const PUBLISHED = '2.1.0';
+    const PUBLISHED = '2.2.0';
     const install = /^npm install -g https:\/\/github\.com\/iAveshh\/zenith-forge\/releases\/download\/v(\d+\.\d+\.\d+)\/zenith-forge-(\d+\.\d+\.\d+)\.tgz$/m.exec(first);
     expect(install).not.toBeNull();
     expect([install![1], install![2]]).toEqual([PUBLISHED, PUBLISHED]);

@@ -2,9 +2,9 @@
 
 Up to 1.4.0 the product was called adaptive-software-factory and its command `factory`; this page uses the new name throughout.
 
-This page says what was seen on real GitHub, what is untested and why, and what is proven only offline. It describes `main` at 566a0a5 plus the version change to 2.2.0. 2.2.0 is prepared, not published: the last published release is 2.1.0. **New to this project?** Start with [`handoff.md`](handoff.md).
+This page says what was seen on real GitHub, what is untested and why, and what is proven only offline. It describes `main` at f584c8a (version 2.2.0, the last published release). **New to this project?** Start with [`handoff.md`](handoff.md).
 
-**Read this first:** most runs below were made before the rename. For version 2 the releases, the move of our three repositories to 2.0.0, `zforge check`, a `zforge update` from 2.0.0 to 2.0.1, two tickets from start to merge, one from Jira, and on 2.1.0 the setup of a new repository with its first ticket, are seen; the team trial reports more (`acceptance/zenith-forge.md`). The details of each run are in the files under `acceptance/`.
+**Read this first:** most runs below were made before the rename. For version 2 the releases, the move of our three repositories to 2.0.0, `zforge check`, a `zforge update` from 2.0.0 to 2.0.1, two tickets from start to merge, one from Jira, and on 2.1.0 the setup of a new repository with its first ticket, and on 2.2.0 one ticket from start to merge, are seen; the team trial reports more (`acceptance/zenith-forge.md`). The details of each run are in the files under `acceptance/`.
 
 The agents are Claude Code and Copilot. Cursor stays deferred. OpenCode support was removed on 2026-12-16 ([`decisions.md`](decisions.md)).
 
@@ -28,7 +28,7 @@ The agents are Claude Code and Copilot. Cursor stays deferred. OpenCode support 
 | Trusted format | `stack.formatCommand` formatted a change's files |
 | Jira | tickets started by dispatch and reported on, with a CI agent and in a local run (`acceptance/jira.md`) |
 | Status app | cards in the Claude Code tab of the desktop app (`acceptance/status-app.md`) |
-| Releases | 1.3.0, 1.4.0, 2.0.0, 2.0.1 and 2.1.0 published and checked, also on Windows |
+| Releases | 1.3.0, 1.4.0, 2.0.0, 2.0.1, 2.1.0 and 2.2.0 published and checked, also on Windows |
 | `zforge` commands | `settings set` and part of `update` on the trial repository (FU1 to FU4), `check` on Windows (FC4), `setup` on a new private repository and its first ticket, without a terminal (`acceptance/zenith-forge.md`, Z5) |
 | Assistant | rows FA2 to FA6 passed with a real model and the licence, on Linux and Windows (`acceptance/assistant.md`) |
 | Scheduled health job | GitHub started it once, late, and it passed |
@@ -47,8 +47,8 @@ The known-bug set has planted bugs in a toy app, so it is easier than real work.
 
 | What | Why |
 |---|---|
-| zforge's own name and logo: the zforge line, `say.md`, `zforge identity`, `github.app` | built, tested against stand-ins only; the real rows are in `acceptance/github-identity.md` |
-| Clearer text on GitHub (the layout the owner chose on 2026-12-25) | built (PR 91), tested against stand-ins only, not yet seen on real GitHub; the rows are in `acceptance/github-text.md`. A status app must be built again to know the new texts |
+| zforge's own name and logo: the zforge line, `say.md`, `zforge identity`, `github.app` | built, tested against stand-ins. The zforge line and the agent summary (`say.md`) were seen on real GitHub on 2026-12-27; `zforge identity` and the App were not (`acceptance/github-identity.md`) |
+| Clearer text on GitHub (the layout the owner chose on 2026-12-25) | in 2.2.0; the description, the stage comments and the AI review were seen on one real pull request on 2026-12-27, and the owner found the look good. Not seen: a stop, a reply, an inline comment, the email, dark mode, a phone (`acceptance/github-text.md`). A status app must be built again to know the new texts |
 | Whole tickets with the API key since the rename | not run; the API key account has no credit |
 | Tokens and spend on the pull request and in the status app | built after 2.0.1; one small ticket with real agents on a Claude licence: tokens and dollars equal to what Claude Code reported, subagents included (trial run 51480328552; GitHub itself was a stand-in). Seen on a real pull request with a licence (`zforge-trial-setup` PR 3: spend per agent, 5 runs, 1.02 USD). Not seen yet: these figures in the status app for a real pull request, an API key, a whole `zforge run` on a machine, a failed run |
 | Copilot, every sign-in (`copilot-licence`, `copilot-org`, `openrouter-key`, `openai-compatible`) | no Copilot licence |

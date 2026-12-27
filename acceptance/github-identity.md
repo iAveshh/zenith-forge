@@ -1,6 +1,6 @@
 # Acceptance: zforge's own name and logo on GitHub
 
-Design: `docs/superpowers/specs/2026-12-24-github-identity-design.md`; guide: `docs/guides/identity.md`. Rows to run on the pastebin trial (`zforge-trial-pastebin`), after the release that holds this, once the owner ran `zforge identity` there. **None of these runs is ever made in `zforge-trial-orders`.** A result is recorded only if observed. So far everything is tested against stand-ins only.
+Design: `docs/superpowers/specs/2026-12-24-github-identity-design.md`; guide: `docs/guides/identity.md`. Rows to run on the pastebin trial (`zforge-trial-pastebin`), after the release that holds this, once the owner ran `zforge identity` there. **None of these runs is ever made in `zforge-trial-orders`.** A result is recorded only if observed. The zforge line and the agent summary (`say.md`) were seen on real GitHub on 2026-12-27; `zforge identity` and the App were not, so every row below is open.
 
 ## Rows
 

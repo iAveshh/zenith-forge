@@ -4,7 +4,7 @@ At the end of this page, zforge is set up in your project and an AI agent's firs
 
 A few words first. A **ticket** is a GitHub issue that asks for one change. The **spec** says what will be built, and the **plan** says how. A **gate** is a point where zforge waits for a person. You approve a gate with a **pull request label**, a label you add to the pull request.
 
-zenith-forge is early. Earlier versions ran whole tickets on real GitHub; version 2 has so far done so in two trial repositories. `zforge setup` and Copilot have been tested offline only. See [status](status.md).
+zenith-forge is early. Version 2 has run whole tickets on real GitHub in trial repositories, not yet for a client. `zforge setup` has been run for real only without a terminal, and Copilot has been tested offline only. See [status](status.md).
 
 ## Before you start
 
@@ -28,7 +28,7 @@ gh auth refresh -s workflow
 2. Install zforge. `zforge --version` then prints a version.
 
 ```bash
-npm install -g https://github.com/iAveshh/zenith-forge/releases/download/v2.1.0/zenith-forge-2.1.0.tgz
+npm install -g https://github.com/iAveshh/zenith-forge/releases/download/v2.2.0/zenith-forge-2.2.0.tgz
 ```
 
 3. In a clone of your project, start the setup. Your checkout is not changed.

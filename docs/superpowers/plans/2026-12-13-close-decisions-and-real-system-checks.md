@@ -449,15 +449,15 @@ Not adopted: shared sessions from Slack or the web (needs a hosted service, whic
 Team trial points T2 and T3. The owner chose that zforge merges after a person comments `/zforge merge`. Design: `docs/superpowers/specs/2026-12-24-merge-line-design.md`; plan: `docs/superpowers/plans/2026-12-24-merge-line.md`.
 
 - [x] Built: the line, the turns, conflicts solved by the builder, docs. Tested against stand-ins; partly seen on real GitHub (`acceptance/merge-line.md`).
-- [x] Merge into `main` (PR 73). The release is open: 2.2.0.
+- [x] Merge into `main` (PR 73). Released in 2.2.0.
 - [ ] Run `acceptance/merge-line.md` on real GitHub, with the four points to confirm there.
 
 ## Next: zforge's own name and logo on GitHub (owner, 2026-12-24)
 
 Design: `docs/superpowers/specs/2026-12-24-github-identity-design.md`; plan: `docs/superpowers/plans/2026-12-24-github-identity.md`.
 
-- [x] Built: the zforge line, the agent's `say.md`, the App's voice and commit author, `zforge identity`, `zforge check`, docs. Tested against stand-ins only; not yet seen on real GitHub.
-- [x] Merge into `main`. The release is open: 2.2.0.
+- [x] Built: the zforge line, the agent's `say.md`, the App's voice and commit author, `zforge identity`, `zforge check`, docs. Tested against stand-ins. The zforge line and the agent summary (`say.md`) were seen on real GitHub on 2026-12-27; `zforge identity` and the App were not.
+- [x] Merge into `main`. Released in 2.2.0.
 - [ ] The owner runs `zforge identity` in the pastebin trial; then run `acceptance/github-identity.md` there.
 
 ## Global Constraints
@@ -600,7 +600,7 @@ On 2026-12-25 the owner changed this for bugs: the serious ones are repaired now
 - [x] An approval counts only for the text that was on GitHub when it was given (W113): merged, PR 100, only its tests show it. W123 to W125 are what is left of it.
 - [x] Waves 4 and 5 ran with the repairs. The State column says which were seen working and which situations did not come up.
 
-After the next release (owner, 2026-12-27: "Cheaper small tickets" first, and a small ticket may skip the separate plan and the builder's own check):
+After release 2.2.0 (owner, 2026-12-27: "Cheaper small tickets" first, and a small ticket may skip the separate plan and the builder's own check):
 
 - [x] The owner approved the design `superpowers/specs/2026-12-27-small-tickets-design.md` on 2026-12-27.
 - [ ] The short road for small tickets (W74) and the setting for the thinking effort.
@@ -608,7 +608,7 @@ After the next release (owner, 2026-12-27: "Cheaper small tickets" first, and a 
 - [ ] The cheaper round after an answer (W112), a pull request of its own.
 - [ ] Later, in an order the owner chooses: changes that meet, learning from zforge's own runs.
 
-Less waiting (owner, 2026-12-27: design now, build after the release):
+Less waiting (owner, 2026-12-27: design now, build after release 2.2.0):
 
 - [x] The owner approved the design `superpowers/specs/2026-12-27-less-waiting-design.md` (2026-12-27), all three parts.
 - [ ] Read-only system folders and small home folders for the network limit (W21, W101), then the reaction on a comment (part 3).
@@ -632,7 +632,7 @@ Two changes that break main together (W5) are what the merge line (`/zforge merg
 
 A gap that stops a wave is brought to the owner at once and does not wait for the end.
 
-**Release 2.2.0 (2026-12-27):** prepared (version and changelog), not published.
+**Release 2.2.0 (2026-12-27):** published, after one real ticket on it (`acceptance/zenith-forge.md`, Z9).
 
 ## Next: clearer text on GitHub (owner, 2026-12-25)
 
@@ -640,7 +640,7 @@ Design: `docs/superpowers/specs/2026-12-25-github-text-design.md`; plan: `docs/s
 
 - [x] Built: one layout for the pull request description, comments, reviews and stops; writing rules in the agents' skills; docs. Tested against stand-ins only.
 - [x] Merge, with the owner's yes (PR 91, 2026-12-27).
-- [ ] Run `acceptance/github-text.md` on real GitHub. Not yet seen there.
+- [ ] Run `acceptance/github-text.md` on real GitHub. Begun on 2026-12-27: GT1 to GT3 in part, GT9 passed.
 - [ ] After the release: a status app must be built again to know the new texts.
 
 ## Not in this plan

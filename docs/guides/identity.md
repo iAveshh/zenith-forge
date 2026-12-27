@@ -2,7 +2,7 @@
 
 zforge can open pull requests, comment, review and commit under its own name and logo, in place of `github-actions[bot]`. For that you make a GitHub App that belongs to your own account or organisation. `zforge identity` makes it for you. Nothing goes through our systems.
 
-This is built and tested against stand-ins only. It has not run on real GitHub yet (see [status](../status.md)).
+`zforge identity` and the App are built and tested against stand-ins only. They have not run on real GitHub yet (see [status](../status.md)).
 
 ## Without an App
 
