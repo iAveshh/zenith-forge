@@ -443,6 +443,8 @@ case "$ZFORGE_STAGE" in
   ai-review)
     mkdir -p zforge-work/review
     echo '{"findings":[],"load":{"needed":false,"why":"stand-in review"},"criteria":[{"criterion":1,"verdict":"met","by":"code","file":"test.js","line":1,"why":"stand-in review","evidence":"test.js"},{"criterion":2,"verdict":"met","by":"code","file":"test.js","line":1,"why":"stand-in review","evidence":"test.js"}]}' > zforge-work/review/findings.json
+    # AGENT_UNVERIFIED: the reviewer cannot check criterion 2.
+    if [ -n "\${AGENT_UNVERIFIED:-}" ]; then sed -i 's/"criterion":2,"verdict":"met"/"criterion":2,"verdict":"unverified"/' zforge-work/review/findings.json; fi
     ;;
   draft-spec)
     git status | head -1 | grep -q "zforge/$ID"
@@ -519,6 +521,8 @@ case "$ZFORGE_STAGE" in
     fi
     if [ -n "\${AGENT_BREAK_TESTS:-}" ]; then touch FAIL_TESTS && git add FAIL_TESTS && git commit -qm "chore: break" && git push -q origin HEAD; fi
     if [ -n "\${AGENT_REPAIR_TESTS:-}" ]; then git rm -q FAIL_TESTS && git commit -qm "fix: the failing test" && git push -q origin HEAD; fi
+    # AGENT_VERIFY_EDIT: the verify run adapts this file and pushes.
+    if [ -n "\${AGENT_VERIFY_EDIT:-}" ]; then echo "// adapted" >> "$AGENT_VERIFY_EDIT" && git commit -qam "adapt" && git push -q origin HEAD; fi
     ;;
   resolve)
     # The builder in a turn with text conflicts. Keeps what it was given; solves by keeping both sides' lines.

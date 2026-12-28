@@ -4916,7 +4916,7 @@ ${ci ? `  # The fix round of the client's CI (ci-fix) ran as the stage ai-fix wi
   # The records the round was computed with (before the post reads new answers).
   if [ "$STAGE" = ai-review ]; then AI_REVIEWED="$(ai_answers_sig)"; fi
   # Persisted above; now the round goes on the pull request.
-  if [ "$STAGE" = ai-review ]; then ai_post || { FAILED=1; break; }; fi
+  if [ "$STAGE" = ai-review ]; then ${line ? 'own_green; ' : ''}ai_post || { FAILED=1; break; }; fi
 `}  if [ "$STAGE" = draft-spec ] && [ -z "$PR" ]; then open_pr || { echo "::error::could not open the pull request"; FAILED=1; break; }; fi
   [ ! -s "$CKPT_NOTE" ] || comment "$(cat -- "$CKPT_NOTE")"
   # A STOP or a verification without its checkpoint ends the job here: a person reads why, /zforge goes on.
@@ -4985,6 +4985,12 @@ UNSTAMPED=""
 # verification found on the branch is not enough to merge: a run that was killed may have left a forged one.
 OWN_VERIFIED=""
 NEEDS_VERIFY=""
+# The CODE SIG this job's own AI review, as just recorded, is green for. The merge job lands a small repair only then.
+OWN_GREEN=""
+own_green() {
+  OWN_GREEN=""
+  if node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.exit(r.green === true && r.codeSig === process.argv[2] ? 0 : 1)' "$EV/ai-review.json" "\${TIP_CODE:-}" 2> /dev/null; then OWN_GREEN="$TIP_CODE"; fi
+}
 own_verified() {
   OWN_VERIFIED=""
   [ "\${PERSIST_VCODE:-none}" = none ] || OWN_VERIFIED="$PERSIST_VCODE"
@@ -5074,9 +5080,13 @@ line_wanted() {
 line_out() {
   local line="" verified=""
   # For the job line, and for the restart job to hand on: what this job verified, when that is the code of line_tip,
-  # empty otherwise. A record found on the branch never counts, also not of a locally run change. Written last and
+  # empty otherwise; +green when its own AI review of that code was green too. A record found on the branch never counts,
+  # also not of a locally run change. Written last and
   # always, so an earlier line in the output file never stands.
-  if [[ "\${TIP_CODE:-}" =~ ^[0-9a-f]{64}$ ]] && [ "$TIP_CODE" = "$OWN_VERIFIED" ]; then verified="$TIP_CODE"; fi
+  if [[ "\${TIP_CODE:-}" =~ ^[0-9a-f]{64}$ ]] && [ "$TIP_CODE" = "$OWN_VERIFIED" ]; then
+    verified="$TIP_CODE"
+    [ "$TIP_CODE" != "$OWN_GREEN" ] || verified+=+green
+  fi
   # A change held by a STOP is not finished: the merge line must not merge it.
   [ "\${STAGE:-}" != done ] || ! ckpt_blocked done || STAGE=stopped
   STAGE="$(road_wait "\${STAGE:-}")"
@@ -5107,9 +5117,11 @@ const LINE_HEAD = `  if [ "$i" = 1 ] && [ -n "$MERGE_RUN" ]; then
     DONE=1
     break
   fi
-  # A restarted AI review hands on what its run verified; it counts for exactly the code that is here.
-  if [ "$i" = 1 ] && [ "\${GITHUB_EVENT_NAME:-}" = workflow_dispatch ] && [[ "$TIP_CODE" =~ ^[0-9a-f]{64}$ ]] && [ "\${ZFORGE_VERIFIED_SIG:-}" = "$TIP_CODE" ]; then
+  # A restarted AI review hands on what its run verified (+green: and reviewed); it counts for exactly the code that is here.
+  V="\${ZFORGE_VERIFIED_SIG:-}"
+  if [ "$i" = 1 ] && [ "\${GITHUB_EVENT_NAME:-}" = workflow_dispatch ] && [[ "$TIP_CODE" =~ ^[0-9a-f]{64}$ ]] && [ "\${V%+green}" = "$TIP_CODE" ]; then
     OWN_VERIFIED="$TIP_CODE"
+    [ "$V" = "$TIP_CODE" ] || OWN_GREEN="$TIP_CODE"
   fi
   if [ "$i" = 1 ] && [ -n "$TURN" ] && [ -n "$PR" ]; then
     case "$(line_wanted)" in

@@ -134,6 +134,20 @@ describe('the merge line in the workflow (3)', { timeout: 900_000 }, () => {
     expect(onMain(p, 'src/two.js')).toBe(true);
   });
 
+  it.each([['green', true], ['not green', false]])('a turn whose verify step adapts a file of the change, with a review that is %s', (_, green) => {
+    const p = pipeline(`line-repair-${green ? 'green' : 'red'}`, { aiReview: true });
+    finish(p, 1, 'one.js');
+    finish(p, 2, 'two.js');
+    ok(command(p, 1, '/zforge merge').run);
+    command(p, 2, '/zforge merge');
+    const t = turn(p, { AGENT_VERIFY_EDIT: 'src/two.js', ...(green ? {} : { AGENT_UNVERIFIED: '1' }) });
+    ok(t.run);
+    // The job says +green only when its own review of the verified code is green; then the adapted file lands.
+    expect(p.runOut['line_verified'], t.run.out.slice(-3000)).toMatch(green ? /^[0-9a-f]{64}\+green$/ : /^[0-9a-f]{64}$/);
+    expect(onMain(p, 'src/two.js'), t.line).toBe(green);
+    if (green) expect(bodies(p, 2, 'src/two.js (1 line)'), t.line).toHaveLength(1);
+  });
+
   it('a person pushes during resolve while main changed a protected file: their commit stays', () => {
     const p = conflicting('line-person-protected');
     onMainNow(p, '.github/CODEOWNERS', '* @alice');
