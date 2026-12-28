@@ -198,7 +198,7 @@ describe('checkAcceptance: the road of a small ticket', () => {
     const d = complete('medium');
     for (const f of ['plan.md', 'review.md', 'security.md']) rmSync(join(d, f));
     records(d, [['pre-design', 'advisor'], ['pre-deploy', 'zforge']]);
-    writeFileSync(join(d, 'ai-review.json'), '{}');
+    writeFileSync(join(d, 'ai-review.json'), '{"green":true}');
     return d;
   };
 
@@ -211,6 +211,13 @@ describe('checkAcceptance: the road of a small ticket', () => {
     const d = short();
     rmSync(join(d, 'ai-review.json'));
     expect(road(d, 'short')).toEqual(['evidence ai-review.json']);
+  });
+  it('on the short road the AI review is the only review: it must be read and green', () => {
+    const d = short();
+    for (const text of ['{}', '{"green":false}', 'no json', '{"green":"true"}']) {
+      writeFileSync(join(d, 'ai-review.json'), text);
+      expect(road(d, 'short'), text).toEqual(['AI review green']);
+    }
   });
   it('on the short road the record before the deploy is zforge\'s own', () => {
     const d = short();

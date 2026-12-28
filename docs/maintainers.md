@@ -118,7 +118,7 @@ What is built, tested offline and still unverified: [`status.md`](status.md).
 node --import tsx scripts/acceptance-check.ts --change issue-<n> [--evidence-dir zforge-evidence] [--config zforge.yaml] [--road short|full]
 ```
 
-The folder does not say which road a change took. For a small ticket the pull request does: give `--road short`, or `--road full` for a change that was accepted as built. The check then asks for no plan, and on the short road for no `review.md` and no `security.md`, but for the AI review's record.
+The folder does not say which road a change took. For a small ticket the pull request does: give `--road short`, or `--road full` for a change that was accepted as built. The check then asks for no plan, and on the short road for no `review.md` and no `security.md`, but it asks for the AI review's record and that this is green.
 
 It prints `ACCEPTANCE: PASS` and exits 0 only if all of these are there: the evidence, the checkpoints, a passing trusted test result, a successful deploy, and a cost above zero (or `reported:false` for an agent that reports no cost).
 

@@ -89,6 +89,12 @@ export function checkAcceptance(input: AcceptanceInput): CheckResult[] {
     add(`evidence ${f}`, present, present ? 'present' : 'missing or empty');
   }
 
+  // It is the only review of a small change, so that it is there is not enough.
+  if (road === 'short' && readText(folder, 'ai-review.json') !== undefined) {
+    const ok = (json(readText(folder, 'ai-review.json')) as { green?: unknown } | null | undefined)?.green === true;
+    add('AI review green', ok, ok ? 'green' : 'ai-review.json is unreadable or not green');
+  }
+
   const records = ((): CheckpointRecord[] | undefined => {
     const v = json(readText(folder, 'checkpoints.json'));
     return Array.isArray(v) ? (v as CheckpointRecord[]) : undefined;
