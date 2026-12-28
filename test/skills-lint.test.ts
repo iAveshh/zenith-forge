@@ -262,13 +262,16 @@ describe('core skills content versus the library', () => {
       expect(c).toContain('This looks small. Add `zforge:small` before you approve to skip the plan and the builder\'s own check.');
       expect(c).toContain('`"why":"no-label"`');
     });
+    it('intake asks for files and approach in the Design section of a small ticket', () => {
+      expect(skill('zforge-intake')).toMatch(/`"road":"short"`[^\n]*"Design" section[^\n]*files[^\n]*approach/);
+    });
     it('build works from the spec, records no post-plan and writes the final description', () => {
       const t = road('zforge-build');
       for (const part of ['`Road: short.`', '`Road: full.`', '"Design"', 'tests first', '`post-plan`', '`pr.md`', 'AC<n>', 'ai-fix']) expect(t).toContain(part);
     });
     it('verify repairs what zforge could not record and keeps the other steps', () => {
       const t = road('zforge-verify');
-      for (const part of ['`Road: short.`', '`Road: full.`', 'repair', 'every step']) expect(t).toContain(part);
+      for (const part of ['`Road: short.`', '`Road: full.`', 'repair', 'every step', 'Step 8', 'build command', 'STOP', 'dependencies']) expect(t).toContain(part);
     });
     it('the reviewer gets every point of the security list of verify', () => {
       const list = 'injection, authorization and authentication, secrets in code or logs, dependency changes, and unsafe deserialization or command execution';

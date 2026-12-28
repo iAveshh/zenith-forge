@@ -19,7 +19,7 @@ For every text a person reads (`pr.md`, `review.md`, `say.md`): The reader is a 
 
 This section counts only when the run prompt has `Road: short.` or `Road: full.`. Neither has a plan: `plan.md` is missing on purpose, do not write one, and do not record `post-plan`.
 
-- `Road: short.` zforge tested this small change without an agent. You run because it could not record the change as verified: a test failed, or `pr.md` lacks a line for an acceptance criterion. Find that fault and repair it, tests first, then do every step below as written. A failing test is yours to repair here: do not end the run for it as step 2 says. Only when you cannot repair it, write the failure to `zforge-work/say.md` and end the run.
+- `Road: short.` zforge tested this small change without an agent. You run because it could not record the change as verified. For example: a test or the build command failed, a STOP holds, a record is missing, the dependencies changed, or `pr.md` lacks a line for an acceptance criterion. Step 8 names what the records lack. Find the fault and repair it, tests first, then do every step below as written. A failing test is yours to repair here: do not end the run for it as step 2 says. Only when you cannot repair it, write the failure to `zforge-work/say.md` and end the run.
 - `Road: full.` A person accepted this change as built. Do every step below as written.
 
 ## Steps
