@@ -76,7 +76,7 @@ At most 25 added and removed lines in at most 3 files. zforge measures this itse
 zforge stops after the build. It merges nothing, deploys nothing and starts no further agent. One comment, headed "This change no longer fits the short road", says why and asks you to choose:
 
 1. **Add `zforge:plan-approved`** to accept the change as built. The full check then runs, and the change stays on the normal road. The label counts only when you add it after that comment. If it is already there, remove it and add it again. When the code changes while zforge waits, add it again too.
-2. **Comment `/zforge fix`** and say what to leave out. The comment offers this only when a smaller change would help. The agent may not delete a file: when a whole file must go, delete it yourself on the pull request's branch.
+2. **Comment `/zforge fix`** and say what to leave out. The comment offers this only when a smaller change would help. When a whole file must go, the agent can delete it with a plain `git rm`; you can also delete it yourself on the pull request's branch.
 
 The same stop can come later, when a repair or a merge of the default branch makes the change too large. It also comes when you remove `zforge:small` after the build. Removing a label starts no run by itself, so comment `/zforge`.
 

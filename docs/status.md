@@ -10,7 +10,7 @@ The agents are Claude Code and Copilot. Cursor stays deferred. OpenCode support 
 
 ## New on `main`, not in a release yet
 
-The short road for small tickets (label `zforge:small`) and the setting for the thinking effort (PR 111). The short road was tried on real GitHub with six tickets on 2026-12-28 (`acceptance/small-tickets.md`): about 40 percent cheaper than one similar ticket on the normal road, and the AI review found both hidden mistakes. The faults it showed (SR1 to SR4) are repaired, which only tests show; SR5 (an agent may not delete a file) is open. The setting for the thinking effort was not tried there. Next is the cheaper round after an answer (W112).
+The short road for small tickets (label `zforge:small`) and the setting for the thinking effort (PR 111). The short road was tried on real GitHub with six tickets on 2026-12-28 (`acceptance/small-tickets.md`): about 40 percent cheaper than one similar ticket on the normal road, and the AI review found both hidden mistakes. The faults it showed (SR1 to SR4) are repaired, which only tests show; For SR5 (an agent may not delete a file) the owner said yes on 2026-12-28: a plain `git rm` is built and not yet seen on real GitHub. The setting for the thinking effort was not tried there. Next is the cheaper round after an answer (W112).
 
 Open on `main` too (W128): after a run that was killed, zforge's own lines on the branch are not checked again. The AI review and the tests before the deploy still run. A repair is planned.
 

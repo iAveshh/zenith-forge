@@ -187,7 +187,7 @@ describe.each(IMPLEMENTED_HARNESSES)('conformance: %s', (id) => {
 
     it('passes the prompt as exactly ONE argv element and nowhere else', () => {
       expect(h.args.filter((a) => a === prompt)).toHaveLength(1);
-      expect(h.args.filter((a) => a.includes('rm -rf'))).toHaveLength(1);
+      expect(h.args.filter((a) => a.includes('rm -rf /'))).toHaveLength(1);
       expect(h.command).toMatch(/^[a-z]+$/);
     });
     it('never places a secret-looking value in args or env', () => {
@@ -214,6 +214,11 @@ describe.each(IMPLEMENTED_HARNESSES)('conformance: %s', (id) => {
       const bare = adapter.headless('p', bareOpts);
       const deny2 = rulesOf(id, bare.args).deny;
       for (const c of SHARED_DENIED) expect(deny2, c).toContain(syn.wrap(c));
+    });
+    it('lets the builder delete a file with a plain git rm, never with -r or -f', () => {
+      const { allow, deny } = rulesOf(id, adapter.headless('p', { cwd: '/x', advisorEnabled: false }).args);
+      expect(allow).toContain(id === 'copilot' ? 'shell(git rm:*)' : 'Bash(git rm *)');
+      for (const d of id === 'copilot' ? ['shell(git rm -r:*)', 'shell(git rm -f:*)'] : ['Bash(git rm -*)']) expect(deny).toContain(d);
     });
     it('never allows a blanket git/gh/shell entry', () => {
       for (const o of [opts, { cwd: '/x', advisorEnabled: true }]) {
