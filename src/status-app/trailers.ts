@@ -14,11 +14,17 @@ export interface EvidenceCommit {
   verifiedTrailer: boolean;
   /** A local run's evidence commit: a `Zforge-Local-Run: ` line and no `Zforge-Verified-Code` line, as the workflow tests it. */
   localRun: boolean;
+  /** The values of the `Zforge-Road:` lines of a commit that zforge made (short, full, `stopped <code>`). */
+  road?: string[];
 }
 
 type RawCommit = { sha: string; commit: { message: string; committer: { date: string } } };
 
 const EVIDENCE_SUBJECT = 'zforge: evidence for';
+const ROAD_SUBJECT = 'zforge: road for ';
+
+/** A commit of zforge that holds records only: it changes no code. */
+export const isRecord = (c: Pick<EvidenceCommit, 'subject'>): boolean => c.subject.startsWith(EVIDENCE_SUBJECT) || c.subject.startsWith(ROAD_SUBJECT);
 
 /** The commits of `/pulls/{n}/commits`, in the order the API returns them (oldest first). */
 export function parseCommits(commits: RawCommit[]): EvidenceCommit[] {
@@ -29,6 +35,9 @@ export function parseCommits(commits: RawCommit[]): EvidenceCommit[] {
     // As the workflow reads it: the last valid value wins; anything else means not verified.
     const values = verifiedLines.map((l) => /^Zforge-Verified-Code: ([0-9a-f]{64}|none)$/.exec(l)?.[1]).filter(Boolean);
     const last = values[values.length - 1];
+    const road = lines[0].startsWith('zforge: ')
+      ? lines.map((l) => /^Zforge-Road: (short|full|stopped [0-9a-f]{64})$/.exec(l)?.[1]).filter((v): v is string => v !== undefined)
+      : [];
     return {
       sha: c.sha,
       at: c.commit.committer.date,
@@ -39,6 +48,7 @@ export function parseCommits(commits: RawCommit[]): EvidenceCommit[] {
       // As the workflow's local_pushed: a `Zforge-Local-Run: ` line and no Zforge-Verified-Code line (CI's own persist
       // commits carry one).
       localRun: lines.some((l) => l.startsWith('Zforge-Local-Run: ')) && !lines.some((l) => l.startsWith('Zforge-Verified-Code')),
+      ...(road.length === 0 ? {} : { road }),
     };
   });
 }
@@ -51,7 +61,7 @@ export function parseCommits(commits: RawCommit[]): EvidenceCommit[] {
 export function currentCodeCommits(cs: EvidenceCommit[]): Set<string> {
   let from = 0;
   cs.forEach((c, i) => {
-    if (!c.subject.startsWith(EVIDENCE_SUBJECT)) from = i;
+    if (!isRecord(c)) from = i;
   });
   return new Set(cs.slice(from).map((c) => c.sha));
 }
@@ -65,7 +75,7 @@ const newestChanging = (cs: EvidenceCommit[], name: string): EvidenceCommit | un
 
 /** Newest first: a code commit or a trailer decides; an evidence commit without a trailer is passed over. */
 const deciderIndex = (newestFirst: EvidenceCommit[]): number =>
-  newestFirst.findIndex((c) => !c.subject.startsWith(EVIDENCE_SUBJECT) || c.verifiedTrailer);
+  newestFirst.findIndex((c) => !isRecord(c) || c.verifiedTrailer);
 
 /** The CODE SIG the tip was verified at (the deciding commit's `Zforge-Verified-Code:`); null when the tip is not verified. */
 export function verifiedCodeOf(cs: EvidenceCommit[]): string | null {
@@ -130,7 +140,7 @@ export function factsFromCommits(cs: EvidenceCommit[], deployJson: unknown): Run
     let since = newestFirst[decider].at;
     for (const c of newestFirst.slice(decider + 1)) {
       if (c.verifiedCode === code) since = c.at;
-      else if (c.subject.startsWith(EVIDENCE_SUBJECT) && !c.verifiedTrailer) continue;
+      else if (isRecord(c) && !c.verifiedTrailer) continue;
       else break;
     }
     facts.deployUpdatedAt = since;

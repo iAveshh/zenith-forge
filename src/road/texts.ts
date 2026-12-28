@@ -85,9 +85,16 @@ const NOT_COUNTED: typeof IGNORED = {
   disabled: 'the short road is switched off',
 };
 
-const shortLine = (by: string): string => `Short road: no separate plan and no separate check by the builder, chosen by ${by}.`;
+const SHORT_LINE = 'Short road: no separate plan and no separate check by the builder, chosen by';
+const shortLine = (by: string): string => `${SHORT_LINE} ${by}.`;
 /** For a label added after "spec ready": said once, when that comment did not name the short road. */
 export const ROAD_TAKEN = '<!-- zforge:road-taken -->';
+
+/** Whether this comment of zforge says that the change takes the short road. */
+export function saysShortRoad(body: string): boolean {
+  if (body.startsWith(ROAD_TAKEN)) return true;
+  return body.startsWith('<!-- zforge:spec-ready ') && body.split(/\r?\n/).some((l) => l.startsWith(SHORT_LINE));
+}
 
 /** The comment that the short road was taken; null: the change is not on it, or nobody to name. */
 export function roadTakenText(r: RoadFacts | undefined): { line: string; text: string } | null {

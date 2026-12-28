@@ -26,6 +26,7 @@ import type { ReviewLevel } from '../review/level.js';
 import { answeredIds, DECISIONS_RECORD, decisionEntry, parseIdMap, parseReviewRecord, REPLIES_RECORD, replyEntry, REVIEW_RECORD, type Decisions, type Replies, type ReviewRecord } from '../review/records.js';
 import { GithubReadError, type ReadClient } from './github.js';
 import { buildTimeline, GRACE, humanRun, type Current, type Login, MARKERS, type RawComment, type RawRun, type Row, type Status, type TimelineEntry, type ViewStage } from './timeline.js';
+import { roadOf, type RoadView } from './road.js';
 import { currentCodeCommits, factsFromCommits, parseCommits, verifiedCodeOf } from './trailers.js';
 
 export { MARKERS, type Status } from './timeline.js';
@@ -56,6 +57,8 @@ export interface ChangeView {
   updatedAt: string;
   timeline: TimelineEntry[];
   current: Current;
+  /** The road of a small ticket, when the branch or zforge's comments show one. */
+  road?: RoadView;
   /** The ticket opener, or the pull request's author. */
   owner: string | null;
   /** When the newest workflow run a person started began; null (or absent) when there is none. */
@@ -420,7 +423,7 @@ export async function readChangeAndText(c: ReadClient, repo: string, pr: PullSum
     file('checkpoints.json'),
     file('cost.json'),
     file('deploy.json'),
-    issue === null ? null : c.get<{ title?: string; user?: { login?: string } | null }>(`${base}/issues/${issue}`).catch(notFound),
+    issue === null ? null : c.get<{ title?: string; user?: { login?: string } | null; labels?: { name?: string }[] }>(`${base}/issues/${issue}`).catch(notFound),
     // With the reviewer off nothing more is read: the change reads exactly as before.
     cfg.aiReview.enabled ? readAi(c, base, n, file) : null,
   ]);
@@ -448,6 +451,19 @@ export async function readChangeAndText(c: ReadClient, repo: string, pr: PullSum
     facts.specUpdatedAt = later(facts.specUpdatedAt, revoked);
     facts.planUpdatedAt = later(facts.planUpdatedAt, revoked);
     if (facts.deployUpdatedAt !== undefined) facts.deployUpdatedAt = later(facts.deployUpdatedAt, revoked);
+  }
+  const onRoad = roadOf({
+    commits,
+    comments,
+    events: labelEvents,
+    labels: [...(pr.labels ?? []), ...(issueData?.data?.labels ?? [])].map((l) => l.name ?? ''),
+    who: identityOf(cfg),
+    open: cfg.smallTickets.enabled && cfg.aiReview.enabled && tier !== 'high',
+  });
+  const road = onRoad?.view;
+  if (road !== undefined) {
+    const { maxLines, maxFiles } = cfg.smallTickets;
+    facts.road = { road: road.state === 'stopped' ? 'over' : road.state === 'accepted' ? 'full' : 'short', maxLines, maxFiles };
   }
   const gates = requiredGates(cfg, tier);
   const approvers = specPlanApprovers(cfg);
@@ -494,13 +510,14 @@ export async function readChangeAndText(c: ReadClient, repo: string, pr: PullSum
   // Only a change waiting on a person has a waiting time; a pending deployment keeps the run's.
   if (status !== 'waiting') waitingSince = null;
   else if (stage === 'await-spec-approval') waitingSince = facts.specUpdatedAt ?? null;
-  else if (stage === 'await-plan-approval') waitingSince = facts.planUpdatedAt ?? null;
+  else if (stage === 'await-plan-approval') waitingSince = road?.state === 'stopped' ? (onRoad!.stoppedAt ?? null) : (facts.planUpdatedAt ?? null);
   else if (stage === 'await-review' || stage === 'await-deploy-approval' || stage === 'await-ci') waitingSince = newestMarked(comments, MARKERS[stage]!);
   else if (stage === 'await-decision' || stage === 'await-ai-review-help') waitingSince = ai?.rec?.at ?? null;
 
   const issueInfo = issueData?.data;
   // Every change drafts a spec and a plan, builds and verifies; only a deploy gate makes the deploy stage happen.
-  const needed = new Set<Row>(['spec', 'plan', 'build', 'verify']);
+  // A small ticket has no plan, so none is missed.
+  const needed = new Set<Row>(road === undefined ? ['spec', 'plan', 'build', 'verify'] : ['spec', 'build', 'verify']);
   if (cfg.aiReview.enabled) needed.add('review');
   if (gates.includes('deploy')) needed.add('deploy');
   const { timeline, current } = buildTimeline({
@@ -516,6 +533,8 @@ export async function readChangeAndText(c: ReadClient, repo: string, pr: PullSum
     reviewers: cfg.reviewers,
     approvers,
     needed,
+    // A stop waits between the build and the full check, not at a plan.
+    ...(road?.state === 'stopped' && stage === 'await-plan-approval' ? { at: 'verify' as const } : {}),
     local: pr.labels?.some((l) => l.name === 'zforge:local') ?? false,
     updatedAt: pr.updated_at,
     now,
@@ -535,7 +554,8 @@ export async function readChangeAndText(c: ReadClient, repo: string, pr: PullSum
     ...(limit === null ? {} : { limit }),
     waitingSince,
     tests: testsOf(testResult),
-    verdict: verdictOf(checkpoints),
+    // On the short road the builder checks nothing itself.
+    verdict: road?.state === 'short' && verdictOf(checkpoints) === 'see review' ? 'no check by the builder' : verdictOf(checkpoints),
     costUsd: costOf(cost),
     spend: spendOf(costRecordOf(cost)),
     deployed: deploy === undefined ? null : (deploy as { success?: unknown } | null)?.success === true,
@@ -544,6 +564,7 @@ export async function readChangeAndText(c: ReadClient, repo: string, pr: PullSum
     updatedAt: pr.updated_at,
     timeline,
     current,
+    ...(road === undefined ? {} : { road }),
     owner: issueAuthor ?? pr.user?.login ?? null,
     lastRunAt: run?.run_started_at && !Number.isNaN(Date.parse(run.run_started_at)) ? run.run_started_at : null,
     // Who is waited for, when it is not any writer.

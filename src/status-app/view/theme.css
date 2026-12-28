@@ -1231,6 +1231,8 @@ button.tl-row:focus-visible { outline-offset: -2px; }
 
 .seg:not([data-state="todo"]) .seg-fill { transform: none; }
 .seg[data-state="done"] .seg-fill { background: var(--ok); }
+.seg[data-state="skip"] .seg-fill { background: var(--muted); opacity: 0.35; }
+.seg[data-state="skip"] .seg-label { color: var(--muted); }
 .seg[data-state="run"] .seg-fill { background: var(--run); }
 .seg[data-state="fail"] .seg-fill { background: var(--bad); }
 .seg[data-state="wait"] .seg-fill {
