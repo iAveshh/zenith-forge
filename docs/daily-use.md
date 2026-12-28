@@ -42,7 +42,7 @@ The spec and plan comments quote "Open questions". Answer them in a comment, the
 
 A small ticket can take a shorter road. You choose it with the label `zforge:small`. zforge never chooses it for you.
 
-**We recommend it for small, low-risk tickets.** In a first trial with six tickets (2026-12-28) the four that stayed small cost 1.79 to 2.53 USD at API prices up to the deploy, against 3.39 for a similar ticket on the normal road, and needed one approval less. The AI review found both mistakes that we had hidden for it. Six tickets are few, so look at your own numbers too.
+**We recommend it for small, low-risk tickets.** In a first trial with six tickets (2026-12-28) the four that stayed small cost 1.79 to 2.53 USD at API prices up to the deploy, against 3.39 for one similar ticket on the normal road, and needed one approval less. A ticket that grew too large saved nothing: it cost 4.15 and needed two approvals. The AI review found both mistakes that we had hidden for it. Six tickets are few, so look at your own numbers too.
 
 ### Choose it
 

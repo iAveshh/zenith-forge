@@ -17,9 +17,10 @@ The first pass is everything from the start to the first request for the deploy,
 | 211, a download | too large, then the full check | spec, build, verify, AI review | 4.15 | 20 (up to the question of the review) | 2 | 5.26 (one question of the review) |
 | 212, a count | normal | spec, plan, build, verify, AI review | 3.39 | 22 | 2 | 3.39 |
 
-- The short road cost 2.08 USD on average, 39 percent less than ticket 212, which is as small as 209. The seven smallest tickets of waves 4 and 5 cost 4.36 USD in their first pass.
+- The short road cost 2.08 USD on average, 39 percent less than ticket 212, which is as small as 209. That is one comparison ticket. The seven smallest tickets of waves 4 and 5 (issues 132, 139, 158, 160, 179, 180 and 203, at most 10 changed lines of product code each) cost 4.36 USD on average in their first pass.
+- A ticket that outgrows the short road saves nothing: 211 cost 4.15 USD in its first pass, with two approvals.
 - In waiting time it saves about 5 minutes of work by zforge and one wait for a person.
-- The AI review cost 0.61 to 0.88 USD in a first round. It tried each change in the running application.
+- The AI review cost 0.61 to 0.88 USD in a first round, and 1.37 for the larger 211. It tried each change in the running application.
 
 ## Rows
 
