@@ -399,3 +399,14 @@ Decided by the owner on decision cards ("Fix the two biggest gaps the team trial
 3. **On by default** (`mergeLine.enabled: true`). Cost: every closed zforge pull request and the weekly schedule start one short job, also where nobody uses the command.
 4. **zforge's merge starts no workflow on the default branch** (GitHub's rule for the job token). A project that deploys on push must start that itself.
 
+
+## 2026-12-28: small repairs at a turn, and accepted criteria stay accepted
+
+The owner said yes to the design on 2026-12-27 (`docs/superpowers/specs/2026-12-27-changes-that-meet-design.md`, parts 2 and 3). Decided by Claude while building it:
+
+1. **Only changed files are a repair.** An added file, for example one that the default branch had deleted, asks a person.
+2. **A migration** is a path of zforge's migration patterns or one that a `tiers` rule makes high risk, until a project can name its numbered files.
+3. **Deployed** means that a commit of the branch ever held a deploy record.
+4. **100 characters for each allowed line**, so 4,000 for 40.
+5. **The code at the first `/zforge merge` must be the code the label was given for.** Cost if wrong: one more question.
+6. **A `/dismiss` that came after the round does not make a repair land.** Cost if wrong: one more `/zforge merge`.

@@ -2329,6 +2329,11 @@ compute_facts() {
   if [ -n "\${TICKET_CHANGED_AT:-}" ]; then args+=(--ticket-changed-at "$TICKET_CHANGED_AT"); fi
   # The tip's CODE SIG: an AI review record counts only for the code it reviewed (AI review on: FX_AI).
   if [ -n "$FX_AI" ] && [[ "$TIP_CODE" =~ ^[0-9a-f]{64}$ ]]; then args+=(--code "$TIP_CODE"); fi
+  # The branch for what a person accepted (stillAccepted); fetched again when a push since emptied the fresh repo.
+  if [ -n "$FX_AI" ] && [ -n "\${TIP_SHA:-}" ]; then
+    fgit cat-file -e "$TIP_SHA^{commit}" 2> /dev/null || { base_full && fgit fetch -q --no-tags "$ORIGIN_URL" "$TIP_SHA"; } 2> /dev/null || true
+    args+=(--git-dir "$FR" --tip "$TIP_SHA")
+  fi
   FACTS="$(tcli facts "\${args[@]}")" || { facts_failed; exit 1; }
   ZFORGE_ROAD="$(node -e 'const r=JSON.parse(process.argv[1]).road?.road;process.stdout.write(["short","over","full"].includes(r)?r:"normal")' "$FACTS")" || exit 1
   export ZFORGE_ROAD

@@ -7,6 +7,7 @@ import { fenced } from '../git/branch-update.js';
 import { STAGES } from '../gates/gates.js';
 import { box } from '../github/layout.js';
 import type { Repaired } from './repair.js';
+import { acceptedText } from '../review/accepted.js';
 
 const marker = (what: string, key: string | number): string => `<!-- zforge:line-${what} ${key} -->`;
 const short = (sha: string): string => sha.slice(0, 12);
@@ -106,7 +107,7 @@ export function scopeComment(o: { id: number; tip: string; changeId: string; fil
   );
 }
 
-export function mergingComment(o: { id: number; tip: string; changeId: string; defaultBranch: string; base: string; commits: string[]; solved: string[]; deployed: string | null; repaired?: Repaired[]; compare?: string }): string {
+export function mergingComment(o: { id: number; tip: string; changeId: string; defaultBranch: string; base: string; commits: string[]; solved: string[]; deployed: string | null; repaired?: Repaired[]; compare?: string; accepted?: number[] }): string {
   const shown = o.commits.slice(0, 20).map(short);
   const more = o.commits.length - shown.length;
   return say(
@@ -118,10 +119,11 @@ export function mergingComment(o: { id: number; tip: string; changeId: string; d
       o.commits.length === 0 ? `${o.defaultBranch} had not moved since the request.` : `Merged in since the request: ${shown.join(', ')}${more > 0 ? ` and ${more} more` : ''}.`,
       ...(o.solved.length === 0 ? [] : ['Files with solved conflicts:', fenced(o.solved)]),
       ...(o.repaired === undefined ? [] : [
-        'zforge also lands these repairs, which came after the request. This run tested and reviewed them:',
+        'zforge also lands these repairs, which came after the request. This run tested them and its AI review read them, but no person did:',
         fenced(o.repaired.map((f) => `${f.file} (${f.lines} line${f.lines === 1 ? '' : 's'})`)),
         `[Compare the code](${o.compare})`,
       ]),
+      ...(o.accepted === undefined || o.accepted.length === 0 ? [] : [acceptedText(o.accepted)]),
       ...(o.deployed === null || o.deployed === o.tip ? [] : [`The last deploy was of commit ${short(o.deployed)}: it did not have what came after.`]),
     ].join('\n\n'),
   );

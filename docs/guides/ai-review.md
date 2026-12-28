@@ -69,9 +69,11 @@ Then do one of these:
 1. Push a fix.
 2. Comment `/zforge`, so the builder or reviewer tries once more. If the app failed to start, fix the cause first.
 3. Close a finding with `/dismiss`.
-4. Add the label `zforge:ai-review-override`. You need write access. It accepts the review for the current code only. A new push needs it again.
+4. Add the label `zforge:ai-review-override`. You need write access. It accepts the review for the current code only. A new push needs it again, with one exception, below.
 
 For a criterion the reviewer could not check, check it yourself and add the override label. Or make the criterion checkable. That means changing the spec, which cancels its approval: add `zforge:spec-approved` again.
+
+The exception: after you comment `/zforge merge`, zforge itself makes new code when it brings in the default branch. The label then still counts, if the only open points are criteria that the reviewer could not check and that it could not check before either. The spec must be the same and nobody but zforge may have pushed. The comment before the merge names these criteria. `/zforge merge off`, `/zforge fix` and `/zforge revise` end it.
 
 ## On the short road
 

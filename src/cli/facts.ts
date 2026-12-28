@@ -11,6 +11,7 @@ import { MAX_INPUT, MAX_RUN_OUTPUT, readFromFile } from './input.js';
 import { lastResultLine } from '../harness/claude-code.js';
 import { spawnRunner } from './runner.js';
 import { raiseOnly } from '../risk/tier.js';
+import { bareGit } from '../git/branch-update.js';
 import { DIFF_TOO_LARGE } from '../road/road.js';
 import { deriveFacts, later, type FactsInput } from '../gates/facts.js';
 import { ghClient as ghClientFor } from './stage.js';
@@ -101,6 +102,8 @@ export async function factsCmd(argv: string[]): Promise<number> {
     'road-diff': { type: 'string' },
     'road-planned': { type: 'string' },
     issue: { type: 'string' },
+    'git-dir': { type: 'string' },
+    tip: { type: 'string' },
   });
   // --code (workflow, trusted): the CODE SIG of the tip; the AI review records count only when bound to it.
   const code = v['code'];
@@ -167,7 +170,12 @@ export async function factsCmd(argv: string[]): Promise<number> {
       ...(pr === undefined && issue === undefined ? {} : { gh: ghClientFor(v), pr, issue }),
     };
   }
-  const facts = await deriveFacts({ folder, tier, config: cfg, codeVerified: codeVerified === 'yes', specUpdatedAt, planUpdatedAt, specWrittenAt, planWrittenAt, codeVerifiedAt, review, code, ticketChangedAt, ci, road });
+  // --git-dir, --tip (workflow, trusted): the fresh repository with the branch's history, and its tip. Without them
+  // nothing a person accepted stays accepted.
+  const tip = v['tip'];
+  if (tip !== undefined && (typeof tip !== 'string' || !/^[0-9a-f]{40}$/.test(tip))) throw new UsageError('--tip must be a full commit id');
+  const branch = typeof v['git-dir'] === 'string' && typeof tip === 'string' ? { git: bareGit(v['git-dir']), tip } : undefined;
+  const facts = await deriveFacts({ folder, tier, config: cfg, codeVerified: codeVerified === 'yes', specUpdatedAt, planUpdatedAt, specWrittenAt, planWrittenAt, codeVerifiedAt, review, code, ticketChangedAt, ci, road, branch });
   process.stdout.write(JSON.stringify(facts) + '\n');
   return 0;
 }

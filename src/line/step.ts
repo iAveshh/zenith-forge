@@ -20,6 +20,8 @@ import { requestOf, type RequestState } from './request.js';
 import { smallRepair, type Repaired } from './repair.js';
 import { sameCode, turnScope } from './scope.js';
 import { lineOrder, nextInLine, turnLost, type LineState } from './state.js';
+import { acceptedCriteria } from '../review/accepted.js';
+import { parseReviewRecord, REVIEW_RECORD } from '../review/records.js';
 import type { LineStore } from './store.js';
 
 /** The run this step follows. `token`: the turn it was dispatched with (''), `command`: the merge comment that started it. */
@@ -434,7 +436,8 @@ async function attempt(d: LineDeps, o: StepInput, log: (m: string) => void): Pro
       // Saved with the turn as it was, so a step that is done again still knows its turn.
       await save(turnRun ? { ...s, turn: turnBefore } : s);
       const repair = repaired === null ? {} : { repaired, compare: `${o.url}/compare/${await comparedFrom(request.codeAt, r.tip, repaired)}...${r.tip}` };
-      await tell(change, mergingComment({ ...key, defaultBranch: o.defaultBranch, base, ...(await mergedIn(request.codeAt, base, r.tip, change)), solved: scope.solved, ...repair }));
+      const accepted = await readAgain(d.sleep, () => acceptedOf(change, r.tip, v.pull.number), () => false);
+      await tell(change, mergingComment({ ...key, defaultBranch: o.defaultBranch, base, ...(await mergedIn(request.codeAt, base, r.tip, change)), solved: scope.solved, ...repair, accepted }));
       let done: { method: MergeMethod; sha: string | null } | null = null;
       for (const method of methods) {
         for (let busy = 0; done === null; busy++) {
@@ -512,6 +515,20 @@ async function attempt(d: LineDeps, o: StepInput, log: (m: string) => void): Pro
       if (repaired.every((f) => changed.includes(f.file))) return commit;
     }
     return codeAt;
+  }
+
+  /** The criteria the tip's review did not check and that go on because a person had accepted them. */
+  async function acceptedOf(change: string, tip: string, pr: number): Promise<number[]> {
+    if (!o.config.aiReview.enabled) return [];
+    const blob = await d.git(['cat-file', 'blob', `${tip}:zforge-evidence/${change}/${REVIEW_RECORD}`]);
+    let raw: unknown;
+    try {
+      raw = JSON.parse(blob.stdout);
+    } catch {
+      return [];
+    }
+    const rec = parseReviewRecord(raw);
+    return rec === null || rec.green ? [] : acceptedCriteria(rec, await d.gh.labelEvents(pr));
   }
 
   /** What the comment before the merge says: the commits that came in since the request, and the deployed commit. */

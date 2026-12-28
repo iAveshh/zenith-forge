@@ -22,6 +22,7 @@ import type { RoadFacts } from '../road/road.js';
 import { isRoadAccepted } from '../road/road.js';
 import { ROAD_IGNORED, ROAD_TAKEN, roadAcceptedText, roadIgnoredText, roadLine, roadStopMarker, roadStopText, roadTakenText, skippedLine } from '../road/texts.js';
 import { isGateRecord, isZforge, type Identity } from './identity.js';
+import { acceptedText } from '../review/accepted.js';
 
 export interface GateClient {
   issueComments(pr: number): Promise<IssueComment[]>;
@@ -55,6 +56,8 @@ export interface GateInput {
   deployed?: string;
   /** review-ready: a person overrode the AI review for this code (facts). */
   overridden?: boolean;
+  /** review-ready, with `overridden`: the label counts for a later review of the code; the criteria nobody checked again. */
+  accepted?: number[];
   /** review-ready: the default branch, when it requires status checks that zforge's push starts none of (W72). */
   checksOn?: string;
   /** review-ready at done: the merge line is on, so the comment names `/zforge merge`. */
@@ -381,7 +384,7 @@ export async function postGate(gh: GateClient, g: GateInput, warn: (m: string) =
         ...(skipped === null ? [] : [skipped]),
         ...(merge ? [box('IMPORTANT', `**Your turn: review and merge this change.** ${line}`)] : []),
         ...(g.stage === 'done' && deployedOlder !== '' ? [deployedOlder] : []),
-        ...(g.overridden === true ? ['⚠️ **The AI review did not approve this code.** A person overrode it with the label `zforge:ai-review-override` (the history of this pull request shows who), so its open findings still stand. They are in its last comment.'] : []),
+        ...(g.accepted !== undefined ? [acceptedText(g.accepted)] : g.overridden === true ? ['⚠️ **The AI review did not approve this code.** A person overrode it with the label `zforge:ai-review-override` (the history of this pull request shows who), so its open findings still stand. They are in its last comment.'] : []),
         ...(failed === '' ? [] : [failed]),
         ...(g.stage !== 'done' || g.checksOn === undefined ? [] : [requiredChecksNote(g.checksOn)]),
         `<sub>Checked code: \`${g.code ?? 'unknown'}\`</sub>`,
