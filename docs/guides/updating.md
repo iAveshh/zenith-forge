@@ -24,6 +24,8 @@ It works for projects set up with 2.0.0 or later. You need the `workflow` permis
 
 6. Run `zforge check`. It lists anything that is still missing. If it says your own `zforge` command is older, it gives the install command.
 
+The label `zforge:small` is new, for [small tickets](../daily-use.md#small-tickets). `zforge update` does not create labels. To use it, run `gh label create zforge:small --repo <owner>/<repo>`.
+
 `zforge update` is not the same as the comment `/zforge update`. The comment only merges the default branch into one change.
 
 ## What `--open-changes` does
@@ -88,7 +90,7 @@ These steps are for 2.0.0 and later. There is no uninstall command, so you remov
 
    Delete a file that is then empty. Remove `.zforge/**` from your ESLint ignores if you added it.
 6. Open a pull request and merge it.
-7. Delete the labels you have. For each one, run `gh label delete <name> --repo <owner>/<repo>`. The names are `zforge`, `zforge:spec-approved`, `zforge:plan-approved`, `zforge:deploy-approved`, `zforge:local` and `zforge:ai-review-override`.
+7. Delete the labels you have. For each one, run `gh label delete <name> --repo <owner>/<repo>`. The names are `zforge`, `zforge:spec-approved`, `zforge:plan-approved`, `zforge:deploy-approved`, `zforge:local`, `zforge:ai-review-override` and `zforge:small`.
 8. Delete the secrets that nothing else uses: the agent sign-in secret, and `JIRA_EMAIL` and `JIRA_API_TOKEN` for Jira. Check the deploy environment and its secrets too.
 9. Decide about the branch rule. `zforge setup` names the one it adds `zforge: protect <branch>`. It protects your branch without zforge too, so keep it unless you do not want it.
 10. Run `npm uninstall -g zenith-forge` to remove the command from your computer.

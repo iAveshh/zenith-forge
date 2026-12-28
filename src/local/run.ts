@@ -32,13 +32,16 @@ import { planMovedLocal, planMovedComment, planNote } from '../github/plan-moved
 import { serverUrl } from '../cli/jira.js';
 import { ANSWERS_MAX, answerLines, commandDone, judgeFix, pendingCommand, peopleFor, UNANSWERED_RETRIES, type FixJudged, type PendingResult } from '../github/command.js';
 import { changedConfig, changedHooks, disposeSnapshot, replaceRefs, snapshotGitConfig, snapshotHooks, type GitSnapshot } from './hardened-git.js';
+import type { RoadFacts } from '../road/road.js';
 import { buildPrText, deployedCodeSig, PR_SOURCES, READ_MAX } from '../cli/pr-body.js';
 import { integrityCounts, testIntegrity } from '../evidence/test-integrity.js';
 import { featureContext, postOnce, relationLines, type FeatureContext, type RelationsClient } from '../github/relations.js';
 import {
   autoOffComment, baseLine, conflictComment, failedUpdateComment, fileList, measure, mergeCommit, mergeProblem, mergeTreeAvailable, refusedComment, spawnGit, updatedComment,
-  updateReason, upToDateComment, type RunGit,
+  updateReason, upToDateComment, mergedChanges, type RunGit,
 } from '../git/branch-update.js';
+import { measureChange } from '../road/road.js';
+import { roadStopPlain, shortRoadNote } from '../road/texts.js';
 import { PROTECTED_PATHS } from '../install/install.js';
 import { secretValuesFrom } from '../evidence/secrets.js';
 import { readCi } from '../checks/read.js';
@@ -165,9 +168,9 @@ export function waitsOn(stage: string, config: ZforgeConfig): string | undefined
 
 /** git with these arguments in `cwd`; rejects with git's stderr on a non-zero exit. */
 export function gitRunner(cwd: string, env: NodeJS.ProcessEnv = process.env): Git {
-  return (args) =>
+  return (args, extra) =>
     new Promise((resolve, reject) => {
-      execFile(toolPath('git', env), args, { cwd, env, encoding: 'utf8', maxBuffer: 256 << 20 }, (e, stdout, stderr) => {
+      execFile(toolPath('git', env), args, { cwd, env: { ...env, ...extra }, encoding: 'utf8', maxBuffer: 256 << 20 }, (e, stdout, stderr) => {
         if (e) reject(new Error(`git ${args[0] ?? ''} failed: ${(stderr || e.message).trim()}`));
         else resolve(stdout);
       });
@@ -309,7 +312,7 @@ export function streamHandler(
  * The pull request's title and body (buildPrText) from the evidence and the code of the committed `tip` (as CI reads
  * the remote tip; never the worktree files), read with `git` (the hardened runner once the agent has run).
  */
-async function prText(git: Git, worktree: string, baseSha: string, tip: string, id: string, config: ZforgeConfig, env: NodeJS.ProcessEnv, more: { relations?: string[]; runGit?: RunGit; repo?: string; stage?: string } = {}): Promise<{ title: string; body: string }> {
+async function prText(git: Git, worktree: string, baseSha: string, tip: string, id: string, config: ZforgeConfig, env: NodeJS.ProcessEnv, more: { relations?: string[]; runGit?: RunGit; repo?: string; stage?: string; road?: RoadFacts | undefined } = {}): Promise<{ title: string; body: string }> {
   const numstat = await git(['diff', '--numstat', `${baseSha}...${tip}`, '--', '.', ':(exclude)zforge-evidence']).catch(() => null);
   // The test-integrity line, as CI's pr-body. The member's git config applies here: no external diff, no textconv, and
   // the usual a/ b/ prefixes. --text, as in CI, so a binary-looking test file shows its lines. A patch as large as CI's
@@ -331,6 +334,7 @@ async function prText(git: Git, worktree: string, baseSha: string, tip: string, 
     id, evidenceDir: join(worktree, 'zforge-evidence', id), numstat, config, secrets: secretValuesFrom(env), files,
     ...(sig === undefined ? {} : { code: sig }), ...(deployedCode === undefined ? {} : { deployedCode }),
     ...(more.repo === undefined ? {} : { repo: more.repo }),
+    road: more.road,
     ...(more.stage === undefined ? {} : { state: { stage: more.stage, failed: false, tip: commit } }),
     integrity: testIntegrity(patch !== null && Buffer.byteLength(patch) < READ_MAX ? patch : null),
     ...(more.relations === undefined ? {} : { relations: more.relations }), ...(line === undefined ? {} : { baseLine: line }),
@@ -661,6 +665,19 @@ export async function pendingLocalRun(git: Git, start: string, baseSha: string, 
   }
 }
 
+/**
+ * Whether CI ended its check of the tip's code without verifying it: red tests, a test run without a result, or
+ * evidence that is not complete. CI says so with its "(verify)" record. While it has recorded only the build, it still
+ * checks; a member's own commit of that name carries no Zforge-Verified-Code line.
+ */
+async function ciUnverified(git: Git, tip: string, base: string, changeId: string): Promise<boolean> {
+  const subject = `zforge: evidence for ${changeId} (verify)`;
+  const records = (await git(['log', '--topo-order', '--format=%H %s', '--grep=^Zforge-Verified-Code: ', tip, '--not', base])).split('\n');
+  const commit = records.find((l) => l.slice(41) === subject)?.slice(0, 40);
+  if (commit === undefined || !/^Zforge-Verified-Code: none$/m.test(await git(['log', '-1', '--format=%B', commit]))) return false;
+  return (await codeSig(git, commit, changeId)) === (await codeSig(git, tip, changeId));
+}
+
 /** The run ended at its limit of steps (the workflow's step_limit check). */
 function stepLimit(stdout: string): boolean {
   const read = (t: string): unknown => {
@@ -955,6 +972,8 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
       start = (await wt(['rev-parse', 'HEAD'])).trim();
       startRemote = start;
     };
+    // A /zforge update left for later: an approval at the stop is not recorded yet.
+    let updateWaits = false;
     for (let pass = 0; pass < 5; pass++) {
       try {
         st = await localStage({ git: wt, gh: d.gh, tip: start, base: baseSha, changeId: id, pr, config, evidenceDir: join(path, 'zforge-evidence') });
@@ -993,7 +1012,11 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
         }
       }
       // Item 8, as CI's branch_update (before any agent; a pull request is where its answers go).
-      if (pr !== null && pass < 2 && (update !== null || !updated)) {
+      // Not by itself at the stop, as CI: an approval there is for the code as it is, and new code from main would end it.
+      // A person's /zforge update is answered there too, but not while CI has yet to record an approval.
+      const atStop = stage === 'await-plan-approval' && st.facts.road?.road === 'over';
+      updateWaits = atStop && update !== null && st.facts.road?.accepted === true;
+      if (pr !== null && pass < 2 && !updateWaits && (update !== null || (!updated && !atStop))) {
         if (update !== null) out(`Answering /zforge update (comment ${update}) on #${pr}.`);
         const merged = await localUpdate({
           gh: d.gh, rg, wt, pr, id, branch, defaultBranch, baseSha, start, stage: st.stage, command: update, verified: st.facts.verified === true, out, err, auto: config.branchUpdate.auto, claim: claimLine,
@@ -1019,6 +1042,11 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
       const since = doc === 'plan' ? st.facts.planUpdatedAt : [st.facts.specUpdatedAt, st.facts.ticketChangedAt].filter((t) => t !== undefined).sort().pop();
       const waits = on === undefined || since === undefined ? waitsOn(stage, config) ?? ''
         : `The label zforge:${doc}-approved is on but does not count: it counts only when ${approverWords(specPlanApprovers(config))} adds it after ${doc}.md${doc === 'spec' && since === st.facts.ticketChangedAt ? ' or the ticket record' : ''} last changed (${since}). Remove it and add it again.`;
+      // A change that grew has no plan document: the words of the stop, not the wait for a plan approval.
+      if (stage === 'await-plan-approval' && st.facts.road?.road === 'over') {
+        if (st.facts.road.accepted === true) throw new Stop(`Waiting for CI to record that ${id} was accepted as built.${updateWaits ? ' Your /zforge update waits until then.' : ''} If nothing happens, open the run of the zforge workflow in the Actions tab, or comment /zforge on pull request #${pr}, then run again.`, 0, true);
+        throw new Stop(`Nothing to run: ${id} no longer fits the short road.\n${roadStopPlain(st.facts.road, specPlanApprovers(config), st.road.stopAt !== undefined)}`, 0, true);
+      }
       const why = asking.length === 0 ? waits : `The deploy is held: ${asking.join(', ')} requests changes. When that review is dismissed or replaced by an approval, comment /zforge.`;
       throw new Stop(`Nothing to run: ${id} is at ${stage}. ${why}`.trim(), 0, true);
     }
@@ -1031,6 +1059,11 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
     const pending = await pendingLocalRun(wt, start, baseSha, id, identityOf(config));
     // A fix that is given back runs again: CI records nothing for a person's fix that it could wait for.
     if (pending !== null && pending === stage && !(command !== null && command.triedBefore)) throw new Stop(`${WAITING[pending]} ${id}.`, 0, true);
+    const road = st.facts.road?.road ?? 'normal';
+    // On the short road CI tests and records the code first; the verify agent runs only for what CI could not verify.
+    if (stage === 'verify' && road === 'short' && command === null && !(await ciUnverified(wt, start, baseSha, id))) {
+      throw new Stop(`Waiting for CI to test and record this code of ${id}. It does so when the branch is pushed. If nothing is recorded, open the run of the zforge workflow in the Actions tab, or comment /zforge on pull request #${pr}, then run again. A run that GitHub ended at its time limit records nothing: if the next one ends like that too, fix the tests that do not finish and push.`, 0, true);
+    }
     // As CI: with jira.projectKey, a ticket without an id of that project gets no first spec run.
     const key = config.jira?.projectKey;
     if (key !== undefined && issueNumber !== null && stage === 'draft-spec' && command === null && !hasJiraId(ticketWords, key)) {
@@ -1097,11 +1130,11 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
       if (stage === 'verify') dropCheckpoint(evidence.folder, 'pre-deploy');
       const records = loadCheckpoints(evidence.folder);
       if (stopsInForce(evidence.folder, records).length > 0) {
-        refreshStops(evidence.folder, records, await codeSig(wt, 'HEAD', id));
+        refreshStops(evidence.folder, records, await codeSig(wt, 'HEAD', id), road);
         saveCheckpoints(evidence.folder, records);
       }
       const step = stage === 'draft-plan' ? 'plan' : stage === 'build' ? 'build' : null;
-      const held = step === null ? [] : blockingStops(evidence.folder, requiredCheckpointsBefore(step, st.tier), records);
+      const held = step === null ? [] : blockingStops(evidence.folder, requiredCheckpointsBefore(step, st.tier, road), records, false, road);
       if (held.length > 0) {
         throw new Stop(`a reviewer said STOP at ${held.map((r) => r.id).join(', ')}; nothing was run. Change what it is about, or comment /dismiss stop <reason> and /zforge on the pull request.`);
       }
@@ -1182,6 +1215,18 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
       out(`Browser checks are skipped: set ZFORGE_PLAYWRIGHT_DIR to a Playwright package installed outside the repository (${DOCS}/guides/local-runs.md#ai-review).`);
     }
 
+    // As CI's road_note: what the reviewer is told on the short road.
+    let roadNote = '';
+    if (reviewing && road === 'short') {
+      try {
+        const left: string[] = [];
+        measureChange(st.road.diff, config.smallTickets, id, left);
+        roadNote = shortRoadNote({ config: config.smallTickets, left, merged: await mergedChanges(rg, { tip: start, base: baseSha, changeId: id, built: true }), secrets: secretValuesFrom(env) });
+      } catch (e) {
+        throw new Stop(`cannot write the AI reviewer's note of the short road: ${firstLine(e)}`);
+      }
+    }
+
     // 8. The protected paths before the run.
     const before = await protectedSig(wt, path, 'HEAD');
 
@@ -1189,13 +1234,14 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
     const prefixes = stackCommandPrefixes(config);
     // Code already on the branch before a build: an earlier run, or a person's push.
     const earlier = stage === 'build' && (await wt(['diff', '--name-only', `${baseSha}...${start}`, '--', '.', ':(exclude)zforge-evidence'])).trim() !== '';
-    const prompt = stagePrompt({ minutes: o.timeoutMinutes ?? 30, earlier, skill, changeId: id, stage: stage, pr, tier: st.tier, facts: st.facts, projectCommands: projectCommandsText(prefixes), local: true, format: config.stack.formatCommand !== undefined, envNames, ...(command === null ? {} : { command: command.kind }), ...(command?.result.ids === undefined ? {} : { findingIds: command.result.ids }), ...(ciResults ? { ciResults } : {}) }) + planMovedSentence;
+    const prompt = stagePrompt({ minutes: o.timeoutMinutes ?? 30, earlier, skill, changeId: id, stage: stage, pr, tier: st.tier, facts: st.facts, projectCommands: projectCommandsText(prefixes), local: true, format: config.stack.formatCommand !== undefined, envNames, ...(command === null ? {} : { command: command.kind }), ...(command?.result.ids === undefined ? {} : { findingIds: command.result.ids }), ...(ciResults ? { ciResults } : {}), roadNote }) + planMovedSentence;
     // The reviewer's command comes from the same builder as CI's (harness-args), never from the builder's allowance.
     const buildCommand = (p: string, second = false): ReturnType<typeof adapter.headless> => reviewing
       ? reviewerCommand(config, adapter.id, { prompt: p, cwd: path, local: true, tier: st.tier, browser: playwright !== null && e2e?.use.includes('browser') === true, ...(second ? { secondLook: true } : {}), ...(second ? (secondModel === undefined ? {} : { model: secondModel }) : (model === undefined ? {} : { model })) })
       : adapter.headless(p, {
         cwd: path, local: true, advisorEnabled: config.advisor.enabled && adapter.advisor === 'native',
         allowedBashPrefixes: prefixes, allowedShellPrefixes: prefixes, ...(model === undefined ? {} : { model }),
+        ...(config.effort === undefined ? {} : { effort: config.effort }),
       });
     let h = buildCommand(prompt);
     // The repository's git configuration: trusted git commands after the run would obey a change to it (an
@@ -1217,9 +1263,11 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
     const hrg: RunGit = ((r: RunGit): RunGit => (args) => r([...hardArgs, ...args]))(spawnGit(snap.env, path));
     git = ((r: Git): Git => (args) => r([...hardArgs, ...args]))(gitIn(top, snap.baseEnv));
     const reviewLog = `${path}.review-log.jsonl`;
-    const harnessEnv: NodeJS.ProcessEnv = { ...env, ...h.env, ZFORGE_CHANGE_ID: id, ZFORGE_STAGE: stage };
+    const harnessEnv: NodeJS.ProcessEnv = { ...env, ...h.env, ZFORGE_CHANGE_ID: id, ZFORGE_STAGE: stage, ZFORGE_ROAD: road };
     // The member's Jira credentials never reach the agent either.
     for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'JIRA_API_TOKEN', 'JIRA_EMAIL']) delete harnessEnv[k];
+    // Claude Code takes this variable over --effort: the member's own would replace the project's setting.
+    if (h.args.includes('--effort')) delete harnessEnv['CLAUDE_CODE_EFFORT_LEVEL'];
     if (reviewing) {
       // The trusted e2e log: a file next to the worktree (outside it, so the reviewer's tools cannot write it); the wrappers
       // and the e2e command below append to it, and it is committed as review-e2e-log.jsonl for CI to read.
@@ -1478,7 +1526,7 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
     if (!reviewing) {
       const ck = confirmRecords({
         folder: evidence.folder, before: ckptBefore, output: result.stdout, confirmable: adapter.showsToolCalls === true, stage, tier: st.tier,
-        code: await codeSig(hw, 'HEAD', id), now: now(), secrets: secretValuesFrom(env),
+        code: await codeSig(hw, 'HEAD', id), now: now(), secrets: secretValuesFrom(env), road,
       });
       if (ck.note !== '') out(ck.note);
       if (ck.status === 'stop') out(`A reviewer said STOP (zforge-evidence/${id}/checkpoints.json): nothing is deployed until the code or document changes, or a person comments /dismiss stop <reason>.`);
@@ -1599,7 +1647,7 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
     // 13. The pull request, once a spec is on the branch (idempotent: only when there is none); an open one gets the
     // title and body of what was just pushed (a failure there is only reported).
     const waiting = waitingAfter(stage, config, st.tier);
-    const about = { relations, runGit: hrg, ...(o.repo === undefined ? {} : { repo: o.repo }), ...(waiting === undefined ? {} : { stage: waiting }) };
+    const about = { relations, runGit: hrg, road: st.facts.road, ...(o.repo === undefined ? {} : { repo: o.repo }), ...(waiting === undefined ? {} : { stage: waiting }) };
     if (pr === null && (await hw(['ls-tree', '--name-only', 'HEAD', '--', `zforge-evidence/${id}/spec.md`])).trim() !== '') {
       try {
         await openPr(d.gh, branch, defaultBranch, id, await prText(hw, path, baseSha, 'HEAD', id, config, env, about), o.repo);

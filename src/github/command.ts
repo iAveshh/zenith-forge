@@ -9,6 +9,7 @@
  * against LOGIN_RE), commit ids and fixed sentences. Authority is a permission lookup (write, maintain, admin), never
  * the author association alone (M4).
  */
+import { bySize } from '../road/road.js';
 import { createHash } from 'node:crypto';
 import { isZforge, type Identity } from './identity.js';
 import { approvalsFromEvents, approverCheck, isBotLogin, unedited, type IssueComment, type LabelEvent, type ReviewComment, type ReviewThread, latestDecisive } from './client.js';
@@ -227,23 +228,32 @@ export type Verdict =
 /**
  * What to do with a pending command at `stage` (M5, M7, the cap of item 4). Revise acts on the document the change
  * waits for: the spec only while no plan exists, the plan only before anything is built. Fix runs once the change is
- * built and was verified, whatever the stage (done and after a deploy included).
+ * built and was verified, whatever the stage (done and after a deploy included). `givenBack`: the fix ran before and
+ * left points open, which the run that said so promised to try again, verified or not.
  */
-export function decide(cmd: CommandComment, o: { stage: Stage; facts: Pick<RunFacts, 'planDrafted' | 'built' | 'verified'>; changeId: string; revisions: { spec: number; plan: number }; verifiedOnce: boolean }): Verdict {
+export function decide(cmd: CommandComment, o: { stage: Stage; facts: Pick<RunFacts, 'planDrafted' | 'built' | 'verified' | 'road'>; changeId: string; revisions: { spec: number; plan: number }; verifiedOnce: boolean; givenBack?: boolean }): Verdict {
   const id = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(o.changeId) ? o.changeId : 'the change';
   const refuse = (why: string): Verdict => ({ action: 'refuse', cmd, text: `${handledMarker(cmd.id)}\n${notRun(cmd, why)}` });
   const later = 'Use `/zforge fix` for the code once it is verified, or close this change and open a follow-up ticket.';
   const now = `(zforge's current step: \`${o.stage}\`)`;
+  // Built on the short road and no longer fitting it: the fix is one of the two ways out, verified or not.
+  const atStop = o.stage === 'await-plan-approval' && o.facts.road?.road === 'over';
+  // The stop comment offers a fix only where a smaller change would help.
+  if (atStop && !bySize(o.facts.road!)) return refuse('this change no longer fits the short road, and a change of its code would not help. Add the label `zforge:plan-approved` to accept it as built, or close this change and open a new ticket.');
   if (cmd.kind === 'fix') {
+    if (atStop) return { action: 'fix', cmd };
     // b2: never new code under a spec or plan whose approval is stale (a changed ticket, an edited document).
     if (o.stage === 'await-spec-approval' || o.stage === 'await-plan-approval') {
       const doc = o.stage === 'await-spec-approval' ? 'spec' : 'plan';
       return refuse(`the ${doc} waits for approval again ${now}. Approve the ${doc} first, then write the command again.`);
     }
-    if (o.facts.built && (o.facts.verified || o.verifiedOnce)) return { action: 'fix', cmd };
+    if (o.facts.built && (o.facts.verified || o.verifiedOnce || o.givenBack === true)) return { action: 'fix', cmd };
     return refuse(`the change is not built and verified yet ${now}. This command fixes review comments on verified code. Write it again once the change is verified.`);
   }
+  if (atStop) return refuse('the code is already built, and this change has no plan. Use `/zforge fix` and say what to change, or close this change and open a new ticket.');
   if (o.stage === 'await-spec-approval') {
+    // Built without a plan (the short road): the same refusal as once a plan exists.
+    if (o.facts.built && !o.facts.planDrafted) return refuse('the change is already built, so a new spec would leave that code built for the old one. For a ticket that changed: approve the spec again, then use `/zforge fix` and say what to change. Or close this change and open a new ticket.');
     if (o.facts.planDrafted) return refuse(`a plan already exists for this spec, so a new spec would leave the plan (and any code) built for the old one. Approve the spec as it is (approving it again says the plan and code still fit it), or close this change and open a follow-up ticket.`);
     if (o.revisions.spec >= REVISE_CAP) return refuse(`the spec was already written again ${REVISE_CAP} times for this change (that is the limit, and runs that failed count too). Edit \`zforge-evidence/${id}/spec.md\` on the branch yourself, or approve it as it is.`);
     return { action: 'revise', doc: 'spec', cmd };
@@ -746,7 +756,7 @@ export async function pendingCommand(gh: CommandClient, o: { pr: number; issue: 
     return { line: `refused ${cmd.id}` };
   }
   const v = decide(cmd, {
-    stage: o.stage, facts: o.facts, changeId: o.changeId, verifiedOnce: wasVerified(o.log),
+    stage: o.stage, facts: o.facts, changeId: o.changeId, verifiedOnce: wasVerified(o.log), givenBack: openFixes(o.log).has(cmd.id),
     // I2: distinct claimed ids, so repeated lines count once.
     revisions: { spec: new Set(handled.filter((h) => h.kind === 'revise-spec').map((h) => h.id)).size, plan: new Set(handled.filter((h) => h.kind === 'revise-plan').map((h) => h.id)).size },
   });

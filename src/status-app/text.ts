@@ -30,10 +30,17 @@ const resetsText = (v: ChangeView): string => (v.limit?.resets ? ` · resets ${v
 /** A change paused at a usage limit, in words; the limit's name and reset only when known. */
 export const limitText = (v: ChangeView): string => `paused · ${v.limit?.name ? `${v.limit.name} ` : ''}usage limit${resetsText(v)}`;
 
+/** What a card says of the road after the state; a stop is the state itself. */
+const roadText = (v: ChangeView): string =>
+  v.road === undefined || v.road.state === 'stopped' ? '' : v.road.state === 'short' ? ' · short road' : ' · accepted as built after the short road';
+
 function stateText(v: ChangeView, now: number): string {
   if (v.status === 'waiting') {
     const who = v.approvers === undefined ? '' : ` by a reviewer (${v.approvers.join(', ')})`;
-    const state = `${WAITING_ON[v.stage] ?? 'waiting on a person'}${who}`;
+    const on = v.road?.state === 'stopped' && v.stage === 'await-plan-approval'
+      ? `waiting on a person: this change no longer fits the short road${v.road.reason === undefined ? '' : `: ${v.road.reason}`}`
+      : (WAITING_ON[v.stage] ?? 'waiting on a person');
+    const state = `${on}${who}`;
     const since = v.waitingSince === null ? NaN : Date.parse(v.waitingSince);
     return Number.isNaN(since) ? state : `${state} for ${ageText(now - since)}`;
   }
@@ -49,7 +56,8 @@ function lines(v: ChangeView, now: number, mine: boolean): string {
   // Without a run, a cost of 0 is no figure (dollarsOf).
   const usd = dollarsOf(v);
   const cost = v.spend ? costText(v.spend) : usd === null ? 'cost not reported' : `$${usd.toFixed(3)}`;
-  return `#${v.pr} ${v.title}${mine ? ' (yours)' : ''} — ${stateText(v, now)}\ntests ${v.tests} · review ${v.verdict}${aiReviewText(v)} · ${cost} · ${v.url}${v.ticket ? ` · Jira ${v.ticket.key}${v.ticket.url === null ? '' : ` ${v.ticket.url}`}` : ''}`;
+  const todo = v.road?.state === 'stopped' && v.road.todo !== undefined ? `\nWhat you can do: ${v.road.todo}` : '';
+  return `#${v.pr} ${v.title}${mine ? ' (yours)' : ''} — ${stateText(v, now)}${roadText(v)}\ntests ${v.tests} · review ${v.verdict}${aiReviewText(v)} · ${cost} · ${v.url}${v.ticket ? ` · Jira ${v.ticket.key}${v.ticket.url === null ? '' : ` ${v.ticket.url}`}` : ''}${todo}`;
 }
 
 /** The AI review in counts only (its finding text never goes in a tool's text). */

@@ -185,7 +185,7 @@ describe('zforge setup, the first run', () => {
     // No branch rule before the files are merged, the secret last, then the push.
     // (The secret is asked for by the terminal of this test, not by the stand-in gh.)
     expect(writes(s).map((w) => w.split(' -f ')[0])).toEqual([
-      'api -X POST repos/o/r/labels', 'api -X POST repos/o/r/labels', 'api -X POST repos/o/r/labels', 'api -X POST repos/o/r/labels',
+      'api -X POST repos/o/r/labels', 'api -X POST repos/o/r/labels', 'api -X POST repos/o/r/labels', 'api -X POST repos/o/r/labels', 'api -X POST repos/o/r/labels',
       'api -X PUT repos/o/r/actions/permissions/workflow', 'api repos/o/r/pulls',
     ]);
     expect(s.state()['rules']).toEqual([]);
@@ -752,7 +752,7 @@ describe('zforge setup: review findings', () => {
   });
 
   it('I3: with nothing to change on GitHub, and for a non-admin, the pull request is asked; --yes accepts it', async () => {
-    const all = { labels: ['zforge', 'zforge:spec-approved', 'zforge:plan-approved', 'zforge:ai-review-override'], actions: true, secrets: ['ANTHROPIC_API_KEY'] };
+    const all = { labels: ['zforge', 'zforge:spec-approved', 'zforge:plan-approved', 'zforge:ai-review-override', 'zforge:small'], actions: true, secrets: ['ANTHROPIC_API_KEY'] };
     for (const state of [all, { admin: false }]) {
       const s = scene(NODE, state);
       const no = await setup(s, [], { say: ['', '', '', 'n'] });
@@ -774,7 +774,7 @@ describe('zforge setup: review findings', () => {
     const s = scene();
     const r = await stopped(s, /-X PUT repos\/o\/r\/actions/, ENTER);
     expect(r.code).toBe(130);
-    expect(r.err).toContain('Made: label zforge, label zforge:spec-approved, label zforge:plan-approved, label zforge:ai-review-override.');
+    expect(r.err).toContain('Made: label zforge, label zforge:spec-approved, label zforge:plan-approved, label zforge:ai-review-override, label zforge:small.');
     expect(r.err).toContain('let GitHub Actions create and approve pull requests may or may not be made');
     expect(r.err).toContain('run `zforge setup` again');
     expect(r.err).not.toContain('nothing was changed');
@@ -983,7 +983,7 @@ describe('zforge setup: third review', () => {
     const s = scene();
     await setup(s, [], { say: ENTER });
     s.merge();
-    s.set({ labels: ['Zforge', 'zforge:spec-approved', 'zforge:plan-approved', 'zforge:ai-review-override'] });
+    s.set({ labels: ['Zforge', 'zforge:spec-approved', 'zforge:plan-approved', 'zforge:ai-review-override', 'zforge:small'] });
     const r = await setup(s, [], { say: ['y'] });
     expect(r.code, r.err).toBe(1);
     expect(r.out).toContain('Not finished: rename the label as above, then run `zforge setup` again.');
@@ -1260,11 +1260,12 @@ const FIRST_RUN = [
   "  + label zforge:spec-approved  (you add it to approve the spec: the written description of what will be built)",
   "  + label zforge:plan-approved  (you add it to approve the plan: how it will be built)",
   "  + label zforge:ai-review-override  (you add it to accept a change although the AI reviewer, a second agent, still objects)",
+  "  + label zforge:small  (you add it to a small ticket to skip the plan and the builder's own check)",
   "  + let GitHub Actions create and approve pull requests  (zforge opens its pull requests this way)",
   "  + secret ANTHROPIC_API_KEY (gh asks you for its value)",
   "Make these changes and open the pull request with zforge's files? [y/N] y",
   "",
-  "Done: label zforge, label zforge:spec-approved, label zforge:plan-approved, label zforge:ai-review-override, let GitHub Actions create and approve pull requests.",
+  "Done: label zforge, label zforge:spec-approved, label zforge:plan-approved, label zforge:ai-review-override, label zforge:small, let GitHub Actions create and approve pull requests.",
   "",
   "ANTHROPIC_API_KEY: gh now asks for your Anthropic API key (it starts with `sk-ant-api`). It goes straight to GitHub; I never see it.",
   "secret ANTHROPIC_API_KEY is set. GitHub shows only names: if the value was empty or wrong, set it again with: gh secret set ANTHROPIC_API_KEY --repo o/r",

@@ -62,6 +62,7 @@ export const SETTINGS: readonly Setting[] = [
   ]),
   ...list('Agent and sign-in', [
     ['model', 'not set (each agent picks)', 'The model every agent uses, unless a setting below names another.', { ...R, reinstallNote: 'with Copilot only', reinstallFor: 'copilot', safe: true, example: 'claude-sonnet-5-6' }],
+    ['effort', 'not set (the model\'s own)', 'How hard every agent but the reviewer thinks, `low`, `medium`, `high`, `xhigh` or `max`, which Claude Code takes and Copilot does not.', { example: 'medium' }],
     ['agents[].harness', 'not set', 'The agent program that runs in CI: `claude-code` or `copilot` (`agents` takes one entry, or none for a team that runs agents on its own machines).', R],
     ['agents[].auth', 'not set', 'How the agent signs in (`anthropic-key`, `claude-licence`, `openrouter-key`, `openai-compatible`, `copilot-licence` or `copilot-org`), which decides the repository secret you need.', R],
     ['agents[].model', 'not set (`model`, else the harness picks)', 'The model the CI agent runs on; `openrouter-key` and `openai-compatible` require it, and with Claude Code each run reads it from the default branch.', { ...R, reinstallNote: 'with Copilot only', reinstallFor: 'copilot', safe: true, example: 'claude-haiku-5-5' }],
@@ -100,6 +101,13 @@ export const SETTINGS: readonly Setting[] = [
     ['reviewers', '[]', 'The GitHub logins who can approve a high-risk change, which waits for one of them; at least one is needed when anything can be high risk.', { example: '["octocat"]' }],
     ['approvals.reviewersOnly', 'false', 'Only a login in `reviewers` (with write access, not a bot) approves a spec or a plan, instead of any person with write access; it does not change who approves a deploy, and `true` needs at least one reviewer.'],
   ]),
+  ...list('Risk and approvals', [
+    ['smallTickets.enabled', 'true', 'Lets a person send a small ticket down a shorter road with the label `zforge:small`, added before the spec is approved; `false` gives the label no effect.'],
+    ['smallTickets.maxLines', '25', 'The most added and removed lines a small change may have (1 to 500).'],
+    ['smallTickets.maxFiles', '3', 'The most files a small change may have (1 to 50).'],
+    ['smallTickets.notCounted', 'test folders and test files, `docs/` and `*.md`', 'File patterns whose changes do not count towards these two limits, matched without regard to upper and lower case; your list replaces the whole default.'],
+    ['smallTickets.never', 'migrations, package and lock files, Dockerfiles, `.github/` and the files that steer the agents', 'File patterns that make a change not small however few lines it has, also when `notCounted` matches them, matched without regard to upper and lower case; your list replaces the whole default.'],
+  ]),
   ...list('Deploy', [
     ['deploy.adapter', REQUIRED, 'How a deploy runs; `command` is the only value.', NEED],
     ['deploy.command', REQUIRED, 'The command that deploys a verified change.', { ...NEED, example: 'node scripts/deploy.mjs' }],
@@ -113,6 +121,7 @@ export const SETTINGS: readonly Setting[] = [
     ['aiReview.depth', 'balanced', 'The older name of the review level, where `thorough` means `max`.'],
     ['aiReview.level', 'not set (balanced)', 'How hard the reviewer looks: `low`, `balanced` or `max` (`max` runs two passes).'],
     ['aiReview.model', 'not set (the model of the agent, which `model` sets)', 'The model of the reviewer.', { example: 'claude-haiku-5-5' }],
+    ['aiReview.effort', 'not set (the model\'s own)', 'How hard the reviewer and its second look think, with the same values as `effort`, which they do not take over.', { example: 'high' }],
     ['aiReview.levels.low.model', 'not set', 'The reviewer model for reviews at level `low`.', { example: 'claude-haiku-5-5' }],
     ['aiReview.levels.balanced.model', 'not set', 'The reviewer model for reviews at level `balanced`.', { example: 'claude-sonnet-5-6' }],
     ['aiReview.levels.max.model', 'not set', 'The reviewer model for reviews at level `max`.', { example: 'claude-opus-5-5' }],
@@ -265,6 +274,7 @@ export function settingsMarkdown(): string {
       ['zforge:deploy-approved', '`deploy.approval: label`'],
       ['zforge:local', '`localHarnesses` is not empty'],
       ['zforge:ai-review-override', 'optional: a person accepts an AI review as it is'],
+      ['zforge:small', 'optional: `smallTickets.enabled` and the AI review are on'],
     ].map(([name, when]) => `| \`${name}\` | ${when} | \`gh label create ${name} --repo <owner>/<repo>\` |`)),
     '',
     '## Repository settings',

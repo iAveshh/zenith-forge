@@ -232,6 +232,15 @@ describe('a STOP is kept', () => {
     expect(run(['checkpoint', 'drop', '--change', 'c1', '--id', 'pre-deploy']).code).toBe(0);
     expect(records().map((x) => x.verdict)).toEqual(['stop']);
   });
+
+  it('checkpoint drop takes pre-done too (a change accepted as built), no other record', () => {
+    init();
+    record('pre-design');
+    record('pre-done');
+    expect(run(['checkpoint', 'drop', '--change', 'c1', '--id', 'pre-done']).code).toBe(0);
+    expect(records().map((x) => x.id)).toEqual(['pre-design']);
+    expect(run(['checkpoint', 'drop', '--change', 'c1', '--id', 'pre-design']).code).not.toBe(0);
+  });
 });
 
 describe('the Stop hook reads the transcript', () => {
@@ -373,5 +382,52 @@ describe('W86: the STOP comment names what brings a fix from the default branch 
     const n = stopNote([stop('pre-design')], [], 'trunk');
     expect(n).not.toContain('/zforge update');
     expect(n).toContain('The STOP holds until what it is about changes or it is overruled.');
+  });
+});
+
+describe('confirm on the short road', () => {
+  const confirmShort = (output: string) => {
+    writeFileSync(join(dir, 'run.json'), output);
+    const r = spawnSync(process.execPath, [CLI, 'checkpoint', 'confirm', '--change', 'c1', '--from', 'run.json', '--before', 'before.json', '--stage', 'verify', '--code', CODE],
+      { cwd: dir, encoding: 'utf8', env: { ...process.env, ZFORGE_ROAD: 'short' } });
+    expect(r.status, r.stderr).toBe(0);
+    return r.stdout.trim();
+  };
+  it('a verify run is not stopped for a record it did not need, only for a STOP', () => {
+    init();
+    before();
+    record('pre-done');
+    expect(confirmShort(stream(recordCall('pre-done', 'advisor')))).toBe('ok');
+    before();
+    record('stuck', 'advisor', 'stop');
+    expect(confirmShort(stream(advisor(), recordCall('stuck', 'advisor')))).toBe('stop');
+  });
+  it('a STOP at post-plan given while the change waits as too large is about the code: the next change of the code ends it', () => {
+    init('medium');
+    before();
+    record('post-plan', 'advisor', 'stop');
+    writeFileSync(join(dir, 'run.json'), stream(advisor(), recordCall('post-plan', 'advisor')));
+    const over = (args: string[]) => spawnSync(process.execPath, [CLI, ...args], { cwd: dir, encoding: 'utf8', env: { ...process.env, ZFORGE_ROAD: 'over' } });
+    expect(over(['checkpoint', 'confirm', '--change', 'c1', '--from', 'run.json', '--before', 'before.json', '--stage', 'ai-fix', '--code', CODE]).status).toBe(0);
+    expect(records()[0].subject).toBe(`code:${CODE}`);
+    const later = spawnSync(process.execPath, [CLI, 'checkpoint', 'stops', '--change', 'c1', '--code', 'e'.repeat(64), '--before', 'done'],
+      { cwd: dir, encoding: 'utf8', env: { ...process.env, ZFORGE_ROAD: 'short' } });
+    expect(later.status, later.stderr + later.stdout).toBe(0);
+  });
+  it('a STOP refreshed while the change waits as too large is about the code', () => {
+    init('medium');
+    before();
+    record('post-plan', 'advisor', 'stop');
+    const r = spawnSync(process.execPath, [CLI, 'checkpoint', 'stops', '--change', 'c1', '--code', CODE], { cwd: dir, encoding: 'utf8', env: { ...process.env, ZFORGE_ROAD: 'over' } });
+    expect(r.status, r.stderr).toBe(0);
+    expect(records()[0].subject).toBe(`code:${CODE}`);
+  });
+  it('drops a record of zforge that an agent run wrote', () => {
+    init();
+    before();
+    const path = join(dir, 'zforge-evidence', 'c1', 'checkpoints.json');
+    writeFileSync(path, JSON.stringify([{ id: 'pre-deploy', source: 'zforge', summary: 's', at: 'now' }]));
+    expect(confirmShort(stream())).toBe('ok');
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual([]);
   });
 });

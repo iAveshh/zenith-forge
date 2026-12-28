@@ -10,7 +10,7 @@ import { APPROVER_ROLES, isBotLogin, latestDecisive, reviewApproved, type Github
 import { LOGIN_RE } from '../github/ticket.js';
 import { codeSig, effectiveTier, metaTier, reviewCommits, type Git } from '../local/trusted-facts.js';
 
-export type ReviewClientOfLine = Pick<GithubClient, 'reviews' | 'changedPaths' | 'labels' | 'labelEvents' | 'issueLabels'> & Pick<ReviewClient, 'permissionStrict'>;
+export type ReviewClientOfLine = Pick<GithubClient, 'reviews' | 'changedPaths' | 'labels' | 'labelEvents' | 'issueLabels'> & Pick<ReviewClient, 'permissionStrict' | 'issueComments'>;
 
 /** `changes`: who requests changes and may approve. `approval`: a named reviewer's approval is needed and there is none. */
 export type Objection = { why: 'changes'; logins: string[] } | { why: 'approval' };

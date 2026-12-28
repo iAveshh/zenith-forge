@@ -185,3 +185,38 @@ describe('meta gates', () => {
     expect(r.missing).toContain('meta.json (unreadable)');
   });
 });
+
+describe('verifyEvidence on the roads', () => {
+  const gates: Gate[] = ['spec', 'plan', 'deploy'];
+  const shortFolder = () => fill('medium', { skip: ['plan.md', 'review.md', 'security.md', 'checkpoint:post-plan', 'checkpoint:pre-done'] });
+  it('short asks for no plan, review, security review, post-plan or pre-done', () => {
+    expect(verifyEvidence(shortFolder(), 'medium', gates, { exclude: ['deploy.json'], road: 'short' })).toEqual({ complete: true, missing: [] });
+  });
+  it.each(['normal', 'over', undefined] as const)('%s asks for all of them', (road) => {
+    expect(verifyEvidence(shortFolder(), 'medium', gates, { exclude: ['deploy.json'], ...(road === undefined ? {} : { road }) }).missing)
+      .toEqual(['checkpoint:post-plan', 'checkpoint:pre-done', 'plan.md', 'review.md', 'security.md']);
+  });
+  it('full asks for all but the plan and post-plan', () => {
+    expect(verifyEvidence(shortFolder(), 'medium', gates, { exclude: ['deploy.json'], road: 'full' }).missing)
+      .toEqual(['checkpoint:pre-done', 'review.md', 'security.md']);
+  });
+  it('a plan gate recorded in meta.json is no mismatch without a plan', () => {
+    const f = shortFolder();
+    writeFileSync(join(f.root, 'meta.json'), JSON.stringify({ tier: 'medium', gates }));
+    expect(verifyEvidence(f, 'medium', gates, { exclude: ['deploy.json'], road: 'short' })).toEqual({ complete: true, missing: [] });
+  });
+  it('short still asks for the tests and pre-design', () => {
+    const f = fill('medium', { skip: ['test-result.json', 'checkpoint:pre-design'] });
+    expect(verifyEvidence(f, 'medium', [], { road: 'short' }).missing).toEqual(['checkpoint:pre-design', 'test-result.json']);
+  });
+  it.each(['short', 'full'] as const)('%s: a STOP at post-plan holds', (road) => {
+    const f = fill('medium');
+    recordCheckpoint(f, { id: 'post-plan', source: 'reviewer-subagent', summary: 's', at: 'now', verdict: 'stop' });
+    expect(verifyEvidence(f, 'medium', [], { road }).missing).toEqual(['checkpoint:post-plan']);
+  });
+  it.each(['short', 'full'] as const)('%s: a STOP about the code holds', (road) => {
+    const f = fill('medium');
+    recordCheckpoint(f, { id: 'stuck', source: 'reviewer-subagent', summary: 's', at: 'now', verdict: 'stop' });
+    expect(verifyEvidence(f, 'medium', [], { road }).missing).toEqual(['checkpoint:stuck']);
+  });
+});

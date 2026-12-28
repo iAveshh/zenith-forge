@@ -109,6 +109,7 @@ stack:
 | Setting | What it does | Default | Install again |
 |---|---|---|---|
 | `model` | The model every agent uses, unless a setting below names another. Example: `claude-sonnet-5-6`. | not set (each agent picks) | yes, with Copilot only |
+| `effort` | How hard every agent but the reviewer thinks, `low`, `medium`, `high`, `xhigh` or `max`, which Claude Code takes and Copilot does not. Example: `medium`. | not set (the model's own) | no |
 | `agents[].harness` | The agent program that runs in CI: `claude-code` or `copilot` (`agents` takes one entry, or none for a team that runs agents on its own machines). | not set | yes |
 | `agents[].auth` | How the agent signs in (`anthropic-key`, `claude-licence`, `openrouter-key`, `openai-compatible`, `copilot-licence` or `copilot-org`), which decides the repository secret you need. | not set | yes |
 | `agents[].model` | The model the CI agent runs on; `openrouter-key` and `openai-compatible` require it, and with Claude Code each run reads it from the default branch. Example: `claude-haiku-5-5`. | not set (`model`, else the harness picks) | yes, with Copilot only |
@@ -152,6 +153,11 @@ stack:
 | `gates.high` | The approvals a high-risk change waits for, and without `deploy` in the list it is not deployed. | ["spec","plan","deploy"] | no |
 | `reviewers` | The GitHub logins who can approve a high-risk change, which waits for one of them; at least one is needed when anything can be high risk. Example: `["octocat"]`. | [] | no |
 | `approvals.reviewersOnly` | Only a login in `reviewers` (with write access, not a bot) approves a spec or a plan, instead of any person with write access; it does not change who approves a deploy, and `true` needs at least one reviewer. | false | no |
+| `smallTickets.enabled` | Lets a person send a small ticket down a shorter road with the label `zforge:small`, added before the spec is approved; `false` gives the label no effect. | true | no |
+| `smallTickets.maxLines` | The most added and removed lines a small change may have (1 to 500). | 25 | no |
+| `smallTickets.maxFiles` | The most files a small change may have (1 to 50). | 3 | no |
+| `smallTickets.notCounted` | File patterns whose changes do not count towards these two limits, matched without regard to upper and lower case; your list replaces the whole default. | test folders and test files, `docs/` and `*.md` | no |
+| `smallTickets.never` | File patterns that make a change not small however few lines it has, also when `notCounted` matches them, matched without regard to upper and lower case; your list replaces the whole default. | migrations, package and lock files, Dockerfiles, `.github/` and the files that steer the agents | no |
 
 ## Deploy
 
@@ -172,6 +178,7 @@ stack:
 | `aiReview.depth` | The older name of the review level, where `thorough` means `max`. | balanced | no |
 | `aiReview.level` | How hard the reviewer looks: `low`, `balanced` or `max` (`max` runs two passes). | not set (balanced) | no |
 | `aiReview.model` | The model of the reviewer. Example: `claude-haiku-5-5`. | not set (the model of the agent, which `model` sets) | no |
+| `aiReview.effort` | How hard the reviewer and its second look think, with the same values as `effort`, which they do not take over. Example: `high`. | not set (the model's own) | no |
 | `aiReview.levels.low.model` | The reviewer model for reviews at level `low`. Example: `claude-haiku-5-5`. | not set | no |
 | `aiReview.levels.balanced.model` | The reviewer model for reviews at level `balanced`. Example: `claude-sonnet-5-6`. | not set | no |
 | `aiReview.levels.max.model` | The reviewer model for reviews at level `max`. Example: `claude-opus-5-5`. | not set | no |
@@ -269,6 +276,7 @@ The command asks for the value; never put it on the command line. You only need 
 | `zforge:deploy-approved` | `deploy.approval: label` | `gh label create zforge:deploy-approved --repo <owner>/<repo>` |
 | `zforge:local` | `localHarnesses` is not empty | `gh label create zforge:local --repo <owner>/<repo>` |
 | `zforge:ai-review-override` | optional: a person accepts an AI review as it is | `gh label create zforge:ai-review-override --repo <owner>/<repo>` |
+| `zforge:small` | optional: `smallTickets.enabled` and the AI review are on | `gh label create zforge:small --repo <owner>/<repo>` |
 
 ## Repository settings
 

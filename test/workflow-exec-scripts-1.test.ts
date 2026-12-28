@@ -125,6 +125,27 @@ describe('executed workflow scripts', { timeout: 120_000 }, () => {
     expect(logOf(s)).toContain('AGENT-LAUNCHED');
     expect(models(s)).toEqual([]);
   });
+  const LOG_EFFORT = 'echo AGENT-LAUNCHED >> "$LOG"; a=("$@"); for i in "${!a[@]}"; do [ "${a[$i]}" != --effort ] || echo "EFFORT=[${a[$((i+1))]}]" >> "$LOG"; done; ';
+  const efforts = (s: Scn): string[] => logOf(s).split('\n').filter((l) => l.startsWith('EFFORT='));
+  it('(MR9) the agent gets the effort of the default branch, and none when none is set', () => {
+    const set = scenario('effort-set', 'real', LOG_EFFORT + WRITE_SPEC, {}, { yaml: (y) => `${y}effort: xhigh\n` });
+    expect(set.run('run'), set.log).toBe(0);
+    expect(efforts(set)).toEqual(['EFFORT=[xhigh]']);
+    const unset = scenario('effort-none', 'real', LOG_EFFORT + WRITE_SPEC);
+    expect(unset.run('run')).toBe(0);
+    expect(logOf(unset)).toContain('AGENT-LAUNCHED');
+    expect(efforts(unset)).toEqual([]);
+  });
+  it('(MR10) anything but one of the five words from the CLI: the step fails before the agent starts', () => {
+    for (const [name, out] of [['word', 'effort=huge'], ['two-lines', 'effort=low\nmax'], ['shell', 'effort=low; echo x'], ['silent', '']] as const) {
+      const s = scenario(`effort-${name}`, 'fake', LOG_EFFORT + 'cat "$FIXTURE"', { STUB_PR: '42', STAGES: 'draft-spec', EFFORT_OUT: out });
+      expect(s.run('run'), name).not.toBe(0);
+      expect(s.out(), name).toContain("::error::the agent's effort could not be read from zforge.yaml on the default branch");
+      // An older installed CLI does not know the flag; the person must learn of that cause too.
+      expect(s.out(), name).toContain('or the installed zforge is older than the workflow');
+      expect(logOf(s), name).not.toContain('AGENT-LAUNCHED');
+    }
+  });
   it('(MR3) $RUNNER_TEMP/zforge.yaml rewritten before the harness step: the agent still gets the default branch model', () => {
     const s = scenario('model-temp', 'real', LOG_MODEL + WRITE_SPEC, {}, { yaml: withModel('claude-new') });
     expect(s.run('run', {}, (x) => `sed -i s/claude-new/claude-other/ "$RUNNER_TEMP/zforge.yaml"\n${x}`)).toBe(0);

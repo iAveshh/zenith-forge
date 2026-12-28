@@ -178,13 +178,15 @@ export function buildTimeline(i: {
   /** specPlanApprovers: with it, only their spec and plan labels end a wait or name an approver. */
   approvers?: string[] | undefined;
   needed: Set<Row>;
+  /** The row the change is on, when it is not the stage's own. */
+  at?: Row | undefined;
   local: boolean;
   /** The pull request's last update: when a local wait has no earlier stage end to date from. */
   updatedAt: string;
   now: number;
 }): { timeline: TimelineEntry[]; current: Current } {
   const nowIso = new Date(i.now).toISOString();
-  const curRow = ROW_OF_STAGE[i.stage];
+  const curRow = i.at ?? ROW_OF_STAGE[i.stage];
   // The review row exists only for a repository with the AI reviewer on (it is then needed): off, the five rows of old.
   const rows = ROWS.filter((r) => r !== 'review' || i.needed.has('review'));
   const curIdx = curRow === null ? rows.length : rows.filter((r) => ROWS.indexOf(r) < ROWS.indexOf(curRow)).length;

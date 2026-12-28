@@ -1,6 +1,6 @@
 import { agentModelCmd } from './agent-model.js';
 import { ConfigError } from '../config/load.js';
-import { checkpointCheck, checkpointConfirm, checkpointRecord, checkpointDrop, checkpointStops } from './checkpoint.js';
+import { checkpointCheck, checkpointConfirm, checkpointRecord, checkpointDrop, checkpointSmallDeploy, checkpointStops } from './checkpoint.js';
 import { Blocked, UsageError } from './context.js';
 import { costRecord, costShow, factsCmd } from './facts.js';
 import { deployCmd } from './deploy.js';
@@ -25,7 +25,7 @@ import { thirdPartyCheck } from './third-party.js';
 import { gateCmd, ticketBuild, ticketChanged, ticketGuard, ticketJiraId, ticketSnapshot, ticketStarter } from './ticket.js';
 import { SUBCOMMANDS } from './subcommands.js';
 import { commandClassify, commandDoneCmd, commandPending, commandPeople } from './command.js';
-import { updateDone, updateMergedNote, updatePlan, updateResolveCheck, updateResolveLeft } from './update.js';
+import { updateDone, updateMergedNote, updateRoadNote, updatePlan, updateResolveCheck, updateResolveLeft } from './update.js';
 import { jiraCheck, jiraReport } from './jira.js';
 import { lineStepCmd, lineWantedCmd } from './line.js';
 import { ciResultsCmd, ciWaitCmd } from './ci.js';
@@ -53,6 +53,7 @@ const HANDLERS: Record<(typeof SUBCOMMANDS)[number], Handler> = {
   'checkpoint record': checkpointRecord,
   'checkpoint check': checkpointCheck,
   'checkpoint drop': checkpointDrop,
+  'checkpoint small-deploy': checkpointSmallDeploy,
   'checkpoint confirm': checkpointConfirm,
   'checkpoint stops': checkpointStops,
   deploy: deployCmd,
@@ -108,6 +109,7 @@ const HANDLERS: Record<(typeof SUBCOMMANDS)[number], Handler> = {
   'update resolve-check': updateResolveCheck,
   'update resolve-left': updateResolveLeft,
   'update merged-note': updateMergedNote,
+  'update road-note': updateRoadNote,
   'line step': (argv: string[]) => lineStepCmd(argv),
   'line wanted': (argv: string[]) => lineWantedCmd(argv),
   'jira report': (argv: string[]) => jiraReport(argv),

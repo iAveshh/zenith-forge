@@ -32,7 +32,7 @@ import { stopText } from '../github/layout.js';
 import { blockedStop, featureContext, postOnce, relationLines } from '../github/relations.js';
 import { changedComment, changeSummary, deliveredStop, LOGIN_RE, recordStartedBy, parseSnapshot, PEOPLE_MAX, readTicket, requesters, snapshotRecord, starterCheck, ticketFile, TICKET_HEADER, type TicketParts } from '../github/ticket.js';
 import { approverCheck } from '../github/client.js';
-import { Blocked, COMMON_OPTS, config, folderFor, parse, parsePr, required, requireInitialised, UsageError } from './context.js';
+import { Blocked, COMMON_OPTS, config, folderFor, identityFrom, parse, parsePr, required, requireInitialised, UsageError } from './context.js';
 import { lostApproval, GATE_KINDS, gateInputProblems, notCountedApproval, postGate, type GateInput, type GateKind } from '../github/gate.js';
 import { spawnRunner } from './runner.js';
 import { isJiraChange, issueNumberOf } from '../change-id.js';
@@ -335,7 +335,7 @@ function approversOf(v: Record<string, unknown>): string[] | undefined {
  * `zforge gate --kind <kind> --repo R --pr n [--requesters "a b"] [--at t] [--tier t] [--code c] [--stage s]
  * [--facts json] [--id id] [--config f] [--from json --sig s --record file [--planned]] [--doc file]`: posts the gate comment (see
  * src/github/gate.ts) unless it is already there. Best effort: any failure is a warning and exit 0, like the shell's
- * comments were.
+ * comments were. `road-accepted` exits 1 then: its record counts only with the comment.
  */
 export async function gateCmd(argv: string[]): Promise<number> {
   const v = parse(argv, {
@@ -375,8 +375,25 @@ export async function gateCmd(argv: string[]): Promise<number> {
   if (kind === 'review-ready' && str('config') !== undefined) {
     const cfg = config(v);
     g.mergeLine = cfg.mergeLine.enabled;
+    g.aiReview = cfg.aiReview.enabled;
     // With ci.enabled zforge has waited for the checks on this code. null: none, or the rules cannot be read.
     if (g.stage === 'done' && !cfg.ci.enabled && (await gh.requiredChecks(cfg.codeHost.defaultBranch).catch(() => null)) !== null) g.checksOn = cfg.codeHost.defaultBranch;
+  }
+  if (kind === 'road-stop' || kind === 'road-ignored') g.who = identityFrom(v);
+  if (kind === 'spec-ready' || kind === 'review-ready' || kind === 'road-stop' || kind === 'road-ignored') {
+    try {
+      // The facts of zforge itself (compute_facts).
+      const road = (JSON.parse(str('facts') ?? '{}') as { road?: GateInput['road'] }).road;
+      if (road !== undefined) g.road = road;
+    } catch {
+      warn('the facts could not be read');
+    }
+    if (kind === 'road-stop') {
+      const approvers = approversOf(v);
+      if (approvers !== undefined) g.approvers = approvers;
+    }
+    if (kind === 'road-stop' || kind === 'road-ignored') g.secrets = secretValuesFrom();
+    if (kind === 'road-ignored' && v['planned'] === true) g.planned = true;
   }
   if (v['in-turn'] === true) g.inTurn = true;
   if (v['asked'] === true) g.asked = true;
@@ -484,6 +501,8 @@ export async function gateCmd(argv: string[]): Promise<number> {
     process.stdout.write(`${kind}: ${await postGate(gh, g, warn)}\n`);
   } catch (e) {
     warn(`the ${kind} comment could not be posted: ${(e as Error).message.split('\n')[0]}`);
+    // The acceptance counts only with this comment: without it nothing may be recorded.
+    if (kind === 'road-accepted') return 1;
   }
   return 0;
 }

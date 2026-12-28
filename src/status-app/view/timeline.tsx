@@ -75,6 +75,10 @@ export function elapsed(since: string | null, now: number): number | null {
 /** The waiting stripe's classes: it moves, unless the person asked for less motion. */
 const stripe = (tone: string): string | undefined => (tone !== 'y' ? undefined : reducedMotion() ? 'stripe no-motion' : 'stripe');
 
+/** A change that was built on the short road and no longer fits it waits for a person, not for a plan. */
+export const stoppedShort = (v: ChangeView): boolean => v.road?.state === 'stopped' && v.stage === 'await-plan-approval';
+export const NOT_SMALL = 'no longer fits the short road';
+
 /** The row the change is on now: its timeline's current row, else its stage's row; null once done. */
 export function currentRow(v: ChangeView): Row | null {
   return v.timeline.find((e) => e.state === 'current')?.row ?? ROW_OF_STAGE[v.stage];
@@ -109,6 +113,7 @@ export function rowStatus(v: ChangeView): { text: string; tone: Tone } {
       return { text: 'waiting on your decision', tone: 'o' };
     case 'waiting':
       if (aiApproved(v)) return { text: 'AI approved · waiting on you', tone: 'y' };
+      if (stoppedShort(v)) return { text: `waiting: ${NOT_SMALL}`, tone: 'y' };
       // With approvals.reviewersOnly the card says that not any writer is waited for.
       return { text: `${WAITING_ON[v.stage] ?? 'waiting on a person'}${v.approvers === undefined ? '' : ' by a reviewer'}`, tone: 'y' };
     case 'waiting-local':

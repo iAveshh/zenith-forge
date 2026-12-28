@@ -2,7 +2,7 @@ import { deployNote, verifyNote } from '../../src/cli/stop-notes.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { GithubReadError, type ReadClient } from '../../src/status-app/github.js';
-import { costOf, costRecordOf, readChange, readChangeAndText, readConfig, spendOf, type PullSummary } from '../../src/status-app/change.js';
+import { costOf, costRecordOf, readChange, readChangeAndText, readConfig, spendOf, type ChangeView, type PullSummary } from '../../src/status-app/change.js';
 import { limitComment } from '../../src/harness/usage-limit.js';
 import { signed } from '../../src/github/signature.js';
 import { lostTurnComment, reviewComment } from '../../src/line/comments.js';
@@ -512,6 +512,137 @@ describe('readChange', () => {
     const pr = { ...pr16, title: 'Zforge change hotfix', head: { ...pr16.head, ref: 'zforge/hotfix' } };
     const v = await readChange(fake({ '/actions/workflows/zforge.yml/runs?branch=zforge%2Fhotfix&per_page=20': { workflow_runs: [] } }), REPO, pr, await config());
     expect(v).toMatchObject({ id: 'hotfix', issue: null, issueAuthor: null, title: 'Zforge change hotfix' });
+  });
+});
+
+describe('readChange: the short road of a small ticket', () => {
+  const CODE = 'a'.repeat(64);
+  const AT = '2026-12-14T21:40:00Z';
+  const spec = upTo(commits16[0]!.sha.slice(0, 7));
+  const commit = (subject: string, lines: string[], at = AT, sha = 'b'): RawCommit => ({ sha: sha.repeat(40), commit: { message: `${subject}\n\n${lines.join('\n')}`, committer: { date: at } } });
+  const built = (road = true): RawCommit => commit('zforge: evidence for issue-15 (build)', ['Zforge-Evidence-Changed: test-output.txt', ...(road ? ['Zforge-Road: short'] : []), 'Zforge-Verified-Code: none']);
+  const stopped = commit('zforge: road for issue-15', [`Zforge-Road: stopped ${CODE}`], '2026-12-14T21:41:00Z', 'c');
+  const approved = { event: 'labeled', label: { name: 'zforge:spec-approved' }, actor: { login: 'iAveshh' }, created_at: '2026-12-14T21:30:00Z' };
+  const note = (body: string, login = 'github-actions[bot]') => ({ body, created_at: AT, user: { login } });
+  const stopNote = (why: string, login?: string) => note(`<!-- zforge:road-stop ${CODE} ${why} -->\n### This change no longer fits the short road`, login);
+  const LINE = 'Short road: no separate plan and no separate check by the builder, chosen by iAveshh.';
+  const ready = note(`<!-- zforge:spec-ready x -->\n### Spec ready\n\n${LINE}`);
+
+  async function read(commits: RawCommit[], o: { comments?: unknown[]; labels?: string[]; cfg?: ZforgeConfig } = {}) {
+    const cs = [...spec, ...commits];
+    const last = cs[cs.length - 1]!;
+    const pr = { ...open16, head: { ...pr16.head, sha: last.sha }, labels: (o.labels ?? []).map((name) => ({ name })) };
+    return readChange(fake({ '/pulls/16/commits': cs, '/issues/16/events': [approved], '/issues/16/comments': o.comments ?? [], [RUNS16]: RUN_OK }), REPO, pr, o.cfg ?? (await config((c) => ({ ...c, aiReview: { ...c.aiReview, enabled: true } }))));
+  }
+  const row = (v: ChangeView, name: string) => v.timeline.find((e) => e.row === name)?.state;
+
+  it('built on the short road: said so, verify comes next and no plan is missed', async () => {
+    const v = await read([built()]);
+    expect(v).toMatchObject({ stage: 'verify', road: { state: 'short' }, verdict: 'no check by the builder' });
+    expect(row(v, 'plan')).toBe('not-needed');
+  });
+
+  it('without the line nothing changes', async () => {
+    const v = await read([built(false)]);
+    expect(v.road).toBeUndefined();
+    expect(v.stage).toBe('draft-plan');
+    expect(v.verdict).toBe('see review');
+  });
+
+  it('a line in a commit that zforge did not make is not read', async () => {
+    const v = await read([built(false), commit('feat: x', ['Zforge-Road: short'], AT, 'd')]);
+    expect(v.road).toBeUndefined();
+  });
+
+  it('before the build: zforge\'s own comment and the label that is still on', async () => {
+    const v = await read([], { comments: [ready], labels: ['zforge:small'] });
+    expect(v).toMatchObject({ stage: 'build', road: { state: 'short' } });
+    expect(row(v, 'plan')).toBe('not-needed');
+  });
+  it.each([
+    ['the label was taken off', { comments: [ready] }],
+    ['there is no such comment', { labels: ['zforge:small'] }],
+    ['a person wrote the line', { comments: [note(ready.body, 'mallory')], labels: ['zforge:small'] }],
+    ['the line only stands in a list of the spec', { comments: [note(`<!-- zforge:spec-ready x -->\n- ${LINE}`)], labels: ['zforge:small'] }],
+  ])('before the build, %s: the normal road', async (_n, o) => {
+    const v = await read([], o);
+    expect(v.road).toBeUndefined();
+    expect(v.stage).toBe('draft-plan');
+  });
+
+  it('before the build with the AI review off: the normal road, whatever a comment says', async () => {
+    const v = await read([], { comments: [ready], labels: ['zforge:small'], cfg: await config() });
+    expect(v.road).toBeUndefined();
+  });
+
+  it('stopped: it waits for a person, with the reason and both choices', async () => {
+    const v = await read([built(), stopped], { comments: [stopNote('size')] });
+    expect(v).toMatchObject({
+      stage: 'await-plan-approval', status: 'waiting', waitingSince: '2026-12-14T21:41:00Z',
+      road: { state: 'stopped', reason: 'it is larger than a small change' },
+    });
+    expect(v.road!.todo).toBe('Add the label zforge:plan-approved to accept it as built, or comment /zforge fix and say what to leave out.');
+    expect(row(v, 'plan')).toBe('not-needed');
+    expect(row(v, 'build')).toBe('done');
+    expect(row(v, 'verify')).toBe('current');
+  });
+  it('stopped for another reason than size: only the acceptance is offered', async () => {
+    const v = await read([built(), stopped], { comments: [stopNote('no-label')] });
+    expect(v.road).toEqual({ state: 'stopped', reason: 'the label zforge:small was taken off', todo: 'Add the label zforge:plan-approved to accept it as built.' });
+  });
+  it('stopped and no comment of zforge for this code: no reason is claimed', async () => {
+    const v = await read([built(), stopped], { comments: [stopNote('size', 'mallory')] });
+    expect(v.road).toEqual({ state: 'stopped', todo: 'Read the newest zforge comment on the pull request.' });
+  });
+  it('code pushed after the stop: the stop is not claimed any more', async () => {
+    const v = await read([built(), stopped, commit('fix: smaller', [], '2026-12-14T21:42:00Z', 'e')], { comments: [stopNote('size')] });
+    expect(v.road).toEqual({ state: 'short' });
+  });
+
+  const later = (stage: string): RawCommit => commit(`zforge: evidence for issue-15 (${stage})`, ['Zforge-Evidence-Changed: ai-review.json'], '2026-12-14T21:42:00Z', 'e');
+  it.each(['ai-review', 'verify', 'deploy', 'await-decision'])('a record of the %s stage after the stop: the change went on, the stop is not claimed', async (stage) => {
+    const v = await read([built(), stopped, later(stage)], { comments: [stopNote('size')], labels: ['zforge:small'] });
+    expect(v.road).toEqual({ state: 'short' });
+  });
+  it.each(['ticket-changed', 'ai-fix'])('a record of %s after the stop: it still waits', async (stage) => {
+    const v = await read([built(), stopped, later(stage)], { comments: [stopNote('size')] });
+    expect(v.road?.state).toBe('stopped');
+  });
+  it('the label is on again: the page does not claim that it was taken off', async () => {
+    const v = await read([built(), stopped], { comments: [stopNote('no-label')], labels: ['zforge:small'] });
+    expect(v.road).toEqual({ state: 'stopped', todo: 'Read the newest zforge comment on the pull request.' });
+  });
+
+  it.each([['closed', null], ['closed', AT]])('a stopped change that is %s offers no next step', async (state, merged_at) => {
+    const cs = [...spec, built(), stopped];
+    const pr = { ...open16, state, merged_at, head: { ...pr16.head, sha: cs[cs.length - 1]!.sha } };
+    const v = await readChange(fake({ '/pulls/16/commits': cs, '/issues/16/events': [approved], '/issues/16/comments': [stopNote('size')], [RUNS16]: RUN_OK }), REPO, pr, await config((c) => ({ ...c, aiReview: { ...c.aiReview, enabled: true } })));
+    expect(v.status).toBe('done');
+    expect(v.road).toEqual({ state: 'stopped', reason: 'it is larger than a small change' });
+  });
+  it('zforge\'s own record before the deploy is no verdict of a check', async () => {
+    const records = [{ id: 'pre-done', summary: 'APPROVE: fine' }, { id: 'pre-deploy', source: 'zforge', summary: 'Short road: the tests and the independent AI review are green.' }];
+    const cs = [...spec, built()];
+    const sha = cs[cs.length - 1]!.sha;
+    const at = async (list: unknown[]): Promise<string> => (await readChange(fake({ '/pulls/16/commits': cs, '/issues/16/events': [approved], '/issues/16/comments': [], [RUNS16]: RUN_OK, [`/contents/zforge-evidence/issue-15/checkpoints.json?ref=${sha}`]: file(JSON.stringify(list)) }), REPO, { ...open16, head: { ...pr16.head, sha } }, await config((c) => ({ ...c, aiReview: { ...c.aiReview, enabled: true } })))).verdict;
+    // The verify agent checked it after red tests; zforge's record at the deploy came last.
+    expect(await at(records)).toBe('APPROVE');
+    expect(await at(records.slice(1))).toBe('no check by the builder');
+  });
+
+  const full = commit('zforge: road for issue-15', ['Zforge-Road: full', 'Zforge-Verified-Code: none'], '2026-12-14T21:43:00Z', 'f');
+  it('accepted as built: the full check, without a plan', async () => {
+    const v = await read([built(), stopped, full], { comments: [note(`<!-- zforge:road-accepted ${CODE} -->\nx`)] });
+    expect(v).toMatchObject({ stage: 'verify', road: { state: 'accepted' } });
+    expect(row(v, 'plan')).toBe('not-needed');
+  });
+  it('the line full without the comment of zforge is not believed', async () => {
+    const v = await read([built(), stopped, full]);
+    expect(v.road?.state).toBe('stopped');
+  });
+  it('a road commit changes no code: a verification before it stays', () => {
+    const verify = commit('zforge: evidence for issue-15 (verify)', [`Zforge-Verified-Code: ${CODE}`]);
+    expect(verifiedCodeOf(parseCommits([verify, stopped]))).toBe(CODE);
   });
 });
 

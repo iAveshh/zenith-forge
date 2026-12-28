@@ -70,7 +70,7 @@ describe('the catalog', () => {
   it('gives the default that a minimal zforge.yaml gets', () => {
     const cfg = zforgeConfigSchema.parse(minimal()) as unknown as Obj;
     // Derived from other settings; their `default` is words.
-    const derived = ['harness', 'harnessVersion', 'agents[].harness', 'agents[].auth', 'aiReview.enabled'];
+    const derived = ['harness', 'harnessVersion', 'agents[].harness', 'agents[].auth', 'aiReview.enabled', 'smallTickets.notCounted', 'smallTickets.never'];
     for (const s of SETTINGS) {
       if (s.required === true || derived.includes(s.path) || /\[\]|</.test(s.path)) continue;
       const value = s.path.split('.').reduce((o: any, k) => o?.[k], cfg);
@@ -268,6 +268,13 @@ describe('reinstall', () => {
     ['ci.enabled', (o) => { o.ci = { enabled: true }; }],
     ['ci.requiredChecks', (o) => { o.ci = { requiredChecks: ['test'] }; }],
     ['ci.waitMinutes', (o) => { o.ci = { waitMinutes: 5 }; }],
+    ['effort', (o) => { o.effort = 'high'; }],
+    ['aiReview.effort', (o) => { o.aiReview.effort = 'high'; }],
+    ['smallTickets.enabled', (o) => { o.smallTickets = { enabled: false }; }],
+    ['smallTickets.maxLines', (o) => { o.smallTickets = { maxLines: 40 }; }],
+    ['smallTickets.maxFiles', (o) => { o.smallTickets = { maxFiles: 5 }; }],
+    ['smallTickets.notCounted', (o) => { o.smallTickets = { notCounted: [] }; }],
+    ['smallTickets.never', (o) => { o.smallTickets = { never: [] }; }],
   ];
 
   it('has a row for every setting', () => {

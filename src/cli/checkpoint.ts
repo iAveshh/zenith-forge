@@ -1,7 +1,7 @@
 import { existsSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
-  blockingStops, CHECKPOINT_IDS, dropCheckpoint, loadCheckpoints, recordCheckpoint, requiredCheckpointsBefore, saveCheckpoints,
+  blockingStops, CHECKPOINT_IDS, dropCheckpoint, loadCheckpoints, recordCheckpoint, recordSmallDeploy, requiredCheckpointsBefore, saveCheckpoints,
   stopsInForce, VERDICTS, type CheckpointId, type CheckpointRecord, type Verdict,
 } from '../checkpoints/checkpoints.js';
 import { confirmRecords, refreshStops, stopMarker, stopNote } from '../checkpoints/confirm.js';
@@ -13,6 +13,7 @@ import type { ReviewClient } from '../github/client.js';
 import { scrubSecrets } from '../evidence/scrub.js';
 import { secretValuesFrom } from '../evidence/secrets.js';
 import { missingBefore } from './checkpoints-shared.js';
+import { roadFromEnv, stopRoadFromEnv } from '../road/road.js';
 import { MAX_RUN_OUTPUT, readFromFile } from './input.js';
 import { ghClient } from './stage.js';
 import { Blocked, COMMON_OPTS, config, folderFor, identityFrom, parse, parsePr, required, requireInitialised, tierFromMeta, UsageError } from './context.js';
@@ -68,11 +69,32 @@ export async function checkpointCheck(argv: string[]): Promise<number> {
 /**
  * Trusted, workflow only: before a verify run the earlier pre-deploy records go. Verify runs only for code that is not
  * verified, so what they said was about other code; a later STOP (which records nothing) must not be covered by them.
+ * pre-done goes when a change that grew past the short road is accepted as built: its full check needs a new one.
  */
 export async function checkpointDrop(argv: string[]): Promise<number> {
   const v = parse(argv, { ...COMMON_OPTS, id: { type: 'string' } });
-  if (required(v, 'id') !== 'pre-deploy') throw new UsageError('--id must be pre-deploy');
-  process.stdout.write(dropCheckpoint(folderFor(v), 'pre-deploy') ? 'dropped pre-deploy\n' : 'none\n');
+  const id = required(v, 'id');
+  if (id !== 'pre-deploy' && id !== 'pre-done') throw new UsageError('--id must be pre-deploy or pre-done');
+  process.stdout.write(dropCheckpoint(folderFor(v), id) ? `dropped ${id}\n` : 'none\n');
+  return 0;
+}
+
+/**
+ * Trusted, workflow only: the pre-deploy record of the short road (recordSmallDeploy). The caller says that the tests and
+ * the AI review of --code are green. Not a command of the agent (AGENT_CLI_SUBCOMMANDS).
+ */
+export async function checkpointSmallDeploy(argv: string[]): Promise<number> {
+  const v = parse(argv, { ...COMMON_OPTS, code: { type: 'string' } });
+  const code = required(v, 'code');
+  if (!/^[0-9a-f]{64}$/.test(code)) throw new UsageError('--code must be a CODE SIG (64 lowercase hex characters)');
+  if (roadFromEnv() !== 'short') {
+    const m = 'refused: this record is for the short road only (ZFORGE_ROAD=short)';
+    throw new Blocked(m, [m]);
+  }
+  const folder = folderFor(v);
+  requireInitialised(folder);
+  recordSmallDeploy(folder, code, new Date());
+  process.stdout.write('recorded pre-deploy\n');
   return 0;
 }
 
@@ -91,7 +113,7 @@ export async function checkpointConfirm(argv: string[]): Promise<number> {
   const before = typeof v['before'] === 'string' && existsSync(v['before']) ? read(v['before']) : null;
   const r = confirmRecords({
     folder, before, output: read(required(v, 'from')), confirmable: getAdapter(cfg.harness).showsToolCalls === true, stage: required(v, 'stage'),
-    tier: tierFromMeta(folder), code: required(v, 'code'), now: new Date(), secrets: secretValuesFrom(),
+    tier: tierFromMeta(folder), road: stopRoadFromEnv(), code: required(v, 'code'), now: new Date(), secrets: secretValuesFrom(),
   });
   if (typeof v['note-out'] === 'string' && r.note !== '') writeFileSync(v['note-out'], r.note, { mode: 0o600 });
   process.stdout.write(`${r.status}\n`);
@@ -114,7 +136,8 @@ export async function checkpointStops(argv: string[], gh?: ReviewClient): Promis
   requireInitialised(folder);
   const list = loadCheckpoints(folder);
   const was = JSON.stringify(list);
-  refreshStops(folder, list, code);
+  const road = stopRoadFromEnv();
+  refreshStops(folder, list, code, road);
   const secrets = secretValuesFrom();
   const pr = typeof v['pr'] === 'string' ? parsePr(v['pr']) : null;
   const who = identityFrom(v);
@@ -128,7 +151,7 @@ export async function checkpointStops(argv: string[], gh?: ReviewClient): Promis
   }
   if (before === undefined) return 0;
   const tier = tierFromMeta(folder);
-  const blocking = blockingStops(folder, requiredCheckpointsBefore(before as (typeof BEFORE)[number], tier), list);
+  const blocking = blockingStops(folder, requiredCheckpointsBefore(before as (typeof BEFORE)[number], tier, road), list, before === 'done', road);
   if (blocking.length === 0) return 0;
   const marker = stopMarker(blocking);
   const posted = pr !== null && (await api().issueComments(pr)).some((c) => isZforge(c, who) && c.body.includes(marker));

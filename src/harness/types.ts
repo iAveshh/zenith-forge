@@ -1,4 +1,4 @@
-import type { AgentEntry, ZforgeConfig, Harness } from '../config/schema.js';
+import type { AgentEntry, Effort, ZforgeConfig, Harness } from '../config/schema.js';
 import type { Billing, Tokens } from '../evidence/cost.js';
 
 export interface InstallFile { path: string; content: string }
@@ -13,6 +13,8 @@ export interface HeadlessOpts {
   /** The caller applies this when spawning; the adapter does not use it. */
   cwd: string;
   model?: string;
+  /** The thinking effort; a harness with no such option ignores it. */
+  effort?: Effort;
   advisorEnabled: boolean;
   maxTurns?: number;
   maxBudgetUsd?: number;

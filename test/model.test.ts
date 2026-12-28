@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { commandsFingerprint, signInFingerprint } from '../src/ci/sign-in.js';
 import { renderWorkflow } from '../src/ci/workflow.js';
-import { modelProblems, modelWarnings, validateConfigProblems } from '../src/cli/stage.js';
+import { effortWarnings, modelProblems, modelWarnings, validateConfigProblems } from '../src/cli/stage.js';
+import { reviewerCommand } from '../src/cli/harness-args.js';
 import { compareVersions } from '../src/harness/index.js';
 import { modelNeeds } from '../src/harness/model-needs.js';
 import { zforgeConfigSchema, type ZforgeConfig } from '../src/config/schema.js';
@@ -165,5 +166,81 @@ describe('modelProblems: the CI agent\'s Claude Code', () => {
     expect(validateConfigProblems(parse({ model: M, agents: [cc] }), new Date(), OLD)).toEqual([expect.stringMatching(/^model: .*2\.1\.354/)]);
     expect(validateConfigProblems(parse({ model: M, agents: [cc] }))).toEqual([]);
     expect(modelNeeds(M) !== undefined && compareVersions(CLAUDE_CODE_VERSION, modelNeeds(M)!) >= 0).toBe(true);
+  });
+});
+
+describe('effort in the render and in the reviewer command', () => {
+  it('is read when a run starts, so a change needs no install again', () => {
+    const plain = parse({ agents: [cc] });
+    const set = parse({ agents: [cc], effort: 'high', aiReview: { effort: 'low' } });
+    expect(renderWorkflow(set, claudeCodeAdapter)).toBe(renderWorkflow(plain, claudeCodeAdapter));
+    expect(renderWorkflow(plain, claudeCodeAdapter)).toContain('${AGENT_EFFORT:+--effort "$AGENT_EFFORT"}');
+    expect(signInFingerprint(set)).toBe(signInFingerprint(plain));
+    expect(commandsFingerprint(set)).toBe(commandsFingerprint(plain));
+  });
+
+  it('copilot gets no effort in its workflow', () => {
+    const set = parse({ agents: [copilot], effort: 'high', aiReview: { enabled: false } });
+    expect(renderWorkflow(set, copilotAdapter)).not.toContain('--effort');
+    expect(renderWorkflow(set, copilotAdapter)).not.toContain('AGENT_EFFORT');
+  });
+
+  it('the reviewer and the second look take aiReview.effort, never effort', () => {
+    const args = (o: Obj, secondLook: boolean) => reviewerCommand(parse(o), 'claude-code', { prompt: 'p', cwd: '.', browser: false, secondLook }).args;
+    const effort = (a: string[]) => (a.includes('--effort') ? a[a.indexOf('--effort') + 1] : undefined);
+    for (const second of [false, true]) {
+      expect(effort(args({ agents: [cc], effort: 'high' }, second))).toBeUndefined();
+      expect(effort(args({ agents: [cc], effort: 'high', aiReview: { effort: 'low' } }, second))).toBe('low');
+      expect(args({ agents: [cc], effort: 'high' }, second)).toEqual(args({ agents: [cc] }, second));
+    }
+  });
+});
+
+describe('effortWarnings', () => {
+  const H = 'claude-haiku-4-5';
+  const said = (c: ZforgeConfig) => effortWarnings(c).map((w) => w.what);
+  const no = (setting: string, value: string, model: string) => `${setting}: ${value} has no effect with ${model}`;
+
+  it('says nothing without a setting, or with a model that takes the value', () => {
+    expect(said(parse({ model: H, agents: [cc], localHarnesses: ['claude-code'] }))).toEqual([]);
+    for (const model of [M, 'claude-opus-5-6', 'claude-haiku-5-5']) expect(said(parse({ model, agents: [cc], effort: 'max', aiReview: { effort: 'xhigh' } }))).toEqual([]);
+    expect(said(parse({ agents: [cc], effort: 'high' }))).toEqual([]);
+    expect(said(parse({ model: 'claude-next-9', agents: [cc], effort: 'high' }))).toEqual([]);
+  });
+
+  it('warns once for each setting that reaches a model without the option', () => {
+    const cfg = parse({ model: H, agents: [cc], localHarnesses: ['claude-code'], effort: 'high', aiReview: { effort: 'low' } });
+    expect(said(cfg)).toEqual([no('effort', 'high', H), no('aiReview.effort', 'low', H)]);
+    expect(effortWarnings(cfg).map((w) => w.setting)).toEqual(['effort', 'aiReview.effort']);
+    expect(said(parse({ localModel: H, agents: [], localHarnesses: ['claude-code'], effort: 'low' }))).toEqual([no('effort', 'low', H)]);
+    expect(said(parse({ model: 'anthropic/claude-haiku-4.5', agents: [{ ...cc, auth: 'openrouter-key' }], effort: 'low' }))).toEqual([no('effort', 'low', 'anthropic/claude-haiku-4.5')]);
+    expect(said(parse({ model: 'claude-sonnet-4-5-20250929', agents: [cc], effort: 'low' }))).toHaveLength(1);
+  });
+
+  it('looks at the reviewer\'s own model, also of a level by tier, and at the second look', () => {
+    expect(said(parse({ model: M, agents: [cc], aiReview: { effort: 'high', model: H } }))).toEqual([no('aiReview.effort', 'high', H)]);
+    expect(said(parse({ model: M, agents: [cc], aiReview: { effort: 'high', levels: { max: { model: H } }, levelByTier: { high: 'max' } } }))).toEqual([no('aiReview.effort', 'high', H)]);
+    expect(said(parse({ model: M, agents: [cc], aiReview: { effort: 'high', levels: { low: { model: H } }, secondLook: { enabled: true, level: 'low' } } }))).toEqual([no('aiReview.effort', 'high', H)]);
+    expect(said(parse({ model: M, agents: [cc], aiReview: { effort: 'high', levels: { low: { model: H } } } }))).toEqual([]);
+    expect(said(parse({ model: H, agents: [cc], aiReview: { enabled: false, effort: 'high' } }))).toEqual([]);
+  });
+
+  it('knows that Sonnet 4.0 takes no effort', () => {
+    for (const model of ['claude-sonnet-4-20250514', 'claude-sonnet-4-0', 'claude-sonnet-4']) {
+      expect(said(parse({ model, agents: [cc], effort: 'low' }))).toEqual([no('effort', 'low', model)]);
+    }
+  });
+
+  it('says how a value runs that the model lowers', () => {
+    expect(said(parse({ model: 'claude-opus-4-5', agents: [cc], effort: 'max' }))).toEqual(['effort: max has no effect with claude-opus-4-5: it runs as high']);
+    expect(said(parse({ model: 'claude-sonnet-4-6', agents: [cc], effort: 'xhigh' }))).toEqual(['effort: xhigh has no effect with claude-sonnet-4-6: it runs as high']);
+    expect(said(parse({ model: 'claude-sonnet-4-6', agents: [cc], effort: 'max' }))).toEqual([]);
+    expect(said(parse({ model: 'claude-opus-4-6', agents: [cc], effort: 'high' }))).toEqual([]);
+  });
+
+  it('warns for Copilot', () => {
+    const only = 'has no effect on Copilot runs: only Claude Code takes it';
+    expect(said(parse({ agents: [copilot], effort: 'high', aiReview: { enabled: false, effort: 'low' } }))).toEqual([`effort: high ${only}`, `aiReview.effort: low ${only}`]);
+    expect(said(parse({ agents: [cc], localHarnesses: ['copilot'], effort: 'high', aiReview: { enabled: false } }))).toEqual([`effort: high ${only}`]);
   });
 });

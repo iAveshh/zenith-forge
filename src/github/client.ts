@@ -228,6 +228,8 @@ function postedId(out: string): number {
 
 /** What a local run (`zforge run`) needs on top: labels, the ticket text and the pull request of the branch. */
 export interface LocalGithubClient extends GithubClient, TicketClient {
+  /** As permission, but a lookup that fails rejects: the road of a small ticket is never picked on a guess. */
+  permissionStrict(login: string): Promise<string | null>;
   /** Every push to the branch, newest first; rejects when it cannot be read. */
   branchActivity(branch: string): Promise<BranchPush[]>;
   /** The blob of a file at a commit; '' when it is not there. */
@@ -1313,12 +1315,11 @@ const GATE_LABELS: Record<string, Approval['gate']> = {
   'zforge:deploy-approved': 'deploy',
 };
 
-// A label counts only if its last event is 'labeled'. The actor is preserved so
-// nextStage() can discard approvals made by bot accounts (human-only approvals).
-export function approvalsFromEvents(events: LabelEvent[]): Approval[] {
+/** Label events, oldest first: the last of a label says whether it is on, and who put it there. */
+export function orderedEvents(events: LabelEvent[]): LabelEvent[] {
   // Total order: events with no createdAt sort before dated ones and keep input order
   // among themselves; dated events sort by (createdAt, id ?? 0, input index).
-  const ordered = events
+  return events
     .map((e, i) => ({ e, i }))
     .sort((a, b) => {
       const ca = a.e.createdAt;
@@ -1340,6 +1341,12 @@ export function approvalsFromEvents(events: LabelEvent[]): Approval[] {
       return a.i - b.i;
     })
     .map((x) => x.e);
+}
+
+// A label counts only if its last event is 'labeled'. The actor is preserved so
+// nextStage() can discard approvals made by bot accounts (human-only approvals).
+export function approvalsFromEvents(events: LabelEvent[]): Approval[] {
+  const ordered = orderedEvents(events);
   const last = new Map<string, LabelEvent>();
   for (const e of ordered) if (e.label in GATE_LABELS) last.set(e.label, e);
   const approvals: Approval[] = [];

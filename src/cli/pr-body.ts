@@ -16,6 +16,8 @@ import { codeSig } from '../local/trusted-facts.js';
 import { answeredIds, blockingFindings, decisionEntry, parseIdMap, parseReviewRecord, type ReviewRecord } from '../review/records.js';
 import { scrubSecrets } from '../evidence/scrub.js';
 import { secretValuesFrom } from '../evidence/secrets.js';
+import type { RoadFacts } from '../road/road.js';
+import { skippedLine } from '../road/texts.js';
 import { COMMON_OPTS, config, folderFor, parse, required } from './context.js';
 import { GhCliClient } from '../github/client.js';
 import { relationFacts } from '../github/relations.js';
@@ -204,6 +206,8 @@ export function buildPrText(o: {
   deployedCode?: string;
   /** owner/name, to link the record files on the zforge branch. */
   repo?: string;
+  /** The road of a small ticket (the `road` fact). */
+  road?: RoadFacts | undefined;
 }): { title: string; body: string; ready: boolean } {
   const read = (n: (typeof PR_SOURCES)[number]): string | null => (o.files ? (o.files[n] ?? null)?.slice(0, READ_MAX) ?? null : readText(join(o.evidenceDir, n)));
   const clean = (s: string): string => unmention(scrubSecrets(s, o.secrets));
@@ -290,8 +294,16 @@ export function buildPrText(o: {
   ];
   const technicalFold = fold('<b>Cost and technical facts</b>', [table(['Fact', 'Value'], technical), ...(spend === null || spend.table === '' ? [] : [clean(spend.table)])].join('\n\n'));
   const ticket = [...(issue === null ? [] : [`Closes #${issue}`]), ...(o.relations ?? []), ...(jira === null ? [] : [`Jira: ${jira}`])];
+  // What the road left out, for the person who merges. Before the AI review nothing says that it ran.
+  // A review that was not green ran too: a person may have overridden it.
+  const reviewed = !o.config.aiReview.enabled || (o.code !== undefined && record?.codeSig === o.code);
+  const what = o.config.aiReview.enabled ? 'The tests and the AI review' : 'The tests';
+  const skipped = ready ? skippedLine(o.road, {
+    checked: (read('review.md') ?? '').trim() !== '',
+    after: facts.tested && reviewed ? `${what} ran.` : `${what} still apply.`,
+  }) : null;
   // The measured facts come first: reviewers see them before the agent's text, and nothing in it can hide them.
-  const head = [...(state === '' ? [] : [state]), table(['Is it safe?', 'Measured by zforge'], rows), ...(ticket.length === 0 ? [] : [clean(ticket.join('\n'))])];
+  const head = [...(state === '' ? [] : [state]), table(['Is it safe?', 'Measured by zforge'], rows), ...(skipped === null ? [] : [skipped]), ...(ticket.length === 0 ? [] : [clean(ticket.join('\n'))])];
 
   const conventional = o.config.pullRequest?.titleStyle === 'conventional';
   if (!ready) {
@@ -445,7 +457,7 @@ export async function prBodyCmd(argv: string[]): Promise<number> {
   const v = parse(argv, {
     ...COMMON_OPTS, 'numstat-file': { type: 'string' }, 'title-out': { type: 'string' }, 'body-out': { type: 'string' }, repo: { type: 'string' },
     'git-dir': { type: 'string' }, tip: { type: 'string' }, base: { type: 'string' }, 'patch-file': { type: 'string' }, 'network-file': { type: 'string' },
-    stage: { type: 'string' }, failed: { type: 'boolean' }, code: { type: 'string' }, local: { type: 'boolean' }, 'in-turn': { type: 'boolean' },
+    stage: { type: 'string' }, facts: { type: 'string' }, failed: { type: 'boolean' }, code: { type: 'string' }, local: { type: 'boolean' }, 'in-turn': { type: 'boolean' },
   });
   const folder = folderFor(v);
   const [numstatFile, titleOut, bodyOut] = [required(v, 'numstat-file'), required(v, 'title-out'), required(v, 'body-out')];
@@ -489,7 +501,10 @@ export async function prBodyCmd(argv: string[]): Promise<number> {
     stage: typeof v['stage'] === 'string' ? v['stage'] : '', failed: v['failed'] === true,
     ...(typeof tip === 'string' ? { tip } : {}), ...(v['local'] === true ? { local: true } : {}), ...(v['in-turn'] === true ? { inTurn: true } : {}),
   };
+  // The facts of zforge itself (compute_facts).
+  const road = json(typeof v['facts'] === 'string' ? v['facts'] : null)?.['road'] as RoadFacts | undefined;
   const r = buildPrText({
+    ...(road === undefined ? {} : { road }),
     id: folder.changeId, evidenceDir: folder.root, numstat: readText(numstatFile), config: cfg, secrets: secretValuesFrom(), state,
     ...(sig === undefined ? {} : { code: sig }), ...(deployedCode === undefined ? {} : { deployedCode }),
     ...(typeof v['repo'] === 'string' ? { repo: v['repo'] } : {}),

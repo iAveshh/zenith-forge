@@ -15,7 +15,7 @@ import { PINNED_ACTIONS, renderWorkflow, stackCommandPrefixes, WORKFLOW_MAX_BYTE
 import { SIGNATURE } from '../src/github/signature.js';
 import { commandsFingerprint, signInFingerprint } from '../src/ci/sign-in.js';
 import { agentHosts } from '../src/net/hosts.js';
-import { CONFIG_SCRIPT, harnessCommand, MAX_ITERATIONS, MODEL_PLACEHOLDER, PRELUDE_CORE, PRELUDE_LOADER, PRELUDE_SHA256 } from '../src/ci/script.js';
+import { CONFIG_SCRIPT, EFFORT_PLACEHOLDER, harnessCommand, MAX_ITERATIONS, MODEL_PLACEHOLDER, PRELUDE_CORE, PRELUDE_LOADER, PRELUDE_SHA256 } from '../src/ci/script.js';
 import { createHash } from 'node:crypto';
 import { main } from '../src/cli/main.js';
 import type { ResolvedEnv } from '../src/env/resolve.js';
@@ -91,6 +91,13 @@ describe('triggers', () => {
     expect(cond).toContain('github.event.issue.pull_request');
     expect(cond).toContain('github.event.pull_request.head.repo.full_name == github.repository');
     expect(cond).toContain("startsWith(github.event.label.name, 'zforge:')");
+  });
+  it('the label zforge:small starts a run on a pull request, and on an issue starts nothing by itself', () => {
+    // The pull request side takes every zforge: label, like an approval label; an issue only the label zforge.
+    const cond: string = wf['jobs']['gate']['if'];
+    expect(cond).toContain("(github.event_name == 'issues' && github.event.label.name == 'zforge' && github.event.sender.type != 'Bot')");
+    expect(cond).toContain("(github.event.action == 'synchronize' || startsWith(github.event.label.name, 'zforge:'))");
+    expect(cond).not.toContain('zforge:small');
   });
   it('schedule runs only the health job', () => {
     expect(wf['jobs']['health']['if']).toBe("github.event_name == 'schedule' && github.event.schedule == '17 5 * * 1'");
@@ -287,7 +294,7 @@ describe('sign-in (agents[0] through adapter.ciAuth)', () => {
     for (const job of ['run', 'deploy']) {
       const run = runOf(render(cc('claude-a')), job, 'harness');
       expect(run).toContain('${AGENT_MODEL:+--model "$AGENT_MODEL"}');
-      expect(run).toContain('tcli agent-model --config "$ZFORGE_CONFIG"');
+      expect(run).toContain('local AGENT_MODEL AGENT_EFFORT\n  read_agent || return 1\n');
       expect(run).not.toContain('claude-a');
     }
   });
@@ -296,7 +303,7 @@ describe('sign-in (agents[0] through adapter.ciAuth)', () => {
     expect(signInFingerprint(co('m-a'))).not.toBe(signInFingerprint(co('m-b')));
     const run = runOf(render(co('m-a'), getAdapter('copilot')), 'run', 'harness');
     expect(run).toContain('--model m-a');
-    expect(run).not.toContain('agent-model');
+    expect(run).not.toContain('read_agent || return 1');
   });
   it('the model placeholder may only stand as the value of --model', () => {
     for (const args of [[MODEL_PLACEHOLDER], [`--model=${MODEL_PLACEHOLDER}`], ['--other', MODEL_PLACEHOLDER]]) {
@@ -304,9 +311,23 @@ describe('sign-in (agents[0] through adapter.ciAuth)', () => {
     }
     expect(harnessCommand({ command: 'claude', args: ['--model', MODEL_PLACEHOLDER] })).toBe('claude ${AGENT_MODEL:+--model "$AGENT_MODEL"}');
   });
+  it('effort reaches the command as --effort, read at run time, and only one of the five words passes', () => {
+    for (const job of ['run', 'deploy']) {
+      const run = runOf(render(cc()), job, 'harness');
+      expect(run).toContain('${AGENT_EFFORT:+--effort "$AGENT_EFFORT"}');
+      expect(run).toContain('read_agent || return 1');
+    }
+    expect(PRELUDE_CORE).toContain('tcli agent-model --config "$ZFORGE_CONFIG"');
+    expect(PRELUDE_CORE).toContain('tcli agent-model --effort --config "$ZFORGE_CONFIG"');
+    expect(PRELUDE_CORE).toContain('case "$AGENT_EFFORT" in effort= | effort=low | effort=medium | effort=high | effort=xhigh | effort=max) ;; *) false ;; esac');
+    expect(harnessCommand({ command: 'claude', args: ['--effort', EFFORT_PLACEHOLDER] })).toBe('claude ${AGENT_EFFORT:+--effort "$AGENT_EFFORT"}');
+    for (const args of [[EFFORT_PLACEHOLDER], [`--effort=${EFFORT_PLACEHOLDER}`], ['--model', EFFORT_PLACEHOLDER]]) {
+      expect(() => harnessCommand({ command: 'claude', args }), args.join(' ')).toThrow('effort placeholder');
+    }
+  });
   it('a harness step that starts no claude agent does not read a model', () => {
     const none = mk({ harness: undefined, agents: [], localHarnesses: ['claude-code'] });
-    expect(runOf(render(none), 'run', 'harness')).not.toContain('agent-model');
+    expect(runOf(render(none), 'run', 'harness')).not.toContain('read_agent || return 1');
   });
   it('a sign-in without the advisor sets CLAUDE_CODE_DISABLE_ADVISOR_TOOL even when the config enables it', () => {
     const c = withAgent({ harness: 'claude-code', auth: 'openrouter-key', model: 'anthropic/claude-sonnet-4.5' }, { advisor: { enabled: true } });
@@ -1543,14 +1564,24 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-26 (a local change's records follow the laptop's pushes): EV_AT in the run loop and the deploy step, local_ready asks the remote, and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-26 (the stamp of a local change is dated when its text reached GitHub): only local_records, and the prelude's sha256 where it moved (render diff checked).
       // Re-pinned 2026-12-27 (W113): evidence_times reads doc-times (path_time is gone), compute_facts passes commit and arrival times (render diff checked).
+    // Re-pinned 2026-12-27 (effort setting): read_agent moved into the prelude (its sha256), run_harness calls it, and the builder's command takes ${AGENT_EFFORT} (render diff checked).
+    // Re-pinned 2026-12-27 (the effort message names an older installed zforge too): only the prelude's sha256 (all old pins hold with it put back).
+    // Re-pinned 2026-12-27 (the short road): the loop calls road_over and short_verify, one stop text names Zforge-Road, and the prelude's sha256 (render diff checked).
+    // Re-pinned 2026-12-27 (the short road's workflow): the road-stop comment goes through the CLI, the road's prompt notes, waits and deploy record, and the prelude's sha256 (render diff checked).
+    // Re-pinned 2026-12-28 (the acceptance names its code): only the prelude's sha256 (render diff checked).
+    // Re-pinned 2026-12-27 (the short road on a person's computer): only local_stage's verify on the short road, and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-27 (less waiting): with the limit off the renders differ only in the prelude's sha256, the gate job (its rights
     // and the 👀 on a comment) and work_open and work_close, which moved from the harness steps to the prelude for the size limit
     // (checked by diffing 24 renders against main).
     // Re-pinned 2026-12-27 (less waiting, review repairs): only the prelude's sha256 changed in these renders (diff checked).
+    // Re-pinned 2026-12-28 (short road review fixes: system attributes file, note for a change accepted as built): only the
+    // prelude's sha256 changed in these renders (diff checked).
+    // Re-pinned 2026-12-28 (road line in the pull request text: pr_text passes the facts): only the prelude's sha256 changed
+    // (diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', 'b0423018723f29b21573fd1b4094fad31530e1cc40f605c32ea5e622d4f0ab3b'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '96f6c54f0e1d3e45862ae82df56eddd56d5beb36f2b24647e7b4141898de3fb9'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', 'a74b38e0ee2be07259962eebc05f81072010d06142df27406418cf633f833edf'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', 'f860ac3dc8c68ce6a2d8785e4888f2c8a440f6ca4bd35877c33dccaa2bfd23f6'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', 'ee8626a169c21b21bcb69041e3bb3959b753c284d5864f58221308f197c5288a'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', 'cbd8d61b5a79536b2a6224c59da839d1b3a27edbfbc9b8318609af536f88b921'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -1701,14 +1732,22 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-26 (a local change's records follow the laptop's pushes): EV_AT in the run loop and the deploy step, local_ready asks the remote, and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-26 (the stamp of a local change is dated when its text reached GitHub): only local_records, and the prelude's sha256 where it moved (render diff checked).
       // Re-pinned 2026-12-27 (W113): evidence_times reads doc-times (path_time is gone), compute_facts passes commit and arrival times (render diff checked).
+    // Re-pinned 2026-12-27 (effort setting): read_agent moved into the prelude (its sha256), run_harness calls it, and the builder's command takes ${AGENT_EFFORT} (render diff checked).
+    // Re-pinned 2026-12-27 (the effort message names an older installed zforge too): only the prelude's sha256 (all old pins hold with it put back).
+    // Re-pinned 2026-12-27 (the short road): the loop calls road_over and short_verify, one stop text names Zforge-Road, and the prelude's sha256 (render diff checked).
+    // Re-pinned 2026-12-27 (the short road's workflow): the road-stop comment goes through the CLI, the road's prompt notes, waits and deploy record, and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-27 (less waiting): with the limit off the renders differ only in the prelude's sha256, the gate job (its rights
     // and the 👀 on a comment) and work_open and work_close, which moved from the harness steps to the prelude for the size limit
     // (checked by diffing 24 renders against main).
     // Re-pinned 2026-12-27 (less waiting, review repairs): only the prelude's sha256 changed in these renders (diff checked).
+    // Re-pinned 2026-12-28 (short road review fixes: system attributes file, note for a change accepted as built): only the
+    // prelude's sha256 changed in these renders (diff checked).
+    // Re-pinned 2026-12-28 (road line in the pull request text: pr_text passes the facts): only the prelude's sha256 changed
+    // (diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '1b0476484f0599963e29eb4b080d86ca4c95911927179904b507ab80cecb04eb'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '6b9a832cfa48a7897f06c286a259ddafcade32541b4968b8892d02a664293274'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '4f7892902e27a7bfa4ea578e78c8079a1586cc4b8a5a892b22f9cd96f5551f5e'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '9090fa3517eb6ffa4e96c93f98debb2cfc40ed30fe612da6d1f73f4eeb1c9bed'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', 'd2341844db325b9f3cb6ec8315d4aab8a9f46feae386ed7d68afe761b128ed72'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '92f3a6266cf34ab339247193cf0f01699aeaafcb377ff5d1fcd7b6f10d2f977d'],
     ];
     for (const [c, h, want] of cases) {
       const a = getAdapter(h as never);
@@ -2167,10 +2206,11 @@ describe('shared prelude: loaded from .zforge/prelude.sh by its sha256, not carr
   });
 
   // Raised from 250,000 on 2026-12-24: the merge line adds a job and its part of the run loop, about 24,000 bytes. GitHub's limit is 500 KB.
-  it('frees room: with everything on, the workflow is under 275,000 bytes', () => {
+  // Raised from 275,000 on 2026-12-27: the short road for small tickets adds its calls to the run loop and the deploy job.
+  it('frees room: with everything on, the workflow is under 280,000 bytes', () => {
     for (const a of [adapter, getAdapter('copilot')]) {
       const c = a === adapter ? FULL_ON : zforgeConfigSchema.parse({ ...FULL_ON, agents: undefined, harness: 'copilot', harnessVersion: '1.2.3' });
-      expect(Buffer.byteLength(renderWorkflow(c, a))).toBeLessThan(275_000);
+      expect(Buffer.byteLength(renderWorkflow(c, a))).toBeLessThan(280_000);
     }
   });
 
@@ -2237,14 +2277,17 @@ describe('off render pin (Batch B, network limits)', () => {
   // Re-pinned 2026-12-26 (a local change's records follow the laptop's pushes): EV_AT in the run loop and the deploy step, local_ready asks the remote, and the prelude's sha256 (render diff checked).
   // Re-pinned 2026-12-26 (the stamp of a local change is dated when its text reached GitHub): only local_records, and the prelude's sha256 where it moved (render diff checked).
       // Re-pinned 2026-12-27 (W113): evidence_times reads doc-times (path_time is gone), compute_facts passes commit and arrival times (render diff checked).
+  // Re-pinned 2026-12-27 (effort setting): read_agent moved into the prelude (its sha256), run_harness calls it, and the builder's command takes ${AGENT_EFFORT} (render diff checked).
+  // Re-pinned 2026-12-27 (the effort message names an older installed zforge too): only the prelude's sha256 (all old pins hold with it put back).
+  // Re-pinned 2026-12-27 (the short road): the loop calls road_over and short_verify, one stop text names Zforge-Road, and the prelude's sha256 (render diff checked).
   // Re-pinned 2026-12-27 (less waiting): with the limit off the renders differ only in the prelude's sha256, the gate job (its rights
   // and the 👀 on a comment) and work_open and work_close, which moved from the harness steps to the prelude for the size limit
   // (checked by diffing 24 renders against main).
   const PINNED: Record<string, string> = {
-    'anthropic-key': 'ae08a02b7d4fe1e4872d4673e622ec9095089421610e6f1f626e627d03b9f9e8',
-    'claude-licence': '9ccb7d10567eb77194af65da1b584db2887ef545dc6d7fcc1d5bb3d3871ceec6',
-    'openrouter-key': '4382ca0d4b8d277e1c4534a396bde1e0cf121bd93d6eedef924049cca69af88d',
-    'copilot-licence': 'd8c09c213c9ecdf08a39cc3c57b93ea91a33c643d15ec07f70da90d92847155d',
+    'anthropic-key': '6cbe3375c332b2ca5febb17840448fbda52b0227d3b116ec1a94835b2f2612b5',
+    'claude-licence': '6c8d3d62b0d6e81d7664e77f96a8de7ff2ef52c2e3a0f5a2edc7e6e5e310b613',
+    'openrouter-key': 'f1381ac385b35eba480e86a67200346d97710e9cd5db43cddd42ef4fdb40e42b',
+    'copilot-licence': '46ed0907e586ef8b46012633377b3c6fc14a943b02c807c32b7cb7143a3bc807',
   };
   // Re-pinned 2026-12-24 (the builder's runs get 120 steps), here and above: only `--max-turns 60` became 120 on the builder's
   // command line in the claude-code renders (render diff against the commit before checked). copilot-licence did not move.
@@ -2290,6 +2333,7 @@ describe('off render pin (Batch B, network limits)', () => {
 // Re-pinned 2026-12-26 (W83, W84): the verify and deploy stop comments come from the CLI (verify-note, deploy-note), and the
 // concurrent-push note moved into the prelude (raced_note) to keep the size limit.
 it('off render, prelude hash aside, is the render before Batch B', () => {
+    // Re-pinned 2026-12-27 (the short road's workflow): the road-stop comment goes through the CLI, the road's prompt notes, waits and deploy record, and the prelude's sha256 (render diff checked).
     for (const [name, c, h] of kinds) expect(pinOf(c, h), name).toBe(PINNED[name]);
   });
 });
@@ -3292,11 +3336,15 @@ esac
     // Re-pinned 2026-12-26 (a local change's records follow the laptop's pushes): EV_AT in the run loop and the deploy step, local_ready asks the remote, and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-26 (the stamp of a local change is dated when its text reached GitHub): only local_records, and the prelude's sha256 where it moved (render diff checked).
       // Re-pinned 2026-12-27 (W113): evidence_times reads doc-times (path_time is gone), compute_facts passes commit and arrival times (render diff checked).
+    // Re-pinned 2026-12-27 (effort setting): read_agent moved into the prelude (its sha256), run_harness calls it, and the builder's command takes ${AGENT_EFFORT} (render diff checked).
+    // Re-pinned 2026-12-27 (the effort message names an older installed zforge too): only the prelude's sha256 (all old pins hold with it put back).
+    // Re-pinned 2026-12-27 (the short road): the loop calls road_over and short_verify, one stop text names Zforge-Road, and the prelude's sha256 (render diff checked).
+    // Re-pinned 2026-12-27 (the short road's workflow): the road-stop comment goes through the CLI, the road's prompt notes, waits and deploy record, and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-27 (less waiting): with the limit off the renders differ only in the prelude's sha256, the gate job (its rights
     // and the 👀 on a comment) and work_open and work_close, which moved from the harness steps to the prelude for the size limit
     // (checked by diffing 24 renders against main).
     const text = renderWorkflow(zforgeConfigSchema.parse({ client: 'c', harness: 'claude-code', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' } }), adapter);
-    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('430777766b54baa82a4a7a273f13d1285ac06c7aa0e72ba6dfb6422ded532e85');
+    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('309e2e39b3c8bcf04467404309c1e20911d31ce11abe4bc35592e109b29e132a');
   });
 
   it('on: every script parses, and the widest render stays under 460,000 bytes', () => {

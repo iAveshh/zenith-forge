@@ -16,6 +16,7 @@
  * - `resolve-left --git-dir <dir> --tip <sha> --base <sha> --change <id> --default-branch <b> --repo R --pr n`: a merge
  *   with conflicts that a dead run left on the branch: `none`, or a comment and `keep` (the branch is never moved).
  * - `merged-note --git-dir <dir> --tip <sha> --base <sha> --change <id>`: the sentence about changes merged in, or nothing.
+ * - `road-note` (the flags of merged-note and `--road-diff <file>`): the whole note of the AI reviewer on the short road.
  * - `done --repo R --pr n --change <id> --default-branch <b> --commit <sha> --reason <r> --behind <n> --verified yes|no`:
  *   after the push, the "merged" comment (for a command, a protected-paths update or a change that was verified).
  */
@@ -28,7 +29,11 @@ import {
   autoOffComment, bareGit, conflictComment, conflictsFile, fenced, markerMerge, mergedChanges, mergedNote, resolveProblem, solvable, unfinishedMerge, type RunGit, failedUpdateComment, measure, mergeCommit, mergeProblem, refusedComment, touchesWorkflows, updatedComment, updateReason, upToDateComment,
   workflowsComment, type BaseFacts,
 } from '../git/branch-update.js';
-import { config, parse, parsePr, required, UsageError, commitIdentityFrom } from './context.js';
+import { measureChange } from '../road/road.js';
+import { shortRoadNote } from '../road/texts.js';
+import { secretValuesFrom } from '../evidence/secrets.js';
+import { readDiff } from './facts.js';
+import { COMMON_OPTS, config, parse, parsePr, required, UsageError, commitIdentityFrom } from './context.js';
 import { spawnRunner } from './runner.js';
 
 const warn = (m: string): void => {
@@ -263,10 +268,22 @@ export async function updateResolveLeft(argv: string[]): Promise<number> {
   return say('keep');
 }
 
+const NOTE_OPTS = { 'git-dir': { type: 'string' }, tip: { type: 'string' }, base: { type: 'string' }, change: { type: 'string' } } as const;
+
 export async function updateMergedNote(argv: string[]): Promise<number> {
-  const v = parse(argv, { 'git-dir': { type: 'string' }, tip: { type: 'string' }, base: { type: 'string' }, change: { type: 'string' } });
+  const v = parse(argv, NOTE_OPTS);
   const note = mergedNote(await mergedChanges(fresh(v), { tip: sha(v, 'tip'), base: sha(v, 'base'), changeId: changeId(v) }));
   process.stdout.write(note === '' ? '' : `${note}\n`);
+  return 0;
+}
+
+export async function updateRoadNote(argv: string[]): Promise<number> {
+  const v = parse(argv, { ...COMMON_OPTS, ...NOTE_OPTS, 'road-diff': { type: 'string' } });
+  const merged = await mergedChanges(fresh(v), { tip: sha(v, 'tip'), base: sha(v, 'base'), changeId: changeId(v), built: true });
+  const cfg = config(v).smallTickets;
+  const left: string[] = [];
+  measureChange(readDiff(required(v, 'road-diff')), cfg, changeId(v), left);
+  process.stdout.write(`${shortRoadNote({ config: cfg, left, merged, secrets: secretValuesFrom() })}\n`);
   return 0;
 }
 

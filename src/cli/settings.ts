@@ -232,6 +232,8 @@ export function needs(cfg: ZforgeConfig, repo: string, organisation: boolean): N
   if (cfg.deploy.approval === 'label' && inGates('deploy')) label('zforge:deploy-approved');
   if (cfg.localHarnesses.length > 0) label('zforge:local');
   if (cfg.aiReview.enabled) label('zforge:ai-review-override', true);
+  // Without the AI review there is no short road: nobody but the builder would look at the code.
+  if (cfg.aiReview.enabled && cfg.smallTickets.enabled) label('zforge:small', true);
 
   if (inGates('deploy')) {
     const reviewed = cfg.deploy.approval === 'environment';

@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { parse as parseYaml } from 'yaml';
 import type { FullRunner } from '../cli/runner.js';
 import { cut, plain, shellArg, shownProblem, shownWritten } from '../cli/settings.js';
-import { modelWarnings } from '../cli/stage.js';
+import { effortWarnings, modelWarnings } from '../cli/stage.js';
 import { zforgeConfigSchema, REVIEWER_HARNESSES, type ZforgeConfig, type Harness, type Tier } from '../config/schema.js';
 import { getAdapter } from '../harness/index.js';
 import { localRunModel, runModel } from '../review/level.js';
@@ -329,7 +329,7 @@ async function plan(p: Project, a: Args, unset: boolean, d: Deps, now: Date): Pr
   const render = changes.some((c) => needsRender(c.entry, [before, after]));
   if (!render && a.replace.length > 0) throw new WrongUse('--replace has no use here: this change does not write the workflow again');
   const reach = changes.some((c) => MODEL_SETTINGS.includes(c.entry.path)) ? alsoReached(had.cfg, next.cfg) : [];
-  return { changes, render, text, before, after, warnings: next.cfg === undefined ? [] : modelWarnings(next.cfg), reach };
+  return { changes, render, text, before, after, warnings: next.cfg === undefined ? [] : [...modelWarnings(next.cfg), ...effortWarnings(next.cfg).map((w) => w.what)], reach };
 }
 
 // ---------- the pull request ----------

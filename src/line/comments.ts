@@ -23,8 +23,8 @@ export function placeComment(o: { id: number; place: number; of: number; default
     `At its turn zforge merges ${o.defaultBranch} in, tests and reviews the result again, and merges the pull request. To take it out, comment \`/zforge merge off\`.`);
 }
 
-/** A stage a run may name: the stage machine's, and the run loop's own stop over conflicts. */
-const named = (stage: string): string => (stage === 'await-conflict-help' || (STAGES as readonly string[]).includes(stage) ? stage : 'unknown');
+/** A stage a run may name: the stage machine's, and the run loop's own stops (conflicts, the short road). */
+const named = (stage: string): string => (stage === 'await-conflict-help' || stage === 'await-road' || (STAGES as readonly string[]).includes(stage) ? stage : 'unknown');
 
 export function notFinishedComment(o: { id: number; stage: string }): string {
   const stage = named(o.stage);
@@ -41,6 +41,7 @@ function nextStep(stage: string): string {
     case 'await-review': return 'a named reviewer approves this pull request, then comment `/zforge`';
     case 'await-deploy-approval': return 'a person with write access adds the label `zforge:deploy-approved`';
     case 'await-conflict-help': return 'solve the conflicts and push, then comment `/zforge`';
+    case 'await-road':
     case 'await-ai-review-help':
     case 'unknown': return "do what zforge's last comment asks";
     default: return 'comment `/zforge`, which goes on from there';
@@ -63,6 +64,11 @@ export function outComment(o: { why: 'off' | 'edited' | 'fix-after' | 'fix-open'
     unreadable: ['unreadable', '**Nothing was merged:** GitHub did not show what is needed (who pushed, and when), so zforge cannot tell that the `/zforge merge` comment covers this code.', `${AGAIN}.**`, null],
   } as const)[o.why];
   return say(marker(what, o.id ?? o.tip), head, todo, ...(more === null ? [] : [more]));
+}
+
+export function roadComment(o: { id: number; tip: string; changeId: string }): string {
+  return say(marker('road', `${o.tip} ${o.id}`), '**This change was not merged: it no longer fits the short road.**',
+    'comment `/zforge`. zforge then says why and what you can choose. When it is finished again, comment `/zforge merge` again.**');
 }
 
 /** The turn's run did not get the change finished with the default branch in it. */

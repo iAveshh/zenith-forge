@@ -1,11 +1,11 @@
 import { stringify } from 'yaml';
-import { APP_KEY_SECRET, ciReviewerHarness, hasCiAgent, JIRA_EMAIL_SECRET, JIRA_SECRET, type ZforgeConfig } from '../config/schema.js';
+import { APP_KEY_SECRET, ciReviewerHarness, hasCiAgent, JIRA_EMAIL_SECRET, JIRA_SECRET, type Effort, type ZforgeConfig } from '../config/schema.js';
 import { appInUse, type App } from '../github/app.js';
 import { configVoice, harnessVoice, resolveAuthor, resolveVoice, ticketVoice, withAuthor } from './voice-shell.js';
 import type { CiAuth, HarnessAdapter } from '../harness/types.js';
 import {
   CONFIG_SCRIPT, DEPLOY_CHECK_SCRIPT, EARLY_FAILURE_SCRIPT, HEALTH_SCRIPT, JIRA_CHECK_SCRIPT, JIRA_REPORT_SCRIPT, LINE_FAILED_SCRIPT, LINE_SCRIPT, PROMPT_PLACEHOLDER, restartScript, REVIEW_TOOLS_SCRIPT, STALE_SCRIPT, TICKET_SCRIPT, ticketScript, agentSecretCheck,
-  STEP_SHELL, stackToolsScript, type AiReviewRender, type LoopMode, deployHarnessScript, restoreStepScript, deployStepScript, depsScript, harnessCommand, MODEL_PLACEHOLDER, predeployScript, gateScript,
+  STEP_SHELL, stackToolsScript, type AiReviewRender, type LoopMode, deployHarnessScript, restoreStepScript, deployStepScript, depsScript, harnessCommand, EFFORT_PLACEHOLDER, MODEL_PLACEHOLDER, predeployScript, gateScript,
   resolveScript, runHarnessScript, PRELUDE_CORE, PRELUDE_LOADER, PRELUDE_SHA256, envStartScript, netSetupScript,
 } from './script.js';
 import { agentHosts, networkLists } from '../net/hosts.js';
@@ -360,6 +360,8 @@ function harnessStep(config: ZforgeConfig, adapter: HarnessAdapter, auth: CiAuth
     cwd: '.', advisorEnabled: config.advisor.enabled && auth.advisor, allowedBashPrefixes: prefixes, allowedShellPrefixes: prefixes,
     // Claude Code: the model is read when a run starts (harnessCommand). Copilot's stays fixed at install.
     ...(entry.harness === 'claude-code' ? { model: MODEL_PLACEHOLDER } : entry.model === undefined ? {} : { model: entry.model }),
+    // The effort is read the same way. The placeholder is no Effort: harnessCommand replaces it.
+    ...(entry.harness === 'claude-code' ? { effort: EFFORT_PLACEHOLDER as Effort } : {}),
     secretEnvVars: cred === null ? [] : [cred],
   });
   const fixed = harnessFixedEnv(config, cred);

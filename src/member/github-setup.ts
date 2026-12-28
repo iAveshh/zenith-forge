@@ -60,6 +60,7 @@ const COLORS: Record<string, [color: string, description: string]> = {
   'zforge:deploy-approved': ['0e8a16', 'The deploy is approved'],
   'zforge:local': ['5319e7', 'Built on a member\'s computer'],
   'zforge:ai-review-override': ['b60205', 'A person accepts the AI review as it is'],
+  'zforge:small': ['fbca04', 'Small ticket: no separate plan, no own check'],
 };
 const NO_PLAN = "the repository's GitHub plan does not offer one for private repositories";
 

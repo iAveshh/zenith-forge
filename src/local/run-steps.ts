@@ -171,8 +171,8 @@ export async function commitEvidence(
   } catch (e) {
     return none(`could not remove zforge-work/: ${(e as Error).message}`);
   }
-  const forged = (await git(['log', '--format=%B', `${start}..HEAD`])).split('\n').some((l) => /^Zforge-(Verified-Code|Local-Run|Ticket-Sig|Command-Handled|Usage-Limit|Fix-Unanswered|Fix-Answer):/.test(l));
-  if (forged) return none('an agent commit carries a Zforge-Verified-Code, Zforge-Local-Run, Zforge-Ticket-Sig, Zforge-Command-Handled, Zforge-Usage-Limit, Zforge-Fix-Unanswered or Zforge-Fix-Answer line');
+  const forged = (await git(['log', '--format=%B', `${start}..HEAD`])).split('\n').some((l) => /^Zforge-(Verified-Code|Local-Run|Ticket-Sig|Command-Handled|Usage-Limit|Fix-Unanswered|Fix-Answer|Road):/.test(l));
+  if (forged) return none('an agent commit carries a Zforge-Verified-Code, Zforge-Local-Run, Zforge-Ticket-Sig, Zforge-Road, Zforge-Command-Handled, Zforge-Usage-Limit, Zforge-Fix-Unanswered or Zforge-Fix-Answer line');
   const evRel = `zforge-evidence/${changeId}`;
   const ev = join(worktree, evRel);
   if (isLink(join(worktree, 'zforge-evidence')) || isLink(ev)) return none('the evidence folder is a symlink');

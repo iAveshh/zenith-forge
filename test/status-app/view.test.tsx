@@ -1625,3 +1625,26 @@ describe('review findings', () => {
     expect(rule).toContain('overflow-wrap: anywhere');
   });
 });
+
+describe('the short road on a card', () => {
+  const card = async (over: Parameters<typeof change>[1]) => {
+    const { render, h } = await import('preact');
+    render(h(ChangeCard, { v: change(7, over) }), root);
+  };
+  const rows = (current: TimelineEntry['row']): TimelineEntry[] => change(7).timeline.map((e) => ({ ...e, row: e.row, state: e.row === 'plan' ? 'not-needed' : e.row === current ? 'current' : e.state }));
+
+  it('says Short road and does not show the plan as done', async () => {
+    await card({ stage: 'verify', status: 'agent', road: { state: 'short' }, timeline: rows('verify') });
+    expect(q('[data-road]')[0]?.textContent).toBe('Short road');
+    expect(q('[data-seg="plan"]')[0]?.dataset['state']).toBe('skip');
+    expect(q('[data-seg="build"]')[0]?.dataset['state']).toBe('done');
+  });
+  it('a stop: the reason, what to do, and no wait for a plan', async () => {
+    await card({ stage: 'await-plan-approval', status: 'waiting', road: { state: 'stopped', reason: 'it is larger than a small change', todo: 'Add the label x.' }, timeline: rows('verify') });
+    expect(q('[data-road]')[0]?.textContent).toBe('No longer on the short road: it is larger than a small change. Add the label x.');
+    expect(q('[data-badge]')[0]?.textContent).toBe('NO LONGER FITS THE SHORT ROAD');
+    expect(q('[data-seg="build"]')[0]?.dataset['state']).toBe('done');
+    expect(q('[data-seg="verify"]')[0]?.dataset['state']).toBe('wait');
+    expect(rowStatus(change(7, { stage: 'await-plan-approval', road: { state: 'stopped' }, timeline: rows('verify') })).text).toBe('waiting: no longer fits the short road');
+  });
+});

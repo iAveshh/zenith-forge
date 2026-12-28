@@ -9,7 +9,7 @@ import { parse as parseYaml } from 'yaml';
 import { commandsFingerprint, signInFingerprint } from '../ci/sign-in.js';
 import { PRELUDE_PATH } from '../ci/script.js';
 import { deployPlaceholder, needs, plain, shellArg, shownProblem, type Need } from '../cli/settings.js';
-import { validateConfigProblems } from '../cli/stage.js';
+import { effortWarnings, validateConfigProblems } from '../cli/stage.js';
 import { ConfigError, parseConfig } from '../config/load.js';
 import { appLogin, hasCiAgent, type ZforgeConfig } from '../config/schema.js';
 import { GhCliClient, inParallel, isNotFound, type Tri } from '../github/client.js';
@@ -252,7 +252,9 @@ function settingsOf(p: Project, yaml: string, other: boolean, now: Date, set: (n
   if (named !== p.defaultBranch) {
     lines.push({ group: 'Settings', mark: 'missing', what: `codeHost.defaultBranch is ${shownProblem(named)}, but the default branch on GitHub is ${p.defaultBranch}, so \`zforge run\` stops`, fix: set('codeHost.defaultBranch', shellArg(p.defaultBranch), `set codeHost.defaultBranch to ${p.defaultBranch} in zforge.yaml on ${p.defaultBranch}`), stopsRuns: true });
   }
-  return { cfg, lines: lines.length > 0 ? lines : [{ group: 'Settings', mark: 'ok', what: 'zforge.yaml is valid' }] };
+  if (lines.length === 0) lines.push({ group: 'Settings', mark: 'ok', what: 'zforge.yaml is valid' });
+  for (const w of effortWarnings(cfg)) lines.push({ group: 'Settings', mark: 'warning', what: w.what, fix: `correct or remove ${w.setting} in zforge.yaml on ${p.defaultBranch}` });
+  return { cfg, lines };
 }
 
 /** Whether `zforge setup` makes what is missing: it only adds, and makes no environment with nobody to approve. */

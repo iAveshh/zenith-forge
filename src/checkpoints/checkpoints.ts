@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { Tier } from '../config/schema.js';
 import { writeEvidence, type EvidenceFolder } from '../evidence/folder.js';
 import { scrubSecrets } from '../evidence/scrub.js';
+import type { Road } from '../road/road.js';
 
 export const CHECKPOINT_IDS = ['pre-design', 'post-plan', 'stuck', 'pre-done', 'pre-deploy'] as const;
 export type CheckpointId = (typeof CHECKPOINT_IDS)[number];
@@ -13,7 +14,8 @@ export type Verdict = (typeof VERDICTS)[number];
 
 export interface CheckpointRecord {
   id: CheckpointId;
-  source: 'advisor' | 'reviewer-subagent';
+  /** 'zforge': written by trusted code only, for the deploy on the short road (recordSmallDeploy). */
+  source: 'advisor' | 'reviewer-subagent' | 'zforge';
   advisorError?: string;
   summary: string;
   at: string;
@@ -36,15 +38,26 @@ const FILE = 'checkpoints.json';
 export function requiredCheckpointsBefore(
   stage: 'plan' | 'build' | 'done' | 'deploy',
   tier: Tier,
+  road: Road = 'normal',
 ): CheckpointId[] {
   const out: CheckpointId[] = ['pre-design'];
+  // The short road has no plan and no own check of the builder: tests and the independent review stand in. The deploy
+  // still asks for pre-deploy, which zforge writes there.
+  if (road === 'short') return stage === 'deploy' ? [...out, 'pre-deploy'] : out;
   if (stage === 'plan') return out;
-  if (tier !== 'low') out.push('post-plan');
+  // full: the change was accepted as built, without a plan.
+  if (tier !== 'low' && road !== 'full') out.push('post-plan');
   if (stage === 'build') return out;
   out.push('pre-done');
   if (stage === 'done') return out;
   out.push('pre-deploy');
   return out;
+}
+
+/** The checkpoints an agent can be asked for: on the short road no agent runs for the deploy. */
+export function agentCheckpointsBefore(stage: 'plan' | 'build' | 'done' | 'deploy', tier: Tier, road: Road = 'normal'): CheckpointId[] {
+  const out = requiredCheckpointsBefore(stage, tier, road);
+  return road === 'short' ? out.filter((id) => id !== 'pre-deploy') : out;
 }
 
 export function loadCheckpoints(folder: EvidenceFolder): CheckpointRecord[] {
@@ -80,9 +93,15 @@ export function dropCheckpoint(folder: EvidenceFolder, id: CheckpointId): boolea
   return true;
 }
 
-/** An advisor error or a record zforge saw no answer for is never a satisfaction, a STOP only once a person overruled it. */
-function satisfies(r: CheckpointRecord): boolean {
+/**
+ * An advisor error or a record zforge saw no answer for is never a satisfaction, a STOP only once a person overruled it.
+ * The deploy on the short road counts only zforge's own record, and that record counts nowhere else.
+ */
+function satisfies(r: CheckpointRecord, road: Road): boolean {
   if (r.unconfirmed !== undefined) return false;
+  const small = road === 'short' && r.id === 'pre-deploy';
+  if (r.source === 'zforge') return small && r.verdict !== 'stop';
+  if (small) return false;
   if (r.verdict === 'stop') return r.overruled !== undefined;
   return r.advisorError === undefined && (r.source === 'reviewer-subagent' || r.source === 'advisor');
 }
@@ -95,11 +114,16 @@ export function docSubject(folder: EvidenceFolder, doc: 'spec' | 'plan'): string
   return `${doc}:${existsSync(path) ? createHash('sha256').update(readFileSync(path)).digest('hex') : 'none'}`;
 }
 
+/** The document a STOP record is about; a STOP that was given for the code is about none. */
+export function stopDoc(r: CheckpointRecord): 'spec' | 'plan' | undefined {
+  return r.subject?.startsWith('code:') === true ? undefined : STOP_DOCS[r.id];
+}
+
 /** STOP records that still hold: not overruled, and given for the present spec, plan or code. */
 export function stopsInForce(folder: EvidenceFolder, records: CheckpointRecord[] = loadCheckpoints(folder)): CheckpointRecord[] {
   return records.filter((r) => {
     if (r.verdict !== 'stop' || r.overruled !== undefined) return false;
-    const doc = STOP_DOCS[r.id];
+    const doc = stopDoc(r);
     if (doc !== undefined) return r.subject === undefined || r.subject === docSubject(folder, doc);
     return r.ended !== true;
   });
@@ -107,24 +131,37 @@ export function stopsInForce(folder: EvidenceFolder, records: CheckpointRecord[]
 
 /**
  * The STOPs that hold back a step that needs `required`: a STOP about the spec or plan where that checkpoint is needed,
- * and a STOP about the code wherever finished code is (`pre-done` is needed).
+ * and a STOP about the code wherever finished code is (`finished`; on the short road `pre-done` is never needed, so the
+ * caller says it there). A road without a plan never needs `post-plan`, so a STOP there holds finished code as well.
  */
-export function blockingStops(folder: EvidenceFolder, required: CheckpointId[], records?: CheckpointRecord[]): CheckpointRecord[] {
-  return stopsInForce(folder, records).filter((r) => required.includes(r.id) || (STOP_DOCS[r.id] === undefined && required.includes('pre-done')));
+export function blockingStops(folder: EvidenceFolder, required: CheckpointId[], records?: CheckpointRecord[], finished = required.includes('pre-done'), road: Road = 'normal'): CheckpointRecord[] {
+  return stopsInForce(folder, records).filter((r) => required.includes(r.id) || (finished && (stopDoc(r) === undefined || (r.id === 'post-plan' && road !== 'normal'))));
 }
 
-export function missingCheckpoints(folder: EvidenceFolder, required: CheckpointId[]): CheckpointId[] {
+export function missingCheckpoints(folder: EvidenceFolder, required: CheckpointId[], finished?: boolean, road: Road = 'normal'): CheckpointId[] {
   const records = loadCheckpoints(folder);
-  const done = new Set(records.filter(satisfies).map((r) => r.id));
+  const done = new Set(records.filter((r) => satisfies(r, road)).map((r) => r.id));
   const missing = required.filter((id) => !done.has(id));
-  return [...new Set([...missing, ...blockingStops(folder, required, records).map((r) => r.id)])];
+  return [...new Set([...missing, ...blockingStops(folder, required, records, finished, road).map((r) => r.id)])];
 }
 
 /** Required checkpoints with no answer at all: what the Stop hook asks the agent for. A STOP is an answer. */
-export function unaskedCheckpoints(folder: EvidenceFolder, required: CheckpointId[]): CheckpointId[] {
+export function unaskedCheckpoints(folder: EvidenceFolder, required: CheckpointId[], road: Road = 'normal'): CheckpointId[] {
   const records = loadCheckpoints(folder);
-  const answered = new Set([...records.filter(satisfies), ...stopsInForce(folder, records)].map((r) => r.id));
+  const answered = new Set([...records.filter((r) => satisfies(r, road)), ...stopsInForce(folder, records)].map((r) => r.id));
   return required.filter((id) => !answered.has(id));
+}
+
+/**
+ * Trusted (`checkpoint small-deploy`): the pre-deploy record of the short road, in place of an older one. A STOP stays.
+ */
+export function recordSmallDeploy(folder: EvidenceFolder, code: string, now: Date): void {
+  const reason = `Short road: the tests and the independent AI review of code ${code} are green.`;
+  // A record that already says this stays as it is: the deploy step must not change the verified tree.
+  const own = loadCheckpoints(folder).filter((r) => r.id === 'pre-deploy' && r.verdict !== 'stop');
+  if (own.length === 1 && own[0]!.source === 'zforge' && own[0]!.reason === reason) return;
+  dropCheckpoint(folder, 'pre-deploy');
+  recordCheckpoint(folder, { id: 'pre-deploy', source: 'zforge', summary: reason, reason, at: now.toISOString() });
 }
 
 export function fallbackNeeded(rec: CheckpointRecord): boolean {

@@ -1,5 +1,6 @@
 import type { Tier } from '../config/schema.js';
 import type { RunFacts, Stage } from '../gates/gates.js';
+import { FULL_REVIEW_NOTE, type Road } from '../road/road.js';
 
 /** The values the stage prompt names, as text. The workflow passes shell expansions; stagePrompt passes the values. */
 interface PromptParts {
@@ -86,11 +87,19 @@ export function envNote(names: readonly string[]): string {
 
 export const LOCAL_RUN_NOTE = 'Local run: never push; zforge pushes for you.';
 
+/** What the agent of `stage` is told of the road, as the workflow's road_prompt; `note`: that of the AI review. */
+function roadWords(stage: Stage, road: Road, note: string): string {
+  if (stage === 'ai-review') return road === 'short' ? note : road === 'full' ? FULL_REVIEW_NOTE : '';
+  if (stage !== 'build' && stage !== 'verify' && stage !== 'ai-fix') return '';
+  if (road === 'short' || (road === 'over' && stage === 'ai-fix')) return ' Road: short.';
+  return road === 'full' ? ' Road: full.' : '';
+}
+
 /**
  * The agent prompt of one stage: the workflow's ZFORGE_PROMPT for the same inputs (test/local-run.test.ts renders the
  * shell and compares), with the local-run note appended for a local run.
  */
-export function stagePrompt(o: { skill: string; changeId: string; stage: Stage; pr: number | null; tier: Tier; facts: RunFacts; projectCommands: string; local: boolean; format?: boolean; envNames?: readonly string[]; command?: CommandNoteKind; findingIds?: readonly string[]; ciResults?: boolean; minutes?: number; earlier?: boolean }): string {
+export function stagePrompt(o: { skill: string; changeId: string; stage: Stage; pr: number | null; tier: Tier; facts: RunFacts; projectCommands: string; local: boolean; format?: boolean; envNames?: readonly string[]; command?: CommandNoteKind; findingIds?: readonly string[]; ciResults?: boolean; minutes?: number; earlier?: boolean; roadNote?: string }): string {
   const text = promptText({
     skill: o.skill,
     changeId: o.changeId,
@@ -103,7 +112,7 @@ export function stagePrompt(o: { skill: string; changeId: string; stage: Stage; 
     note: (o.command === undefined ? '' : COMMAND_NOTES[o.command]) + (o.ciResults === true ? CI_RESULTS_NOTE : '') + idsNote(o.findingIds ?? []),
     run: (o.minutes !== undefined && BUILDER_STAGES.includes(o.stage) ? timeNote(String(o.minutes)) : '') + (o.earlier === true && o.stage === 'build' ? EARLIER_NOTE : ''),
   });
-  const full = o.stage === 'verify' ? `${text}${TEST_RESULTS_NOTE}` : text;
+  const full = `${text}${o.stage === 'verify' ? TEST_RESULTS_NOTE : ''}${roadWords(o.stage, o.facts.road?.road ?? 'normal', o.roadNote ?? '')}`;
   return o.local ? `${full} ${LOCAL_RUN_NOTE}` : full;
 }
 

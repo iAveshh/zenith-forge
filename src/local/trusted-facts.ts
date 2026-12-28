@@ -5,7 +5,8 @@
  * the shell functions on the same repository.
  */
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { CiCommit } from '../checks/state.js';
 import { readAgain } from '../line/step.js';
@@ -14,23 +15,16 @@ import type { EvidenceFolder } from '../evidence/folder.js';
 import { nextStage, requiredGates, type RunFacts, type Stage } from '../gates/gates.js';
 import { approvalsFromEvents, authorisedApprovals, WORKFLOW_BOT, type BranchPush, type GithubClient, type Review } from '../github/client.js';
 import { classifyRisk, raiseOnly } from '../risk/tier.js';
-import { deriveFacts } from '../gates/facts.js';
+import { deriveFacts, type RoadInput } from '../gates/facts.js';
 import { issueNumberOf } from '../change-id.js';
+import { MAX_INPUT } from '../cli/input.js';
+import { DIFF_TOO_LARGE, ROAD_DIFF_ARGS } from '../road/road.js';
+import { RECORD_NAMES, RECORD_PATTERNS } from '../evidence/record-names.js';
 
-/** Runs git with these arguments in the repository; resolves to stdout, rejects on a non-zero exit. */
-export type Git = (args: string[]) => Promise<string>;
+/** Runs git with these arguments in the repository; resolves to stdout, rejects on a non-zero exit. `extra`: variables for this call. */
+export type Git = (args: string[], extra?: NodeJS.ProcessEnv) => Promise<string>;
 
-/** The zforge record files (the workflow's RECORD_NAMES): excluded from the CODE SIG. */
-export const RECORD_NAMES: readonly string[] = [
-  'meta.json', 'spec.md', 'plan.md', 'review.md', 'security.md', 'test-output.txt', 'test-result.json', 'cost.json', 'checkpoints.json',
-  'deploy.json', 'pr.md', 'ticket.md', 'baseline.json', 'ai-review.json', 'ai-review-replies.json', 'ai-review-decisions.json', 'ai-review-posted.json', 'review-findings.json', 'review-e2e.md', 'review-e2e.json', 'review-e2e-log.jsonl',
-  'review-replies-input.json', 'review-fix-empty.json', 'network.json',
-];
-/**
- * Record file names given as patterns, after RECORD_NAMES in the workflow's list (extended regular expressions that
- * grep -E and JavaScript read alike): the reviewer's e2e screenshots. Also excluded from the CODE SIG.
- */
-export const RECORD_PATTERNS: readonly string[] = ['review-e2e-[0-9]+\\.png'];
+export { RECORD_NAMES, RECORD_PATTERNS };
 
 /** codeSig cannot reproduce the shell's bytes: a path name of the commit is not UTF-8. */
 class UndecodablePaths extends Error {
@@ -325,6 +319,92 @@ export async function ticketSnap(git: Git, tip: string, base: string, changeId: 
   return v.length > 0 ? v[v.length - 1]![1]! : null;
 }
 
+/** What the road of a small ticket is read from on the branch (the flags that road_read gives `zforge facts`). */
+export interface RoadRecords {
+  /** A commit of the change ever touched its plan.md. */
+  planned: boolean;
+  lines: ('short' | 'full')[];
+  /** With the line full: the time of the stop record before it. */
+  fullStopAt?: string | undefined;
+  /** The time of the record of the stop for the present code. */
+  stopAt?: string | undefined;
+  /** The diff of a change that was built short; null for any other. */
+  diff: string | null;
+}
+
+/**
+ * The size is that of the commits: no setting and no attribute file of this computer may change the count. So it is
+ * measured in a new bare repository that only borrows the objects, as the workflow measures in one.
+ */
+async function roadDiff(git: Git, from: string, to: string): Promise<string> {
+  const common = (await git(['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim();
+  const bare = mkdtempSync(join(tmpdir(), 'zforge-road-'));
+  try {
+    // A clone without all files fetches the missing ones here: the new repository cannot.
+    await git(['--no-replace-objects', 'diff', '--numstat', '--no-renames', '--no-ext-diff', '--no-textconv', '-O/dev/null', from, to]);
+    await git(['init', '-q', '--bare', '--template=', bare]);
+    mkdirSync(join(bare, 'objects', 'info'), { recursive: true });
+    writeFileSync(join(bare, 'objects', 'info', 'alternates'), `${join(common, 'objects')}\n`);
+    // Also not the attributes file that git's installation has for the whole system.
+    const diff = await git([`--git-dir=${bare}`, '-c', 'core.attributesFile=/dev/null', '-c', 'core.bigFileThreshold=512m', ...ROAD_DIFF_ARGS, '--diff-algorithm=myers', '-O/dev/null', from, to], { GIT_ATTR_NOSYSTEM: '1' });
+    return Buffer.byteLength(diff) > MAX_INPUT ? DIFF_TOO_LARGE : diff;
+  } catch (e) {
+    if (!/unknown option[^\n]*attr-source/.test((e as Error).message)) throw e;
+    throw new Error('This change is on the short road, and zforge needs Git 2.41 or later to measure it. Update Git and run again.');
+  } finally {
+    rmSync(bare, { recursive: true, force: true });
+  }
+}
+
+/** The merge base; in a shallow clone, where it may be missing, says how to fetch the rest. */
+async function mergeBase(git: Git, a: string, b: string): Promise<string> {
+  try {
+    return (await git(['merge-base', a, b])).trim();
+  } catch (e) {
+    if ((await git(['rev-parse', '--is-shallow-repository'])).trim() !== 'true') throw e;
+    throw new Error('This clone is shallow, so zforge cannot measure the change. Run git fetch --unshallow, then run again.');
+  }
+}
+
+const STOPPED = '^Zforge-Road: stopped [0-9a-f]{64}$';
+
+/**
+ * As the workflow's road_read, for a laptop run and the merge line. `base` is the default branch as it is now: the
+ * change is measured against it as it was merged into the branch. A read that fails rejects.
+ */
+export async function readRoad(git: Git, o: { tip: string; base: string; changeId: string }): Promise<RoadRecords> {
+  const own = `--grep=${ownSubject(o.changeId)}`;
+  const log = await git(['log', '-E', own, '--format=%B', o.tip, '--not', o.base]);
+  const newest = async (from: string, line: string, format: string): Promise<string> =>
+    (await git(['log', '-E', '--all-match', '--topo-order', '-1', `--format=${format}`, own, `--grep=${line}`, from, '--not', o.base])).trim();
+  const planned = (await git(['log', '--full-history', '-1', '--format=%H', o.tip, '--not', o.base, '--', `zforge-evidence/${o.changeId}/plan.md`])).trim() !== '';
+  const out: RoadRecords = { planned, lines: [], diff: null };
+  if (/^Zforge-Road: full$/m.test(log)) {
+    out.lines.push('full');
+    out.fullStopAt = (await newest(await newest(o.tip, '^Zforge-Road: full$', '%H'), STOPPED, '%cI')) || undefined;
+  }
+  if (/^Zforge-Road: short$/m.test(log)) {
+    out.lines.push('short');
+    out.diff = await roadDiff(git, await mergeBase(git, o.base, o.tip), o.tip);
+  }
+  const stop = await newest(o.tip, STOPPED, '%H');
+  if (stop === '') return out;
+  // The stop counts only for the code it was said of, and only while no other code stood on the branch since.
+  let code: string;
+  try {
+    code = await codeSig(git, o.tip, o.changeId);
+  } catch (e) {
+    if (e instanceof UndecodablePaths) return out;
+    throw e;
+  }
+  if (!(await git(['log', '-1', '--format=%B', stop])).split('\n').includes(`Zforge-Road: stopped ${code}`)) return out;
+  for (const c of (await git(['rev-list', '--first-parent', `${stop}..${o.tip}`])).split('\n').filter(Boolean)) {
+    if ((await codeSig(git, c, o.changeId)) !== code) return out;
+  }
+  out.stopAt = (await git(['log', '-1', '--format=%cI', stop])).trim() || undefined;
+  return out;
+}
+
 /** meta.json's tier, or low when it is missing or unreadable (as meta_tier: only ever a floor). */
 export function metaTier(read: () => string): Tier {
   try {
@@ -412,7 +492,7 @@ async function atTip(git: Git, tip: string, changeId: string): Promise<void> {
  */
 export async function localStage(o: {
   git: Git;
-  gh: GithubClient & ActivityClient;
+  gh: GithubClient & ActivityClient & NonNullable<RoadInput['gh']>;
   tip: string;
   base: string;
   changeId: string;
@@ -420,7 +500,7 @@ export async function localStage(o: {
   config: ZforgeConfig;
   evidenceDir: string;
   sleep?: (ms: number) => Promise<void>;
-}): Promise<{ stage: Stage; tier: Tier; facts: RunFacts }> {
+}): Promise<{ stage: Stage; tier: Tier; facts: RunFacts; road: RoadRecords }> {
   const folder: EvidenceFolder = { root: join(o.evidenceDir, o.changeId), changeId: o.changeId };
   await atTip(o.git, o.tip, o.changeId);
   await specPlanOk(o.git, o.tip, o.changeId);
@@ -439,7 +519,18 @@ export async function localStage(o: {
     for (const f of DOC_FILES) written[f] = await pathTime(o.git, o.tip, o.changeId, f, o.base);
     times = { at: written, written };
   }
+  const road = await readRoad(o.git, o);
+  // The ticket's label can change the road only where the road is open or the change was built short; elsewhere CI
+  // alone words a comment from it, so a failed read must not stop this run.
+  const labelMatters = o.config.smallTickets.enabled && o.config.aiReview.enabled
+    && (road.lines.includes('short') || (!road.planned && !existsSync(join(folder.root, 'plan.md'))));
+  const issue = labelMatters ? issueNumberOf(o.changeId) ?? undefined : undefined;
   const facts = await deriveFacts({
+    road: {
+      lines: road.lines, stopAt: road.stopAt, fullStopAt: road.fullStopAt, planned: road.planned, diff: road.diff,
+      // Without a pull request nothing is approved yet, so no label can change the next step.
+      ...(o.pr === null ? {} : { gh: o.gh, pr: o.pr, issue }),
+    },
     ticketChangedAt: times.at['ticket.md'] ?? undefined,
     folder,
     tier,
@@ -460,5 +551,5 @@ export async function localStage(o: {
   delete facts.ci;
   const approvals = o.pr === null ? [] : await authorisedApprovals(approvalsFromEvents(await o.gh.labelEvents(o.pr)), (l) => o.gh.permission(l), [], specPlanApprovers(o.config));
   const stage = nextStage(requiredGates(o.config, tier), approvals, [WORKFLOW_BOT], facts, tier, o.config.deploy.approval);
-  return { stage, tier, facts };
+  return { stage, tier, facts, road };
 }

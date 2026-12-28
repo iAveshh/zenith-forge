@@ -18,6 +18,10 @@ import { scrubSecrets } from '../evidence/scrub.js';
 import { inert } from '../checks/results.js';
 import { CI_FIX_ROUNDS, type CiCheck, type CiState } from '../checks/state.js';
 import { requiredChecksNote } from './required-checks-note.js';
+import type { RoadFacts } from '../road/road.js';
+import { isRoadAccepted } from '../road/road.js';
+import { ROAD_IGNORED, ROAD_TAKEN, roadAcceptedText, roadIgnoredText, roadLine, roadStopMarker, roadStopText, roadTakenText, skippedLine } from '../road/texts.js';
+import { isGateRecord, isZforge, type Identity } from './identity.js';
 
 export interface GateClient {
   issueComments(pr: number): Promise<IssueComment[]>;
@@ -27,8 +31,8 @@ export interface GateClient {
   prAuthor(pr: number): Promise<string>;
 }
 
-export type GateKind = 'spec-ready' | 'plan-ready' | 'review-ready' | 'await-review' | 'deploy-approval' | 'deploy-wait' | 'ticket-changed' | 'ci';
-export const GATE_KINDS: readonly GateKind[] = ['spec-ready', 'plan-ready', 'review-ready', 'await-review', 'deploy-approval', 'deploy-wait', 'ticket-changed', 'ci'];
+export type GateKind = 'spec-ready' | 'plan-ready' | 'review-ready' | 'await-review' | 'deploy-approval' | 'deploy-wait' | 'ticket-changed' | 'ci' | 'road-stop' | 'road-ignored' | 'road-accepted';
+export const GATE_KINDS: readonly GateKind[] = ['spec-ready', 'plan-ready', 'review-ready', 'await-review', 'deploy-approval', 'deploy-wait', 'ticket-changed', 'ci', 'road-stop', 'road-ignored', 'road-accepted'];
 
 export interface GateInput {
   kind: GateKind;
@@ -81,6 +85,12 @@ export interface GateInput {
   id?: string;
   /** spec-ready / plan-ready: the document's text, for its "Open questions" section (item 4, S2). */
   doc?: string;
+  /** review-ready: false when the AI review is switched off. */
+  aiReview?: boolean;
+  /** spec-ready, road-stop, road-ignored, review-ready: the road of a small ticket (the `road` fact). */
+  road?: RoadFacts;
+  /** road-stop, road-ignored: who zforge is, as only its own comments count there. */
+  who?: Identity;
   /** Values to scrub from quoted document text. */
   secrets?: string[];
   /** spec-ready / plan-ready: the link to the document on the change's branch, when it can be built. */
@@ -190,7 +200,7 @@ function readyText(g: GateInput, doc: 'spec' | 'plan'): string {
   const who = g.approvers === undefined ? '' : ` Here only ${approverWords(g.approvers)} can approve.`;
   const after = doc === 'spec' ? 'Planning' : 'Building';
   // A plan under this spec, or code for this plan, exists already: it is kept, and `/zforge revise` is refused.
-  const kept = doc === 'spec' ? g.planned === true : g.built === true;
+  const kept = doc === 'spec' ? g.planned === true || g.built === true : g.built === true;
   const starts = g.local === true
     ? `${kept ? 'The next step' : after} starts when the person who runs this change runs \`node .zforge/zforge.mjs run ${id ?? '<id>'}\`.`
     : kept ? 'zforge goes on by itself.' : `${after} starts by itself.`;
@@ -199,7 +209,9 @@ function readyText(g: GateInput, doc: 'spec' | 'plan'): string {
   const list = g.doc === undefined ? [] : points(g.doc, doc, g.secrets ?? []);
   const what = list.length === 0 ? `**What you approve:** the ${doc} ${where}` : `**What you approve** ${where}\n\n${list.map((p) => `- ${p}`).join('\n')}`;
   const q = g.doc === undefined ? '' : openQuestions(g.doc, doc, g.secrets, !kept);
+  const road = doc === 'spec' ? roadLine(g.road) : { text: '', once: false };
   return [
+    ...(road.once ? [ROAD_IGNORED] : []),
     `### ${doc === 'spec' ? 'Spec' : 'Plan'} ready${n === 0 ? '' : `: ${n} question${n === 1 ? '' : 's'} for you`}`,
     box('IMPORTANT', [
       `**Your turn: approve the ${doc}, or ask for a change.**`,
@@ -208,6 +220,7 @@ function readyText(g: GateInput, doc: 'spec' | 'plan'): string {
         : `- **Approve:** add the label \`zforge:${doc}-approved\`. ${starts}`,
       kept ? `- **Change it:** edit the ${doc} on the branch.${who}` : `- **Change it:** comment \`/zforge revise\` and say what should be different.${who}`,
     ].join('\n')),
+    ...(road.text === '' ? [] : [road.text]),
     ...(q === '' ? [] : [q]),
     tameFences(what),
     fold('I approved, and nothing happens', `Only the label counts. GitHub's own "Approve" review does not start the next step. The label must be added by ${approverWords(g.approvers)}. If the label is already there, it is too old: remove it and add it again.`),
@@ -278,7 +291,10 @@ export function gateInputProblems(g: GateInput): string[] {
 
 /** Posts the gate comment unless its marker is already there; 'posted' or 'skipped'. Reads that fail throw. */
 export async function postGate(gh: GateClient, g: GateInput, warn: (m: string) => void = () => undefined): Promise<'posted' | 'skipped'> {
-  const bodies = (await gh.issueComments(g.pr)).map((c) => c.body);
+  const comments = await gh.issueComments(g.pr);
+  const bodies = comments.map((c) => c.body);
+  /** zforge's own comments, oldest first. */
+  const own = (): string[] => comments.filter((c) => isZforge(c, g.who ?? {})).map((c) => c.body);
   const has = (...parts: string[]): boolean => bodies.some((b) => parts.every((p) => b.includes(p)));
   const post = async (text: string): Promise<'posted'> => {
     await gh.comment(g.pr, withMentions(text, g.requesters));
@@ -359,8 +375,10 @@ export async function postGate(gh: GateClient, g: GateInput, warn: (m: string) =
         : g.stage === 'deploy' ? '**The change is built and its checks passed.** It is ready for review. zforge deploys it next.'
           : g.stage === 'await-deploy-approval' ? '**The change is built and its checks passed.** It is ready for review. The deploy waits for its approval: see the comment that follows.'
             : '**The change is built and its checks passed.**';
+      const skipped = skippedLine(g.road, { after: g.aiReview === false ? 'The tests ran.' : 'The tests and the AI review ran.' });
       return post([
         `${key}\n${head}`,
+        ...(skipped === null ? [] : [skipped]),
         ...(merge ? [box('IMPORTANT', `**Your turn: review and merge this change.** ${line}`)] : []),
         ...(g.stage === 'done' && deployedOlder !== '' ? [deployedOlder] : []),
         ...(g.overridden === true ? ['⚠️ **The AI review did not approve this code.** A person overrode it with the label `zforge:ai-review-override` (the history of this pull request shows who), so its open findings still stand. They are in its last comment.'] : []),
@@ -514,6 +532,27 @@ export async function postGate(gh: GateClient, g: GateInput, warn: (m: string) =
       const key = `<!-- zforge:await-ci ${code} ${kind} -->`;
       if (has(key)) return 'skipped';
       return post(`${key}\n${text}`);
+    }
+    case 'road-stop': {
+      if (g.road === undefined || !/^[0-9a-f]{64}$/.test(g.code ?? '')) return 'skipped';
+      // Again when zforge spoke of other code since: the newest comment is the one that a person reads.
+      if (own().filter((b) => b.includes('<!-- zforge:road-stop ')).pop()?.includes(roadStopMarker(g.code!, g.road.why))) return 'skipped';
+      return post(roadStopText({ road: g.road, code: g.code!, local: g.local === true, id: g.id, approvers: g.approvers }));
+    }
+    case 'road-ignored': {
+      const said = own();
+      const text = roadIgnoredText(g.road, g.planned === true);
+      if (text !== null) return said.some((b) => b.includes(ROAD_IGNORED)) ? 'skipped' : post(text);
+      // The label came after "spec ready" and counts all the same: the approver has not heard of the short road.
+      const taken = roadTakenText(g.road);
+      const ready = said.filter((b) => b.includes('<!-- zforge:spec-ready ')).pop();
+      if (taken === null || ready === undefined || ready.includes(taken.line)) return 'skipped';
+      return said.some((b) => b.includes(ROAD_TAKEN)) ? 'skipped' : post(taken.text);
+    }
+    case 'road-accepted': {
+      // Once per code: a comment whose record was lost to a push is not the acceptance of the code after it.
+      if (!/^[0-9a-f]{64}$/.test(g.code ?? '')) throw new Error('the acceptance names no code');
+      return comments.some((c) => isGateRecord(c) && isRoadAccepted(c.body, g.code!)) ? 'skipped' : post(roadAcceptedText(g.code!));
     }
     case 'ticket-changed': {
       // Once per recorded ticket: the marker (first line) holds its signature, so a failed post is retried (n2).

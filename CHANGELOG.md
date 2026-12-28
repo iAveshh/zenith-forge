@@ -4,6 +4,8 @@ Each release has a section here. Read "Needs your attention" before you update a
 
 ## Unreleased
 
+- **A short road for small tickets.** Add the label `zforge:small` before you approve the spec: no separate plan and no separate check by the builder. zforge runs your tests, the AI review stays, and a change that grows past 25 lines or 3 files stops for you. See [daily use](docs/daily-use.md#small-tickets). Not yet tried on real tickets. **Needs your attention:** `zforge update` does not create the label; run `gh label create zforge:small --repo <owner>/<repo>`.
+- **Thinking effort.** Two new settings, `effort` for every agent but the reviewer and `aiReview.effort` for the reviewer. Not set, zforge passes nothing, as before.
 - `zforge setup` says who runs and pays the AI agents before you accept the changes, and the secret prompt says how an API key and a subscription token start.
 - Fixed: in a private repository of a personal account, `zforge setup` asks about the deploy approval label before it lists the changes, not after GitHub refused the reviewers. With `--yes` or without a terminal give `--deploy-approval label`, or `environment` if your account can require reviewers.
 - **Faster start with network limits.** The step that sets them up reads far less of the runner's disk: measured on real runners, 10 to 21 seconds (37 to 59 with Rust or .NET files in the repository), about 200 before. Without a .NET file name in the repository, the accounts have no global tools from `~/.dotnet` (`dotnet` itself is in `/usr/share`); commit a `global.json` to get them. **Needs your attention:** with network limits on, nothing can be installed into `/usr` or `/opt` between the set-up and the deploy command.

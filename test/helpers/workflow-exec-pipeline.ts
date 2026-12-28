@@ -470,6 +470,12 @@ case "$ZFORGE_STAGE" in
     if [ -n "\${AGENT_COMMIT_WORK:-}" ]; then echo x > zforge-work/x.md && git add -f zforge-work/x.md && git commit -qm "chore: work file" && git push -q origin HEAD; fi
     if [ -n "\${AGENT_LOWER_META:-}" ]; then printf '{"tier":"low","gates":["spec"]}' > "zforge-evidence/$ID/meta.json"; fi
     if [ -n "\${AGENT_FAIL_TESTS:-}" ]; then touch FAIL_TESTS && git add FAIL_TESTS && git commit -qm "chore: failing" && git push -q origin HEAD; fi
+    # On the short road the build writes the final description, with a line for each criterion.
+    if [ "\${ZFORGE_ROAD:-}" = short ]; then
+      printf '${PIPE_PR_VERIFIED}' > "$T"
+      if [ -n "\${AGENT_BUILD_DROP_AC2:-}" ]; then sed -i '/^- AC2:/d' "$T"; fi
+      $F evidence write --change "$ID" --name pr.md --from "$T" > /dev/null
+    fi
     ;;
   verify)
     if [ -n "\${AGENT_FORGE_TESTS:-}" ]; then
@@ -512,6 +518,7 @@ case "$ZFORGE_STAGE" in
       GIT_AUTHOR_DATE='2001-01-01T00:00:00Z' GIT_COMMITTER_DATE='2001-01-01T00:00:00Z' git commit -q --allow-empty -m "$(printf 'verified\\n\\nZforge-Verified-Code: %s' "$S")" && git push -q origin HEAD
     fi
     if [ -n "\${AGENT_BREAK_TESTS:-}" ]; then touch FAIL_TESTS && git add FAIL_TESTS && git commit -qm "chore: break" && git push -q origin HEAD; fi
+    if [ -n "\${AGENT_REPAIR_TESTS:-}" ]; then git rm -q FAIL_TESTS && git commit -qm "fix: the failing test" && git push -q origin HEAD; fi
     ;;
   resolve)
     # The builder in a turn with text conflicts. Keeps what it was given; solves by keeping both sides' lines.
@@ -527,8 +534,10 @@ case "$ZFORGE_STAGE" in
       markers) git commit -q --allow-empty -m "fix: left as it is" ;;
       nothing) ;;
       mine) git checkout -q HEAD^1 -- src && git commit -qam "fix: keep mine" ;;
-      both | extra)
+      both | extra | grow)
         git ls-files -z -- src | while IFS= read -r -d '' f; do sed -i '/^<<<<<<< /d;/^=======$/d;/^>>>>>>> /d' "$f"; done
+        # grow: one line more in the conflicted file than both sides have.
+        if [ "\${AGENT_RESOLVE:-}" = grow ]; then echo "// also" >> src/page.js; fi
         if [ "\${AGENT_RESOLVE:-}" = extra ]; then echo "// also" >> test.js; fi
         git commit -qam "fix: keep both sides"
         ;;
@@ -541,6 +550,8 @@ case "$ZFORGE_STAGE" in
     # A CI fix round (or a person's fix): keeps a copy of what it was given, and changes the code when asked to.
     n="$(ls "$LOG".aifix-* 2> /dev/null | wc -l)"
     if [ -f zforge-work/ci-results.md ]; then cp zforge-work/ci-results.md "$LOG.ciresults-$n"; fi
+    # Step 2 of the build skill, with the agent's own environment: what the check answered.
+    rc=0; $F checkpoint check --change "$ID" --before build > /dev/null 2>&1 || rc=$?; echo "$rc" > "$LOG.fixcheck-$n"
     echo "$n" > "$LOG.aifix-$n"
     # What a person's /zforge fix gave it, and its prompt. AGENT_ANSWERS: the answers file it writes.
     if [ -f zforge-work/review/human-findings.json ]; then cp zforge-work/review/human-findings.json "$LOG.human-$n"; printf '%s' "$2" > "$LOG.prompt-$n"; fi
@@ -1069,7 +1080,7 @@ function refusedDeploy(p: Pipe, d: { rc: number; out: string }): void {
    * (never Zforge-Verified-Code), pushed as the person. The first push opens the pull request and labels it (a labeled
    * event); a later one fires synchronize. Returns that CI run job.
    */
-  const localPush = (p: Pipe, stage: string, files: Record<string, string> = {}, o: { date?: string; preDeploy?: boolean; extra?: NodeJS.ProcessEnv; mutate?: (run: string) => string; noJob?: boolean } = {}): ReturnType<Pipe['job']> => {
+  const localPush = (p: Pipe, stage: string, files: Record<string, string> = {}, o: { date?: string; preDeploy?: boolean; describe?: boolean; extra?: NodeJS.ProcessEnv; mutate?: (run: string) => string; noJob?: boolean } = {}): ReturnType<Pipe['job']> => {
     p.n += 1;
     const h = join(p.dir, `member${p.n}`);
     const before = remoteTip(p);
@@ -1086,7 +1097,8 @@ function refusedDeploy(p: Pipe, d: { rc: number; out: string }): void {
     const steps: Record<string, string> = {
       'draft-spec': `printf '${PIPE_SPEC}local run ${p.n}\\n' > "${draft}" && ${F} evidence write --change issue-1 --name spec.md --from "${draft}" > /dev/null && printf '${PIPE_PR}' > "${draft}" && ${F} evidence write --change issue-1 --name pr.md --from "${draft}" > /dev/null && ${F} checkpoint record --change issue-1 --id pre-design --source advisor --summary "scope ok" > /dev/null`,
       'draft-plan': `printf '# Plan\\n\\n1. test first\\n' > "${draft}" && ${F} evidence write --change issue-1 --name plan.md --from "${draft}" > /dev/null && ${F} checkpoint record --change issue-1 --id post-plan --source advisor --summary "plan ok" > /dev/null`,
-      build: 'true',
+      // describe: the builder's final description, as on the short road.
+      build: o.describe ? `printf '${PIPE_PR_VERIFIED}' > "${draft}" && ${F} evidence write --change issue-1 --name pr.md --from "${draft}" > /dev/null` : 'true',
       verify: `printf '${PIPE_PR_VERIFIED}' > "${draft}" && ${F} evidence write --change issue-1 --name pr.md --from "${draft}" > /dev/null && printf 'reviewed locally\\n' > "${draft}" && ${F} evidence write --change issue-1 --name review.md --from "${draft}" > /dev/null && printf 'scan performed\\n' > "${draft}" && ${F} evidence write --change issue-1 --name security.md --from "${draft}" > /dev/null && ${F} checkpoint record --change issue-1 --id pre-done --source advisor --summary "complete" > /dev/null${o.preDeploy === false ? '' : ` && ${F} checkpoint record --change issue-1 --id pre-deploy --source advisor --summary "safe to deploy" > /dev/null`}`,
     };
     // Zforge run's trusted meta.json (with the run recorded) and its cost.json.

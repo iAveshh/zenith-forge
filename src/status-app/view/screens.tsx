@@ -5,7 +5,7 @@ import type { ChangeView, ReviewComment, ReviewText } from '../change.js';
 import type { Row } from '../timeline.js';
 import { useOpened } from './opened.js';
 import { ageText } from '../text.js';
-import { clock, elapsed, roundsText, ROW_OF_STAGE, rowsOf, SevBadges, Timeline } from './timeline.js';
+import { clock, elapsed, roundsText, ROW_OF_STAGE, rowsOf, SevBadges, Timeline, NOT_SMALL, stoppedShort } from './timeline.js';
 import { AgentBars, moneyOf, usdText } from './spend.js';
 import { captureGhosts, captureRects, crossFade, fillSegment, flip, pulse } from './motion.js';
 
@@ -25,12 +25,12 @@ const WAITING_ON: Record<string, string> = {
 };
 
 /** decide: waiting on a person's decision; review: the AI reviewer at work. */
-export type SegState = 'done' | 'wait' | 'decide' | 'run' | 'review' | 'fail' | 'todo';
+export type SegState = 'done' | 'wait' | 'decide' | 'run' | 'review' | 'fail' | 'todo' | 'skip';
 
 /** The index of the segment a change is at (the count of segments once done). */
 function segmentAt(v: ChangeView): number {
   const names = rowsOf(v);
-  const row = ROW_OF_STAGE[v.stage];
+  const row = stoppedShort(v) ? 'verify' : ROW_OF_STAGE[v.stage];
   if (row === null) return names.length;
   const i = names.indexOf(row);
   // A review stage with the reviewer off (it cannot be) sits on verify.
@@ -44,7 +44,8 @@ export function segments(v: ChangeView): SegState[] {
     v.status === 'waiting' || v.status === 'limited'
       ? v.current.kind === 'waiting-decision' ? 'decide' : 'wait'
       : v.status === 'failed' ? 'fail' : v.status === 'done' ? 'done' : v.current.kind === 'ai-review' ? 'review' : 'run';
-  return rowsOf(v).map((_, i) => (v.status === 'done' || i < at ? 'done' : i === at ? current : 'todo'));
+  // skip: the plan of a small ticket, which was never written.
+  return rowsOf(v).map((name, i) => (name === 'plan' && v.road !== undefined ? 'skip' : v.status === 'done' || i < at ? 'done' : i === at ? current : 'todo'));
 }
 
 /** The status badge's words. */
@@ -52,9 +53,22 @@ export function badgeText(v: ChangeView): string {
   if (v.status === 'done') return 'DONE';
   if (v.status === 'failed') return 'FAILED';
   if (v.status === 'limited') return 'PAUSED · USAGE LIMIT';
-  if (v.status === 'waiting') return (WAITING_ON[v.stage] ?? 'waiting').toUpperCase();
+  if (v.status === 'waiting') return (stoppedShort(v) ? NOT_SMALL : (WAITING_ON[v.stage] ?? 'waiting')).toUpperCase();
   const names = rowsOf(v);
   return `AGENT · ${names[Math.min(segmentAt(v), names.length - 1)]}`.toUpperCase();
+}
+
+/** The road of a small ticket in one line; nothing on the normal road. */
+function RoadNote(p: { v: ChangeView }) {
+  const r = p.v.road;
+  if (r === undefined) return null;
+  const text = r.state === 'short' ? 'Short road' : r.state === 'accepted' ? 'Accepted as built after the short road'
+    : `No longer on the short road${r.reason === undefined ? '' : `: ${r.reason}`}.${r.todo === undefined ? '' : ` ${r.todo}`}`;
+  return (
+    <p class="note" data-road="">
+      {text}
+    </p>
+  );
 }
 
 /** `owner/name` from a pull request URL. */
@@ -287,6 +301,7 @@ export function ChangeDetail(p: {
   const { v } = p;
   return (
     <div class="det">
+      <RoadNote v={v} />
       <Timeline v={v} line={p.line} medianMs={p.medianMs} now={p.now} />
       <StageTotal v={v} />
       <dl class="facts">
@@ -336,6 +351,7 @@ export function ChangeCard(p: { v: ChangeView; mine?: boolean; gone?: boolean })
           <Seg key={name} name={name} state={states[i] ?? 'todo'} />
         ))}
       </ol>
+      <RoadNote v={v} />
       <dl class="kv">
         <dt>tests</dt>
         <dd class={`num tone-${TESTS_TONE[v.tests]}`} data-tests="">

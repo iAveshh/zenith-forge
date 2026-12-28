@@ -4,10 +4,12 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { classifyRisk, raiseOnly } from '../risk/tier.js';
+import { ROADS } from '../road/road.js';
 import { humanReviewerRequired, nextStage, requiredGates, type Approval, type RunFacts } from '../gates/gates.js';
-import { filledFromModel, reviewerHarnesses, specPlanApprovers, type ZforgeConfig } from '../config/schema.js';
+import { filledFromModel, reviewerHarnesses, specPlanApprovers, type Harness, type ZforgeConfig } from '../config/schema.js';
 import { approvalsFromEvents, authorisedApprovals, GhCliClient } from '../github/client.js';
 import { voiceFromEnv } from '../github/voice.js';
+import { effortLoses } from '../harness/model-needs.js';
 import { compareVersions, REVIEWER_HARNESSES, reviewerCanLimitHttp } from '../harness/index.js';
 import { hasLocalResources } from '../env/schema.js';
 import { hasDefaultRegistry } from '../net/hosts.js';
@@ -17,7 +19,7 @@ import { githubRunWarnings, readGithubFiles } from '../install/github-files.js';
 import { checkRegistry } from '../third-party/registry.js';
 import { folderHash } from '../env/packs.js';
 import { configImages, imageEntryKey } from '../env/resolve.js';
-import { REVIEW_LEVELS } from '../review/level.js';
+import { localRunModel, runModel, REVIEW_LEVELS } from '../review/level.js';
 import { TEST_COMMAND_UNSET } from '../install/detect.js';
 import { Blocked, config, csv, parse, parsePr, parseTier, required, UsageError } from './context.js';
 import { CLAUDE_CODE_VERSION } from '../harness/claude-code.js';
@@ -87,6 +89,37 @@ export function modelWarnings(cfg: ZforgeConfig): string[] {
     out.push(`model: ${model} goes to both claude-code and copilot in local runs, so both get the same model id; if one does not know it, pass \`zforge run --model\` for that one`);
   }
   return out;
+}
+
+/**
+ * A thinking effort that has no effect where it goes: with Copilot, or with the model a run gets from zforge.yaml.
+ * Never an error. `setting` is what a person changes.
+ */
+export function effortWarnings(cfg: ZforgeConfig): { setting: 'effort' | 'aiReview.effort'; what: string }[] {
+  const places: [local: boolean, harness: Harness][] = [...cfg.agents.map((a): [boolean, Harness] => [false, a.harness]), ...cfg.localHarnesses.map((h): [boolean, Harness] => [true, h])];
+  const out = new Map<string, 'effort' | 'aiReview.effort'>();
+  for (const [setting, value] of [['effort', cfg.effort], ['aiReview.effort', cfg.aiReview.effort]] as const) {
+    if (value === undefined) continue;
+    const said = `${setting}: ${value} has no effect`;
+    const reviewer = setting === 'aiReview.effort';
+    for (const [local, harness] of places) {
+      if (harness === 'copilot') {
+        out.set(`${said} on Copilot runs: only Claude Code takes it`, setting);
+        continue;
+      }
+      if (reviewer && !cfg.aiReview.enabled) continue;
+      const run = local ? localRunModel : runModel;
+      const stages = !reviewer ? ['build'] : ['ai-review', ...(cfg.aiReview.secondLook?.enabled === true ? ['second-look'] : [])];
+      for (const tier of ['low', 'medium', 'high'] as const) {
+        for (const stage of stages) {
+          const model = run(cfg, harness, stage, tier);
+          const lost = effortLoses(model, value);
+          if (lost !== undefined) out.set(`${said} with ${model}${lost === 'high' ? ': it runs as high' : ''}`, setting);
+        }
+      }
+    }
+  }
+  return [...out].map(([what, setting]) => ({ setting, what }));
 }
 
 /** The installer's placeholder for a project whose type it could not tell. */
@@ -342,6 +375,7 @@ export async function validateConfig(argv: string[]): Promise<number> {
   for (const w of ciWorkflowPermissionWarnings(cfg, workflows)) process.stderr.write(`warning: ${w}\n`);
   for (const w of tierLevelWarnings(cfg)) process.stderr.write(`warning: ${w}\n`);
   for (const w of modelWarnings(cfg)) process.stderr.write(`warning: ${w}\n`);
+  for (const w of effortWarnings(cfg)) process.stderr.write(`warning: ${w.what}\n`);
   for (const w of githubRunWarnings(readGithubFiles('.'), cfg)) process.stderr.write(`warning: ${w}\n`);
   // --remote [--repo o/r]: the repository settings zforge relies on, read with the caller's gh (warnings only).
   if (v['remote'] === true) {
@@ -430,7 +464,14 @@ export function parseFacts(text: string): RunFacts {
   }
   if (r['aiReview'] !== undefined) parseAiReview(r['aiReview']);
   if (r['ci'] !== undefined) parseCi(r['ci']);
+  if (r['road'] !== undefined) parseRoad(r['road']);
   return r as unknown as RunFacts;
+}
+
+/** Only what nextStage reads; an unknown road must not read as the normal one. */
+function parseRoad(x: unknown): void {
+  const road = typeof x === 'object' && x !== null ? (x as Record<string, unknown>)['road'] : undefined;
+  if (!(ROADS as readonly unknown[]).includes(road)) throw new UsageError(`--facts.road.road must be one of ${ROADS.join(', ')}`);
 }
 
 const CI_STATES = ['green', 'pending', 'missing', 'failed', 'unknown'];

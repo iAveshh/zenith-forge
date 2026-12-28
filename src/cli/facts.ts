@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
+import { closeSync, existsSync, lstatSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { addRuns, parseCost, type Billing, type CostRecord, type RunCost } from '../evidence/cost.js';
 import { writeEvidence } from '../evidence/folder.js';
@@ -11,6 +11,7 @@ import { MAX_INPUT, MAX_RUN_OUTPUT, readFromFile } from './input.js';
 import { lastResultLine } from '../harness/claude-code.js';
 import { spawnRunner } from './runner.js';
 import { raiseOnly } from '../risk/tier.js';
+import { DIFF_TOO_LARGE } from '../road/road.js';
 import { deriveFacts, later, type FactsInput } from '../gates/facts.js';
 import { ghClient as ghClientFor } from './stage.js';
 import { parseCommits } from './ci.js';
@@ -47,6 +48,35 @@ function isoFlag(v: Record<string, unknown>, name: string): string | undefined {
   return new Date(Date.parse(x)).toISOString();
 }
 
+function parseIssue(x: string): number {
+  if (!/^[1-9][0-9]{0,9}$/.test(x)) throw new UsageError('--issue must be an issue number');
+  return Number(x);
+}
+
+/** Whether the file's last byte is NUL: a diff of ROAD_DIFF_ARGS that is not cut off. */
+function endsWithNul(path: string, size: number): boolean {
+  const fd = openSync(path, 'r');
+  try {
+    const last = Buffer.alloc(1);
+    return readSync(fd, last, 0, 1, size - 1) === 1 && last[0] === 0;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** The diff the workflow wrote; null when it is not a readable file, or one that is too large and cut off. */
+export function readDiff(path: unknown): string | null {
+  if (typeof path !== 'string') return null;
+  try {
+    const st = statSync(path);
+    if (!st.isFile()) return null;
+    if (st.size <= MAX_INPUT) return readFileSync(path, 'utf8');
+    return endsWithNul(path, st.size) ? DIFF_TOO_LARGE : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function factsCmd(argv: string[]): Promise<number> {
   const v = parse(argv, {
     ...COMMON_OPTS,
@@ -65,6 +95,12 @@ export async function factsCmd(argv: string[]): Promise<number> {
     'ci-commits': { type: 'string' },
     'ci-rounds': { type: 'string' },
     'ci-waited': { type: 'string' },
+    'road-line': { type: 'string', multiple: true },
+    'road-stop': { type: 'string' },
+    'road-full-stop': { type: 'string' },
+    'road-diff': { type: 'string' },
+    'road-planned': { type: 'string' },
+    issue: { type: 'string' },
   });
   // --code (workflow, trusted): the CODE SIG of the tip; the AI review records count only when bound to it.
   const code = v['code'];
@@ -116,7 +152,22 @@ export async function factsCmd(argv: string[]): Promise<number> {
   const ciCommits = typeof v['ci-commits'] === 'string' ? parseCommits(v['ci-commits'], 'ci-commits') : undefined;
   if (v['ci-commits'] !== undefined && ciCommits === undefined) throw new UsageError('--ci-commits must be a comma-separated list of 40-hex commit SHAs');
   const ci: FactsInput['ci'] = review !== undefined && ciCommits !== undefined ? { gh: ghClientFor(v), commits: ciCommits, rounds: Number(rounds ?? 0), waited: waited === 'yes' } : undefined;
-  const facts = await deriveFacts({ folder, tier, config: cfg, codeVerified: codeVerified === 'yes', specUpdatedAt, planUpdatedAt, specWrittenAt, planWrittenAt, codeVerifiedAt, review, code, ticketChangedAt, ci });
+  // --road-line, --road-stop, --road-full-stop, --road-diff, --road-planned, --issue (workflow, trusted): what the road of a small ticket is decided from.
+  // Without any of them there is no `road` fact.
+  let road: FactsInput['road'];
+  if (['road-line', 'road-stop', 'road-full-stop', 'road-diff', 'road-planned', 'issue'].some((n) => v[n] !== undefined)) {
+    const lines = (v['road-line'] ?? []) as unknown as string[];
+    if (lines.some((l) => l !== 'short' && l !== 'full')) throw new UsageError('--road-line must be short or full');
+    const planned = v['road-planned'];
+    if (planned !== undefined && planned !== 'yes' && planned !== 'no') throw new UsageError('--road-planned must be yes or no');
+    const issue = typeof v['issue'] === 'string' ? parseIssue(v['issue']) : undefined;
+    const pr = review?.pr;
+    road = {
+      lines: lines as ('short' | 'full')[], stopAt: isoFlag(v, 'road-stop'), fullStopAt: isoFlag(v, 'road-full-stop'), planned: planned !== 'no', diff: readDiff(v['road-diff']),
+      ...(pr === undefined && issue === undefined ? {} : { gh: ghClientFor(v), pr, issue }),
+    };
+  }
+  const facts = await deriveFacts({ folder, tier, config: cfg, codeVerified: codeVerified === 'yes', specUpdatedAt, planUpdatedAt, specWrittenAt, planWrittenAt, codeVerifiedAt, review, code, ticketChangedAt, ci, road });
   process.stdout.write(JSON.stringify(facts) + '\n');
   return 0;
 }

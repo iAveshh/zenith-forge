@@ -13,10 +13,11 @@ import { stopText } from '../github/layout.js';
 import type { EvidenceFolder } from '../evidence/folder.js';
 import { matcher, seenIn, type Answer } from './answers.js';
 import {
-  CHECKPOINT_IDS, docSubject, loadCheckpoints, missingCheckpoints, requiredCheckpointsBefore, saveCheckpoints, STOP_DOCS,
-  stopsInForce, VERDICTS, type CheckpointId, type CheckpointRecord,
+  agentCheckpointsBefore, CHECKPOINT_IDS, docSubject, loadCheckpoints, missingCheckpoints, requiredCheckpointsBefore, saveCheckpoints,
+  stopDoc, stopsInForce, VERDICTS, type CheckpointId, type CheckpointRecord,
 } from './checkpoints.js';
 import type { Tier } from '../config/schema.js';
+import type { Road } from '../road/road.js';
 
 export const NO_ANSWER = 'zforge saw no answer';
 export const STOP_REASON_CAP = 1500;
@@ -53,11 +54,14 @@ function fromAgent(r: unknown): CheckpointRecord | null {
   };
 }
 
-/** Marks each code STOP by whether its code is the present one; a STOP that names none gets the present one. */
-export function refreshStops(folder: EvidenceFolder, list: CheckpointRecord[], code: string): void {
+/**
+ * Marks each code STOP by whether its code is the present one; a STOP that names none gets the present one. On a road
+ * without a plan a STOP at post-plan is one about the code: no one approves a plan that would be written later.
+ */
+export function refreshStops(folder: EvidenceFolder, list: CheckpointRecord[], code: string, road: Road = 'normal'): void {
   for (const r of list) {
     if (r.verdict !== 'stop' || r.overruled !== undefined) continue;
-    const doc = STOP_DOCS[r.id];
+    const doc = road !== 'normal' && r.id === 'post-plan' && r.subject === undefined ? undefined : stopDoc(r);
     if (doc !== undefined) r.subject ??= docSubject(folder, doc);
     else if (CODE_RE.test(code)) {
       r.subject ??= `code:${code}`;
@@ -77,6 +81,8 @@ export interface ConfirmInput {
   confirmable: boolean;
   stage: string;
   tier: Tier;
+  /** The road of the change (trusted); absent: normal. */
+  road?: Road;
   /** CODE SIG of the code after the run. */
   code: string;
   now: Date;
@@ -141,15 +147,16 @@ export function confirmRecords(o: ConfirmInput): Confirmed {
     added.push({ id, source, verdict: 'stop', summary: `zforge recorded the ${a.from}'s STOP`, at, reason: words(a) });
   }
   const all = [...before, ...added];
-  refreshStops(o.folder, all, o.code);
+  refreshStops(o.folder, all, o.code, o.road);
   if (unreadable) rmSync(join(o.folder.root, 'checkpoints.json'), { recursive: true, force: true });
   if (all.length > 0 || after.length > 0) saveCheckpoints(o.folder, all);
   if (stopsInForce(o.folder, all).length > 0) return { status: 'stop', note: '' };
   if (unconfirmed.length === 0) return { status: 'ok', note: '' };
-  const missing = missingCheckpoints(o.folder, requiredCheckpointsBefore('deploy', o.tier));
+  const missing = missingCheckpoints(o.folder, agentCheckpointsBefore('deploy', o.tier, o.road), true, o.road);
   const lost = [...new Map(unconfirmed.filter((r) => missing.includes(r.id) || r.id === 'stuck').map((r) => [r.id, r])).values()];
   if (lost.length === 0) return { status: 'ok', note: '' };
-  const halt = o.stage === 'verify' && missingCheckpoints(o.folder, requiredCheckpointsBefore('done', o.tier)).length > 0;
+  // The short road asks for no checkpoint of verify: only a STOP (above) stops its run.
+  const halt = o.stage === 'verify' && o.road !== 'short' && missingCheckpoints(o.folder, requiredCheckpointsBefore('done', o.tier, o.road), undefined, o.road).length > 0;
   const named = lost.map((r) => `\`${r.id}\` (${r.source === 'advisor' ? 'advisor' : 'reviewer'})`).join(', ');
   const why = `${NO_ANSWER} behind the record of checkpoint ${named}, so it does not count. The work of the step \`${o.stage}\` is kept.`;
   // A person acts only where this run ends for it: an unsaved verification, or a deploy that does not happen.
@@ -173,11 +180,11 @@ export function stopNote(stops: CheckpointRecord[], secrets: string[], defaultBr
     const whose = s.reason !== undefined ? `The ${s.source === 'advisor' ? 'advisor' : 'reviewer'}'s words (an agent wrote them, zforge did not check them)` : 'The agent\'s note (zforge did not check it)';
     return `Checkpoint \`${s.id}\`. ${whose}:\n\n${(text === '' ? '(none)' : text).split(/\r?\n/).map((l) => `> ${oneLine(l)}`).join('\n')}`;
   });
-  const docs = new Set(stops.map((s) => STOP_DOCS[s.id]));
+  const docs = new Set(stops.map(stopDoc));
   const change = docs.has('spec') ? '`/zforge revise <what to change>`' : docs.has('plan') ? '`/zforge revise <what to change>`' : '`/zforge fix <what to do>`';
   // A STOP about the code ends with any change of the code, a merge of the default branch included; one about the spec or
   // plan only when that document changes.
-  const code = stops.some((s) => STOP_DOCS[s.id] === undefined);
+  const code = stops.some((s) => stopDoc(s) === undefined);
   return [
     stopMarker(stops),
     stopText({

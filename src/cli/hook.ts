@@ -2,11 +2,12 @@ import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { seenIn, unansweredIn } from '../checkpoints/answers.js';
-import { missingCheckpoints, requiredCheckpointsBefore, unaskedCheckpoints, type CheckpointId } from '../checkpoints/checkpoints.js';
+import { agentCheckpointsBefore, unaskedCheckpoints, type CheckpointId } from '../checkpoints/checkpoints.js';
 import { loadConfig } from '../config/load.js';
 import type { EvidenceFolder } from '../evidence/folder.js';
 import { verifyEvidence } from '../evidence/verify.js';
 import { requiredGates } from '../gates/gates.js';
+import { roadFromEnv } from '../road/road.js';
 import { missingBefore } from './checkpoints-shared.js';
 import { parseChangeId, tierFromMeta } from './context.js';
 
@@ -100,9 +101,10 @@ export async function hookStop(_argv: string[]): Promise<number> {
     if (input['stop_hook_active'] === true) return [];
     if (NO_CHECKPOINT_STAGES.has(stage)) return [];
     const before = STAGE_BEFORE[stage as keyof typeof STAGE_BEFORE];
-    const required: CheckpointId[] = requiredCheckpointsBefore(before, tierFromMeta(folder));
+    const road = roadFromEnv();
+    const required: CheckpointId[] = agentCheckpointsBefore(before, tierFromMeta(folder), road);
     const unseen = unanswered(input).filter((id) => (required as string[]).includes(id));
-    const missing = unaskedCheckpoints(folder, required).filter((id) => !unseen.includes(id)).map((id) => `checkpoint:${id}`);
+    const missing = unaskedCheckpoints(folder, required, road).filter((id) => !unseen.includes(id)).map((id) => `checkpoint:${id}`);
     // Loop-guard state lives outside the evidence folder (which is committed and agent-writable), one file per stage.
     const counter = join(process.env['ZFORGE_STATE_DIR'] || tmpdir(), 'zforge-stop-blocks', folder.changeId, stage);
     if (missing.length === 0 && unseen.length === 0) {
@@ -154,7 +156,7 @@ export async function hookPreDeploy(_argv: string[]): Promise<number> {
     if (typeof command !== 'string' || !invokesDeploy(command)) return [];
     const cfg = loadConfig(process.env['ZFORGE_CONFIG'] || './zforge.yaml');
     const tier = tierFromMeta(folder);
-    const ev = verifyEvidence(folder, tier, requiredGates(cfg, tier), { exclude: ['deploy.json'], jiraKey: cfg.jira?.projectKey, jiraTickets: cfg.jira?.tickets === true });
+    const ev = verifyEvidence(folder, tier, requiredGates(cfg, tier), { exclude: ['deploy.json'], jiraKey: cfg.jira?.projectKey, jiraTickets: cfg.jira?.tickets === true, road: roadFromEnv() });
     const cks = missingBefore('deploy', folder);
     const reasons = [...ev.missing, ...cks.filter((c) => !ev.missing.includes(c))];
     return reasons.length > 0 ? ['deploy refused: evidence or checkpoints missing:', ...reasons] : [];

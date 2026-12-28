@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runHarnessScript } from '../src/ci/script.js';
 import type { ChecksClient, IssueComment, LabelEvent, LocalGithubClient, ReviewComment, ReviewThread } from '../src/github/client.js';
@@ -10,6 +10,7 @@ import type { RelIssue } from '../src/github/relations.js';
 import { stagePrompt } from '../src/local/prompt.js';
 import { agentSaid } from '../src/local/run-steps.js';
 import { startApp } from '../src/review/e2e.js';
+import { roadAcceptedMarker } from '../src/road/road.js';
 import { gitRunner, nextStep, runLocal, SKILLS, WAITS_ON, type RunDeps, type RunOptions, type SpawnHarness } from '../src/local/run.js';
 import type { AppContext } from '../src/stack/win-processes.js';
 import { STAGES } from '../src/gates/gates.js';
@@ -171,6 +172,7 @@ function fakeGh(o: { pr?: number | null; events?: LabelEvent[]; body?: string; u
     labels: async () => [],
     issueLabels: async () => [],
     permission: async () => 'write',
+    permissionStrict: async () => 'write',
     reviews: async () => [],
     comment: async (n, b) => void (calls.push(`comment ${n}`), bodies.push(b)),
     revocations: async () => [],
@@ -1218,6 +1220,15 @@ git commit -q --allow-empty -m 'note' -m 'Zforge-Fix-Answer: 5 0123456789abcdef0
     expect(s.remoteTip(BR)).toBeNull();
   }, 60_000);
 
+  it('an agent commit with a Zforge-Road line is refused', async () => {
+    const s = scenario('u-road-forged', `${DRAFT_SPEC}
+git commit -q --allow-empty -m 'note' -m 'Zforge-Road: full'`);
+    const r = await run(s);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('Zforge-Road');
+    expect(s.remoteTip(BR)).toBeNull();
+  }, 60_000);
+
   it('B1: zforge run claims the command before the agent; a run that then fails says once to comment it again', async () => {
     const s = scenario('revise-fails', 'exit 3');
     sh(s.work, `git switch -q -c ${BR} && mkdir -p zforge-evidence/${ID} && echo '{"zforgeVersion":"0","harness":null,"auth":null,"tier":"medium","gates":["spec","plan","deploy"]}' > zforge-evidence/${ID}/meta.json && echo '# Spec' > zforge-evidence/${ID}/spec.md && git add -A && git commit -qm spec && git push -q origin ${BR} && git switch -q main && git branch -q -D ${BR}`);
@@ -1443,6 +1454,33 @@ env > "$DIR/env"`);
     }, 60_000);
   });
 
+  describe('the effort', () => {
+    const effortArg = (s: Scn): string | null => {
+      const a = readFileSync(join(s.dir, 'args'), 'utf8').split('\n');
+      const i = a.indexOf('--effort');
+      return i < 0 ? null : a[i + 1]!;
+    };
+    it('passes effort to the builder, and nothing when it is not set', async () => {
+      const s = scenario('e-set', DRAFT_SPEC, { yaml: (y) => `${y}effort: high\n` });
+      const r = await run(s);
+      expect(r.code, r.err).toBe(0);
+      expect(effortArg(s)).toBe('high');
+      const t = scenario('e-unset', DRAFT_SPEC);
+      expect((await run(t)).code).toBe(0);
+      expect(effortArg(t)).toBeNull();
+    }, 120_000);
+    // Claude Code takes the variable over --effort.
+    it.each([
+      ['effort set: the member\'s own variable is not passed on', 'effort: high\n', 'unset'],
+      ['effort not set: the member\'s own variable stays', '', 'low'],
+    ])('%s', async (_n, extra, seen) => {
+      const s = scenario(`e-env-${seen}`, `printf '%s' "\${CLAUDE_CODE_EFFORT_LEVEL-unset}" > "$DIR/level"\n${DRAFT_SPEC}`, { yaml: (y) => y + extra });
+      const r = await run(s, { env: { ...s.env, CLAUDE_CODE_EFFORT_LEVEL: 'low' } });
+      expect(r.code, r.err).toBe(0);
+      expect(readFileSync(join(s.dir, 'level'), 'utf8')).toBe(seen);
+    }, 100_000);
+  });
+
   describe('the local model', () => {
     const modelArg = (s: Scn): string | null => {
       const a = readFileSync(join(s.dir, 'args'), 'utf8').split('\n');
@@ -1522,6 +1560,12 @@ printf '%s' "$ZFORGE_PROMPT"`);
     expect(stagePrompt({ ...o, pr: 12, local: false })).toBe(shellText('12'));
     expect(stagePrompt({ ...o, pr: null, local: false })).toBe(shellText(''));
     expect(stagePrompt({ ...o, pr: null, local: true })).toBe(`${shellText('')} Local run: never push; zforge pushes for you.`);
+    // A change accepted as built has no plan: the reviewer is told, in the words of the workflow's road_prompt.
+    const words = /\n {4}ai-review\/full\) ZFORGE_PROMPT\+="(.*)" ;;\n/.exec(script)![1]!;
+    const review = { ...o, stage: 'ai-review' as const, pr: 12, local: false };
+    expect(words).toContain('plan.md is missing on purpose');
+    expect(stagePrompt({ ...review, facts: { ...facts, road: { road: 'full', maxLines: 25, maxFiles: 3 } } })).toContain(words);
+    expect(stagePrompt(review)).not.toContain('Road:');
     // With stack.formatCommand: the same note in both.
     const fscript = runHarnessScript('cmd', '', null, ['npm test', `it's "quoted"`], 'agent', true);
     const note = /\nFORMAT_NOTE=(.*)\n/.exec(fscript)![1]!;
@@ -1991,6 +2035,19 @@ exit \${SL_EXIT:-0} ;; esac
       expect(args).toContain('Second look: check the findings in zforge-work/review/second-look-input.json against the code and write zforge-work/review/data/second-look.json.');
       // The branch had 0.5; the reviewer's run reported 0.25 and the second look 0.125: one total.
       expect(cost(s)).toEqual({ costUsd: 0.875, runs: REVIEW_RUNS(null) });
+    }, 60_000);
+    it('ai-review with effort and aiReview.effort: the reviewer and the second look get the reviewer\'s only', async () => {
+      // aiReview is the last block of SL_YAML, so the indented line belongs to it.
+      const s = scenario('ai-effort', `echo "\${CLAUDE_CODE_EFFORT_LEVEL-unset}" >> "$DIR/levels"\n` + SECOND_LOCAL.replace('cp zforge-work', 'printf \'%s\\n\' "$@" > "$DIR/sl-args"\ncp zforge-work') + REVIEWER, { yaml: (y) => `${SL_YAML(y)}  effort: low\neffort: max\n` });
+      await verifiedBranch(s);
+      const r = await run(s, { env: { ...s.env, CLAUDE_CODE_EFFORT_LEVEL: 'high' } }, fakeGh({ pr: 7, events: approved }), app([]));
+      expect(r.code, r.err).toBe(0);
+      expect(readFileSync(join(s.dir, 'levels'), 'utf8')).toMatch(/^(unset\n)+$/);
+      // `args` holds every run's arguments in turn; `sl-args` the second look's alone.
+      const efforts = (file: string) => [...readFileSync(join(s.dir, file), 'utf8').matchAll(/^--effort\n(.*)$/gm)].map((m) => m[1]);
+      expect(efforts('sl-args')).toEqual(['low']);
+      expect(efforts('args').length).toBeGreaterThan(0);
+      expect(new Set(efforts('args'))).toEqual(new Set(['low']));
     }, 60_000);
     it('ai-review, second look on: the second look gets the reviewer\'s environment without the e2e log and the playwright directory', async () => {
       const s = scenario('ai-second-look-env', SECOND_LOCAL + REVIEWER, { yaml: SL_YAML });
@@ -2976,4 +3033,251 @@ git commit -q --allow-empty -m 'note' -m 'Zforge-Fix-Unanswered: command 5'`);
     expect(r.err).toContain('Zforge-Fix-Unanswered or Zforge-Fix-Answer line; nothing was pushed');
     expect(s.remoteTip(BR)).toBeNull();
   }, 60_000);
+});
+
+describe('zforge run on the short road', { timeout: 300_000 }, () => {
+  const EV = `zforge-evidence/${ID}`;
+  const at = (year: number): string => `${year}-01-01T00:00:00Z`;
+  const labelled = (label: string, year: number): LabelEvent => ({ label, actor: 'alice', action: 'labeled', createdAt: at(year) });
+  /** The label was on before the spec was approved. */
+  const SMALL = [labelled('zforge:small', 2098), labelled('zforge:spec-approved', 2099)];
+  const AI = (y: string): string => `${withoutAiOff(y)}aiReview:\n  enabled: true\n`;
+  const BODY = 'printf %s "$ZFORGE_STAGE" > "$DIR/stage"\nprintf %s "$ZFORGE_ROAD" > "$DIR/road"\necho more >> code.txt && git add code.txt && git commit -qm more';
+  const agent = (s: Scn): { prompt: string; road: string } => ({ prompt: readFileSync(join(s.dir, 'args'), 'utf8'), road: readFileSync(join(s.dir, 'road'), 'utf8') });
+  const put = (s: Scn, path: string, text: string): void => {
+    mkdirSync(dirname(join(s.work, path)), { recursive: true });
+    writeFileSync(join(s.work, path), text);
+  };
+  const commit = (s: Scn, message: string): void => void sh(s.work, `git add -A && git commit -q --allow-empty -m '${message}'`);
+  /** A branch with its spec and no plan; `more` adds commits on top before the push. */
+  const branch = (s: Scn, more: () => void = () => {}): void => {
+    sh(s.work, `git switch -q -c ${BR}`);
+    put(s, `${EV}/meta.json`, '{"zforgeVersion":"0","harness":null,"auth":null,"tier":"medium","gates":["spec","plan","deploy"]}');
+    put(s, `${EV}/spec.md`, GOOD_SPEC);
+    commit(s, 'spec');
+    more();
+    sh(s.work, `git push -q origin ${BR} && git switch -q main`);
+  };
+  /** Code of `lines` lines, and CI's record of the build: the line of the short road and a test result for `code`. */
+  const built = (s: Scn, o: { lines?: number; record?: 'this code' | 'other code'; exit?: number } = {}) => async (): Promise<void> => {
+    put(s, 'code.txt', 'x\n'.repeat(o.lines ?? 2));
+    commit(s, 'code');
+    const git = gitRunner(s.work, s.env);
+    const sig = o.record === 'other code' ? 'e'.repeat(64) : await codeSig(git, 'HEAD', ID);
+    put(s, `${EV}/test-output.txt`, 'ran\n');
+    put(s, `${EV}/test-result.json`, JSON.stringify({ command: 'npm test', exitCode: o.exit ?? 1, codeSig: sig }));
+    commit(s, `zforge: evidence for ${ID} (build)\n\nZforge-Road: short`);
+  };
+  const branchBuilt = async (s: Scn, o: Parameters<typeof built>[1] = {}): Promise<void> => {
+    branch(s);
+    sh(s.work, `git switch -q ${BR}`);
+    await built(s, o)();
+    sh(s.work, `git push -q origin ${BR} && git switch -q main`);
+  };
+  const go = (s: Scn, events: LabelEvent[] = SMALL, env: NodeJS.ProcessEnv = {}, more: Parameters<typeof fakeGh>[0] = {}) => run(s, { env: { ...s.env, ...env } }, fakeGh({ pr: 7, events, ...more }));
+  /** More commits on the branch as it is on GitHub. */
+  const onBranch = async (s: Scn, more: () => unknown): Promise<void> => {
+    sh(s.work, `git switch -q ${BR}`);
+    await more();
+    sh(s.work, `git push -q origin ${BR} && git switch -q main`);
+  };
+  const sigOf = (s: Scn): Promise<string> => codeSig(gitRunner(s.work, s.env), 'HEAD', ID);
+  /** CI's record of its check of the present code, which it could not verify. */
+  const checked = (s: Scn): void => commit(s, `zforge: evidence for ${ID} (verify)\n\nZforge-Verified-Code: none\nZforge-Road: short`);
+  const WAITS = 'Waiting for CI to test and record this code of issue-1. It does so when the branch is pushed. If nothing is recorded, open the run of the zforge workflow in the Actions tab, or comment /zforge on pull request #7, then run again. A run that GitHub ended at its time limit records nothing: if the next one ends like that too, fix the tests that do not finish and push.';
+  const RECORD = `${EV}/test-result.json`;
+
+  it('the build: no plan, the prompt says the road, and ZFORGE_ROAD is zforge\'s own and not the shell\'s', async () => {
+    const s = scenario('short-build', BODY, { yaml: AI });
+    branch(s);
+    const r = await go(s, SMALL, { ZFORGE_ROAD: 'full' });
+    expect(r.code, r.err + r.out).toBe(0);
+    expect(r.out).toContain('Running build for issue-1');
+    expect(agent(s).road).toBe('short');
+    expect(agent(s).prompt).toContain(' Road: short.');
+  });
+
+  it('without the label: the plan is next, and no road is said', async () => {
+    const s = scenario('short-none', BODY, { yaml: AI });
+    branch(s);
+    const r = await go(s, [labelled('zforge:spec-approved', 2099)], { ZFORGE_ROAD: 'short' });
+    expect(r.out, r.err).toContain('Running draft-plan for issue-1');
+    expect(agent(s).road).toBe('normal');
+    expect(agent(s).prompt).not.toContain('Road:');
+  });
+
+  it('CI has no record for this code: it waits, names what for, and runs no agent', async () => {
+    const s = scenario('short-wait', BODY, { yaml: AI });
+    await branchBuilt(s, { record: 'other code' });
+    await onBranch(s, () => checked(s));
+    await onBranch(s, () => (put(s, 'code.txt', 'y\n'), commit(s, 'a person')));
+    const r = await go(s);
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toContain(WAITS);
+    expect(s.ran()).toBe(false);
+  });
+
+  it.each([['red', 1], ['green', 0]])('CI has recorded only the build (%s tests): it waits, as CI still checks', async (_n, exit) => {
+    const s = scenario(`short-build-only-${exit}`, BODY, { yaml: AI });
+    await branchBuilt(s, { record: 'this code', exit });
+    const r = await go(s);
+    expect(r.out, r.err).toContain(WAITS);
+    expect(s.ran()).toBe(false);
+  });
+
+  it.each([
+    ['red tests', JSON.stringify({ command: 'npm test', exitCode: 1 })],
+    ['green tests, but evidence missing', JSON.stringify({ command: 'npm test', exitCode: 0 })],
+    ['a test run that was killed and names no code', '{"command":"run-tests","exitCode":-1,"error":"the trusted test run produced no result"}'],
+  ])('CI checked this code and did not verify it (%s): the verify agent runs', async (name, record) => {
+    const s = scenario(`short-verify-${name.length}`, BODY, { yaml: AI });
+    await branchBuilt(s, { record: 'this code', exit: 1 });
+    await onBranch(s, () => (put(s, RECORD, record), checked(s)));
+    // A newer commit of the member's own must not hide CI's.
+    await onBranch(s, () => commit(s, `zforge: evidence for ${ID} (verify)\n\nZforge-Local-Run: zforge run`));
+    await onBranch(s, () => (put(s, `${EV}/cost.json`, '{"costUsd":0.1}'), commit(s, `zforge: evidence for ${ID} (ai-review)`)));
+    const r = await go(s);
+    expect(r.out, r.err).toContain('Running verify for issue-1');
+    expect(r.code, r.err + r.out).toBe(0);
+    expect(agent(s).road).toBe('short');
+    expect(agent(s).prompt).toContain(' Road: short.');
+  });
+
+  it('a checkpoint without an answer does not stop the verify of a short change', async () => {
+    const record = `printf '[{"id":"pre-design","source":"advisor","summary":"ok","at":"2099-01-01T00:00:00Z"}]' > ${EV}/checkpoints.json`;
+    const s = scenario('short-unconfirmed', `export AGENT_NO_ANSWER=verify\n${BODY}\n${record}`, { yaml: AI });
+    await branchBuilt(s, { record: 'this code' });
+    await onBranch(s, () => checked(s));
+    const r = await go(s);
+    expect(r.out, r.err).toContain('Nothing is needed from you: the deploy job asks for it again.');
+    expect(r.out).not.toContain('to run verify again');
+  });
+
+  it('a STOP under post-plan does not hold the build of a short change, and is bound to the code', async () => {
+    const s = scenario('short-stop-record', BODY, { yaml: AI });
+    branch(s, () => (put(s, `${EV}/checkpoints.json`, '[{"id":"post-plan","source":"advisor","verdict":"stop","summary":"no","at":"2099-01-01T00:00:00Z"}]'), commit(s, 'stop')));
+    const r = await go(s);
+    expect(r.out, r.err).toContain('Running build for issue-1');
+    const records = JSON.parse(s.remoteFile(BR, `${EV}/checkpoints.json`)!) as { id: string; subject?: string }[];
+    expect(records.find((c) => c.id === 'post-plan')?.subject).toMatch(/^code:/);
+  });
+
+  it('at the stop it says why and what a person can choose, and runs nothing', async () => {
+    const s = scenario('short-stop', BODY, { yaml: AI });
+    await branchBuilt(s, { lines: 40 });
+    const r = await go(s);
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toContain('This change is larger than a small one: 40 lines in 1 file (limit 25 lines in 3 files).');
+    expect(r.out).toContain('Add the label zforge:plan-approved to accept it as built.');
+    expect(r.out).toContain('Comment /zforge fix and say what to leave out.');
+    expect(r.out).not.toContain('plan.md');
+    // CI has not stopped here yet, so there is no comment to answer after.
+    expect(r.out).toContain('Comment /zforge on the pull request first: the label counts only when it is added after the comment of zforge that this gives.');
+    expect(s.ran()).toBe(false);
+  });
+
+  const stopped = async (s: Scn): Promise<void> => {
+    await branchBuilt(s, { lines: 40 });
+    await onBranch(s, async () => commit(s, `zforge: road for ${ID}\n\nZforge-Road: stopped ${await sigOf(s)}`));
+  };
+  const fixComment = (body: string): IssueComment => ({ id: 14, login: 'alice', body, at: '2101-01-01T00:00:00Z', updatedAt: '2101-01-01T00:00:00Z' });
+
+  it('after CI posted the stop, the words are about its comment', async () => {
+    const s = scenario('short-stopped', BODY, { yaml: AI });
+    await stopped(s);
+    const r = await go(s);
+    expect(r.out, r.err).toContain('The label counts only when it is added after the comment of zforge on the pull request.');
+    expect(r.out).not.toContain('Comment /zforge on the pull request first');
+  });
+
+  it('at the stop main is not merged in: the approval is for the code as it is', async () => {
+    const s = scenario('short-stop-behind', BODY, { yaml: AI });
+    await stopped(s);
+    put(s, '.claude/settings.json', '{"a":1}\n');
+    sh(s.work, 'git add -A && git commit -qm protected && git push -q origin main');
+    const tip = s.remoteTip(BR);
+    const r = await go(s, [...SMALL, labelled('zforge:plan-approved', 2100)]);
+    expect(r.out, r.err).toContain('Waiting for CI to record that issue-1 was accepted as built.');
+    expect(s.remoteTip(BR)).toBe(tip);
+  });
+
+  it('/zforge update at the stop brings main in and is answered, as on GitHub', async () => {
+    const s = scenario('short-stop-update', BODY, { yaml: AI });
+    await stopped(s);
+    put(s, 'other.txt', 'x\n');
+    sh(s.work, 'git add -A && git commit -qm other && git push -q origin main');
+    const r = await go(s, SMALL, {}, { prComments: [fixComment('/zforge update')] });
+    expect(r.out, r.err).toContain('Answering /zforge update (comment 14) on #7.');
+    expect(s.remoteFile(BR, 'other.txt')).toBe('x');
+    expect(s.lastCommitMessage(BR)).toContain('Zforge-Command-Handled: update 14');
+    expect(s.ran()).toBe(false);
+  });
+
+  it('/zforge update at the stop waits while CI has yet to record the approval, and says so', async () => {
+    const s = scenario('short-stop-update-held', BODY, { yaml: AI });
+    await stopped(s);
+    put(s, 'other.txt', 'x\n');
+    sh(s.work, 'git add -A && git commit -qm other && git push -q origin main');
+    const tip = s.remoteTip(BR);
+    const r = await go(s, [...SMALL, labelled('zforge:plan-approved', 2100)], {}, { prComments: [fixComment('/zforge update')] });
+    expect(r.out, r.err).toContain('Waiting for CI to record that issue-1 was accepted as built. Your /zforge update waits until then.');
+    expect(r.out).not.toContain('Answering /zforge update');
+    expect(s.remoteTip(BR)).toBe(tip);
+  });
+
+  it('/zforge fix at the stop runs, and the agent hears that the change is short', async () => {
+    const s = scenario('short-fix', BODY, { yaml: AI });
+    await stopped(s);
+    const r = await go(s, SMALL, {}, { prComments: [fixComment('/zforge fix leave the comments out')] });
+    expect(r.out, r.err).toContain('Running ai-fix for issue-1');
+    expect(agent(s).road).toBe('over');
+    // With the stage, this is what makes checkpoint check ask for the short road's records (test/cli.test.ts).
+    expect(readFileSync(join(s.dir, 'stage'), 'utf8')).toBe('ai-fix');
+    expect(agent(s).prompt).toContain(' Road: short.');
+  });
+
+  it('a fix that left points unanswered runs again, also when the change is small now and not verified', async () => {
+    const s = scenario('short-fix-again', BODY, { yaml: AI });
+    await branchBuilt(s);
+    await onBranch(s, () => commit(s, `zforge: command for ${ID}\n\nZforge-Command-Handled: fix 14`));
+    await onBranch(s, () => commit(s, `zforge: command for ${ID}\n\nZforge-Fix-Unanswered: command 14`));
+    const r = await go(s, SMALL, {}, { prComments: [fixComment('/zforge fix leave the comments out')] });
+    expect(r.out, r.err).toContain('Running ai-fix for issue-1');
+  });
+
+  it('a change accepted as built is told that it takes the full road', async () => {
+    const s = scenario('short-full', BODY, { yaml: AI });
+    await stopped(s);
+    const code = await codeSig(gitRunner(s.work, s.env), `origin/${BR}`, ID);
+    await onBranch(s, () => commit(s, `zforge: road for ${ID}\n\nZforge-Road: full\nZforge-Verified-Code: none`));
+    const r = await go(s, [...SMALL, labelled('zforge:plan-approved', 2100)], {}, { prComments: [{ id: 3, login: 'github-actions[bot]', bot: true, body: roadAcceptedMarker(code), at: at(2100), updatedAt: at(2100) }] });
+    expect(r.out, r.err).toContain('Running verify for issue-1');
+    expect(agent(s).prompt).toContain(' Road: full.');
+  });
+
+  it('accepted, and CI has not recorded it yet: it waits for that record', async () => {
+    const s = scenario('short-accepted', BODY, { yaml: AI });
+    await branchBuilt(s, { lines: 40 });
+    sh(s.work, `git switch -q ${BR}`);
+    commit(s, `zforge: road for ${ID}\n\nZforge-Road: stopped ${await codeSig(gitRunner(s.work, s.env), 'HEAD', ID)}`);
+    sh(s.work, `git push -q origin ${BR} && git switch -q main`);
+    const r = await go(s, [...SMALL, labelled('zforge:plan-approved', 2100)]);
+    expect(r.out, r.err).toContain('Waiting for CI to record that issue-1 was accepted as built.');
+    expect(s.ran()).toBe(false);
+  });
+
+  it('the AI review is told what is missing on purpose', async () => {
+    const s = scenario('short-review', 'printf %s "$ZFORGE_ROAD" > "$DIR/road"\nmkdir -p zforge-work/review\necho \'[]\' > zforge-work/review/findings.json', { yaml: AI });
+    await branchBuilt(s, { record: 'this code', exit: 0 });
+    sh(s.work, `git switch -q ${BR}`);
+    put(s, `${EV}/pr.md`, GOOD_PR);
+    put(s, `${EV}/cost.json`, '{"costUsd":0.1}');
+    put(s, `${EV}/checkpoints.json`, '[{"id":"pre-design","source":"advisor","summary":"ok","at":"2099-01-01T00:00:00Z"}]');
+    commit(s, `zforge: evidence for ${ID} (verify)\n\nZforge-Verified-Code: ${await codeSig(gitRunner(s.work, s.env), 'HEAD', ID)}`);
+    sh(s.work, `git push -q origin ${BR} && git switch -q main`);
+    const r = await go(s);
+    expect(r.out, r.err).toContain('Running ai-review for issue-1');
+    expect(agent(s).prompt).toContain(' Road: short. plan.md, review.md and security.md are missing on purpose');
+    expect(agent(s).road).toBe('short');
+  });
 });

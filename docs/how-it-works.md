@@ -74,6 +74,12 @@ This is the default. The deploy column applies only if you have a deploy command
 
 The tier is first set when the spec is drafted, before any file changes. So a change usually reaches low only through `tiers.default: low` or a label rule on the issue.
 
+## The short road for small tickets
+
+A person can add the label `zforge:small` before the spec is approved. Such a change has no separate plan and no plan approval. After the build, zforge runs the tests and checks the records itself, and no verify agent runs unless something is wrong. The independent AI review stays, and it also does the security review. High risk never takes this road, and neither does a project without the AI review.
+
+zforge measures the change after every push of code. When it is larger than small (25 lines in 3 files by default), zforge stops and a person decides. See [daily use](daily-use.md#small-tickets). It has not been tried on real tickets yet.
+
 ## What is recorded, and where
 
 Each change has a folder, `zforge-evidence/<change-id>/`, on its branch. After the merge it is in your default branch.

@@ -6,6 +6,9 @@ import { MIN_NODE_TOOL, TOOL_VERSION_RE } from '../stack/tools.js';
 export type Harness = 'claude-code' | 'copilot' | 'cursor';
 export type Tier = 'low' | 'medium' | 'high';
 export type Gate = 'spec' | 'plan' | 'deploy';
+/** The values of Claude Code's `--effort`; only these may reach a command line. */
+export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+export type Effort = (typeof EFFORTS)[number];
 export type AuthKind = 'anthropic-key' | 'openrouter-key' | 'openai-compatible' | 'claude-licence' | 'copilot-org' | 'copilot-licence';
 
 /** One agent: the harness that runs and how it signs in. */
@@ -113,6 +116,40 @@ const stackTools = z
 /** `model` is interpolated into the workflow and passed to a harness CLI, so its characters are restricted. */
 export const modelId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/, 'must be a model id of letters, digits and . _ : / - starting with a letter or digit (128 at most)');
 
+const effort = z.enum(EFFORTS, { error: 'must be low, medium, high, xhigh or max' });
+
+/**
+ * `smallTickets.notCounted` when zforge.yaml does not set it: files whose lines do not make a change larger
+ * (docs/superpowers/specs/2026-12-27-small-tickets-design.md). Matched as measureChange does: dot files too, upper and
+ * lower case alike.
+ */
+export const SMALL_NOT_COUNTED: readonly string[] = [
+  '**/test/**', '**/tests/**', '**/__tests__/**', '**/*.test.*', '**/*.spec.*', '**/test_*.py', '**/*_test.py', '**/*_test.go', 'src/test/**',
+  'docs/**', '**/*.md',
+];
+
+/**
+ * `smallTickets.never`: migrations, package and lock files, Dockerfiles, `.github/`, and the files that steer the agents,
+ * where a few lines change what every later run does. Wins over `notCounted`.
+ */
+export const SMALL_NEVER: readonly string[] = [
+  '**/migrations/**', '**/migration/**', '**/*.sql', '**/db/migrate/**', '**/db/schema.rb', '**/alembic/versions/**',
+  '**/package.json', '**/package-lock.json', '**/npm-shrinkwrap.json', '**/pnpm-lock.yaml', '**/yarn.lock', '**/bun.lock', '**/bun.lockb',
+  '**/requirements*.txt', '**/requirements/**/*.{txt,in}', '**/setup.py', '**/setup.cfg', '**/pdm.lock', '**/pyproject.toml', '**/Pipfile', '**/Pipfile.lock', '**/poetry.lock', '**/uv.lock',
+  '**/deno.lock', '**/pnpm-workspace.yaml', '**/*.gemspec', '**/mix.exs', '**/mix.lock', '**/pubspec.yaml', '**/pubspec.lock',
+  '**/go.work', '**/go.work.sum', '**/go.mod', '**/go.sum', '**/Cargo.toml', '**/Cargo.lock', '**/Gemfile', '**/Gemfile.lock', '**/composer.json', '**/composer.lock',
+  '**/pom.xml', '**/*.gradle', '**/*.gradle.kts', '**/gradle.properties', '**/gradle.lockfile', '**/libs.versions.toml',
+  '**/gradle-wrapper.properties', '**/*.csproj', '**/*.fsproj', '**/packages.config', '**/packages.lock.json', '**/Directory.Packages.props',
+  '**/Dockerfile*', '**/*.Dockerfile', '**/Containerfile', '**/docker-compose*', '**/compose.{yml,yaml}', '**/compose.*.{yml,yaml}',
+  '.github/**', '**/CLAUDE.md', '**/AGENTS.md', '**/.claude/**', '**/zforge.yaml',
+];
+
+const filePatterns = z.array(z.string().min(1, 'must be a file pattern such as "docs/**"'));
+const wholeFrom1 = (max: number) => {
+  const error = `must be a whole number from 1 to ${max}`;
+  return z.number({ error }).int(error).min(1, error).max(max, error);
+};
+
 const reviewLevelSchema = z.enum(['low', 'balanced', 'max']);
 const levelEntry = z.strictObject({ model: modelId });
 
@@ -180,6 +217,8 @@ export const zforgeConfigSchema = z.strictObject({
   model: modelId.optional(),
   /** The model local runs use (`zforge run --model` overrides it); default: `model`, else the harness's own default. */
   localModel: modelId.optional(),
+  /** The thinking effort of every agent but the reviewer (Claude Code only). Absent: none is passed. */
+  effort: effort.optional(),
   stack: z.strictObject({
     language: z.string().min(1),
     testCommand: z.string().min(1),
@@ -278,6 +317,16 @@ export const zforgeConfigSchema = z.strictObject({
    */
   approvals: z.strictObject({ reviewersOnly: z.boolean().default(false) }).prefault({}),
   telemetry: z.strictObject({ optIn: z.boolean().default(false) }).prefault({}),
+  /** The short road for small tickets (the label `zforge:small`): what counts as small. */
+  smallTickets: z
+    .strictObject({
+      enabled: z.boolean().default(true),
+      maxLines: wholeFrom1(500).default(25),
+      maxFiles: wholeFrom1(50).default(3),
+      notCounted: filePatterns.default(() => [...SMALL_NOT_COUNTED]),
+      never: filePatterns.default(() => [...SMALL_NEVER]),
+    })
+    .prefault({}),
   /**
    * Item 8: zforge merges the default branch into a change's branch (never a rebase). auto (default): before the
    * plan, build or verify when the branch is behind, and at any stage when the protected paths differ. false: only a
@@ -332,6 +381,8 @@ export const zforgeConfigSchema = z.strictObject({
       enabled: z.boolean().optional(),
       depth: z.enum(['balanced', 'thorough']).default('balanced'),
       model: modelId.optional(),
+      // The thinking effort of the reviewer and its second look. Absent: none is passed (`effort` is not theirs).
+      effort: effort.optional(),
       // The review level (low, balanced, max) and the reviewer's model for each level. Without them: depth and model as before.
       level: reviewLevelSchema.optional(),
       levels: z

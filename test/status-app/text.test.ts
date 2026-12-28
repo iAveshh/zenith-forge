@@ -38,6 +38,16 @@ describe('text answers', () => {
     expect(changeText(view({ stage: 'await-ci' }), NOW)).toContain('waiting on your CI for 12m');
     expect(changeText(view({ stage: 'ci' }), NOW)).toContain('waiting on your CI for 12m');
   });
+  it('a change on the short road says so', () => {
+    expect(changeText(view({ stage: 'await-spec-approval', road: { state: 'short' } }), NOW).split('\n')[0]).toContain('waiting on spec approval for 12m · short road');
+    expect(changeText(view({ status: 'done', road: { state: 'accepted' } }), NOW).split('\n')[0]).toMatch(/ — done · accepted as built after the short road$/);
+  });
+  it('a stop says why and what a person can do', () => {
+    const t = changeText(view({ stage: 'await-plan-approval', road: { state: 'stopped', reason: 'it is larger than a small change', todo: 'Add the label x.' } }), NOW).split('\n');
+    expect(t[0]).toContain('no longer fits the short road: it is larger than a small change');
+    expect(t[0]).not.toContain('plan approval');
+    expect(t).toContain('What you can do: Add the label x.');
+  });
   it('non-waiting states and missing cost', () => {
     expect(changeText(view({ status: 'agent', stage: 'implement' as never, costUsd: null, tests: 'unknown' }), NOW)).toBe(
       '#16 Show sensible file sizes for empty and one-byte pastes — agent working (implement)\ntests unknown · review APPROVE · cost not reported · https://github.com/iAveshh/zforge-trial-pastebin/pull/16');

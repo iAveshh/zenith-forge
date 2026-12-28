@@ -1510,3 +1510,82 @@ describe('a /zforge fix that is still open (W37)', () => {
     expect(hub.merges).toHaveLength(1);
   });
 });
+
+describe('lineStep: the short road is looked at again before the merge', () => {
+  const at = (s: number): string => new Date(Date.parse('2026-12-20T10:00:00Z') + s * 1000).toISOString();
+  const labelled = (name: string, s: number) => ({ id: s, label: name, action: 'labeled' as const, actor: 'alice', createdAt: at(s) });
+  /** A change built on the short road, finished and asked for; `events`: the labels of its pull request. */
+  const asked = (events: unknown[], files: Record<string, string> = { 'a.txt': 'a\n' }): void => {
+    change('issue-1', 1, files);
+    onChange('issue-1', {});
+    run(['commit', '-q', '--allow-empty', '-m', 'zforge: evidence for issue-1 (build)\n\nZforge-Road: short']);
+    const before = run(['rev-parse', 'HEAD~1']);
+    run(['push', '-q', 'origin', 'zforge/issue-1']);
+    hub.moved('zforge/issue-1', before);
+    ask(1);
+    hub.labelEvents = (async () => events) as never;
+  };
+  const small = [labelled('zforge:small', 1), labelled('zforge:spec-approved', 2)];
+  const held = (): string[] => hub.told(1).filter((b) => b.startsWith('<!-- zforge:line-road '));
+  // The short road needs the AI review.
+  beforeEach(() => void (config.aiReview.enabled = true));
+  afterEach(() => void (config.aiReview.enabled = false));
+
+  it.each([
+    ['the line full alone is not believed', false, 0],
+    ['a change accepted as built is merged whatever its size', true, 1],
+  ])('%s', async (_n, accepted, merges) => {
+    change('issue-1', 1, { 'a.txt': 'a\n'.repeat(40) });
+    onChange('issue-1', {});
+    for (const line of ['short', `stopped ${'c'.repeat(64)}`, 'full']) run(['commit', '-q', '--allow-empty', '-m', `zforge: road for issue-1\n\nZforge-Road: ${line}`]);
+    const before = run(['rev-parse', 'HEAD~3']);
+    run(['push', '-q', 'origin', 'zforge/issue-1']);
+    hub.moved('zforge/issue-1', before);
+    ask(1);
+    const later = { id: 3, label: 'zforge:plan-approved', action: 'labeled' as const, actor: 'alice', createdAt: '2099-01-01T00:00:00Z' };
+    hub.labelEvents = (async () => [...small, ...(accepted ? [later] : [])]) as never;
+    if (accepted) await hub.comment(1, `<!-- zforge:road-accepted ${'c'.repeat(64)} -->\nAccepted.`);
+    await step(ended('issue-1'));
+    expect(hub.merges).toHaveLength(merges);
+  });
+
+  it('a change that is still small is merged', async () => {
+    asked(small);
+    const log = await step(ended('issue-1'));
+    expect(hub.merges, log.join()).toHaveLength(1);
+  });
+
+  it.each([
+    ['the change is high risk', small, { 'src/payments/a.txt': 'a\n' }, true],
+    ['the AI review is switched off', small, undefined, false],
+    ['the label was added after the spec was approved', [labelled('zforge:spec-approved', 2), labelled('zforge:small', 3)], undefined, true],
+  ])('%s: not merged', async (_n, events, files, aiReview) => {
+    config.aiReview.enabled = aiReview;
+    asked(events, files);
+    await step(ended('issue-1'));
+    expect(hub.merges).toEqual([]);
+    expect(held()).toHaveLength(1);
+  });
+
+  it('a label on the ticket counts as one on the pull request', async () => {
+    asked([]);
+    hub.pulls.get('zforge/issue-1')!.number = 9;
+    ask(9);
+    hub.labelEvents = (async (n: number) => (n === 1 ? [labelled('zforge:small', 1)] : [labelled('zforge:spec-approved', 2)])) as never;
+    const log = await step(ended('issue-1'));
+    expect(hub.merges, log.join()).toHaveLength(1);
+  });
+
+  it.each([
+    ['the label was taken off', [labelled('zforge:spec-approved', 2)], undefined],
+    ['the change is too large', small, { 'a.txt': 'a\n'.repeat(40) }],
+  ])('%s: not merged, held, and told', async (_n, events, files) => {
+    asked(events, files);
+    await step(ended('issue-1'));
+    expect(hub.merges).toEqual([]);
+    expect(store.state.entries['issue-1']).toMatchObject({ state: 'held' });
+    expect(held()).toHaveLength(1);
+    expect(held()[0]).toContain('no longer fits the short road');
+    expect(held()[0]).toContain('/zforge merge');
+  });
+});
