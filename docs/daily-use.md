@@ -47,8 +47,10 @@ A small ticket can take a shorter road. You choose it with the label `zforge:sma
 ### Choose it
 
 1. Add `zforge:small` to the issue or to the pull request, **before you approve the spec**. You need write access. With `approvals.reviewersOnly: true` only a reviewer's label counts.
-2. Read the comment that asks for the spec approval. It says `Short road: no separate plan and no separate check by the builder, chosen by <login>.` or why the label does not count.
+2. Read the comment that asks for the spec approval. When the label was on before that comment, it says `Short road: no separate plan and no separate check by the builder, chosen by <login>.` or why the label does not count.
 3. Approve the spec as usual.
+
+The agent may suggest the label in that same comment. Then add it to the **pull request** before you approve: zforge answers with a comment of its own that names the short road. A label added to the issue at that time still counts, but it starts no run, so zforge says nothing before you approve.
 
 A label added after the approval does not count until the spec is approved again.
 
@@ -67,7 +69,7 @@ There is no short road for a high-risk change, when the AI review is switched of
 
 ### What counts as small
 
-At most 25 added and removed lines in at most 3 files. zforge measures this itself after each push of code. Test folders, test files, `docs/` and `*.md` files are not counted. A change to a database migration, a package or lock file, a Dockerfile, `.github/` or an agent setting is never small, and neither is a binary file or a link. You can change the numbers and both lists: see [settings](settings.md).
+At most 25 added and removed lines in at most 3 files. zforge measures this itself after each push of code. Test folders, test files, `docs/` and `*.md` files are not counted. A change to a database migration, a package or lock file, a Dockerfile, `.github/` or an agent setting is never small, and neither is a binary file or a symbolic link. You can change the numbers and both lists: see [settings](settings.md).
 
 ### When the change turns out larger
 
@@ -88,7 +90,7 @@ Write the command on the first line of a new comment. You need write, maintain o
 |---|---|
 | `/zforge` | runs the current stage again, and resumes a paused AI review |
 | `/zforge revise <what to change>` | redrafts the spec or plan that waits for approval, at most 3 times each |
-| `/zforge fix <what to fix>` | one fix run after verification, for your text, unresolved review threads and requests for changes. zforge then lists each point as fixed or not fixed |
+| `/zforge fix <what to fix>` | one fix run after verification (for a small ticket also when it [turns out larger](#when-the-change-turns-out-larger)), for your text, unresolved review threads and requests for changes. zforge then lists each point as fixed or not fixed |
 | `/zforge update` | merges the default branch into the change now; the code is then verified again |
 | `/zforge merge` | puts a finished change in [the merge line](#the-merge-line) |
 | `/zforge merge off` | takes it out again |
@@ -99,7 +101,7 @@ Write the command on the first line of a new comment. You need write, maintain o
 Details that matter:
 
 - `/zforge revise` works on the spec only before a plan exists, and on the plan only before the build.
-- `/zforge fix` needs verified code. The text after it is optional if you left review comments.
+- `/zforge fix` needs verified code; the exception is a small ticket that stopped as too large. The text after it is optional if you left review comments.
 - Do not edit a `/zforge revise`, `/zforge fix` or `/decide` comment. Write a new one.
 - Each `revise`, `fix` or `update` runs once. If its run fails, comment it again.
 - A `fix` is handled only when every point has an answer. In a numbered or bulleted list after the command, every item is a point (at most 20). A later try asks only for the points still open. If some have none, the run stops and nothing is verified or deployed. Comment `/zforge` to try again, or write a new `/zforge fix`. After the third try the command is used up: `/zforge` then goes on without those points.

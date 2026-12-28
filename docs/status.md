@@ -8,9 +8,9 @@ This page says what was seen on real GitHub, what is untested and why, and what 
 
 The agents are Claude Code and Copilot. Cursor stays deferred. OpenCode support was removed on 2026-12-16 ([`decisions.md`](decisions.md)).
 
-## On a branch, not on `main`
+## Built, not yet tried on real tickets
 
-The short road for small tickets (label `zforge:small`) and the setting for the thinking effort are built on a branch. They wait for the owner's yes and for a trial on real GitHub (`acceptance/small-tickets.md`), and are tested against stand-ins only. Next is the cheaper round after an answer (W112).
+The short road for small tickets (label `zforge:small`) and the setting for the thinking effort are built in a pull request of 2026-12-28, not yet tried on real tickets. A trial on real GitHub is to come (`acceptance/small-tickets.md`); until then they are tested against stand-ins only. Next is the cheaper round after an answer (W112).
 
 Open on `main` too (W128): after a run that was killed, zforge's own lines on the branch are not checked again. The AI review and the tests before the deploy still run. A repair is planned.
 

@@ -1,6 +1,6 @@
 # A short road for small tickets, and settings for the thinking effort
 
-Status: built on a branch, not merged and not tried on real GitHub; see "Built differently" at the end. It was to be built after release 2.2.0, which has been out since 2026-12-27. The owner chose the direction on 2026-12-27: a small ticket skips the separate plan and the builder's own check; tests and the independent AI review stay. The owner approved this design on 2026-12-27.
+Status: built in a pull request of 2026-12-28, not yet tried on real tickets; see "Built differently" at the end. It was to be built after release 2.2.0, which has been out since 2026-12-27. The owner chose the direction on 2026-12-27: a small ticket skips the separate plan and the builder's own check; tests and the independent AI review stay. The owner approved this design on 2026-12-27.
 
 ## Why
 
