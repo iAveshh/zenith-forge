@@ -5,7 +5,8 @@
  * the shell functions on the same repository.
  */
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { CiCommit } from '../checks/state.js';
 import { readAgain } from '../line/step.js';
@@ -332,16 +333,35 @@ export interface RoadRecords {
 }
 
 /**
- * The size is that of the commits: a setting or an attribute file of this computer must not change the count. The
- * workflow needs none of this, as it measures in a new bare repository.
+ * The size is that of the commits: no setting and no attribute file of this computer may change the count. So it is
+ * measured in a new bare repository that only borrows the objects, as the workflow measures in one.
  */
 async function roadDiff(git: Git, from: string, to: string): Promise<string> {
+  const common = (await git(['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim();
+  const bare = mkdtempSync(join(tmpdir(), 'zforge-road-'));
   try {
-    const diff = await git(['--no-replace-objects', '-c', 'core.attributesFile=/dev/null', ...ROAD_DIFF_ARGS, '--diff-algorithm=myers', from, to]);
+    // A clone without all files fetches the missing ones here: the new repository cannot.
+    await git(['--no-replace-objects', 'diff', '--numstat', '--no-renames', '--no-ext-diff', '--no-textconv', '-O/dev/null', from, to]);
+    await git(['init', '-q', '--bare', '--template=', bare]);
+    mkdirSync(join(bare, 'objects', 'info'), { recursive: true });
+    writeFileSync(join(bare, 'objects', 'info', 'alternates'), `${join(common, 'objects')}\n`);
+    const diff = await git([`--git-dir=${bare}`, '-c', 'core.attributesFile=/dev/null', '-c', 'core.bigFileThreshold=512m', ...ROAD_DIFF_ARGS, '--diff-algorithm=myers', '-O/dev/null', from, to]);
     return Buffer.byteLength(diff) > MAX_INPUT ? DIFF_TOO_LARGE : diff;
   } catch (e) {
-    if (!(e as Error).message.includes('attr-source')) throw e;
+    if (!/unknown option[^\n]*attr-source/.test((e as Error).message)) throw e;
     throw new Error('This change is on the short road, and zforge needs Git 2.41 or later to measure it. Update Git and run again.');
+  } finally {
+    rmSync(bare, { recursive: true, force: true });
+  }
+}
+
+/** The merge base; in a shallow clone, where it may be missing, says how to fetch the rest. */
+async function mergeBase(git: Git, a: string, b: string): Promise<string> {
+  try {
+    return (await git(['merge-base', a, b])).trim();
+  } catch (e) {
+    if ((await git(['rev-parse', '--is-shallow-repository'])).trim() !== 'true') throw e;
+    throw new Error('This clone is shallow, so zforge cannot measure the change. Run git fetch --unshallow, then run again.');
   }
 }
 
@@ -364,7 +384,7 @@ export async function readRoad(git: Git, o: { tip: string; base: string; changeI
   }
   if (/^Zforge-Road: short$/m.test(log)) {
     out.lines.push('short');
-    out.diff = await roadDiff(git, (await git(['merge-base', o.base, o.tip])).trim(), o.tip);
+    out.diff = await roadDiff(git, await mergeBase(git, o.base, o.tip), o.tip);
   }
   const stop = await newest(o.tip, STOPPED, '%H');
   if (stop === '') return out;
@@ -499,7 +519,11 @@ export async function localStage(o: {
     times = { at: written, written };
   }
   const road = await readRoad(o.git, o);
-  const issue = issueNumberOf(o.changeId) ?? undefined;
+  // The ticket's label can change the road only where the road is open or the change was built short; elsewhere CI
+  // alone words a comment from it, so a failed read must not stop this run.
+  const labelMatters = o.config.smallTickets.enabled && o.config.aiReview.enabled
+    && (road.lines.includes('short') || (!road.planned && !existsSync(join(folder.root, 'plan.md'))));
+  const issue = labelMatters ? issueNumberOf(o.changeId) ?? undefined : undefined;
   const facts = await deriveFacts({
     road: {
       lines: road.lines, stopAt: road.stopAt, fullStopAt: road.fullStopAt, planned: road.planned, diff: road.diff,

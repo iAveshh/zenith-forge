@@ -7,7 +7,9 @@ import { runHarnessScript } from '../src/ci/script.js';
 import { loadConfig } from '../src/config/load.js';
 import type { BranchPush, GithubClient, LabelEvent, Review, ReviewClient } from '../src/github/client.js';
 import { handledFromLog } from '../src/github/command.js';
-import { ciCommits, codeSig, isZforgeMessage, localStage, ownSubject, pathTime, ticketSnap, RECORD_NAMES, RECORD_PATTERNS, verifiedAt, type Git } from '../src/local/trusted-facts.js';
+import { MAX_INPUT } from '../src/cli/input.js';
+import { DIFF_TOO_LARGE } from '../src/road/road.js';
+import { ciCommits, codeSig, isZforgeMessage, localStage, ownSubject, pathTime, readRoad, ticketSnap, RECORD_NAMES, RECORD_PATTERNS, verifiedAt, type Git } from '../src/local/trusted-facts.js';
 
 const ID = 'issue-1';
 const EV = `zforge-evidence/${ID}`;
@@ -536,6 +538,83 @@ describe('localStage: the road of a small ticket', () => {
     run(['config', 'diff.renames', 'copies']);
     const tip = commit('zforge: evidence for issue-1 (build)\n\nZforge-Road: short', { 'src/big.ts': 'x\n'.repeat(40) });
     expect((await stage(tip, b, gh(events(at)))).facts.road).toMatchObject({ road: 'over', lines: 40 });
+  });
+  /** A built short change of 40 lines on top of the spec. */
+  const big = (): { b: string; tip: string; at: number } => {
+    const s = spec();
+    return { ...s, tip: commit('zforge: evidence for issue-1 (build)\n\nZforge-Road: short', { 'src/big.ts': 'x\n'.repeat(40) }) };
+  };
+  const over = async (s: { b: string; tip: string; at: number }, g: Git = git) =>
+    (await localStage({ git: g, gh: gh(events(s.at)), tip: s.tip, base: s.b, changeId: ID, pr: 7, config: config(), evidenceDir: join(dir, 'zforge-evidence') })).facts.road;
+  const SIZE = { road: 'over', why: 'size', lines: 40 };
+  it('.git/info/attributes does not change the count', async () => {
+    const s = big();
+    write('.git/info/attributes', '* -diff\n');
+    expect(await over(s)).toMatchObject(SIZE);
+  });
+  it.each([
+    ['core.attributesFile', 'attrs'], ['diff.orderFile', 'no-such-file'], ['core.bigFileThreshold', '1'],
+  ])('the setting %s, of the checkout or of the person, does not change the count', async (key, value) => {
+    const s = big();
+    write('.git/attrs', '* -diff\n');
+    const set = key === 'core.attributesFile' ? join(dir, '.git', value) : value;
+    run(['config', key, set]);
+    expect(await over(s)).toMatchObject(SIZE);
+    run(['config', '--unset', key]);
+    const global = join(dir, '.git', 'person');
+    run(['config', '--file', global, key, set]);
+    const theirs: Git = async (args) => execFileSync('git', args, { cwd: dir, env: { ...env(), GIT_CONFIG_GLOBAL: global }, encoding: 'utf8', maxBuffer: 64 << 20 });
+    expect(await over(s, theirs)).toMatchObject(SIZE);
+  });
+  it('a replace ref does not change the count', async () => {
+    const s = big();
+    run(['replace', run(['rev-parse', `${s.tip}:src/big.ts`]).trim(), run(['rev-parse', `${s.b}:src/a.ts`]).trim()]);
+    expect(await over(s)).toMatchObject(SIZE);
+  });
+  it('a clone that fetches files only when they are needed can still be measured', async () => {
+    const s = big();
+    run(['config', 'uploadpack.allowFilter', 'true']);
+    const clone = mkdtempSync(join(tmpdir(), 'partial-'));
+    try {
+      execFileSync('git', ['clone', '-q', '--no-checkout', '--filter=blob:none', `file://${dir}`, clone], { env: env() });
+      const there: Git = async (args) => execFileSync('git', args, { cwd: clone, env: { ...env(), GIT_ALLOW_PROTOCOL: 'file' }, encoding: 'utf8', maxBuffer: 64 << 20 });
+      expect((await readRoad(there, { tip: s.tip, base: s.b, changeId: ID })).diff).toContain('40\t0\tsrc/big.ts');
+    } finally {
+      rmSync(clone, { recursive: true, force: true });
+    }
+  });
+  it('a diff too large to read is said to be that, not cut', async () => {
+    const s = big();
+    const huge: Git = async (args) => (args.includes('--numstat') && args.includes('-z') ? `${'x'.repeat(MAX_INPUT)}\0` : run(args));
+    expect((await readRoad(huge, { tip: s.tip, base: s.b, changeId: ID })).diff).toBe(DIFF_TOO_LARGE);
+  });
+  it('a shallow clone says how to fetch what is missing', async () => {
+    const s = big();
+    const clone = mkdtempSync(join(tmpdir(), 'shallow-'));
+    try {
+      run(['branch', 'base', s.b]);
+      run(['branch', 'change', s.tip]);
+      execFileSync('git', ['clone', '-q', '--depth=1', '--no-single-branch', `file://${dir}`, clone], { env: env() });
+      const there: Git = async (args) => execFileSync('git', args, { cwd: clone, env: env(), encoding: 'utf8', stdio: 'pipe' });
+      await expect(readRoad(there, { tip: s.tip, base: s.b, changeId: ID })).rejects.toThrow('This clone is shallow, so zforge cannot measure the change. Run git fetch --unshallow, then run again.');
+    } finally {
+      rmSync(clone, { recursive: true, force: true });
+    }
+  });
+  it.each([
+    ['the setting is off', (c: ReturnType<typeof config>) => ({ ...c, smallTickets: { ...c.smallTickets, enabled: false } }), () => {}],
+    ['the AI review is off', (c: ReturnType<typeof config>) => ({ ...c, aiReview: { ...c.aiReview, enabled: false } }), () => {}],
+    ['a plan is written', (c: ReturnType<typeof config>) => c, () => void commit('plan', { [`${EV}/plan.md`]: 'p\n' })],
+  ])('the labels of the ticket are not read when %s', async (_n, change, more) => {
+    const { b, at } = spec();
+    more();
+    const read: number[] = [];
+    const g = gh(events(at)) as unknown as { labelEvents: (n: number) => Promise<LabelEvent[]> };
+    const labelEvents = g.labelEvents;
+    g.labelEvents = async (n) => (read.push(n), labelEvents(n));
+    await localStage({ git, gh: g as never, tip: run(['rev-parse', 'HEAD']).trim(), base: b, changeId: ID, pr: 7, config: change(config()), evidenceDir: join(dir, 'zforge-evidence') });
+    expect(read).toContain(7);
+    expect(read).not.toContain(1);
   });
   it('a read that fails is an error, never a road', async () => {
     const { b, tip, at } = spec();
