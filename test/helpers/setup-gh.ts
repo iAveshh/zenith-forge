@@ -37,7 +37,13 @@ const input = rest.indexOf('--input');
 const body = input < 0 ? undefined : JSON.parse(fs.readFileSync(rest[input + 1]));
 if (s.failAfter && method === 'PUT' && url.endsWith('actions/permissions/workflow')) { s.fail = s.failAfter; save(); }
 if (s.fail && new RegExp(s.fail[0]).test(method + ' ' + url)) return no(s.fail[1], s.fail[2]);
-if (url === 'user') return answer({ login: 'octo', plan: { name: s.plan } });
+if (url === 'user') {
+  // \`plan: 'refused'\`: the login is read once, and a later read of the plan is refused.
+  if (s.plan === 'refused' && s.loginRead) return no(403, 'Resource not accessible');
+  s.loginRead = true; save();
+  // With gh's normal scopes GitHub answers \`plan: null\`.
+  return answer({ login: s.login, plan: s.plan === null || s.plan === 'refused' ? null : { name: s.plan } });
+}
 if (url.startsWith('users/')) return answer({ id: url.length, type: 'User' });
 if (url.startsWith('orgs/')) return answer({ plan: { name: s.plan } });
 // The owner's .github repository: its folders of issue forms, or an answer that is no 404.
@@ -65,7 +71,7 @@ if (method === 'PUT' && (m = /^environments\\/([^/]+)$/.exec(p))) {
 if (method === 'POST' && p === 'labels') { put(s.labels, body.name); save(); return answer(body); }
 if (method === 'POST' && p === 'rulesets') { s.rules.push(body); save(); return answer({ id: 1 }); }
 if (method !== 'GET') return no(500, 'unexpected ' + method + ' ' + url);
-if (p === '') return answer({ default_branch: s.defaultBranch, fork: s.fork, private: s.private, owner: { login: 'o', type: s.organisation ? 'Organization' : 'User' }, permissions: { admin: s.admin, push: s.push } });
+if (p === '') return answer({ default_branch: s.defaultBranch, fork: s.fork, private: s.private, owner: { login: 'o', type: s.noOwnerType ? undefined : s.organisation ? 'Organization' : 'User' }, permissions: { admin: s.admin, push: s.push } });
 if (p.startsWith('branches/') && p.endsWith('/protection')) return s.admin ? no(404, 'Branch not protected') : missing();
 if (p.startsWith('branches/')) {
   const at = git('rev-parse', '--verify', '-q', 'refs/heads/' + decodeURIComponent(p.slice(9)));
@@ -106,5 +112,5 @@ missing();
 
 export const startState = (): Record<string, unknown> => ({
   labels: [], secrets: [], orgSecrets: [], envSecrets: {}, environments: {}, actions: false, rules: [], checks: [], pulls: [],
-  writers: ['octo', 'alice', 'bob'], readers: ['reader'], bots: [], defaultBranch: 'main', admin: true, push: true, private: false, fork: false, organisation: false, plan: 'free', ownerForms: {},
+  writers: ['octo', 'alice', 'bob'], readers: ['reader'], bots: [], defaultBranch: 'main', admin: true, push: true, private: false, fork: false, organisation: false, plan: 'free', ownerForms: {}, login: 'octo',
 });

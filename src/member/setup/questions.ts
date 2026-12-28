@@ -276,7 +276,7 @@ export async function reviewers(x: Context, me: string, runs: Runs, deploys: boo
 export const LABEL_WARNING = 'This is weaker: anyone who can add labels can approve a deploy.';
 
 /** The weaker approval, asked for or named by flag and never chosen for the member. */
-export async function labelApproval(x: Context): Promise<boolean> {
+export async function labelApproval(x: Context, assumed = false): Promise<boolean> {
   const flag = x.flags['deploy-approval'];
   if (flag !== undefined) return flag === 'label';
   const question = `zforge can instead wait for a person to add the label zforge:deploy-approved. ${LABEL_WARNING}\nUse the label? [y/N] `;
@@ -287,17 +287,24 @@ export async function labelApproval(x: Context): Promise<boolean> {
     return false;
   }
   const answer = await (x.deps.line ?? askLine)(question);
-  if (answer === undefined) throw new WrongUse('there is no terminal to ask on: add --deploy-approval label (weaker), run this on a terminal, or use --deploy none');
+  if (answer === undefined) throw new WrongUse(`there is no terminal to ask on: add --deploy-approval label (weaker)${assumed ? ', or --deploy-approval environment if your account can require reviewers' : ''}, run this on a terminal, or use --deploy none`);
   return /^y(es)?$/i.test(answer);
 }
 
-/** Whether GitHub is known to refuse required reviewers for this repository. */
-export async function noReviewerPlan(x: Context, me: string): Promise<boolean> {
-  if (!x.private) return false;
+/**
+ * Whether GitHub refuses required reviewers for this repository: `known` by the plan it named, `assumed` for a personal
+ * account whose plan it did not name, else `no`.
+ */
+export async function noReviewerPlan(x: Context, me: string): Promise<'known' | 'assumed' | 'no'> {
+  if (!x.private) return 'no';
   const owner = x.p.repo.split('/')[0]!;
-  const path = x.ownerType === 'Organization' ? `orgs/${owner}` : owner.toLowerCase() === me.toLowerCase() ? 'user' : undefined;
-  if (path === undefined) return false;
+  const organisation = x.ownerType === 'Organization';
+  const path = organisation ? `orgs/${owner}` : owner.toLowerCase() === me.toLowerCase() ? 'user' : undefined;
   // Who may not read the plan learns it from GitHub's refusal.
-  const answer = await api(path, x.p.repo, x.run).catch(() => undefined) as { plan?: { name?: unknown } } | undefined;
-  return PLANS_WITHOUT_REVIEWERS.includes(String(answer?.plan?.name));
+  const answer = path === undefined ? undefined : await api(path, x.p.repo, x.run).catch(() => undefined) as { plan?: { name?: unknown } } | undefined;
+  const plan = answer?.plan?.name;
+  if (typeof plan === 'string') return PLANS_WITHOUT_REVIEWERS.includes(plan) ? 'known' : 'no';
+  // A personal account is Free or Pro, and neither has them, though GitHub often does not name the plan. An account
+  // that an enterprise manages may have them: `--deploy-approval environment` still tries.
+  return x.ownerType === 'User' && x.flags['deploy-approval'] !== 'environment' ? 'assumed' : 'no';
 }

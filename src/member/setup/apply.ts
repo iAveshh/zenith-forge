@@ -68,6 +68,12 @@ export async function goAhead(x: Context, found: Look, forAdmin: string, pull: b
 export interface Done { made: Change[]; failed?: Made['failed']; left: Change[]; refused: Made['refused']; noSecret: string[]; unreadSecret: string[] }
 export const nothingDone = (): Done => ({ made: [], left: [], refused: [], noSecret: [], unreadSecret: [] });
 
+/** What to paste, with how it starts, so that an API key and a subscription token are not mixed up. */
+const WHERE: Record<string, string> = {
+  ANTHROPIC_API_KEY: 'your Anthropic API key (it starts with `sk-ant-api`)',
+  CLAUDE_CODE_OAUTH_TOKEN: 'the token that `claude setup-token` printed (it starts with `sk-ant-oat`)',
+};
+
 /** Makes the changes: everything else first, then each secret, which gh asks for on the member's terminal. */
 export async function apply(x: Context, all: Change[]): Promise<Done> {
   const progress = writing(x);
@@ -102,7 +108,7 @@ export async function apply(x: Context, all: Change[]): Promise<Done> {
       done.noSecret.push(secret.name!);
       continue;
     }
-    const where = secret.name === 'CLAUDE_CODE_OAUTH_TOKEN' ? 'the token that `claude setup-token` printed' : 'its value';
+    const where = WHERE[secret.name!] ?? 'its value';
     // Said only when gh is really asked: the secret may be there by now.
     const asking: OnTerminal = (file, args, env) => {
       say(`\n${secret.name!}: gh now asks for ${where}. It goes straight to GitHub; I never see it.`);

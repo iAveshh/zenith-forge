@@ -379,6 +379,103 @@ describe('zforge setup, the first run', () => {
     expect(t.state()['environments']).toEqual({});
   });
 
+  // The repository is o/r: with the login `o` it is the member's own account.
+  const OWN = { private: true, login: 'o', plan: null, refuseReviewers: true };
+
+  it('a private repository of a personal account: the label is asked before the list, though GitHub names no plan', async () => {
+    for (const state of [OWN, { ...OWN, plan: 'refused' }, { ...OWN, login: 'octo' }, { ...OWN, plan: 'pro' }]) {
+      const s = scene(NODE, state);
+      const r = await setup(s, [], { say: ['', '', 'node d.mjs', '', 'n'] });
+      expect(r.code, JSON.stringify(state)).toBe(1);
+      expect(r.asked.at(-1), JSON.stringify(state)).toContain('zforge:deploy-approved');
+      expect(r.out).not.toContain('I will change these GitHub settings');
+      expect(writes(s)).toEqual([]);
+    }
+    const t = scene(NODE, OWN);
+    const yes = await setup(t, [], { say: ['', '', 'node d.mjs', '', 'y', 'y'] });
+    expect(yes.code, yes.err).toBe(0);
+    expect(yes.out.split('I will change these GitHub settings')).toHaveLength(2);
+    expect(yes.out).not.toContain('GitHub does not take required reviewers');
+    expect(t.state()['environments']).toEqual({});
+    expect(parse(t.show(BRANCH, 'zforge.yaml'))).toMatchObject({ deploy: { approval: 'label' } });
+  });
+
+  it('the label is not asked ahead for a public repository, a plan with another name, or an organisation with no plan to read', async () => {
+    for (const state of [{ ...OWN, private: false }, { ...OWN, plan: 'something-new' }, { ...OWN, organisation: true }]) {
+      const s = scene(NODE, state);
+      const r = await setup(s, [], { say: ['', '', 'node d.mjs', '', 'n'] });
+      expect(r.code, JSON.stringify(state)).toBe(1);
+      expect(r.asked.at(-1), JSON.stringify(state)).toContain('Make these changes');
+    }
+  });
+
+  it('--deploy-approval environment with no plan to read is left to GitHub', async () => {
+    const s = scene(NODE, OWN);
+    const r = await setup(s, ['--deploy-approval', 'environment'], { say: ['', '', 'node d.mjs', '', 'y'] });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('GitHub does not take required reviewers');
+    expect(writes(s).join('\n')).toContain('environments/staging');
+  });
+
+  it('a plan GitHub did not name is told as a guess, and a named plan as a fact', async () => {
+    const guess = await setup(scene(NODE, OWN), [], { say: ['', '', 'node d.mjs', '', 'n'] });
+    expect(guess.out).toContain("GitHub did not name this account's plan. Personal accounts normally cannot require a person to approve a deploy in a private repository. If yours can, run setup again with --deploy-approval environment.");
+    expect(guess.out).not.toContain('its plan has no environment reviewers');
+    const known = await setup(scene(NODE, { ...OWN, plan: 'free' }), [], { say: ['', '', 'node d.mjs', '', 'n'] });
+    expect(known.out).toContain('its plan has no environment reviewers');
+    expect(known.out).not.toContain('--deploy-approval environment');
+  });
+
+  it('the no-terminal error names --deploy-approval environment only for a plan GitHub did not name', async () => {
+    const flags = ['--agents', 'key', '--deploy', 'node d.mjs', '--reviewer', 'alice', '--test', 'npm test', '--high-risk', 'none'];
+    const guess = await setup(scene(NODE, OWN), flags, { none: true });
+    expect(guess.code).toBe(2);
+    expect(guess.err).toContain('--deploy-approval environment if your account can require reviewers');
+    const known = await setup(scene(NODE, { ...OWN, plan: 'free' }), flags, { none: true });
+    expect(known.code).toBe(2);
+    expect(known.err).toContain('--deploy-approval label');
+    expect(known.err).not.toContain('--deploy-approval environment');
+  });
+
+  it('--yes, and --dry-run without a terminal, stop when GitHub names no plan and change nothing', async () => {
+    for (const mode of [['--yes', '--yes-github'], ['--dry-run']]) {
+      const s = scene(NODE, OWN);
+      const r = await setup(s, [...mode, '--deploy', 'node d.mjs', '--test', 'npm test'], { none: true });
+      expect(r, r.err).toMatchObject({ code: 1, asked: [] });
+      expect(r.out, mode[0]).toContain('Nothing was changed');
+      expect(writes(s), mode[0]).toEqual([]);
+      expect(s.branches()).toEqual(['main']);
+    }
+  });
+
+  it('an owner type GitHub does not name is left to its refusal', async () => {
+    const s = scene(NODE, { ...OWN, noOwnerType: true });
+    const r = await setup(s, [], { say: ['', '', 'node d.mjs', '', 'n'] });
+    expect(r.code).toBe(1);
+    expect(r.asked.at(-1)).toContain('Make these changes');
+  });
+
+  it('a pull request that was not opened after --deploy-approval environment names that flag again', async () => {
+    const s = scene(NODE, { ...OWN, refuseReviewers: false, fail: ['GET repos/o/r/pulls$', 422, 'Validation Failed'] });
+    const r = await setup(s, ['--deploy-approval', 'environment'], { say: ['', '', 'node d.mjs', '', 'y'] });
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('run `zforge setup` again with --deploy-approval environment and give the same answers');
+    s.set({ fail: null });
+    const again = await setup(s, ['--deploy-approval', 'environment'], { say: ['', '', 'node d.mjs', '', 'y'] });
+    expect(again, again.err).toMatchObject({ code: 0 });
+    expect(again.out).toContain('Opened pull request #12');
+  });
+
+  it('who runs the agents is said before the list, and each secret prompt says what the value looks like', async () => {
+    const s = scene();
+    const r = await setup(s, ['--deploy-secret', 'DEPLOY_TOKEN'], { say: ['', '2', 'node d.mjs', 'alice', 'y'] });
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toContain("\nAI agents: GitHub runs them, paid with one person's Claude subscription\nDeploy command: node d.mjs");
+    expect(r.out).toContain('CLAUDE_CODE_OAUTH_TOKEN: gh now asks for the token that `claude setup-token` printed (it starts with `sk-ant-oat`).');
+    expect(r.out).toContain('DEPLOY_TOKEN: gh now asks for its value.');
+    expect(s.posted().body).toContain("- AI agents: GitHub runs them, paid with one person's Claude subscription");
+  });
+
   it('the label approval is never taken by itself', async () => {
     const s = scene(NODE, { private: true, organisation: true });
     const flags = ['--agents', 'key', '--deploy', 'node d.mjs', '--reviewer', 'alice', '--test', 'npm test'];
@@ -1051,7 +1148,7 @@ describe('zforge setup: a left branch is taken over only when it is what setup w
     expect(r.err).toContain('nothing was changed');
     expect(r.err.trimEnd().split('\n')).toHaveLength(1);
     // N2: the flags that give the same answers.
-    for (const flag of ['--test', '--install', '--build', '--agents', '--deploy', '--environment', '--deploy-approval label', '--deploy-secret', '--owner', '--reviewer', '--high-risk', '--client']) expect(r.err).toContain(flag);
+    for (const flag of ['--test', '--install', '--build', '--agents', '--deploy', '--environment', '--deploy-approval label', 'or environment (when a reviewer does)', '--deploy-secret', '--owner', '--reviewer', '--high-risk', '--client']) expect(r.err).toContain(flag);
     expect(writes(s)).toEqual(was);
   });
 
@@ -1156,6 +1253,7 @@ const FIRST_RUN = [
   "Their logins [octo]: ",
   "",
   "I name @octo as the owner of zforge's files: GitHub's CODEOWNERS file then asks for their review when those files change (--owner names someone else).",
+  "AI agents: GitHub runs them, paid with an Anthropic API key",
   "",
   "I will change these GitHub settings with your login. I only add:",
   "  + label zforge  (put it on an issue to start zforge)",
@@ -1169,7 +1267,7 @@ const FIRST_RUN = [
   "",
   "Done: label zforge, label zforge:spec-approved, label zforge:plan-approved, label zforge:ai-review-override, label zforge:small, let GitHub Actions create and approve pull requests.",
   "",
-  "ANTHROPIC_API_KEY: gh now asks for its value. It goes straight to GitHub; I never see it.",
+  "ANTHROPIC_API_KEY: gh now asks for your Anthropic API key (it starts with `sk-ant-api`). It goes straight to GitHub; I never see it.",
   "secret ANTHROPIC_API_KEY is set. GitHub shows only names: if the value was empty or wrong, set it again with: gh secret set ANTHROPIC_API_KEY --repo o/r",
   "",
   "Opened pull request #12: https://github.com/o/r/pull/12",
@@ -1188,7 +1286,7 @@ const SECOND_RUN = [
   "",
   "Done: rule \"zforge: protect main\".",
   "",
-  "ANTHROPIC_API_KEY: gh now asks for its value. It goes straight to GitHub; I never see it.",
+  "ANTHROPIC_API_KEY: gh now asks for your Anthropic API key (it starts with `sk-ant-api`). It goes straight to GitHub; I never see it.",
   "secret ANTHROPIC_API_KEY is set. GitHub shows only names: if the value was empty or wrong, set it again with: gh secret set ANTHROPIC_API_KEY --repo o/r",
   "",
   "main requires checks to pass. GitHub does not start them on pull requests zforge opens: close and reopen such a pull request to start them (https://github.com/iAveshh/zenith-forge/blob/main/docs/guides/set-up-by-hand.md#what-you-need, point 5).",

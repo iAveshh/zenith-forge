@@ -22,7 +22,7 @@ import { apply, goAhead, nothingDone, sayFailed, type Done } from './setup/apply
 import { DOCS, FORM, LOGIN, MAX_REVIEWERS, NOTE, parse, TITLE, writing, type Answers, type Context, type Flags, type SetupDeps } from './setup/context.js';
 import { branchHead, installInto, leftCommit, onTop, otherContent, prepare, sameAsBranch, type Left } from './setup/prepare.js';
 import { commands, deployCommand, DEPLOY_PASSWORD, hasPassword, highRisk, LABEL_WARNING, labelApproval, lacks, noReviewerPlan, NONE, NOT_A_COMMAND, notPlain, reviewers, RUNS, unattended, whoRuns } from './setup/questions.js';
-import { finish, missingSecrets, notSet, pullText, sayTicket, scheduled, sharedForms, stops, UNTESTED, unreadSecrets, untested } from './setup/text.js';
+import { agentsLine, finish, missingSecrets, notSet, pullText, sayTicket, scheduled, sharedForms, stops, UNTESTED, unreadSecrets, untested } from './setup/text.js';
 
 export { SETUP_USAGE, type SetupDeps } from './setup/context.js';
 
@@ -118,13 +118,19 @@ async function first(x: Context): Promise<number> {
   if (answers.deploy !== null && flags['deploy-approval'] === 'label') {
     say(`\nDeploys are approved with the label zforge:deploy-approved. ${LABEL_WARNING}`);
     answers.deploy.approval = 'label';
-  } else if (answers.deploy !== null && await noReviewerPlan(x, me)) {
-    say(`\nGitHub cannot require a person to approve a deploy in this private repository: its plan has no environment reviewers.`);
-    if (!await labelApproval(x)) {
-      say('Nothing was changed. You can set up without a deploy (--deploy none) and add one later.');
-      return 1;
+  } else if (answers.deploy !== null) {
+    const refusal = await noReviewerPlan(x, me);
+    if (refusal !== 'no') {
+      // A guess is not told as a fact.
+      say(refusal === 'known'
+        ? '\nGitHub cannot require a person to approve a deploy in this private repository: its plan has no environment reviewers.'
+        : "\nGitHub did not name this account's plan. Personal accounts normally cannot require a person to approve a deploy in a private repository. If yours can, run setup again with --deploy-approval environment.");
+      if (!await labelApproval(x, refusal === 'assumed')) {
+        say('Nothing was changed. You can set up without a deploy (--deploy none) and add one later.');
+        return 1;
+      }
+      answers.deploy.approval = 'label';
     }
-    answers.deploy.approval = 'label';
   }
 
   let prepared = await prepare(x, owner, answers);
@@ -132,6 +138,8 @@ async function first(x: Context): Promise<number> {
     if (branch !== undefined) await sameAsBranch(x, branch, prepared, 'nothing was changed');
     let settings = await look(p, prepared.cfg, x.run, { rule: false });
     say(`\nI name ${plain(owner)} as the owner of zforge's files: GitHub's CODEOWNERS file then asks for their review when those files change (--owner names someone else).`);
+    // Said before the go-ahead: a wrong pick is easy to miss.
+    say(agentsLine(answers.runs));
     if (answers.deploy !== null) say(`Deploy command: ${shownProblem(answers.deploy.command)} (GitHub environment ${plain(environment)})`);
     const blockers = prepared.installed.warnings.filter((w) => answers.deploy !== null && /^(add|commit) /.test(w));
     for (const w of blockers) say(`Before the first deploy, ${shownProblem(w)}`);
@@ -191,8 +199,10 @@ async function first(x: Context): Promise<number> {
     const installed = shared ? prepared.installed : { ...prepared.installed, warnings: prepared.installed.warnings.filter((w) => w !== FORM_WARNING) };
     const body = pullText({ warning: fixed || answered ? undefined : lacks(found), answers, cfg: prepared.cfg, installed, owner, paths, missing, unread, found: settings, done, admin: x.admin });
     const progress = writing(x);
-    // The label may have been chosen after GitHub refused the reviewers, which a next run does not ask.
-    const flag = answers.deploy?.approval === 'label' ? ' with --deploy-approval label' : '';
+    // The label may have been chosen after GitHub refused the reviewers, which a next run does not ask. And
+    // `environment` keeps a next run from taking a plan GitHub does not name for one without reviewers.
+    const approval = answers.deploy?.approval;
+    const flag = approval === 'label' || (approval === 'environment' && flags['deploy-approval'] === 'environment') ? ` with --deploy-approval ${approval}` : '';
     const pull = { branch: BRANCH, title: TITLE, body, again: `run \`zforge setup\` again${flag} and give the same answers: it opens it` };
     let url: string;
     if (branch !== undefined) {
