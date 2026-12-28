@@ -3344,8 +3344,9 @@ esac
     // and the 👀 on a comment) and work_open and work_close, which moved from the harness steps to the prelude for the size limit
     // (checked by diffing 24 renders against main).
     // Re-pinned 2026-12-28 (changes that meet, part 2): line_verified says when this run's own AI review was green, and a restart hands that on.
+    // Re-pinned 2026-12-28 (changes that meet, part 2): the resolve note lets the builder adapt files that one of the two changes had changed.
     const text = renderWorkflow(zforgeConfigSchema.parse({ client: 'c', harness: 'claude-code', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' } }), adapter);
-    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('b2ce4728a4272618f7bb1b751abc5c4817bc4844e53d1306a7d5244e71afd167');
+    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('66744ad18c9951a06deb9698c4469f76378527c1c14c8c8ab2d1f3a73336badb');
   });
 
   it('on: every script parses, and the widest render stays under 460,000 bytes', () => {

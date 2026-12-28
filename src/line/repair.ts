@@ -7,9 +7,11 @@
 import picomatch from 'picomatch';
 import { MIGRATION_PATTERNS, PACKAGE_PATTERNS, type ZforgeConfig } from '../config/schema.js';
 import { isTestPath, testIntegrity } from '../evidence/test-integrity.js';
-import type { RunGit } from '../git/branch-update.js';
+import { touchedByEither, type RunGit } from '../git/branch-update.js';
 import { classifyRisk } from '../risk/tier.js';
 import { ROAD_DIFF_ARGS } from '../road/road.js';
+
+export { touchedByEither };
 
 export interface Repaired { file: string; lines: number }
 
@@ -20,20 +22,6 @@ const out = async (git: RunGit, args: string[]): Promise<string> => {
   if (r.code !== 0) throw new Error(`git failed (exit ${r.code})`);
   return r.stdout;
 };
-
-const names = async (git: RunGit, from: string, to: string): Promise<string[]> =>
-  (await out(git, ['diff', '--name-only', '-z', '--no-renames', '--ignore-submodules=none', from, to])).split('\0').filter(Boolean);
-
-/** The files either side changed since their merge base, without `zforge-evidence/`. */
-export async function touchedByEither(git: RunGit, one: string, two: string): Promise<Set<string>> {
-  const bases = (await out(git, ['merge-base', '--all', one, two])).split('\n').filter(Boolean);
-  const changed: Set<string>[] = [];
-  for (const base of bases) changed.push(new Set([...(await names(git, base, one)), ...(await names(git, base, two))].filter((n) => !n.startsWith('zforge-evidence/'))));
-  const [first, ...more] = changed;
-  if (first === undefined) throw new Error('no merge base');
-  // More than one merge base: only what counts from each of them.
-  return new Set([...first].filter((n) => more.every((files) => files.has(n))));
-}
 
 interface Hunks {
   /** The line numbers, in the old and the new file, that the diff removes and adds. */

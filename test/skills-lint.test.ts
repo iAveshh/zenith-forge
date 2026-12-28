@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from 'node:fs';
+import { RESOLVE_NOTE } from '../src/local/prompt.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -233,6 +234,19 @@ describe('core skills content versus the library', () => {
 
   it('zforge-build resolve mode: a merged spec\'s statement about its own time is no contradiction', () => {
     expect(skill('zforge-build')).toContain('A statement in the spec of a merged change about its own time ("existing tests pass unchanged", "no other file changes") is not a promise about later changes and is no contradiction.');
+  });
+
+  it('zforge-build resolve mode: what else may be adapted, the same as the run prompt says', () => {
+    for (const words of [
+      'When one of the two changes moved or renamed something, you may also adapt files that one of the two changes had already changed',
+      'keep it as small as you can, because more than a few lines need a person',
+      'change no other file',
+      'The same number in two migrations is no contradiction between the specs.',
+    ]) {
+      expect(skill('zforge-build').toLowerCase(), words).toContain(words.toLowerCase());
+      expect(RESOLVE_NOTE.toLowerCase(), words).toContain(words.toLowerCase());
+    }
+    expect(RESOLVE_NOTE).not.toMatch(/["`$\\]/);
   });
 
   it('zforge-build runs the configured build command before finishing, and says why', () => {

@@ -29,6 +29,7 @@ import {
   autoOffComment, bareGit, conflictComment, conflictsFile, fenced, markerMerge, mergedChanges, mergedNote, resolveProblem, solvable, unfinishedMerge, type RunGit, failedUpdateComment, measure, mergeCommit, mergeProblem, refusedComment, touchesWorkflows, updatedComment, updateReason, upToDateComment,
   workflowsComment, type BaseFacts,
 } from '../git/branch-update.js';
+import { PROTECTED_PATHS } from '../install/install.js';
 import { measureChange } from '../road/road.js';
 import { shortRoadNote } from '../road/texts.js';
 import { secretValuesFrom } from '../evidence/secrets.js';
@@ -213,7 +214,7 @@ export async function updateResolveCheck(argv: string[]): Promise<number> {
     facts = await measure(git, tip, base, []);
     why = failed === 'unread' ? 'the branch could not be read after the builder ran'
       : failed === 'limit' ? 'the builder run stopped at a usage limit'
-      : failed === 'yes' ? 'the builder run failed' : await resolveProblem(git, { marker, tip, base, result, files: facts.conflicts, changeId: id });
+      : failed === 'yes' ? 'the builder run failed' : await resolveProblem(git, { marker, tip, base, result, files: facts.conflicts, changeId: id, protectedPaths: PROTECTED_PATHS });
   } catch (e) {
     warn(`what the builder pushed could not be checked: ${(e as Error).message}`);
     why = 'what the builder pushed could not be checked';
