@@ -7,7 +7,7 @@ import { approverWords, type ZforgeConfig } from '../config/schema.js';
 import { fenced, mergedNote } from '../git/branch-update.js';
 import { box, fold } from '../github/layout.js';
 import { LOGIN_RE } from '../github/ticket.js';
-import { bySize, ROAD_ACCEPTED, SMALL_LABEL, type RoadFacts } from './road.js';
+import { bySize, roadAcceptedMarker, SMALL_LABEL, type RoadFacts } from './road.js';
 
 const LABEL = `\`${SMALL_LABEL}\``;
 /** A file name of the branch is cut to this length wherever it is shown outside a fence. */
@@ -97,7 +97,8 @@ export function roadTakenText(r: RoadFacts | undefined): { line: string; text: s
 }
 
 /** What zforge says, and keeps as its record, when a person accepted a change that no longer fitted. */
-export const roadAcceptedText = `${ROAD_ACCEPTED}\n**zforge accepted this change as built, because \`zforge:plan-approved\` was added. The full check runs now.**`;
+export const roadAcceptedText = (code: string): string =>
+  `${roadAcceptedMarker(code)}\n**zforge accepts this code as built, because \`zforge:plan-approved\` was added. The full check runs next.** If the code changes before that is recorded, zforge asks again.`;
 
 /** The line of the spec ready comment; '' without the label. `once`: no further comment need say it. */
 export function roadLine(r: RoadFacts | undefined): { text: string; once: boolean } {

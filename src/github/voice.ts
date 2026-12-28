@@ -39,7 +39,7 @@ export function voiceFromEnv(env: NodeJS.ProcessEnv = process.env, now: () => nu
 }
 
 /** A body that a gate reads (approvals revoked, the stamp, the merge line, a change accepted as built): written by the job token only. */
-export const isGateBody = (body: string): boolean => /<!-- zforge:(revoke-approvals -->|road-accepted -->|stamped |line-)/.test(body);
+export const isGateBody = (body: string): boolean => /<!-- zforge:(revoke-approvals -->|road-accepted |stamped |line-)/.test(body);
 
 /** Last in a body; 2.x put it before the last line. */
 const POST_ID = /\n\n<!-- zforge:post [0-9a-f]{32} -->$|<!-- zforge:post [0-9a-f]{32} -->\n\n/g;

@@ -104,8 +104,24 @@ describe('the short road in the workflow', { timeout: 900_000 }, () => {
     expect(full.stage, full.out).toBe('deploy');
     expect(agents(p)).toEqual(['draft-spec', 'build', 'verify', 'ai-review']);
     expect(messages(p)).toContain('Zforge-Road: full');
-    expect(comments(p).filter((c) => c.includes('<!-- zforge:road-accepted -->'))).toHaveLength(1);
+    expect(comments(p).filter((c) => c.includes('<!-- zforge:road-accepted '))).toHaveLength(1);
     expect(verified(p)).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('the comment of the acceptance cannot be posted: nothing is recorded, and the next run does it', () => {
+    const p = pipeline('road-nopost', { aiReview: true });
+    toBuild(p);
+    ok(p.job('run', LABELED, { AGENT_CONTENT: BIG }));
+    p.approve('plan');
+    const tip = p.tip();
+    const failed = p.job('run', LABELED, { GH_FAIL_COMMENT: 'zforge:road-accepted' });
+    expect(failed.rc, failed.out).not.toBe(0);
+    expect(failed.out).toContain('the record of the short road could not be saved');
+    expect(p.tip()).toBe(tip);
+    expect(messages(p)).not.toContain('Zforge-Road: full');
+    const j = ok(p.job('run', LABELED));
+    expect(j.stage, j.out).toBe('deploy');
+    expect(messages(p).match(/^Zforge-Road: full$/gm)).toHaveLength(1);
   });
 
   it('records of verify from before the acceptance do not complete the full check', () => {

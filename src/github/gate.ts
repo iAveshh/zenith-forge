@@ -19,7 +19,7 @@ import { inert } from '../checks/results.js';
 import { CI_FIX_ROUNDS, type CiCheck, type CiState } from '../checks/state.js';
 import { requiredChecksNote } from './required-checks-note.js';
 import type { RoadFacts } from '../road/road.js';
-import { ROAD_ACCEPTED } from '../road/road.js';
+import { isRoadAccepted } from '../road/road.js';
 import { ROAD_IGNORED, ROAD_TAKEN, roadAcceptedText, roadIgnoredText, roadLine, roadStopMarker, roadStopText, roadTakenText } from '../road/texts.js';
 import { isGateRecord, isZforge, type Identity } from './identity.js';
 
@@ -545,8 +545,11 @@ export async function postGate(gh: GateClient, g: GateInput, warn: (m: string) =
       if (taken === null || ready === undefined || ready.includes(taken.line)) return 'skipped';
       return said.some((b) => b.includes(ROAD_TAKEN)) ? 'skipped' : post(taken.text);
     }
-    case 'road-accepted':
-      return comments.some((c) => isGateRecord(c) && c.body.includes(ROAD_ACCEPTED)) ? 'skipped' : post(roadAcceptedText);
+    case 'road-accepted': {
+      // Once per code: a comment whose record was lost to a push is not the acceptance of the code after it.
+      if (!/^[0-9a-f]{64}$/.test(g.code ?? '')) throw new Error('the acceptance names no code');
+      return comments.some((c) => isGateRecord(c) && isRoadAccepted(c.body, g.code!)) ? 'skipped' : post(roadAcceptedText(g.code!));
+    }
     case 'ticket-changed': {
       // Once per recorded ticket: the marker (first line) holds its signature, so a failed post is retried (n2).
       const text = g.text ?? '';

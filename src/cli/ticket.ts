@@ -335,7 +335,7 @@ function approversOf(v: Record<string, unknown>): string[] | undefined {
  * `zforge gate --kind <kind> --repo R --pr n [--requesters "a b"] [--at t] [--tier t] [--code c] [--stage s]
  * [--facts json] [--id id] [--config f] [--from json --sig s --record file [--planned]] [--doc file]`: posts the gate comment (see
  * src/github/gate.ts) unless it is already there. Best effort: any failure is a warning and exit 0, like the shell's
- * comments were.
+ * comments were. `road-accepted` exits 1 then: its record counts only with the comment.
  */
 export async function gateCmd(argv: string[]): Promise<number> {
   const v = parse(argv, {
@@ -500,6 +500,8 @@ export async function gateCmd(argv: string[]): Promise<number> {
     process.stdout.write(`${kind}: ${await postGate(gh, g, warn)}\n`);
   } catch (e) {
     warn(`the ${kind} comment could not be posted: ${(e as Error).message.split('\n')[0]}`);
+    // The acceptance counts only with this comment: without it nothing may be recorded.
+    if (kind === 'road-accepted') return 1;
   }
   return 0;
 }

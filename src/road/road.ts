@@ -12,7 +12,13 @@ import { isGateRecord } from '../github/identity.js';
 
 export const SMALL_LABEL = 'zforge:small';
 /** The record that zforge accepted a change as built, after it saw that who added the label may approve. */
-export const ROAD_ACCEPTED = '<!-- zforge:road-accepted -->';
+export const roadAcceptedMarker = (code: string): string => `<!-- zforge:road-accepted ${code} -->`;
+/**
+ * A comment that records an acceptance, of `code` when given. The marker counts on the first line only: further down, a
+ * workflow of the repository that repeats a title with its job token would write one.
+ */
+export const isRoadAccepted = (body: string, code = '[0-9a-f]{64}'): boolean =>
+  new RegExp(`^<!-- zforge:road-accepted ${code} -->\\r?(?:\\n|$)`).test(body);
 export const ROADS = ['normal', 'short', 'over', 'full'] as const;
 export type Road = (typeof ROADS)[number];
 export type RoadWhy =
@@ -177,7 +183,7 @@ export function acceptedAsBuilt(o: {
   const stop = Date.parse(o.stopAt ?? '');
   return o.lines.includes('full') && o.lines.includes('short')
     && o.events.some((e) => e.label === 'zforge:plan-approved' && e.action === 'labeled' && e.actor !== '' && !isBotLogin(e.actor) && Date.parse(e.createdAt ?? '') > stop)
-    && o.comments.some((c) => isGateRecord(c) && c.body.includes(ROAD_ACCEPTED));
+    && o.comments.some((c) => isGateRecord(c) && isRoadAccepted(c.body));
 }
 
 export function decideRoad(o: {

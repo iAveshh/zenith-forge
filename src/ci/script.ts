@@ -1488,7 +1488,7 @@ small_deploy() {
 road_over() {
   if [ "$(node -e 'process.stdout.write(String(JSON.parse(process.argv[1]).road?.accepted===true))' "$FACTS")" = true ]; then
     # The comment first: without it the line in the commit does not count (acceptedAsBuilt).
-    road_say road-accepted && road_commit $'Zforge-Road: full\\nZforge-Verified-Code: none' accepted || return 2
+    road_say road-accepted --code "$TIP_CODE" && road_commit $'Zforge-Road: full\\nZforge-Verified-Code: none' accepted || return 2
     return 0
   fi
   [ -n "$ROAD_STOP" ] || road_commit "Zforge-Road: stopped $TIP_CODE" || return 2

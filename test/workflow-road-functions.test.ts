@@ -241,7 +241,7 @@ describe('short_verify', () => {
 const OVER = `RUNNER_TEMP="$PWD" ID=issue-1 PR=4 GITHUB_REPOSITORY=o/r ZFORGE_CONFIG=c TIER=low TIP_CODE=code
 FACTS='{"road":{"accepted":true}}' FAIL=""
 call() { echo "$*" >> calls; }
-tcli() { call "tcli $1 \${*: -1}"; [ "$FAIL" != say ]; }
+tcli() { local a="$*"; a="\${a##*--kind }"; call "tcli $1 \${a%% *}"; [ "$FAIL" != say ]; }
 road_commit() { call "commit $1"; [ "$FAIL" != commit ]; }`;
 
 describe('road_over', () => {

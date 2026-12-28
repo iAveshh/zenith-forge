@@ -1544,7 +1544,7 @@ describe('lineStep: the short road is looked at again before the merge', () => {
     ask(1);
     const later = { id: 3, label: 'zforge:plan-approved', action: 'labeled' as const, actor: 'alice', createdAt: '2099-01-01T00:00:00Z' };
     hub.labelEvents = (async () => [...small, ...(accepted ? [later] : [])]) as never;
-    if (accepted) await hub.comment(1, '<!-- zforge:road-accepted -->\nAccepted.');
+    if (accepted) await hub.comment(1, `<!-- zforge:road-accepted ${'c'.repeat(64)} -->\nAccepted.`);
     await step(ended('issue-1'));
     expect(hub.merges).toHaveLength(merges);
   });

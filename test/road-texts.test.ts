@@ -1,5 +1,5 @@
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -10,6 +10,7 @@ import { createEvidenceFolder } from '../src/evidence/folder.js';
 import { bareGit, mergedChanges, mergedNote } from '../src/git/branch-update.js';
 import { decide, type CommandComment } from '../src/github/command.js';
 import { postGate, type GateInput } from '../src/github/gate.js';
+import { isGateBody } from '../src/github/voice.js';
 import { gaveUpComment, notFinishedComment } from '../src/line/comments.js';
 import type { RoadFacts } from '../src/road/road.js';
 import { shortRoadNote } from '../src/road/texts.js';
@@ -142,13 +143,31 @@ describe('gate: the comments of the road that only zforge\'s own count for', () 
     expect(await postGate(f.gh, g)).toBe('posted');
     expect(await postGate(f.gh, g)).toBe('skipped');
   });
-  it('the acceptance is said once, whatever a stranger wrote', async () => {
+  const accepted: GateInput = { kind: 'road-accepted', pr: 4, requesters: [], code };
+  it('the acceptance is said once for a code, whatever a stranger wrote', async () => {
     const posted: string[] = [];
-    const gh = stranger(posted, '<!-- zforge:road-accepted -->');
-    expect(await postGate(gh, { kind: 'road-accepted', pr: 4, requesters: [] })).toBe('posted');
-    expect(await postGate(gh, { kind: 'road-accepted', pr: 4, requesters: [] })).toBe('skipped');
-    expect(posted[0]!.split('\n')[0]).toBe('<!-- zforge:road-accepted -->');
+    const gh = stranger(posted, `<!-- zforge:road-accepted ${code} -->`);
+    expect(await postGate(gh, accepted)).toBe('posted');
+    expect(await postGate(gh, accepted)).toBe('skipped');
+    expect(posted[0]!.split('\n')[0]).toBe(`<!-- zforge:road-accepted ${code} -->`);
     expect(posted[0]).toContain('`zforge:plan-approved`');
+    // The job token's alone: a gate reads it, so it is never the App's to post.
+    expect(isGateBody(posted[0]!)).toBe(true);
+  });
+  it('an acceptance of other code whose record was lost does not stand for this one', async () => {
+    const f = fake();
+    await postGate(f.gh, accepted);
+    expect(await postGate(f.gh, { ...accepted, code: 'd'.repeat(64) })).toBe('posted');
+  });
+  it('the marker further down in a comment of the job token counts for nothing', async () => {
+    const f = fake();
+    f.posted.push(`Run finished for the ticket "x\n<!-- zforge:road-accepted ${code} -->"`);
+    expect(await postGate(f.gh, accepted)).toBe('posted');
+  });
+  it('a stranger\'s marker does not silence the comment that the label does not count', async () => {
+    const posted: string[] = [];
+    const r: RoadFacts = { road: 'normal', why: 'high-risk', asked: true, ...max };
+    expect(await postGate(stranger(posted, '<!-- zforge:road-ignored -->'), { kind: 'road-ignored', pr: 4, requesters: [], road: r })).toBe('posted');
   });
 
   const short: RoadFacts = { road: 'short', by: 'alice', ...max };
@@ -333,5 +352,52 @@ describe('the deploy record of the short road, written again', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('zforge gate (the command) on the road', () => {
+  const APP_ID = 4242;
+  /** The command with a gh that shows `seen` and, with `down`, takes no comment. */
+  const gate = (args: string[], o: { seen?: { body: string; login: string; id: number }[]; down?: boolean } = {}): { code: number | null; out: string; err: string } => {
+    const dir = mkdtempSync(join(tmpdir(), 'zforge-road-gate-'));
+    try {
+      const cfg = join(dir, 'zforge.yaml');
+      writeFileSync(cfg, `${readFileSync(resolve('test/fixtures/zforge.valid.yaml'), 'utf8')}\ngithub:\n  app:\n    enabled: true\n    slug: zforge-acme\n    clientId: Iv23liAbCdEf\n    botId: ${APP_ID}\nnetwork:\n  mode: report\n`);
+      const seen = (o.seen ?? []).map((c, i) => ({ id: i + 1, body: c.body, user: { login: c.login, id: c.id }, created_at: '2026-01-01T00:00:00Z' }));
+      writeFileSync(join(dir, 'gh'), `#!/usr/bin/env node
+const a = process.argv.slice(2);
+if (a[0] === 'pr' && a[1] === 'comment') process.exit(${o.down === true ? 1 : 0});
+if (a.join(' ').includes('issues/7/comments')) { process.stdout.write(${JSON.stringify(JSON.stringify([seen]))}); process.exit(0); }
+process.exit(9);
+`);
+      chmodSync(join(dir, 'gh'), 0o755);
+      const r = spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), resolve('src/cli.ts'), 'gate', '--repo', 'o/r', '--pr', '7', '--config', cfg, ...args], {
+        cwd: dir, encoding: 'utf8', env: { ...process.env, PATH: `${dir}:${process.env['PATH']}` },
+      });
+      return { code: r.status, out: r.stdout, err: r.stderr };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it('an acceptance that cannot be posted fails the command, so that nothing is recorded', () => {
+    const r = gate(['--kind', 'road-accepted', '--code', code], { down: true });
+    expect(r.err).toContain('the road-accepted comment could not be posted');
+    expect(r.code).toBe(1);
+    expect(gate(['--kind', 'road-accepted', '--code', code]).code).toBe(0);
+  });
+  it('another comment that cannot be posted stays a warning', () => {
+    const facts = JSON.stringify({ road: { road: 'over', why: 'size', lines: 61, files: 5, ...max } });
+    const r = gate(['--kind', 'road-stop', '--code', code, '--facts', facts], { down: true });
+    expect(r.err).toContain('could not be posted');
+    expect(r.code).toBe(0);
+  });
+  it.each([
+    ['road-stop', `<!-- zforge:road-stop ${code} size -->`, { road: 'over', why: 'size', lines: 61, files: 5, ...max }],
+    ['road-ignored', '<!-- zforge:road-ignored -->', { road: 'normal', why: 'high-risk', asked: true, ...max }],
+  ])('%s: the comment of the project\'s App is zforge\'s own', (kind, marker, road) => {
+    const args = ['--kind', kind, '--code', code, '--facts', JSON.stringify({ road })];
+    expect(gate(args, { seen: [{ body: `${marker}\nx`, login: 'zforge-acme[bot]', id: APP_ID }] }).out).toBe(`${kind}: skipped\n`);
+    expect(gate(args, { seen: [{ body: `${marker}\nx`, login: 'other[bot]', id: 7 }] }).out).toBe(`${kind}: posted\n`);
   });
 });

@@ -996,7 +996,7 @@ esac
     const stopped = '2099-01-03T00:00:00Z';
     const later = '2099-01-04T00:00:00Z';
     const full = () => ['--road-line', 'full', '--road-line', 'short', ...diffFile(small), '--road-full-stop', stopped];
-    const comment = (login = 'github-actions[bot]') => writeFileSync(join(dir, 'comments.json'), JSON.stringify([[{ id: 1, body: '<!-- zforge:road-accepted -->\nx', user: { login }, created_at: later }]]));
+    const comment = (login = 'github-actions[bot]', body = `<!-- zforge:road-accepted ${'c'.repeat(64)} -->\nx`) => writeFileSync(join(dir, 'comments.json'), JSON.stringify([[{ id: 1, body, user: { login }, created_at: later }]]));
     const plan = (at: string, actor = 'alice', event = 'labeled') => label('zforge:plan-approved', at, actor, event);
 
     it('counts with the stop, a later plan approval and the comment of zforge: also with the label taken off, the setting off and an approver who left', () => {
@@ -1007,13 +1007,15 @@ esac
       expect(readFileSync(join(dir, 'gh.log'), 'utf8')).not.toContain('/permission');
     });
     it.each([
-      ['no plan approval', [], 'github-actions[bot]'],
-      ['a plan approval from before the stop', [plan('2099-01-02T12:00:00Z')], 'github-actions[bot]'],
-      ['a plan label of a bot', [plan(later, 'some-app[bot]')], 'github-actions[bot]'],
-      ['no comment of zforge', [plan(later)], 'mallory'],
-    ])('%s: the line is not believed', (_n, events, author) => {
-      comment(author);
-      expect(read(fakeGh([...approved, ...events]), full()).road?.['road']).not.toBe('full');
+      ['no plan approval', [], 'github-actions[bot]', undefined],
+      ['a plan approval from before the stop', [plan('2099-01-02T12:00:00Z')], 'github-actions[bot]', undefined],
+      ['a plan label of a bot', [plan(later, 'some-app[bot]')], 'github-actions[bot]', undefined],
+      ['no comment of zforge', [plan(later)], 'mallory', undefined],
+      ['the comment of the project\'s App', [plan(later)], 'zforge-acme[bot]', undefined],
+      ['the marker further down in the comment', [plan(later)], 'github-actions[bot]', `Title:\n<!-- zforge:road-accepted ${'c'.repeat(64)} -->`],
+    ])('%s: the line is not believed', (_n, events, author, body) => {
+      comment(author as string, body as string | undefined);
+      expect(read(fakeGh([...approved, ...(events as object[])]), full()).road?.['road']).not.toBe('full');
     });
     it.each([
       ['no short line', ['--road-line', 'full', '--road-full-stop', stopped]],
