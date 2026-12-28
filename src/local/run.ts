@@ -167,9 +167,9 @@ export function waitsOn(stage: string, config: ZforgeConfig): string | undefined
 
 /** git with these arguments in `cwd`; rejects with git's stderr on a non-zero exit. */
 export function gitRunner(cwd: string, env: NodeJS.ProcessEnv = process.env): Git {
-  return (args) =>
+  return (args, extra) =>
     new Promise((resolve, reject) => {
-      execFile(toolPath('git', env), args, { cwd, env, encoding: 'utf8', maxBuffer: 256 << 20 }, (e, stdout, stderr) => {
+      execFile(toolPath('git', env), args, { cwd, env: { ...env, ...extra }, encoding: 'utf8', maxBuffer: 256 << 20 }, (e, stdout, stderr) => {
         if (e) reject(new Error(`git ${args[0] ?? ''} failed: ${(stderr || e.message).trim()}`));
         else resolve(stdout);
       });

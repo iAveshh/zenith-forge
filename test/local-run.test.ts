@@ -3042,7 +3042,7 @@ describe('zforge run on the short road', { timeout: 300_000 }, () => {
   /** The label was on before the spec was approved. */
   const SMALL = [labelled('zforge:small', 2098), labelled('zforge:spec-approved', 2099)];
   const AI = (y: string): string => `${withoutAiOff(y)}aiReview:\n  enabled: true\n`;
-  const BODY = 'printf %s "$ZFORGE_ROAD" > "$DIR/road"\necho more >> code.txt && git add code.txt && git commit -qm more';
+  const BODY = 'printf %s "$ZFORGE_STAGE" > "$DIR/stage"\nprintf %s "$ZFORGE_ROAD" > "$DIR/road"\necho more >> code.txt && git add code.txt && git commit -qm more';
   const agent = (s: Scn): { prompt: string; road: string } => ({ prompt: readFileSync(join(s.dir, 'args'), 'utf8'), road: readFileSync(join(s.dir, 'road'), 'utf8') });
   const put = (s: Scn, path: string, text: string): void => {
     mkdirSync(dirname(join(s.work, path)), { recursive: true });
@@ -3207,6 +3207,8 @@ describe('zforge run on the short road', { timeout: 300_000 }, () => {
     const r = await go(s, SMALL, {}, { prComments: [fixComment('/zforge fix leave the comments out')] });
     expect(r.out, r.err).toContain('Running ai-fix for issue-1');
     expect(agent(s).road).toBe('over');
+    // With the stage, this is what makes checkpoint check ask for the short road's records (test/cli.test.ts).
+    expect(readFileSync(join(s.dir, 'stage'), 'utf8')).toBe('ai-fix');
     expect(agent(s).prompt).toContain(' Road: short.');
   });
 

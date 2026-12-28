@@ -21,8 +21,8 @@ import { MAX_INPUT } from '../cli/input.js';
 import { DIFF_TOO_LARGE, ROAD_DIFF_ARGS } from '../road/road.js';
 import { RECORD_NAMES, RECORD_PATTERNS } from '../evidence/record-names.js';
 
-/** Runs git with these arguments in the repository; resolves to stdout, rejects on a non-zero exit. */
-export type Git = (args: string[]) => Promise<string>;
+/** Runs git with these arguments in the repository; resolves to stdout, rejects on a non-zero exit. `extra`: variables for this call. */
+export type Git = (args: string[], extra?: NodeJS.ProcessEnv) => Promise<string>;
 
 export { RECORD_NAMES, RECORD_PATTERNS };
 
@@ -345,7 +345,8 @@ async function roadDiff(git: Git, from: string, to: string): Promise<string> {
     await git(['init', '-q', '--bare', '--template=', bare]);
     mkdirSync(join(bare, 'objects', 'info'), { recursive: true });
     writeFileSync(join(bare, 'objects', 'info', 'alternates'), `${join(common, 'objects')}\n`);
-    const diff = await git([`--git-dir=${bare}`, '-c', 'core.attributesFile=/dev/null', '-c', 'core.bigFileThreshold=512m', ...ROAD_DIFF_ARGS, '--diff-algorithm=myers', '-O/dev/null', from, to]);
+    // Also not the attributes file that git's installation has for the whole system.
+    const diff = await git([`--git-dir=${bare}`, '-c', 'core.attributesFile=/dev/null', '-c', 'core.bigFileThreshold=512m', ...ROAD_DIFF_ARGS, '--diff-algorithm=myers', '-O/dev/null', from, to], { GIT_ATTR_NOSYSTEM: '1' });
     return Buffer.byteLength(diff) > MAX_INPUT ? DIFF_TOO_LARGE : diff;
   } catch (e) {
     if (!/unknown option[^\n]*attr-source/.test((e as Error).message)) throw e;

@@ -5,8 +5,10 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config/load.js';
-import { PRELUDE_CORE } from '../src/ci/script.js';
+import { FGIT, PRELUDE_CORE } from '../src/ci/script.js';
 import { renderWorkflow } from '../src/ci/workflow.js';
+import { bareGit } from '../src/git/branch-update.js';
+import { gitRunner } from '../src/local/run.js';
 import { claudeCodeAdapter } from '../src/harness/claude-code.js';
 import { readRoad, type Git } from '../src/local/trusted-facts.js';
 
@@ -323,6 +325,33 @@ describe('road_prompt', () => {
     const out = note('road_note() { :; }');
     expect(out, out).toContain('RC 0');
     expect(out).not.toContain('stopped');
+  });
+});
+
+describe('a measurement does not read the system attributes file of git', () => {
+  // The alias prints what git was started with.
+  const SHOW = ['-c', 'alias.zshow=!echo nosystem=$GIT_ATTR_NOSYSTEM', 'zshow'];
+  beforeEach(() => void execFileSync('git', ['init', '-q', '--bare', join(dir, 'fr.git')]));
+
+  it('the workflow\'s git in its own repository', () => {
+    writeFileSync(join(dir, 'fgit.sh'), `set -eu\n${FGIT}FR="$PWD/fr.git" ZFORGE_GH=gh\nfgit -c 'alias.zshow=!echo nosystem=$GIT_ATTR_NOSYSTEM' zshow\n`);
+    expect(execFileSync('bash', [join(dir, 'fgit.sh')], { cwd: dir, encoding: 'utf8' })).toContain('nosystem=1');
+  });
+  it('the merge line\'s git', async () => {
+    expect((await bareGit(join(dir, 'fr.git'))(SHOW)).stdout.toString()).toContain('nosystem=1');
+  });
+  it('a laptop\'s measurement, and its git passes it on', async () => {
+    const real = gitRunner(join(dir, 'fr.git'));
+    expect(await real(SHOW, { GIT_ATTR_NOSYSTEM: '1' })).toContain('nosystem=1');
+    const seen: (string | undefined)[] = [];
+    const spy: Git = async (args, extra) => {
+      if (args.includes('--raw')) seen.push(extra?.['GIT_ATTR_NOSYSTEM']);
+      if (args[0] === 'rev-parse') return `${dir}\n`;
+      if (args.includes('log')) return args.some((a) => a.includes('plan.md')) ? '' : 'Zforge-Road: short\n';
+      return 'x\n';
+    };
+    await readRoad(spy, { tip: 't', base: 'b', changeId: 'issue-1' }).catch(() => {});
+    expect(seen).toEqual(['1']);
   });
 });
 
