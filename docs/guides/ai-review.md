@@ -73,6 +73,12 @@ Then do one of these:
 
 For a criterion the reviewer could not check, check it yourself and add the override label. Or make the criterion checkable. That means changing the spec, which cancels its approval: add `zforge:spec-approved` again.
 
+## On the short road
+
+A [small ticket on the short road](../daily-use.md#small-tickets) has no plan, and its builder did not check its own work. So the reviewer also does the security review, and it is told which changed files were not counted toward the size limit.
+
+The label `zforge:ai-review-override` does not count there. To override a review, first take the change back to the normal road: remove `zforge:small`, comment `/zforge`, and accept the change as zforge asks. If you switch the AI review off, a change on the short road stops and waits for the same choice.
+
 ## Settings worth changing
 
 Settings live in `zforge.yaml` on the default branch. Change one with a command, then merge the pull request it opens:

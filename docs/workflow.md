@@ -108,6 +108,21 @@ A feature is a parent issue and each part a sub-issue; still one ticket = one br
 
 Design and limits: `superpowers/specs/2026-12-24-merge-line-design.md`.
 
+## The short road (`smallTickets`)
+
+Design: `docs/superpowers/specs/2026-12-27-small-tickets-design.md`. A change is on one of four roads, decided by `facts` in every iteration: `normal`, `short` (no plan, no verify agent), `over` (it was built short and no longer fits) and `full` (a person accepted it as built).
+
+- **What it is read from.** `road_read` takes it from the fetched remote branch: the `Zforge-Road:` lines of zforge's own commits (`short`, `stopped <CODE SIG>`, `full`), whether a commit of the branch ever wrote `plan.md`, and the diff against the merge base (`git diff --numstat`, with no attributes of the branch; Git 2.41 or later). Nothing comes from a file of the branch or a text of an agent. A read that fails stops the run; a change that cannot be measured is not small. A local run and the merge line read the same (`src/local/trusted-facts.ts`).
+- **The label.** `zforge:small` on the issue or the pull request, added by a person who may approve, before the spec approval that counts. `high` risk, AI review off and no spec gate close the road.
+- **Build and fix.** The prompt ends in `Road: short.` or `Road: full.`, and the skills say what that changes. `persist_evidence` adds `Zforge-Road: short` to every build or verify commit that holds a result of zforge's own tests.
+- **Verify.** `short_verify` runs the trusted format step, the trusted tests and `evidence verify`, and records the code as verified. A red test or an incomplete record runs the verify agent in the same iteration.
+- **AI review.** The prompt gets a note: what is missing on purpose, the security list, the limit, the files that were not counted, and the changes merged in.
+- **The stop.** A change that is `over` waits as `await-road`. zforge records `Zforge-Road: stopped <CODE SIG>` and posts one comment for that code and reason. `/zforge fix` works there when a smaller change would help; `/zforge revise` is refused.
+- **Acceptance.** A `zforge:plan-approved` added after the stop record makes zforge post its acceptance comment, remove `pre-done`, `review.md` and `security.md`, and commit `Zforge-Road: full` with `Zforge-Verified-Code: none`. When the comment cannot be posted, nothing is recorded.
+- **When `full` counts.** The line alone is not believed. It needs a `short` line, a stop before it, a plan approval that a person added after that stop, and zforge's acceptance comment on the pull request.
+- **Deploy.** The deploy job works out road, size and risk again. On the short road it runs no agent: `checkpoint small-deploy` writes the `pre-deploy` record for this code once the tests and the AI review are green. A STOP that an agent gave still holds the change.
+- **Merge line.** A turn checks the road again before it merges.
+
 ## Flaky tests and the baseline
 
 - `run-tests` runs a failing test command once more when `stack.testRetries` is 1 (the default; 0 turns it off). Never after a timeout, never the build command. `test-result.json` then records both exits (`exitCodes`) and `flaky: true` when the retry passed (a retry that fails another way is a failure); the final exit is the second. The facts (`testsFlaky`), the build prompt's facts and the pull request's "Tests and build" row ("Passed on the second try (flaky: …)") say so.

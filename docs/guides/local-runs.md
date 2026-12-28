@@ -61,6 +61,14 @@ zforge run --issue 12 --model claude-haiku-5-5
 
 Without either, or `model`, your agent's own default is used. That can be an expensive one.
 
+### Small tickets
+
+A local change can take the [short road](../daily-use.md#small-tickets) too. It needs Git 2.41 or later.
+
+After each local build or repair, CI runs the tests and records the result. Your own test result is never the record. Until CI has recorded it, `zforge run` says that it waits and ends. Run it again when the workflow run has finished. When the tests are green, the next step is the review. When they fail, it is verify, with your agent.
+
+When the change turns out larger than small, `zforge run` says what the comment on the pull request says and runs nothing.
+
 ### Comments on the pull request
 
 For a local change, CI does not act on `/zforge` commands. Comment as usual, then run `zforge run issue-12`. When a stage waits for you, CI posts a comment with the command.

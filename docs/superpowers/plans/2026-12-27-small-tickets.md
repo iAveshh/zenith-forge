@@ -50,10 +50,10 @@ SMALL_NEVER: **/migrations/**, **/migration/**, **/*.sql, package.json, lock fil
 effort?: Effort   // claude-code adds ['--effort', value]; copilot ignores it
 ```
 
-- [ ] Tests: defaults; bounds refused with a message; an empty list is allowed; `effort` absent leaves every command line byte for byte as it was; `effort: high` adds `--effort high` to build, verify, plan, spec, fix and deploy runs, `aiReview.effort` to the reviewer and the second look only; the setting is read at run time from the default branch, so a change needs no new install; local runs the same; `check` warns for Copilot with an effort set and for a model known not to take it (`claude-haiku-4-5`).
-- [ ] `--effort` is in the help of the pinned version: `npm pack @anthropic-ai/claude-code@2.1.354` and look into the package; write what was seen into the comment beside `CLAUDE_CODE_VERSION`'s other checked facts.
-- [ ] `zforge setup` creates the label `zforge:small`, text "Small ticket: no separate plan, no own check".
-- [ ] Commit.
+- [x] Tests: defaults; bounds refused with a message; an empty list is allowed; `effort` absent leaves every command line byte for byte as it was; `effort: high` adds `--effort high` to build, verify, plan, spec, fix and deploy runs, `aiReview.effort` to the reviewer and the second look only; the setting is read at run time from the default branch, so a change needs no new install; local runs the same; `check` warns for Copilot with an effort set and for a model known not to take it (`claude-haiku-4-5`).
+- [x] `--effort` is in the help of the pinned version: `npm pack @anthropic-ai/claude-code@2.1.354` and look into the package; write what was seen into the comment beside `CLAUDE_CODE_VERSION`'s other checked facts.
+- [x] `zforge setup` creates the label `zforge:small`, text "Small ticket: no separate plan, no own check".
+- [x] Commit.
 
 ### Task 2: The rules of the road
 
@@ -107,49 +107,49 @@ Evidence and checkpoints: `verifyEvidence(..., { road })`, `requiredCheckpointsB
 
 `meta.json` keeps its gates; a waived plan is no mismatch. A STOP about the code holds back finished code on every road, also when `pre-done` is not asked for (`blockingStops`). `ckpt confirm` stops a verify run on the short road only for a STOP, not for a missing `pre-done`.
 
-- [ ] Tests for each line above, with a table for `decideRoad` (every `why`), for the times (same second, no time, label older and newer), for both places of the label, for a bot, a stranger, a person who is no reviewer; for renames, binary files, a symlink, a mode change, names with spaces and with non-ASCII letters; `null` diff gives `unreadable`.
-- [ ] `nextStage` with every road and every stage after the spec gate; the present tests pass unchanged.
-- [ ] Commit.
+- [x] Tests for each line above, with a table for `decideRoad` (every `why`), for the times (same second, no time, label older and newer), for both places of the label, for a bot, a stranger, a person who is no reviewer; for renames, binary files, a symlink, a mode change, names with spaces and with non-ASCII letters; `null` diff gives `unreadable`.
+- [x] `nextStage` with every road and every stage after the spec gate; the present tests pass unchanged.
+- [x] Commit.
 
 ### Task 3: The workflow
 
 **Files:** Modify `src/ci/script.ts`, `src/ci/workflow.ts`, `src/cli/gate` and `src/github/gate.ts`, `src/github/command.ts`, `src/cli/checkpoint.ts`, `src/cli/pr-state.ts` or `pr-body.ts` where they name the stage. Create `test/workflow-exec-pipeline-road-1.test.ts`, `-road-2.test.ts`. Test also: `test/command.test.ts`, `test/gate-waits.test.ts`, `test/workflow.test.ts`.
 
-- [ ] `evidence_times` reads the lines and the stop record from this change's own commits (`own_log`, tip without the default branch): `Zforge-Road: short`, `Zforge-Road: full`, and the newest `Zforge-Road: stopped <CODE SIG>` whose signature is the tip's, with that commit's committer date. It writes the diff to a file under `RUNNER_TEMP`. `compute_facts` passes them on and then sets `ZFORGE_ROAD` (exported) from the facts. The prelude sets `ZFORGE_ROAD=normal` first, so a value from outside never counts.
-- [ ] `persist_evidence build` adds `Zforge-Road: short` when the road is short and the build counts as built. `Zforge-Road` joins both lists of lines that only zforge may write (here and in `src/local/run-steps.ts`).
-- [ ] Stage `verify` on the short road, function `short_verify`: `sync_to_pushed`, format, `tested_code`, a new trusted copy, `trusted_tests`, `zforge evidence verify` (without deploy.json). All good: persist as `verify`, `own_verified`, next pass; no agent, nothing in `cost.json`. A format commit here does not void the result, because no review was made before it. Tests red or evidence incomplete (for example a criterion without a line in `pr.md`): the verify agent runs in the same pass as today. A failed push ends the run with a comment.
-- [ ] Stage `await-plan-approval` with road `over`: when `accepted`, one trusted empty commit `zforge: road for <id>` with `Zforge-Road: full`, then the loop reads the branch again. Else, when there is no stop record for this code, one with `Zforge-Road: stopped <CODE SIG>`, then the comment `zforge gate --kind road-stop --code <sig>` (once per code). This comes before the merge of main (`branch_update`) and before any agent. In a run of the merge line the change counts as not finished.
-- [ ] The comment names what was measured and the limit, or the path, or that the label, the AI review or the risk changed, and the choices of the design. When a smaller change cannot help, it offers only the first choice.
-- [ ] The comment "spec ready" gets one line when the label is on: "Short road: no separate plan and no own check, chosen by <login>." or why it does not count. A label that comes too late, or on a high-risk change, gets one comment, once.
-- [ ] The label `zforge:small` on a pull request starts a run, as an approval label does.
-- [ ] `decide`: at `await-plan-approval` with road `over`, `/zforge fix` runs also when the change was never verified. At `await-spec-approval` with a built change and no plan, `/zforge revise` is refused with the way out of the design.
-- [ ] The AI review on the short road gets a note in its prompt: no `plan.md`, `review.md` and `security.md` on purpose; do the security list of the review skill; the limit and which changed files were not counted; and always the list of changes merged in (`update merged-note`), not only in a turn. The build, fix and verify runs get one sentence "Road: short." or "Road: full.".
-- [ ] Deploy job: road, size and risk are worked out again by the same functions. On the short road `predeploy` writes the record `pre-deploy` with `source: zforge`, naming the green tests and the green AI review, for people to read; no agent runs. This source never satisfies the checkpoint on another road, and an agent cannot record it. `deployStepScript` checks again as before.
-- [ ] Pipeline tests with the fake agent: green (no plan and no verify agent run, spec, build and review only; deployed); tests red, then repaired by the verify agent; too large after the build with an old plan label on, then accepted, then full checks; too large, then `/zforge fix`, then short again; too large after a merge of main; label from a stranger; label after the approval; label removed and added; removed after the build; high risk; AI review off; override label; a pushed `Zforge-Road` line; a change without the label (same runs as before); a turn of the merge line.
-- [ ] Commit.
+- [x] `evidence_times` reads the lines and the stop record from this change's own commits (`own_log`, tip without the default branch): `Zforge-Road: short`, `Zforge-Road: full`, and the newest `Zforge-Road: stopped <CODE SIG>` whose signature is the tip's, with that commit's committer date. It writes the diff to a file under `RUNNER_TEMP`. `compute_facts` passes them on and then sets `ZFORGE_ROAD` (exported) from the facts. The prelude sets `ZFORGE_ROAD=normal` first, so a value from outside never counts.
+- [x] `persist_evidence build` adds `Zforge-Road: short` when the road is short and the build counts as built. `Zforge-Road` joins both lists of lines that only zforge may write (here and in `src/local/run-steps.ts`).
+- [x] Stage `verify` on the short road, function `short_verify`: `sync_to_pushed`, format, `tested_code`, a new trusted copy, `trusted_tests`, `zforge evidence verify` (without deploy.json). All good: persist as `verify`, `own_verified`, next pass; no agent, nothing in `cost.json`. A format commit here does not void the result, because no review was made before it. Tests red or evidence incomplete (for example a criterion without a line in `pr.md`): the verify agent runs in the same pass as today. A failed push ends the run with a comment.
+- [x] Stage `await-plan-approval` with road `over`: when `accepted`, one trusted empty commit `zforge: road for <id>` with `Zforge-Road: full`, then the loop reads the branch again. Else, when there is no stop record for this code, one with `Zforge-Road: stopped <CODE SIG>`, then the comment `zforge gate --kind road-stop --code <sig>` (once per code). This comes before the merge of main (`branch_update`) and before any agent. In a run of the merge line the change counts as not finished.
+- [x] The comment names what was measured and the limit, or the path, or that the label, the AI review or the risk changed, and the choices of the design. When a smaller change cannot help, it offers only the first choice.
+- [x] The comment "spec ready" gets one line when the label is on: "Short road: no separate plan and no own check, chosen by <login>." or why it does not count. A label that comes too late, or on a high-risk change, gets one comment, once.
+- [x] The label `zforge:small` on a pull request starts a run, as an approval label does.
+- [x] `decide`: at `await-plan-approval` with road `over`, `/zforge fix` runs also when the change was never verified. At `await-spec-approval` with a built change and no plan, `/zforge revise` is refused with the way out of the design.
+- [x] The AI review on the short road gets a note in its prompt: no `plan.md`, `review.md` and `security.md` on purpose; do the security list of the review skill; the limit and which changed files were not counted; and always the list of changes merged in (`update merged-note`), not only in a turn. The build, fix and verify runs get one sentence "Road: short." or "Road: full.".
+- [x] Deploy job: road, size and risk are worked out again by the same functions. On the short road `predeploy` writes the record `pre-deploy` with `source: zforge`, naming the green tests and the green AI review, for people to read; no agent runs. This source never satisfies the checkpoint on another road, and an agent cannot record it. `deployStepScript` checks again as before.
+- [x] Pipeline tests with the fake agent: green (no plan and no verify agent run, spec, build and review only; deployed); tests red, then repaired by the verify agent; too large after the build with an old plan label on, then accepted, then full checks; too large, then `/zforge fix`, then short again; too large after a merge of main; label from a stranger; label after the approval; label removed and added; removed after the build; high risk; AI review off; override label; a pushed `Zforge-Road` line; a change without the label (same runs as before); a turn of the merge line.
+- [x] Commit.
 
 ### Task 4: Laptop runs
 
 **Files:** Modify `src/local/trusted-facts.ts`, `src/local/run.ts`, `src/local/run-steps.ts`, `src/local/prompt.ts`, `src/ci/script.ts` (`local_stage`). Create `test/workflow-exec-pipeline-road-local.test.ts`. Test: `test/local-run.test.ts`, `test/local-trusted-facts.test.ts`.
 
-- [ ] `localStage` gives the same road as the workflow for the same branch (one shared function for the lines, the stop and the diff; a test runs both on one fixture).
-- [ ] CI, stage `verify`, short road: `short_verify` in place of "ready for a local run". Red tests or incomplete evidence: "ready for a local run", and the member's verify agent runs.
-- [ ] `zforge run` at stage `verify` on the short road waits until CI recorded this code; when `test-result.json` on the tip is red for exactly this code, it runs the verify agent. After a local `ai-fix` it waits the same way.
-- [ ] At the stop, `zforge run` says what the comment says and runs nothing.
-- [ ] Commit.
+- [x] `localStage` gives the same road as the workflow for the same branch (one shared function for the lines, the stop and the diff; a test runs both on one fixture).
+- [x] CI, stage `verify`, short road: `short_verify` in place of "ready for a local run". Red tests or incomplete evidence: "ready for a local run", and the member's verify agent runs.
+- [x] `zforge run` at stage `verify` on the short road waits until CI recorded this code; when `test-result.json` on the tip is red for exactly this code, it runs the verify agent. After a local `ai-fix` it waits the same way.
+- [x] At the stop, `zforge run` says what the comment says and runs nothing.
+- [x] Commit.
 
 ### Task 5: Skills, status page, documentation
 
 **Files:** Modify `core/skills/zforge-{intake,build,verify,review,plan,checkpoint}/SKILL.md`, `src/status-app/{change,trailers,text}.ts`, `docs/workflow.md`, `docs/settings.md`, `docs/cli.md`, `docs/daily-use.md`, `docs/how-it-works.md`, `docs/guides/{local-runs,ai-review,updating}.md`, `docs/handoff.md`, the master plan, `acceptance/stress-test.md` (W74). Create `acceptance/small-tickets.md`. Test: `test/skills-lint.test.ts`, `test/skill-examples.test.ts`, `test/status-app/*`, `test/acceptance-runbook.test.ts`.
 
-- [ ] Intake: when the change will likely stay within the limits, one sentence in `say.md`: "This looks small. Add `zforge:small` before you approve to skip the plan and the builder's own check." Never when the label is on.
-- [ ] Build with "Road: short.": work from the spec's Design section, tests first; no `post-plan`; before the end write the final `pr.md` with a line for every criterion; each fix run writes it again when it changed what it says.
-- [ ] Verify with "Road: short.": the tests or the description failed; repair that; the rest of the skill as it is.
-- [ ] Review: what the note in the prompt means; the security list, taken over from the verify skill.
-- [ ] The status page shows "Short road" and the stop with its reason, and does not call a missing plan or review an error.
-- [ ] `docs/daily-use.md` gets a short part "Small tickets". It says that the trial on real tickets is still to come, and gives no saving as a fact.
-- [ ] `acceptance/small-tickets.md`: the rows for the trial on real GitHub (six tickets, two with a trap; the traps stay out of the repository), all "not run".
-- [ ] Commit.
+- [x] Intake: when the change will likely stay within the limits, one sentence in `say.md`: "This looks small. Add `zforge:small` before you approve to skip the plan and the builder's own check." Never when the label is on.
+- [x] Build with "Road: short.": work from the spec's Design section, tests first; no `post-plan`; before the end write the final `pr.md` with a line for every criterion; each fix run writes it again when it changed what it says.
+- [x] Verify with "Road: short.": the tests or the description failed; repair that; the rest of the skill as it is.
+- [x] Review: what the note in the prompt means; the security list, taken over from the verify skill.
+- [x] The status page shows "Short road" and the stop with its reason, and does not call a missing plan or review an error.
+- [x] `docs/daily-use.md` gets a short part "Small tickets". It says that the trial on real tickets is still to come, and gives no saving as a fact.
+- [x] `acceptance/small-tickets.md`: the rows for the trial on real GitHub (six tickets, two with a trap; the traps stay out of the repository), all "not run".
+- [x] Commit.
 
 ### Task 6: Whole branch
 

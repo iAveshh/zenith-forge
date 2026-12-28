@@ -1,6 +1,6 @@
 # A short road for small tickets, and settings for the thinking effort
 
-Status: design, not built. It is to be built after release 2.2.0, which has been out since 2026-12-27. The owner chose the direction on 2026-12-27: a small ticket skips the separate plan and the builder's own check; tests and the independent AI review stay. The owner approved this design on 2026-12-27.
+Status: built on a branch, not merged and not tried on real GitHub; see "Built differently" at the end. It was to be built after release 2.2.0, which has been out since 2026-12-27. The owner chose the direction on 2026-12-27: a small ticket skips the separate plan and the builder's own check; tests and the independent AI review stay. The owner approved this design on 2026-12-27.
 
 ## Why
 
@@ -149,3 +149,9 @@ The short road is recommended in the documentation only when the trial found bot
 ## Left to the builder
 
 The names of functions and records, the exact texts, and where the status page shows the road. Every new text follows the layout that zforge uses on GitHub at that time.
+
+## Built differently
+
+- **The acceptance is also a comment.** Before zforge commits that a change was accepted as built, it posts a comment that names the code. When the comment cannot be posted, nothing is recorded.
+- **`full` counts only with its proofs.** A commit line alone is not believed. zforge also asks for a `short` line, a stop before it, a plan approval that a person added after that stop, and its own comment.
+- **A written plan is read from history.** `facts --road-planned` says whether any commit of the branch ever wrote `plan.md`, so removing the file does not open the short road.
