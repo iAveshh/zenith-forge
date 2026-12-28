@@ -22,6 +22,9 @@ describe('the deploy job on the short road', { timeout: 900_000 }, () => {
     expect(note).toContain('plan.md, review.md and security.md are missing on purpose');
     expect(note).toContain('at most 25 lines in at most 3 files');
     const before = agents(p);
+    const skipped = 'Short road: no separate plan and no check by the builder, chosen by alice with the label `zforge:small`. The tests and the AI review ran.';
+    expect(comments(p).find((c) => c.includes('<!-- zforge:review-ready '))).toContain(skipped);
+    expect(String(p.gh()['prBody'])).toContain(skipped);
     ok(p.job('deploy', LABELED));
     expect(deployed(p)).toBe(true);
     expect(agents(p)).toEqual(before);
@@ -29,6 +32,11 @@ describe('the deploy job on the short road', { timeout: 900_000 }, () => {
     // "spec ready" named the short road: no comment says it again.
     expect(comments(p).some((c) => c.includes('<!-- zforge:road-taken -->'))).toBe(false);
     expect(ignored(p)).toEqual([]);
+    // Revise after the build, with the spec waiting for approval again: old code would go on under a new spec.
+    label(p, 'zforge:spec-approved', 'alice', 'unlabeled', 5000);
+    const revise = ok(p.job('run', { EVENT_NAME: 'issue_comment', ISSUE_NUMBER: '5', COMMENT_ID: String(say(p, 1, '/zforge revise do it otherwise')) }));
+    expect(comments(p).some((c) => c.includes('the change is already built, so a new spec would leave that code built for the old one')), revise.out).toBe(true);
+    expect(agents(p)).toEqual(before);
   });
 
   it('the label taken off after the build: no deploy, a stop with one choice, and the accepted change gets the full check', () => {

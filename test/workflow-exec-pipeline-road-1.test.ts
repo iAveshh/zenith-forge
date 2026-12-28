@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { say } from './helpers/merge-line.js';
 import { usePipelineBundle, ISSUE, LABELED, comments, git, pipeline, type Pipe } from './helpers/workflow-exec-pipeline.js';
 
 usePipelineBundle();
@@ -106,6 +107,13 @@ describe('the short road in the workflow', { timeout: 900_000 }, () => {
     expect(messages(p)).toContain('Zforge-Road: full');
     expect(comments(p).filter((c) => c.includes('<!-- zforge:road-accepted '))).toHaveLength(1);
     expect(verified(p)).toMatch(/^[0-9a-f]{64}$/);
+    // A repair after the acceptance: still the full road, with the full check and no second stop.
+    const c = String(say(p, 1, '/zforge fix add a line'));
+    const fixed = ok(p.job('run', { EVENT_NAME: 'issue_comment', ISSUE_NUMBER: '5', COMMENT_ID: c }, { AGENT_FIX_CODE: '1', AGENT_ANSWERS: JSON.stringify({ h1: { result: 'fixed', text: 'done' } }) }));
+    expect(fixed.stage, fixed.out).toBe('deploy');
+    expect(agents(p).slice(4)).toEqual(['ai-fix', 'verify', 'ai-review']);
+    expect(readFileSync(`${p.log}.prompt-ai-fix`, 'utf8')).toContain('Road: full.');
+    expect(stops(p)).toHaveLength(1);
   });
 
   it('the comment of the acceptance cannot be posted: nothing is recorded, and the next run does it', () => {

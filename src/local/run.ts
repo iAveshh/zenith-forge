@@ -32,6 +32,7 @@ import { planMovedLocal, planMovedComment, planNote } from '../github/plan-moved
 import { serverUrl } from '../cli/jira.js';
 import { ANSWERS_MAX, answerLines, commandDone, judgeFix, pendingCommand, peopleFor, UNANSWERED_RETRIES, type FixJudged, type PendingResult } from '../github/command.js';
 import { changedConfig, changedHooks, disposeSnapshot, replaceRefs, snapshotGitConfig, snapshotHooks, type GitSnapshot } from './hardened-git.js';
+import type { RoadFacts } from '../road/road.js';
 import { buildPrText, deployedCodeSig, PR_SOURCES, READ_MAX } from '../cli/pr-body.js';
 import { integrityCounts, testIntegrity } from '../evidence/test-integrity.js';
 import { featureContext, postOnce, relationLines, type FeatureContext, type RelationsClient } from '../github/relations.js';
@@ -311,7 +312,7 @@ export function streamHandler(
  * The pull request's title and body (buildPrText) from the evidence and the code of the committed `tip` (as CI reads
  * the remote tip; never the worktree files), read with `git` (the hardened runner once the agent has run).
  */
-async function prText(git: Git, worktree: string, baseSha: string, tip: string, id: string, config: ZforgeConfig, env: NodeJS.ProcessEnv, more: { relations?: string[]; runGit?: RunGit; repo?: string; stage?: string } = {}): Promise<{ title: string; body: string }> {
+async function prText(git: Git, worktree: string, baseSha: string, tip: string, id: string, config: ZforgeConfig, env: NodeJS.ProcessEnv, more: { relations?: string[]; runGit?: RunGit; repo?: string; stage?: string; road?: RoadFacts | undefined } = {}): Promise<{ title: string; body: string }> {
   const numstat = await git(['diff', '--numstat', `${baseSha}...${tip}`, '--', '.', ':(exclude)zforge-evidence']).catch(() => null);
   // The test-integrity line, as CI's pr-body. The member's git config applies here: no external diff, no textconv, and
   // the usual a/ b/ prefixes. --text, as in CI, so a binary-looking test file shows its lines. A patch as large as CI's
@@ -333,6 +334,7 @@ async function prText(git: Git, worktree: string, baseSha: string, tip: string, 
     id, evidenceDir: join(worktree, 'zforge-evidence', id), numstat, config, secrets: secretValuesFrom(env), files,
     ...(sig === undefined ? {} : { code: sig }), ...(deployedCode === undefined ? {} : { deployedCode }),
     ...(more.repo === undefined ? {} : { repo: more.repo }),
+    road: more.road,
     ...(more.stage === undefined ? {} : { state: { stage: more.stage, failed: false, tip: commit } }),
     integrity: testIntegrity(patch !== null && Buffer.byteLength(patch) < READ_MAX ? patch : null),
     ...(more.relations === undefined ? {} : { relations: more.relations }), ...(line === undefined ? {} : { baseLine: line }),
@@ -1008,9 +1010,10 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
         }
       }
       // Item 8, as CI's branch_update (before any agent; a pull request is where its answers go).
-      // Not at the stop, as CI: an approval there is for the code as it is, and new code from main would end it.
+      // Not by itself at the stop, as CI: an approval there is for the code as it is, and new code from main would end it.
+      // A person's /zforge update is answered there too.
       const atStop = stage === 'await-plan-approval' && st.facts.road?.road === 'over';
-      if (pr !== null && !atStop && pass < 2 && (update !== null || !updated)) {
+      if (pr !== null && pass < 2 && (update !== null || (!updated && !atStop))) {
         if (update !== null) out(`Answering /zforge update (comment ${update}) on #${pr}.`);
         const merged = await localUpdate({
           gh: d.gh, rg, wt, pr, id, branch, defaultBranch, baseSha, start, stage: st.stage, command: update, verified: st.facts.verified === true, out, err, auto: config.branchUpdate.auto, claim: claimLine,
@@ -1641,7 +1644,7 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
     // 13. The pull request, once a spec is on the branch (idempotent: only when there is none); an open one gets the
     // title and body of what was just pushed (a failure there is only reported).
     const waiting = waitingAfter(stage, config, st.tier);
-    const about = { relations, runGit: hrg, ...(o.repo === undefined ? {} : { repo: o.repo }), ...(waiting === undefined ? {} : { stage: waiting }) };
+    const about = { relations, runGit: hrg, road: st.facts.road, ...(o.repo === undefined ? {} : { repo: o.repo }), ...(waiting === undefined ? {} : { stage: waiting }) };
     if (pr === null && (await hw(['ls-tree', '--name-only', 'HEAD', '--', `zforge-evidence/${id}/spec.md`])).trim() !== '') {
       try {
         await openPr(d.gh, branch, defaultBranch, id, await prText(hw, path, baseSha, 'HEAD', id, config, env, about), o.repo);

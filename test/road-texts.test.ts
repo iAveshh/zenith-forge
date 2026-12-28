@@ -39,6 +39,31 @@ const stop = async (road: RoadFacts, extra: Partial<GateInput> = {}): Promise<st
 const ACCEPT = 'Add the label `zforge:plan-approved` to accept it as built. The full check then runs.';
 const FIX = 'Comment `/zforge fix` and say what to leave out.';
 
+describe('the road in the ready-to-merge comment', () => {
+  const said = async (road: RoadFacts | undefined, aiReview = true): Promise<string> => {
+    const f = fake();
+    await postGate(f.gh, { kind: 'review-ready', pr: 4, requesters: [], code, stage: 'done', aiReview, ...(road === undefined ? {} : { road }) });
+    return f.posted.join('\n');
+  };
+  it('short: what was skipped, and who chose it', async () => {
+    expect(await said({ road: 'short', by: 'amy', ...max })).toContain('Short road: no separate plan and no check by the builder, chosen by amy with the label `zforge:small`. The tests and the AI review ran.');
+  });
+  it('short, and a verify agent ran: no word about a missing check', async () => {
+    const t = await said({ road: 'short', by: 'amy', checked: true, ...max });
+    expect(t).toContain('Short road: no separate plan, chosen by amy with the label `zforge:small`. The tests and the AI review ran.');
+    expect(t).not.toContain('no check by the builder');
+  });
+  it('accepted after it grew', async () => {
+    expect(await said({ road: 'full', ...max })).toContain('No plan: the person who added `zforge:plan-approved` accepted this change as built. The tests and the AI review ran.');
+    expect(await said({ road: 'full', ...max }, false)).toContain('accepted this change as built. The tests ran.');
+  });
+  it('any other change: nothing new', async () => {
+    const plain = await said(undefined);
+    for (const road of [{ road: 'normal', why: 'no-label', ...max }, { road: 'over', why: 'size', ...max }] as const) expect(await said(road)).toBe(plain);
+    expect(plain).not.toMatch(/plan|road/i);
+  });
+});
+
 describe('gate --kind road-stop', () => {
   it('says what was measured, offers both choices, and is posted once per code', async () => {
     const f = fake();

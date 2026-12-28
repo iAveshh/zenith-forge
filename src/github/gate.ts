@@ -20,7 +20,7 @@ import { CI_FIX_ROUNDS, type CiCheck, type CiState } from '../checks/state.js';
 import { requiredChecksNote } from './required-checks-note.js';
 import type { RoadFacts } from '../road/road.js';
 import { isRoadAccepted } from '../road/road.js';
-import { ROAD_IGNORED, ROAD_TAKEN, roadAcceptedText, roadIgnoredText, roadLine, roadStopMarker, roadStopText, roadTakenText } from '../road/texts.js';
+import { ROAD_IGNORED, ROAD_TAKEN, roadAcceptedText, roadIgnoredText, roadLine, roadStopMarker, roadStopText, roadTakenText, skippedLine } from '../road/texts.js';
 import { isGateRecord, isZforge, type Identity } from './identity.js';
 
 export interface GateClient {
@@ -85,7 +85,9 @@ export interface GateInput {
   id?: string;
   /** spec-ready / plan-ready: the document's text, for its "Open questions" section (item 4, S2). */
   doc?: string;
-  /** spec-ready, road-stop, road-ignored: the road of a small ticket (the `road` fact). */
+  /** review-ready: false when the AI review is switched off. */
+  aiReview?: boolean;
+  /** spec-ready, road-stop, road-ignored, review-ready: the road of a small ticket (the `road` fact). */
   road?: RoadFacts;
   /** road-stop, road-ignored: who zforge is, as only its own comments count there. */
   who?: Identity;
@@ -373,8 +375,10 @@ export async function postGate(gh: GateClient, g: GateInput, warn: (m: string) =
         : g.stage === 'deploy' ? '**The change is built and its checks passed.** It is ready for review. zforge deploys it next.'
           : g.stage === 'await-deploy-approval' ? '**The change is built and its checks passed.** It is ready for review. The deploy waits for its approval: see the comment that follows.'
             : '**The change is built and its checks passed.**';
+      const skipped = skippedLine(g.road, { after: g.aiReview === false ? 'The tests ran.' : 'The tests and the AI review ran.' });
       return post([
         `${key}\n${head}`,
+        ...(skipped === null ? [] : [skipped]),
         ...(merge ? [box('IMPORTANT', `**Your turn: review and merge this change.** ${line}`)] : []),
         ...(g.stage === 'done' && deployedOlder !== '' ? [deployedOlder] : []),
         ...(g.overridden === true ? ['⚠️ **The AI review did not approve this code.** A person overrode it with the label `zforge:ai-review-override` (the history of this pull request shows who), so its open findings still stand. They are in its last comment.'] : []),

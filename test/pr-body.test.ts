@@ -5,6 +5,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { zforgeConfigSchema, type ZforgeConfig } from '../src/config/schema.js';
 import { main } from '../src/cli/main.js';
 import { buildPrText, defang, PR_BODY_MAX, READ_MAX } from '../src/cli/pr-body.js';
+import type { RoadFacts } from '../src/road/road.js';
 import type { TestIntegrity } from '../src/evidence/test-integrity.js';
 import { GOOD_PR, GOOD_SPEC, jiraSpec } from './helpers/docs.js';
 import { signed } from '../src/github/signature.js';
@@ -40,6 +41,32 @@ function folder(files: Record<string, string | null>): string {
   for (const [k, v] of Object.entries(all)) if (v !== null) writeFileSync(join(d, k), v);
   return d;
 }
+
+describe('the road in the description', () => {
+  const max = { maxLines: 25, maxFiles: 3 };
+  const AI = mk({ aiReview: { enabled: true } });
+  const body = (road: RoadFacts | undefined, files: Record<string, string | null> = {}): string =>
+    buildPrText({ id: ID, evidenceDir: folder(files), numstat: NUMSTAT, config: AI, secrets: [], code: 'a'.repeat(64), ...(road === undefined ? {} : { road }) }).body;
+  const GREEN = JSON.stringify({ round: 1, codeSig: 'a'.repeat(64), at: 't', depth: 'balanced', restarts: 0, findings: [], bodyOnly: [], e2e: { passed: 0, failed: 0 }, history: [], green: true });
+
+  it('short: what was skipped and who chose it, and no claim that a review ran before it did', () => {
+    const line = 'Short road: no separate plan and no check by the builder, chosen by amy with the label `zforge:small`.';
+    expect(body({ road: 'short', by: 'amy', ...max })).toContain(`${line} The tests and the AI review still apply.`);
+    expect(body({ road: 'short', by: 'amy', ...max }, { 'ai-review.json': GREEN })).toContain(`${line} The tests and the AI review ran.`);
+  });
+  it('a verify agent ran: no word about a missing check', () => {
+    for (const b of [body({ road: 'short', by: 'amy', ...max }, { 'review.md': 'ok' }), body({ road: 'short', by: 'amy', checked: true, ...max })]) {
+      expect(b).toContain('Short road: no separate plan, chosen by amy');
+      expect(b).not.toContain('no check by the builder');
+    }
+  });
+  it('accepted after it grew', () => {
+    expect(body({ road: 'full', ...max })).toContain('accepted this change as built.');
+  });
+  it('any other change: the same text as without a road', () => {
+    for (const road of [{ road: 'normal', why: 'no-label', ...max }, { road: 'over', why: 'size', ...max }] as const) expect(body(road)).toBe(body(undefined));
+  });
+});
 
 describe('buildPrText', () => {
   it('removes a trailing change id the agent already put in the title, so it appears once', () => {

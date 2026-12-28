@@ -40,6 +40,8 @@ export interface RoadFacts {
   maxFiles: number;
   /** The file that alone makes the change not small. */
   path?: string;
+  /** road 'short': a verify agent ran and left its review.md. */
+  checked?: boolean;
   /** road 'over': an approval of the plan later than the record of this stop. */
   accepted?: boolean;
 }

@@ -1837,6 +1837,7 @@ pr_text() {
   code="$(code_sig "$RTIP" || true)"
   [[ "$code" =~ ^[0-9a-f]{64}$ ]] || code=""
   a=("$@")
+  [ -z "\${FACTS:-}" ] || a+=(--facts "$FACTS")
   # The stage speaks of the code its facts were read from, never of a push that came after.
   [ -z "$st" ] || { [ -n "\${TIP_CODE:-}" ] && [ "$TIP_CODE" != "$code" ]; } || a+=(--stage "$st")
   [ -z "$code" ] || a+=(--code "$code")

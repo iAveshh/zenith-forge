@@ -129,6 +129,18 @@ export function roadIgnoredText(r: RoadFacts | undefined, planned = false): stri
   return [`${ROAD_IGNORED}\n**The label ${LABEL} does not count for this change: ${why}.**`, `Nothing is needed from you. ${goesOn}`].join('\n\n');
 }
 
+/**
+ * For the person who merges: what the road of this change left out, which is the design's record of the waived plan.
+ * null: a change on any other road. `checked`: a verify agent ran; `after`: what is said of the tests and the AI review.
+ */
+export function skippedLine(r: RoadFacts | undefined, o: { checked?: boolean; after: string }): string | null {
+  if (r?.road === 'full') return `No plan: the person who added \`zforge:plan-approved\` accepted this change as built. ${o.after}`;
+  if (r?.road !== 'short') return null;
+  const by = r.by !== undefined && LOGIN_RE.test(r.by) ? `by ${r.by} ` : '';
+  const check = o.checked === true || r.checked === true ? '' : ' and no check by the builder';
+  return `Short road: no separate plan${check}, chosen ${by}with the label ${LABEL}. ${o.after}`;
+}
+
 /** The files that were not counted are named to the reviewer: at most this many. */
 const LEFT_MAX = 20;
 

@@ -1576,10 +1576,12 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-27 (less waiting, review repairs): only the prelude's sha256 changed in these renders (diff checked).
     // Re-pinned 2026-12-28 (short road review fixes: system attributes file, note for a change accepted as built): only the
     // prelude's sha256 changed in these renders (diff checked).
+    // Re-pinned 2026-12-28 (road line in the pull request text: pr_text passes the facts): only the prelude's sha256 changed
+    // (diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', 'e6be5261576c2cafa0b79607f0c67b8a0a6e0ce767b9c55a14a1144a126b760c'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '7154a8a5eb1a315281eebff2dbbd4fdf42fb8bc784491c0759fe504bf2043c50'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '920092364106f6a75949e3a3242c6e9469c0dcb6baadeca6238e8e931c7c6dd8'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', 'f860ac3dc8c68ce6a2d8785e4888f2c8a440f6ca4bd35877c33dccaa2bfd23f6'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', 'ee8626a169c21b21bcb69041e3bb3959b753c284d5864f58221308f197c5288a'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', 'cbd8d61b5a79536b2a6224c59da839d1b3a27edbfbc9b8318609af536f88b921'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -1740,10 +1742,12 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-27 (less waiting, review repairs): only the prelude's sha256 changed in these renders (diff checked).
     // Re-pinned 2026-12-28 (short road review fixes: system attributes file, note for a change accepted as built): only the
     // prelude's sha256 changed in these renders (diff checked).
+    // Re-pinned 2026-12-28 (road line in the pull request text: pr_text passes the facts): only the prelude's sha256 changed
+    // (diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '4e3535cf7c196226e091d305f5580ab218a8756a088584e41104f617be3d67b2'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '22f0d5c949b05f87328b0ec1c438087a62bad51f08c137b21be1f36499cc9852'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '6ef54fe665dce978b3ec4ee4584e6dfdf7af2cb9c2b187ac208e02abb13c9b08'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '9090fa3517eb6ffa4e96c93f98debb2cfc40ed30fe612da6d1f73f4eeb1c9bed'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', 'd2341844db325b9f3cb6ec8315d4aab8a9f46feae386ed7d68afe761b128ed72'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '92f3a6266cf34ab339247193cf0f01699aeaafcb377ff5d1fcd7b6f10d2f977d'],
     ];
     for (const [c, h, want] of cases) {
       const a = getAdapter(h as never);

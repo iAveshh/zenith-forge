@@ -3201,6 +3201,18 @@ describe('zforge run on the short road', { timeout: 300_000 }, () => {
     expect(s.remoteTip(BR)).toBe(tip);
   });
 
+  it('/zforge update at the stop brings main in and is answered, as on GitHub', async () => {
+    const s = scenario('short-stop-update', BODY, { yaml: AI });
+    await stopped(s);
+    put(s, 'other.txt', 'x\n');
+    sh(s.work, 'git add -A && git commit -qm other && git push -q origin main');
+    const r = await go(s, SMALL, {}, { prComments: [fixComment('/zforge update')] });
+    expect(r.out, r.err).toContain('Answering /zforge update (comment 14) on #7.');
+    expect(s.remoteFile(BR, 'other.txt')).toBe('x');
+    expect(s.lastCommitMessage(BR)).toContain('Zforge-Command-Handled: update 14');
+    expect(s.ran()).toBe(false);
+  });
+
   it('/zforge fix at the stop runs, and the agent hears that the change is short', async () => {
     const s = scenario('short-fix', BODY, { yaml: AI });
     await stopped(s);

@@ -107,6 +107,7 @@ async function roadFacts(o: FactsInput, road: RoadInput, facts: RunFacts): Promi
   const gh = !full && (o.config.smallTickets.enabled || built) ? road.gh : undefined;
   if (gh !== undefined) {
     // Where the road is closed whatever GitHub says, the label only words a comment: a failed read is then no error.
+    // It is read all the same, also once a plan exists: the design promises that comment for a label that came too late.
     const decided = !built && (planned || o.tier === 'high' || !o.config.aiReview.enabled || !gates.includes('spec'));
     const events = async (n: number | undefined): Promise<LabelEvent[]> =>
       n === undefined ? [] : decided ? gh.labelEvents(n).catch(() => []) : gh.labelEvents(n);
@@ -121,12 +122,15 @@ async function roadFacts(o: FactsInput, road: RoadInput, facts: RunFacts): Promi
     if (label.adds.length > 0) approval = (await counting('spec'))[0];
     if (built) planApprovedAt = (await counting('plan')).map((a) => a.at);
   }
-  return decideRoad({
+  const out = decideRoad({
     config: o.config.smallTickets, aiReview: o.config.aiReview.enabled, tier: o.tier, gates,
     lines, label, approval, planDrafted: planned,
     change: built ? measureChange(road.diff, o.config.smallTickets, o.folder.changeId) : null,
     planApprovedAt, stopAt: road.stopAt,
   });
+  // The builder's check ran after all: the texts for the person who merges must not say otherwise.
+  if (out.road === 'short' && existsSync(join(o.folder.root, 'review.md'))) out.checked = true;
+  return out;
 }
 
 /** The CI fact: absent with ci off; `unknown` (never green) without input, without a commit or when a read fails. */

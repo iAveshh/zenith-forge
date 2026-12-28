@@ -522,6 +522,13 @@ describe('localStage: the road of a small ticket', () => {
     expect(r.stage).toBe('build');
     expect(r.facts.road).toMatchObject({ road: 'short', by: 'alice' });
   });
+  it('a short change with a review.md of a verify agent says that it was checked', async () => {
+    const { b, at } = spec();
+    const built = commit('zforge: evidence for issue-1 (build)\n\nZforge-Road: short', { 'src/c.ts': 'c\n' });
+    expect((await stage(built, b, gh(events(at)))).facts.road).not.toHaveProperty('checked');
+    const tip = commit('verify', { [`${EV}/review.md`]: 'ok\n' });
+    expect((await stage(tip, b, gh(events(at)))).facts.road).toMatchObject({ road: 'short', checked: true });
+  });
   it('a change that grew is over, with the diff taken from the commits and not the work tree', async () => {
     const { b, at } = spec();
     const tip = commit('zforge: evidence for issue-1 (build)\n\nZforge-Road: short', { 'src/big.ts': 'x\n'.repeat(40) });

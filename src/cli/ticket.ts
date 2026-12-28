@@ -375,11 +375,12 @@ export async function gateCmd(argv: string[]): Promise<number> {
   if (kind === 'review-ready' && str('config') !== undefined) {
     const cfg = config(v);
     g.mergeLine = cfg.mergeLine.enabled;
+    g.aiReview = cfg.aiReview.enabled;
     // With ci.enabled zforge has waited for the checks on this code. null: none, or the rules cannot be read.
     if (g.stage === 'done' && !cfg.ci.enabled && (await gh.requiredChecks(cfg.codeHost.defaultBranch).catch(() => null)) !== null) g.checksOn = cfg.codeHost.defaultBranch;
   }
   if (kind === 'road-stop' || kind === 'road-ignored') g.who = identityFrom(v);
-  if (kind === 'spec-ready' || kind === 'road-stop' || kind === 'road-ignored') {
+  if (kind === 'spec-ready' || kind === 'review-ready' || kind === 'road-stop' || kind === 'road-ignored') {
     try {
       // The facts of zforge itself (compute_facts).
       const road = (JSON.parse(str('facts') ?? '{}') as { road?: GateInput['road'] }).road;
@@ -391,7 +392,7 @@ export async function gateCmd(argv: string[]): Promise<number> {
       const approvers = approversOf(v);
       if (approvers !== undefined) g.approvers = approvers;
     }
-    if (kind !== 'spec-ready') g.secrets = secretValuesFrom();
+    if (kind === 'road-stop' || kind === 'road-ignored') g.secrets = secretValuesFrom();
     if (kind === 'road-ignored' && v['planned'] === true) g.planned = true;
   }
   if (v['in-turn'] === true) g.inTurn = true;

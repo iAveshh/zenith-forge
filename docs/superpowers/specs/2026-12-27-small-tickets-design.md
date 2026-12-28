@@ -155,3 +155,4 @@ The names of functions and records, the exact texts, and where the status page s
 - **The acceptance is also a comment.** Before zforge commits that a change was accepted as built, it posts a comment that names the code. When the comment cannot be posted, nothing is recorded.
 - **`full` counts only with its proofs.** A commit line alone is not believed. zforge also asks for a `short` line, a stop before it, a plan approval that a person added after that stop, and its own comment.
 - **A written plan is read from history.** `facts --road-planned` says whether any commit of the branch ever wrote `plan.md`, so removing the file does not open the short road.
+- **"Waived by the short road" is a sentence, not a field.** The pull request's description and the ready-to-merge comment say what was skipped and who chose it, or that a person accepted the change as built.
