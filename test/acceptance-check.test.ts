@@ -191,6 +191,42 @@ function accept(cwd: string, change: string) {
   return { code: r.status, out: r.stdout, err: r.stderr };
 }
 
+describe('checkAcceptance: the road of a small ticket', () => {
+  const road = (dir: string, r: 'short' | 'full') => failing(checkAcceptance({ folder: dir, config: cfg(), road: r })).map((x) => x.name);
+  const records = (dir: string, ids: [string, string][]) => writeFileSync(join(dir, 'checkpoints.json'), JSON.stringify(ids.map(([id, source]) => ({ id, source, summary: 's', at: 'x' }))));
+  const short = (): string => {
+    const d = complete('medium');
+    for (const f of ['plan.md', 'review.md', 'security.md']) rmSync(join(d, f));
+    records(d, [['pre-design', 'advisor'], ['pre-deploy', 'zforge']]);
+    writeFileSync(join(d, 'ai-review.json'), '{}');
+    return d;
+  };
+
+  it('a small ticket needs no plan and no own check, only when the road says so', () => {
+    const d = short();
+    expect(road(d, 'short')).toEqual([]);
+    expect(failing(run(d)).map((x) => x.name)).toContain('evidence plan.md');
+  });
+  it('on the short road the AI review must be there', () => {
+    const d = short();
+    rmSync(join(d, 'ai-review.json'));
+    expect(road(d, 'short')).toEqual(['evidence ai-review.json']);
+  });
+  it('on the short road the record before the deploy is zforge\'s own', () => {
+    const d = short();
+    records(d, [['pre-design', 'advisor'], ['pre-deploy', 'advisor']]);
+    expect(road(d, 'short')).toContain('checkpoint pre-deploy');
+  });
+  it('accepted as built: the full check without the plan', () => {
+    const d = complete('medium');
+    rmSync(join(d, 'plan.md'));
+    records(d, [['pre-design', 'advisor'], ['pre-done', 'advisor'], ['pre-deploy', 'advisor']]);
+    expect(road(d, 'full')).toEqual([]);
+    rmSync(join(d, 'review.md'));
+    expect(road(d, 'full')).toContain('evidence review.md');
+  });
+});
+
 describe('acceptance-check end to end (real CLI)', () => {
   let proj: string;
   beforeAll(() => {

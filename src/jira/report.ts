@@ -54,11 +54,15 @@ export interface ReportState {
 export interface Notice { first: string; body: string; perRun?: boolean }
 
 /** zforge's gate markers the report turns into notices. The value is checked per kind (as gateInputProblems does). */
-const MARKER_RE = /^<!-- zforge:(spec-ready|plan-ready|review-ready|await-review|await-deploy-approval|ticket-changed)(?: ([^ ]{1,80}))? -->$/;
+const MARKER_RE = /^<!-- zforge:(spec-ready|plan-ready|review-ready|await-review|await-deploy-approval|ticket-changed|road-stop|road-accepted)(?: ([^ ]{1,80}))?(?: ([a-z-]{1,20}))? -->$/;
 const ISO_AT = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,15}Z$/;
 /** A marker's value is one the trusted gate could have written: an ISO time, a CODE SIG or a ticket signature, or none. */
-function markerValueOk(kind: string, value: string | undefined): boolean {
+function markerValueOk(kind: string, value: string | undefined, why: string | undefined): boolean {
+  // Only the stop of a small ticket says why, after its code.
+  if (why !== undefined && kind !== 'road-stop') return false;
   switch (kind) {
+    case 'road-stop':
+    case 'road-accepted': return value !== undefined && /^[0-9a-f]{64}$/.test(value);
     case 'spec-ready':
     case 'plan-ready': return value === 'unknown' || (value !== undefined && ISO_AT.test(value) && !Number.isNaN(Date.parse(value)));
     case 'review-ready': return value === 'unknown' || (value !== undefined && /^[0-9a-f]{64}$/.test(value));
@@ -77,7 +81,7 @@ export function markerLines(comments: IssueComment[], who: Identity): string[] {
     if (!isZforge(c, who)) continue;
     for (const l of c.body.split('\n')) {
       const m = MARKER_RE.exec(l.trim());
-      if (m !== null && markerValueOk(m[1]!, m[2])) out.push(l.trim());
+      if (m !== null && markerValueOk(m[1]!, m[2], m[3])) out.push(l.trim());
     }
   }
   return out;
@@ -135,6 +139,8 @@ export function noticesFor(s: ReportState): Notice[] {
       case 'review-ready': add(`Zforge: change verified and ready for review${on} (${(value ?? 'unknown').slice(0, 12)}).`, 'The code is built and its checks passed; the review happens on GitHub.'); break;
       case 'await-review': add(`Zforge: waiting for a reviewer's approval${on}.`, 'A configured reviewer approves the pull request on GitHub.'); break;
       case 'await-deploy-approval': add(`Zforge: deploy approval waiting${on}.`, 'The deploy waits for its approval on GitHub.'); break;
+      case 'road-stop': add(`Zforge: the change is no longer small${on} (${(value ?? 'unknown').slice(0, 12)}).`, 'It left the short road and waits. A person reads the newest zforge comment on GitHub and chooses there.'); break;
+      case 'road-accepted': add(`Zforge: the change was accepted as built${on} (${(value ?? 'unknown').slice(0, 12)}).`, 'The full check runs now; nothing is needed from you.'); break;
       case 'ticket-changed': add(`Zforge: ticket changed after the spec was drafted${on} (${(value ?? 'unknown').slice(0, 12)}).`, `Any spec approval given before the change no longer counts; ${s.approvers === undefined ? 'a person' : approverWords(s.approvers)} approves the spec again on GitHub.`); break;
     }
   }

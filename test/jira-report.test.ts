@@ -39,6 +39,18 @@ const base: ReportState = {
 const firsts = (s: Partial<ReportState>) => noticesFor({ ...base, ...s }).map((n) => n.first);
 
 describe('jira report: notices from state', () => {
+  it('says when a change no longer fits the short road, and when it was accepted as built', () => {
+    const code = 'a'.repeat(64);
+    const f = firsts({ markers: [`<!-- zforge:road-stop ${code} size -->`, `<!-- zforge:road-accepted ${code} -->`] });
+    expect(f).toEqual([
+      'Zforge: the change is no longer small on pull request #5 (aaaaaaaaaaaa).',
+      'Zforge: the change was accepted as built on pull request #5 (aaaaaaaaaaaa).',
+    ]);
+    const c = (body: string) => ({ login: WORKFLOW_BOT, at: '2026-12-19T10:00:00Z', body });
+    expect(markerLines([c(`<!-- zforge:road-stop ${code} no-label -->\nx`)], {})).toEqual([`<!-- zforge:road-stop ${code} no-label -->`]);
+    expect(markerLines([c('<!-- zforge:await-review extra -->')], {})).toEqual([]);
+  });
+
   it('the proof rule: no PR, no branch and no delivered stop means no notice at all', () => {
     expect(noticesFor({ ...base, pr: null, branchExists: false, runFailed: true, markers: ['<!-- zforge:spec-ready 2026-12-19T10:00:00Z -->'] })).toEqual([]);
     expect(firsts({ pr: null, branchExists: false, delivered: true })).toEqual(['Zforge: ticket ABC-12 was already delivered; the dispatch did not run it again.']);
