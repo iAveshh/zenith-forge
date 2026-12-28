@@ -8,6 +8,7 @@ import { loadConfig } from '../src/config/load.js';
 import type { BranchPush, GithubClient, LabelEvent, Review, ReviewClient } from '../src/github/client.js';
 import { handledFromLog } from '../src/github/command.js';
 import { MAX_INPUT } from '../src/cli/input.js';
+import { bareGit } from '../src/git/branch-update.js';
 import { DIFF_TOO_LARGE } from '../src/road/road.js';
 import { ciCommits, codeSig, isZforgeMessage, localStage, ownSubject, pathTime, readRoad, ticketSnap, RECORD_NAMES, RECORD_PATTERNS, verifiedAt, type Git } from '../src/local/trusted-facts.js';
 
@@ -582,6 +583,16 @@ describe('localStage: the road of a small ticket', () => {
     } finally {
       rmSync(clone, { recursive: true, force: true });
     }
+  });
+  it('the merge line, whose git has GIT_DIR set, measures the same', async () => {
+    const s = big();
+    const line = bareGit(join(dir, '.git'));
+    const there: Git = async (args) => {
+      const r = await line(args);
+      if (r.code !== 0) throw new Error(`git ${args.join(' ')} failed`);
+      return r.stdout;
+    };
+    expect((await readRoad(there, { tip: s.tip, base: s.b, changeId: ID })).diff).toContain('40\t0\tsrc/big.ts');
   });
   it('a diff too large to read is said to be that, not cut', async () => {
     const s = big();
