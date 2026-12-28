@@ -295,7 +295,8 @@ export function buildPrText(o: {
   const technicalFold = fold('<b>Cost and technical facts</b>', [table(['Fact', 'Value'], technical), ...(spend === null || spend.table === '' ? [] : [clean(spend.table)])].join('\n\n'));
   const ticket = [...(issue === null ? [] : [`Closes #${issue}`]), ...(o.relations ?? []), ...(jira === null ? [] : [`Jira: ${jira}`])];
   // What the road left out, for the person who merges. Before the AI review nothing says that it ran.
-  const reviewed = !o.config.aiReview.enabled || facts.reviewed;
+  // A review that was not green ran too: a person may have overridden it.
+  const reviewed = !o.config.aiReview.enabled || (o.code !== undefined && record?.codeSig === o.code);
   const what = o.config.aiReview.enabled ? 'The tests and the AI review' : 'The tests';
   const skipped = ready ? skippedLine(o.road, {
     checked: (read('review.md') ?? '').trim() !== '',

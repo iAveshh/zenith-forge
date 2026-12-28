@@ -972,6 +972,8 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
       start = (await wt(['rev-parse', 'HEAD'])).trim();
       startRemote = start;
     };
+    // A /zforge update left for later: an approval at the stop is not recorded yet.
+    let updateWaits = false;
     for (let pass = 0; pass < 5; pass++) {
       try {
         st = await localStage({ git: wt, gh: d.gh, tip: start, base: baseSha, changeId: id, pr, config, evidenceDir: join(path, 'zforge-evidence') });
@@ -1011,9 +1013,10 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
       }
       // Item 8, as CI's branch_update (before any agent; a pull request is where its answers go).
       // Not by itself at the stop, as CI: an approval there is for the code as it is, and new code from main would end it.
-      // A person's /zforge update is answered there too.
+      // A person's /zforge update is answered there too, but not while CI has yet to record an approval.
       const atStop = stage === 'await-plan-approval' && st.facts.road?.road === 'over';
-      if (pr !== null && pass < 2 && (update !== null || (!updated && !atStop))) {
+      updateWaits = atStop && update !== null && st.facts.road?.accepted === true;
+      if (pr !== null && pass < 2 && !updateWaits && (update !== null || (!updated && !atStop))) {
         if (update !== null) out(`Answering /zforge update (comment ${update}) on #${pr}.`);
         const merged = await localUpdate({
           gh: d.gh, rg, wt, pr, id, branch, defaultBranch, baseSha, start, stage: st.stage, command: update, verified: st.facts.verified === true, out, err, auto: config.branchUpdate.auto, claim: claimLine,
@@ -1041,7 +1044,7 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
         : `The label zforge:${doc}-approved is on but does not count: it counts only when ${approverWords(specPlanApprovers(config))} adds it after ${doc}.md${doc === 'spec' && since === st.facts.ticketChangedAt ? ' or the ticket record' : ''} last changed (${since}). Remove it and add it again.`;
       // A change that grew has no plan document: the words of the stop, not the wait for a plan approval.
       if (stage === 'await-plan-approval' && st.facts.road?.road === 'over') {
-        if (st.facts.road.accepted === true) throw new Stop(`Waiting for CI to record that ${id} was accepted as built. If nothing happens, open the run of the zforge workflow in the Actions tab, or comment /zforge on pull request #${pr}, then run again.`, 0, true);
+        if (st.facts.road.accepted === true) throw new Stop(`Waiting for CI to record that ${id} was accepted as built.${updateWaits ? ' Your /zforge update waits until then.' : ''} If nothing happens, open the run of the zforge workflow in the Actions tab, or comment /zforge on pull request #${pr}, then run again.`, 0, true);
         throw new Stop(`Nothing to run: ${id} no longer fits the short road.\n${roadStopPlain(st.facts.road, specPlanApprovers(config), st.road.stopAt !== undefined)}`, 0, true);
       }
       const why = asking.length === 0 ? waits : `The deploy is held: ${asking.join(', ')} requests changes. When that review is dismissed or replaced by an approval, comment /zforge.`;

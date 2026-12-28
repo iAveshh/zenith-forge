@@ -54,6 +54,12 @@ describe('the road in the description', () => {
     expect(body({ road: 'short', by: 'amy', ...max })).toContain(`${line} The tests and the AI review still apply.`);
     expect(body({ road: 'short', by: 'amy', ...max }, { 'ai-review.json': GREEN })).toContain(`${line} The tests and the AI review ran.`);
   });
+  it('an AI review of this code ran, green or not: a person may have overridden it', () => {
+    const red = (codeSig: string): string => JSON.stringify({ ...JSON.parse(GREEN), codeSig, green: false });
+    const road: RoadFacts = { road: 'full', ...max };
+    expect(body(road, { 'ai-review.json': red('a'.repeat(64)) })).toContain('accepted this change as built. The tests and the AI review ran.');
+    expect(body(road, { 'ai-review.json': red('b'.repeat(64)) })).toContain('The tests and the AI review still apply.');
+  });
   it('a verify agent ran: no word about a missing check', () => {
     for (const b of [body({ road: 'short', by: 'amy', ...max }, { 'review.md': 'ok' }), body({ road: 'short', by: 'amy', checked: true, ...max })]) {
       expect(b).toContain('Short road: no separate plan, chosen by amy');

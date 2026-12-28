@@ -3213,6 +3213,18 @@ describe('zforge run on the short road', { timeout: 300_000 }, () => {
     expect(s.ran()).toBe(false);
   });
 
+  it('/zforge update at the stop waits while CI has yet to record the approval, and says so', async () => {
+    const s = scenario('short-stop-update-held', BODY, { yaml: AI });
+    await stopped(s);
+    put(s, 'other.txt', 'x\n');
+    sh(s.work, 'git add -A && git commit -qm other && git push -q origin main');
+    const tip = s.remoteTip(BR);
+    const r = await go(s, [...SMALL, labelled('zforge:plan-approved', 2100)], {}, { prComments: [fixComment('/zforge update')] });
+    expect(r.out, r.err).toContain('Waiting for CI to record that issue-1 was accepted as built. Your /zforge update waits until then.');
+    expect(r.out).not.toContain('Answering /zforge update');
+    expect(s.remoteTip(BR)).toBe(tip);
+  });
+
   it('/zforge fix at the stop runs, and the agent hears that the change is short', async () => {
     const s = scenario('short-fix', BODY, { yaml: AI });
     await stopped(s);
