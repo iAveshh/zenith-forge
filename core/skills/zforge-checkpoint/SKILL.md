@@ -19,6 +19,8 @@ Follow `superpowers:requesting-code-review` for the reviewer fallback. Use it wh
 
 In a `verify` run, add this to the `pre-done` and `pre-deploy` questions: the test results on disk are from before this run; zforge runs the tests again on the final code after this run, overwrites `test-output.txt` and `test-result.json` and holds the change when they fail. Their age, or that they are from before a merge of the default branch, is no reason for STOP or concerns. A failing result that is about the present code still is.
 
+When the run prompt has `Road: short.` or `Road: full.`, add to the question that `plan.md` is missing on purpose, and is no reason for STOP or concerns.
+
 ## What the change is
 
 `zforge-work/changed-files.txt` lists the files this change adds, edits or removes; the workflow writes it before the run. Every other file was already on the default branch and is not part of the change. Put that list in the artefact you give the advisor or the reviewer, and say so. A file that is not on the list may be read for context, but is not a reason to hold this change. An empty list means no code has changed yet.

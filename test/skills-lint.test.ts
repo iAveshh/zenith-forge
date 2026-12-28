@@ -254,6 +254,32 @@ describe('core skills content versus the library', () => {
     expect(skill('zforge-verify')).toMatch(/test command and, when one is set, the configured build command/);
   });
 
+  describe('the short road of a small ticket', () => {
+    const road = (name: string): string => sections(skill(name)).find((x) => x.heading === '## The road of a small ticket')?.lines.join('\n') ?? '';
+
+    it('intake offers the label only while the facts say the road is open', () => {
+      const c = skill('zforge-intake');
+      expect(c).toContain('This looks small. Add `zforge:small` before you approve to skip the plan and the builder\'s own check.');
+      expect(c).toContain('`"why":"no-label"`');
+    });
+    it('build works from the spec, records no post-plan and writes the final description', () => {
+      const t = road('zforge-build');
+      for (const part of ['`Road: short.`', '`Road: full.`', '"Design"', 'tests first', '`post-plan`', '`pr.md`', 'AC<n>', 'ai-fix']) expect(t).toContain(part);
+    });
+    it('verify repairs what zforge could not record and keeps the other steps', () => {
+      const t = road('zforge-verify');
+      for (const part of ['`Road: short.`', '`Road: full.`', 'repair', 'every step']) expect(t).toContain(part);
+    });
+    it('the reviewer gets every point of the security list of verify', () => {
+      const list = 'injection, authorization and authentication, secrets in code or logs, dependency changes, and unsafe deserialization or command execution';
+      expect(skill('zforge-verify')).toContain(list);
+      expect(road('zforge-review')).toContain(list);
+    });
+    it('a checkpoint reviewer is told that the missing plan is on purpose', () => {
+      expect(skill('zforge-checkpoint')).toMatch(/`Road: short\.` or `Road: full\.`[^\n]*`plan\.md`[^\n]*on purpose/);
+    });
+  });
+
   it('every --before value is plan|build|done|deploy', () => {
     const vals = [...all.matchAll(/--before (\S+)/g)].map((m) => m[1].replace(/[`.,;)]+$/, ''));
     expect(vals.length).toBeGreaterThan(0);

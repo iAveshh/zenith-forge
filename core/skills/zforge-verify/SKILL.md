@@ -15,6 +15,13 @@ Read `zforge-work/people.md` when it exists: what people with write access wrote
 
 For every text a person reads (`pr.md`, `review.md`, `say.md`): The reader is a busy owner who does not know the code. Put the result first. One idea a sentence, about 20 words at most. No file or function names in a title or first sentence. Say what a user notices before how it works. Explain a term or leave it out.
 
+## The road of a small ticket
+
+This section counts only when the run prompt has `Road: short.` or `Road: full.`. Neither has a plan: `plan.md` is missing on purpose, do not write one, and do not record `post-plan`.
+
+- `Road: short.` zforge tested this small change without an agent. You run because it could not record the change as verified: a test failed, or `pr.md` lacks a line for an acceptance criterion. Find that fault and repair it, tests first, then do every step below as written. A failing test is yours to repair here: do not end the run for it as step 2 says. Only when you cannot repair it, write the failure to `zforge-work/say.md` and end the run.
+- `Road: full.` A person accepted this change as built. Do every step below as written.
+
 ## Steps
 
 1. Stage check: the workflow passes the stage in the run prompt (`Stage: <stage>`; the workflow computes it with `next-stage`). Continue only if it is `verify`; for `deploy` or `done`, end the run: zforge-deploy handles `deploy` (inside the protected environment) and `done` needs no action. For any earlier stage, end the run quietly.
