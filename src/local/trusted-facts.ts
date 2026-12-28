@@ -542,6 +542,10 @@ export async function localStage(o: {
     planWrittenAt: times.written['plan.md'] ?? undefined,
     codeVerifiedAt: code.at ?? undefined,
     code: tipSig ?? undefined,
+    branch: {
+      git: async (args) => o.git(args).then((stdout) => ({ code: 0, stdout }), () => ({ code: 1, stdout: '' })),
+      tip: o.tip, sleep: o.sleep,
+    },
     review: o.pr === null ? undefined : await (async () => {
       const reviews = await o.gh.reviews(o.pr!);
       return { gh: o.gh, pr: o.pr!, reviews, currentCommits: await reviewCommits(o.git, reviews, tipSig, o.changeId) };

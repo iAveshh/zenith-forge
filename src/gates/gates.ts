@@ -83,6 +83,11 @@ export interface AiReviewFacts {
   /** A person with write access added zforge:ai-review-override after the latest record, which is for the tip's code. */
   overridden: boolean;
   /**
+   * With `overridden`: the label was added before the latest record and counts for it (stillAccepted). `criteria` were
+   * not checked again; `at` is the record's time, which approvals must be later than, as after a green record.
+   */
+  accepted?: { criteria: number[]; at: string };
+  /**
    * The latest record is for the tip's code, not green, and its only blocking findings are the reviewer's own omissions
    * (findings-dropped, criteria-unverified): a person decides, and a person's /zforge runs the reviewer again.
    * Optional: absent counts as false (the old rule).
@@ -153,7 +158,11 @@ export function nextStage(
   const road = facts.road?.road ?? 'normal';
   const reviewed = facts.aiReview?.enabled === true ? facts.aiReview : undefined;
   // The override does not count on the short road: nobody but the builder would have looked at the code.
-  const ai = reviewed !== undefined && road === 'short' ? { ...reviewed, overridden: false } : reviewed;
+  let ai = reviewed;
+  if (reviewed !== undefined && road === 'short') {
+    const { accepted: _, ...rest } = reviewed;
+    ai = { ...rest, overridden: false };
+  }
   const approved = (gate: Gate): boolean => countingApprovals(gate, approvals, botActors, { ...facts, ...(ai === undefined ? {} : { aiReview: ai }) }).length > 0;
 
   if (!facts.specDrafted) return 'draft-spec';
@@ -209,10 +218,12 @@ function laterOf(a: string | undefined, b: string | undefined): string | undefin
 
 /**
  * The time a deploy approval must post-date: the verification time, and with the AI reviewer on (not overridden) also
- * the green record's time. A green fact without a valid time never lets an approval count (fail closed).
+ * the green record's time, or that of the record of accepted criteria. A fact without a valid time never lets an
+ * approval count (fail closed).
  */
 function deployAfter(deployUpdatedAt: string | undefined, ai: AiReviewFacts | undefined): string | undefined {
-  if (ai === undefined || ai.overridden || deployUpdatedAt === undefined) return deployUpdatedAt;
-  if (ai.greenAt === undefined || Number.isNaN(Date.parse(ai.greenAt))) return undefined;
-  return Date.parse(ai.greenAt) > Date.parse(deployUpdatedAt) ? ai.greenAt : deployUpdatedAt;
+  if (ai === undefined || (ai.overridden && ai.accepted === undefined) || deployUpdatedAt === undefined) return deployUpdatedAt;
+  const at = ai.accepted?.at ?? ai.greenAt;
+  if (at === undefined || Number.isNaN(Date.parse(at))) return undefined;
+  return Date.parse(at) > Date.parse(deployUpdatedAt) ? at : deployUpdatedAt;
 }
