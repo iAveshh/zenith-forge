@@ -376,8 +376,8 @@ export function buildPrText(o: {
   const unverified = (verified?.points.length ?? 0) - passed - failed;
   const counts = verified === null ? '' : ` (${passed} of ${verified.points.length} passed${failed > 0 ? `, ${failed} failed` : ''}${unverified > 0 ? `, ${unverified} not verified` : ''})`;
   const around = verified === null ? safe(parts.find((x) => x.name === 'How verified')?.body ?? '') : safe(verified.rest);
-  // On the short road the builder writes the description, unless a verify agent ran after it.
-  const author = o.road?.road === 'short' && !checked && o.road.checked !== true ? 'built' : 'verified';
+  // Off the normal road the builder writes the description, unless a verify agent ran after it.
+  const author = o.road !== undefined && o.road.road !== 'normal' && !checked && o.road.checked !== true ? 'built' : 'verified';
   const byAgent = `The agent that ${author} the change wrote this. zforge did not check it line by line.`;
 
   /** The body with at most `room` characters of agent text; `cut` when some did not fit. */
