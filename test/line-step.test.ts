@@ -8,6 +8,7 @@ import { lineStepCmd, lineWantedCmd } from '../src/cli/line.js';
 import { bareGit, type RunGit } from '../src/git/branch-update.js';
 import { GhCliClient, type BranchPull, type BranchPush, type IssueComment, type MergeMethod, type Review } from '../src/github/client.js';
 import { loadConfig } from '../src/config/load.js';
+import type { ZforgeConfig } from '../src/config/schema.js';
 import { notFinishedComment, scopeComment } from '../src/line/comments.js';
 import { objection } from '../src/line/reviews.js';
 import { PROTECTED_PATHS } from '../src/install/install.js';
@@ -171,6 +172,8 @@ let hub: Hub;
 let store: Store;
 let dispatched: [string, string][];
 let dispatchWorks: boolean;
+/** The configuration of the step. */
+let cfg: ZforgeConfig;
 let tokens: number;
 let fresh: string;
 let slept: number[];
@@ -223,11 +226,11 @@ function onChange(id: string, files: Record<string, string>, actor = BOT): strin
   return c;
 }
 /** A run of the change that ended at `done`, successfully. */
-const ended = (id: string, o: Partial<RunEnd> = {}): RunEnd => ({ change: id, token: '', outcome: 'success', stage: 'done', tip: tipOf(`zforge/${id}`), base: tipOf('main'), restarted: false, command: null, limited: false, verified: true, ...o });
+const ended = (id: string, o: Partial<RunEnd> = {}): RunEnd => ({ change: id, token: '', outcome: 'success', stage: 'done', tip: tipOf(`zforge/${id}`), base: tipOf('main'), restarted: false, command: null, limited: false, verified: true, green: false, ...o });
 function step(r: RunEnd | null): Promise<string[]> {
   return lineStep(
     { gh: hub, git: flaky(bareGit(fresh)), store, dispatch: async (c, t) => (dispatched.push([c, t]), dispatchWorks), token: () => String(++tokens).padStart(32, '0'), now: () => new Date(clock), sleep: async (ms) => void slept.push(ms) },
-    { run: r, defaultBranch: 'main', protectedPaths: PROTECTED_PATHS, config },
+    { run: r, defaultBranch: 'main', protectedPaths: PROTECTED_PATHS, config: cfg, url: 'https://github.com/o/r' },
   );
 }
 const ask = (pr: number, body = '/zforge merge'): number => hub.say(pr, 'alice', body);
@@ -243,6 +246,7 @@ beforeEach(() => {
   store = new Store();
   dispatched = [];
   dispatchWorks = true;
+  cfg = config;
   tokens = 0;
   slept = [];
   gitFails = {};
@@ -707,7 +711,7 @@ describe('lineStep', () => {
     const seen: (boolean | undefined)[] = [];
     await lineStep(
       { gh: hub, git: bareGit(fresh), store, dispatch: async () => (seen.push(store.state.turn?.dispatched), true), token: () => TOKEN1, now: () => new Date(clock), sleep: async () => {} },
-      { run: null, defaultBranch: 'main', protectedPaths: PROTECTED_PATHS, config },
+      { run: null, defaultBranch: 'main', protectedPaths: PROTECTED_PATHS, config, url: 'https://github.com/o/r' },
     );
     expect(seen).toEqual([false]);
     expect(store.state.turn).toMatchObject({ dispatched: true });
@@ -1053,6 +1057,121 @@ describe('lineStep: the verification of the code that lands', () => {
     store.state = { turn: { change: 'a', request: id, since: new Date(clock).toISOString(), token: TOKEN1, dispatched: true }, entries: { a: { request: id, state: 'queued' } } };
     await step(ended('a', { token: TOKEN1, stage: 'await-conflict-help' }));
     expect(hub.told(1).join()).toContain("its run stopped at zforge's step `await-conflict-help`");
+  });
+});
+
+describe('lineStep: a small repair at a turn', () => {
+  /** The change and main each have a file; the turn merged main in and then changed src/x.ts, a file of the change. */
+  function repaired(files: Record<string, string> = { 'src/x.ts': 'x2\n' }): { id: number; before: string } {
+    change('issue-1', 1, { 'src/x.ts': 'x\n' });
+    const id = ask(1);
+    onMain({ 'other.txt': 'new\n' });
+    run(['fetch', '-q', 'origin']);
+    run(['switch', '-q', '-C', 'zforge/issue-1', 'origin/zforge/issue-1']);
+    const before = run(['rev-parse', 'HEAD']);
+    run(['merge', '-q', '--no-edit', 'origin/main']);
+    const merged = run(['rev-parse', 'HEAD']);
+    run(['push', '-q', 'origin', 'zforge/issue-1']);
+    hub.moved('zforge/issue-1', before);
+    onChange('issue-1', files);
+    return { id, before: merged };
+  }
+  const green = (o: Partial<RunEnd> = {}): RunEnd => ended('issue-1', { green: true, ...o });
+  // The fixture has the AI review off.
+  const reviewing = { ...config, aiReview: { ...config.aiReview, enabled: true } };
+  beforeEach(() => {
+    cfg = reviewing;
+  });
+
+  it('lands a repair that this run tested and reviewed, and names it in the one comment', async () => {
+    const { before } = repaired();
+    const tip = tipOf('zforge/issue-1');
+    await step(green());
+    expect(hub.merges).toEqual([{ pr: 1, sha: tip, method: 'merge' }]);
+    expect(hub.told(1)).toHaveLength(1);
+    expect(hub.told(1)[0]).toContain('**zforge is merging `zforge/issue-1` into main.**');
+    expect(hub.told(1)[0]).toContain('```text\nsrc/x.ts (2 lines)\n```');
+    expect(hub.told(1)[0]).toContain(`(https://github.com/o/r/compare/${before}...${tip})`);
+  });
+
+  it('compares from the code of the request when no merge commit shows all of the repair', async () => {
+    change('issue-1', 1, { 'src/x.ts': 'x\n' });
+    ask(1);
+    const asked = tipOf('zforge/issue-1');
+    onChange('issue-1', { 'src/x.ts': 'x2\n' });
+    await step(green());
+    expect(hub.merges).toHaveLength(1);
+    expect(hub.told(1)[0]).toContain(`/compare/${asked}...${tipOf('zforge/issue-1')})`);
+  });
+
+  it.each([
+    ['its review was not green', { green: false }, undefined],
+    ['it did not verify', { verified: false, green: true }, undefined],
+    ['the AI review is off', { green: true }, { aiReview: config.aiReview }],
+  ] as const)('holds the change when %s', async (_, run_, settings) => {
+    repaired();
+    cfg = { ...reviewing, ...settings };
+    await step(ended('issue-1', run_));
+    expect(hub.merges).toEqual([]);
+    expect(store.state.entries['issue-1']!.state).toBe('held');
+    expect(hub.told(1)[0]).toContain('zforge did not land this by itself: this run did not test and review this code itself.');
+    expect(hub.told(1)[0]).toContain('```text\nsrc/x.ts\n```');
+  });
+
+  it('holds with the reason when small repairs are off', async () => {
+    repaired();
+    cfg = { ...reviewing, mergeLine: { enabled: true, repairLines: 0 } };
+    await step(green());
+    expect(hub.merges).toEqual([]);
+    expect(hub.told(1)[0]).toContain('zforge did not land this by itself: small repairs are off (mergeLine.repairLines: 0).');
+  });
+
+  it('a high-risk change without a new approval is still held', async () => {
+    change('issue-1', 1, { 'src/payments/pay.ts': 'x\n' });
+    ask(1);
+    onChange('issue-1', { 'src/payments/pay.ts': 'x2\n' });
+    await step(green());
+    expect(hub.merges).toEqual([]);
+    expect(hub.told(1)[0]).toContain('needs the approval of a named reviewer');
+  });
+
+  it('markers left in and a small repair: held as without the repair', async () => {
+    change('issue-1', 1, { 'page.txt': 'mine\n', 'src/x.ts': 'x\n' });
+    ask(1);
+    const asked = tipOf('zforge/issue-1');
+    const theirs = onMain({ 'page.txt': 'theirs\n' });
+    run(['fetch', '-q', 'origin']);
+    run(['switch', '-q', '-C', 'zforge/issue-1', 'origin/zforge/issue-1']);
+    expect(() => run(['merge', '-q', '--no-edit', 'origin/main'])).toThrow();
+    commit({ 'page.txt': `<<<<<<< ${asked}\nmine\ntheirs\n>>>>>>> ${theirs}\n`, 'src/x.ts': 'x2\n' });
+    run(['push', '-q', 'origin', 'zforge/issue-1']);
+    hub.moved('zforge/issue-1', asked);
+    await step(green());
+    expect(hub.merges).toEqual([]);
+    expect(hub.told(1)[0]).toContain('conflict markers are left in');
+    expect(hub.told(1)[0]).not.toContain('did not land this by itself');
+  });
+
+  it('a repair that makes the change too large for the short road is held by the road', async () => {
+    change('issue-1', 1, { 'src/x.ts': 'x\n' });
+    ask(1);
+    onChange('issue-1', { 'src/x.ts': 'x2\n' });
+    run(['switch', '-q', '-C', 'zforge/issue-1', 'origin/zforge/issue-1']);
+    const before = tipOf('zforge/issue-1');
+    commit({}, 'zforge: evidence for issue-1 (build)\n\nZforge-Road: short');
+    run(['push', '-q', 'origin', 'zforge/issue-1']);
+    hub.moved('zforge/issue-1', before);
+    await step(green());
+    expect(hub.merges).toEqual([]);
+    expect(hub.told(1)[0]).toContain('no longer fits the short road');
+  });
+
+  it('is never rebased', async () => {
+    repaired();
+    hub.methods = { merge: false, squash: false, rebase: true };
+    await step(green());
+    expect(hub.merges).toEqual([]);
+    expect(hub.told(1).join()).toContain('rebase: not tried');
   });
 });
 
@@ -1452,6 +1571,7 @@ describe('zforge line', () => {
     expect(out.join('')).toBe('the merge line is off (mergeLine.enabled: false)\n');
     expect(calls).toEqual([]);
     await expect(lineStepCmd([...base, '--config', cfg(), '--change', 'issue-1', '--outcome', 'success', '--command', 'yes'], gh)).rejects.toThrow(/--command/);
+    for (const bad of ['+green', `${'a'.repeat(64)}+red`, `${'a'.repeat(64)}+green+green`]) await expect(lineStepCmd([...base, '--config', cfg(), '--change', 'issue-1', '--outcome', 'success', '--verified', bad], gh)).rejects.toThrow(/--verified/);
     await expect(lineStepCmd([...base, '--config', cfg(), '--change', 'issue-1', '--outcome', 'done'], gh)).rejects.toThrow(/--outcome/);
     await expect(lineStepCmd([...base, '--config', cfg(), '--change', 'issue-1', '--outcome', 'success', '--tip', 'main'], gh)).rejects.toThrow(/--tip/);
     await expect(lineStepCmd([...base, '--config', cfg(), '--change', '../x', '--outcome', 'success'], gh)).rejects.toThrow(/--change/);

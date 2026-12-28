@@ -1,7 +1,7 @@
 /**
  * `zforge line ...` (trusted, workflow only; docs/superpowers/specs/2026-12-24-merge-line-design.md):
  * - `step --repo R --default-branch B --git-dir <dir> [--protected-file <file>] [--config C] [--change <id> --token <t>
- *   --outcome <success|failure|cancelled> --stage <stage> --tip <sha> --base <sha> --restarted yes|no --command <comment id> --limited yes|no --verified <code sig>]`:
+ *   --outcome <success|failure|cancelled> --stage <stage> --tip <sha> --base <sha> --restarted yes|no --command <comment id> --limited yes|no --verified <code sig>[+green]]`:
  *   one step of the merge line after a run (without --change: after a closed pull request, or the daily sweep). Prints
  *   what it did.
  * - `wanted --repo R --pr n --change <id> [--token <t>] --git-dir <dir> [--config C]`: prints `turn <request id>` (this run
@@ -76,12 +76,13 @@ export async function lineStepCmd(argv: string[], exec: CommandRunner = spawnRun
   let run: RunEnd | null = null;
   if (v['change'] !== undefined && v['change'] !== '') {
     const outcome = required(v, 'outcome');
+    const signature = matching(v, 'verified', /^([0-9a-f]{64}(\+green)?)?$/, 'a code signature, with `+green` for a green AI review');
     if (outcome !== 'success' && outcome !== 'failure' && outcome !== 'cancelled') throw new UsageError('--outcome must be success, failure or cancelled');
     run = {
       change: changeId(v), token: token(v), outcome, stage: matching(v, 'stage', /^[a-z-]{0,40}$/, 'a stage'), tip: sha(v, 'tip'), base: sha(v, 'base'),
       restarted: yes(v, 'restarted'), // Anything but yes is no.
       // The trusted shell passes the signature only when it is that of --tip.
-      verified: matching(v, 'verified', /^([0-9a-f]{64})?$/, 'a code signature') !== '',
+      verified: signature !== '', green: signature.endsWith('+green'),
       limited: v['limited'] === 'yes', command: Number(matching(v, 'command', /^([1-9][0-9]{0,18})?$/, 'a comment id')) || null,
     };
   }
@@ -103,7 +104,7 @@ export async function lineStepCmd(argv: string[], exec: CommandRunner = spawnRun
       now: () => new Date(),
       sleep,
     },
-    { run, defaultBranch, protectedPaths, config: cfg },
+    { run, defaultBranch, protectedPaths, config: cfg, url: `${process.env['GITHUB_SERVER_URL'] ?? 'https://github.com'}/${repo}` },
   );
   write(done.map((l) => `merge line: ${l}\n`).join(''));
   return 0;

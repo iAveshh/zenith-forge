@@ -6,6 +6,7 @@ import { inert } from '../checks/results.js';
 import { fenced } from '../git/branch-update.js';
 import { STAGES } from '../gates/gates.js';
 import { box } from '../github/layout.js';
+import type { Repaired } from './repair.js';
 
 const marker = (what: string, key: string | number): string => `<!-- zforge:line-${what} ${key} -->`;
 const short = (sha: string): string => sha.slice(0, 12);
@@ -88,7 +89,7 @@ export function gaveUpComment(o: { token: string; changeId: string; outcome: str
     `The other changes go on. When it is finished again it goes back to its place by itself. After a push by a person, or a \`/zforge fix\` or \`/zforge revise\`, it does not: ${AGAIN} then.`);
 }
 
-export function scopeComment(o: { id: number; tip: string; changeId: string; files: string[]; marked?: string[]; guarded?: string[]; defaultBranch: string }): string {
+export function scopeComment(o: { id: number; tip: string; changeId: string; files: string[]; marked?: string[]; guarded?: string[]; why?: string; defaultBranch: string }): string {
   // A new request takes the code as it is: not offered for code with markers, and it would not help a protected file.
   const fix = o.guarded === undefined && o.marked === undefined ? null
     : `${[...(o.marked === undefined ? [] : ['Remove the markers']), ...(o.guarded === undefined ? [] : [`Protected files (${o.guarded.length} of the list) must be as on ${o.defaultBranch}`])].join('. ')}${o.marked !== undefined && o.guarded === undefined ? ' and push' : '. Change that and push'}, comment \`/zforge\` so zforge verifies it, then ${AGAIN}.`;
@@ -100,11 +101,12 @@ export function scopeComment(o: { id: number; tip: string; changeId: string; fil
     fix === null
       ? `look at the files below.** When they are right, comment on this pull request: \`/zforge merge\` accepts exactly this code, and lands at once if ${o.defaultBranch} has not moved.`
       : `fix the files below.** ${fix}`,
+    ...(o.why === undefined ? [] : [`zforge did not land this by itself: ${o.why}.`]),
     fenced(o.files),
   );
 }
 
-export function mergingComment(o: { id: number; tip: string; changeId: string; defaultBranch: string; base: string; commits: string[]; solved: string[]; deployed: string | null }): string {
+export function mergingComment(o: { id: number; tip: string; changeId: string; defaultBranch: string; base: string; commits: string[]; solved: string[]; deployed: string | null; repaired?: Repaired[]; compare?: string }): string {
   const shown = o.commits.slice(0, 20).map(short);
   const more = o.commits.length - shown.length;
   return say(
@@ -115,6 +117,11 @@ export function mergingComment(o: { id: number; tip: string; changeId: string; d
       `It merges commit ${short(o.tip)}, tested with ${o.defaultBranch} at ${short(o.base)}.`,
       o.commits.length === 0 ? `${o.defaultBranch} had not moved since the request.` : `Merged in since the request: ${shown.join(', ')}${more > 0 ? ` and ${more} more` : ''}.`,
       ...(o.solved.length === 0 ? [] : ['Files with solved conflicts:', fenced(o.solved)]),
+      ...(o.repaired === undefined ? [] : [
+        'zforge also lands these repairs, which came after the request. This run tested and reviewed them:',
+        fenced(o.repaired.map((f) => `${f.file} (${f.lines} line${f.lines === 1 ? '' : 's'})`)),
+        `[Compare the code](${o.compare})`,
+      ]),
       ...(o.deployed === null || o.deployed === o.tip ? [] : [`The last deploy was of commit ${short(o.deployed)}: it did not have what came after.`]),
     ].join('\n\n'),
   );
