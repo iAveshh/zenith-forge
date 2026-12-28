@@ -9,7 +9,7 @@ import { linesOf, newMarkerLines, type RunGit } from '../git/branch-update.js';
 const SHA = /^[0-9a-f]{40}$/;
 
 const names = async (git: RunGit, args: string[]): Promise<string[]> => {
-  const r = await git(['diff', '--name-only', '-z', '--no-renames', ...args]);
+  const r = await git(['diff', '--name-only', '-z', '--no-renames', '--ignore-submodules=none', ...args]);
   if (r.code !== 0) throw new Error(`git diff failed (exit ${r.code})`);
   return r.stdout.split('\0').filter(Boolean);
 };
@@ -22,12 +22,13 @@ export async function sameCode(git: RunGit, a: string, b: string, changeId: stri
 /**
  * `codeAt`: the tip when the request was written; `base`: the default branch tip the change is about to land on.
  * `solved`: the conflicting files the tip changed. `extra`: files that must not differ, or (also in `marked`) that still
- * hold a conflict line, or (also in `guarded`) are protected and differ from the default branch. Rejects when git cannot tell.
+ * hold a conflict line, or (also in `guarded`) are protected and differ from the default branch. `tree`: what the merge
+ * gives. Rejects when git cannot tell.
  */
 export async function turnScope(
   git: RunGit,
   o: { codeAt: string; base: string; tip: string; changeId: string; protectedPaths: readonly string[] },
-): Promise<{ ok: true; solved: string[] } | { ok: false; extra: string[]; marked?: string[]; guarded?: string[] }> {
+): Promise<{ tree: string; solved: string[] } & ({ ok: true } | { ok: false; extra: string[]; marked?: string[]; guarded?: string[] })> {
   if (![o.codeAt, o.base, o.tip].every((s) => SHA.test(s))) throw new Error('codeAt, base and tip must be full commit ids');
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(o.changeId)) throw new Error('invalid change id');
   const m = await git(['merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', o.codeAt, o.base]);
@@ -43,6 +44,7 @@ export async function turnScope(
     if (newMarkerLines(await linesOf(git, o.tip, file), await linesOf(git, o.codeAt, file), await linesOf(git, o.base, file))) marked.push(file);
   }
   const extra = [...new Set([...changed.filter((n) => !conflicts.has(n)), ...guarded, ...marked])].sort();
-  if (extra.length === 0) return { ok: true, solved: changed.sort() };
-  return { ok: false, extra, ...(marked.length > 0 ? { marked: marked.sort() } : {}), ...(guarded.length > 0 ? { guarded: guarded.sort() } : {}) };
+  const solved = changed.filter((n) => conflicts.has(n)).sort();
+  if (extra.length === 0) return { ok: true, tree, solved };
+  return { ok: false, tree, solved, extra, ...(marked.length > 0 ? { marked: marked.sort() } : {}), ...(guarded.length > 0 ? { guarded: guarded.sort() } : {}) };
 }

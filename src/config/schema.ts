@@ -128,12 +128,13 @@ export const SMALL_NOT_COUNTED: readonly string[] = [
   'docs/**', '**/*.md',
 ];
 
-/**
- * `smallTickets.never`: migrations, package and lock files, Dockerfiles, `.github/`, and the files that steer the agents,
- * where a few lines change what every later run does. Wins over `notCounted`.
- */
-export const SMALL_NEVER: readonly string[] = [
+/** Database migrations and schemas, as file patterns. */
+export const MIGRATION_PATTERNS: readonly string[] = [
   '**/migrations/**', '**/migration/**', '**/*.sql', '**/db/migrate/**', '**/db/schema.rb', '**/alembic/versions/**',
+];
+
+/** Package, lock, build and Docker files, as file patterns. */
+export const PACKAGE_PATTERNS: readonly string[] = [
   '**/package.json', '**/package-lock.json', '**/npm-shrinkwrap.json', '**/pnpm-lock.yaml', '**/yarn.lock', '**/bun.lock', '**/bun.lockb',
   '**/requirements*.txt', '**/requirements/**/*.{txt,in}', '**/setup.py', '**/setup.cfg', '**/pdm.lock', '**/pyproject.toml', '**/Pipfile', '**/Pipfile.lock', '**/poetry.lock', '**/uv.lock',
   '**/deno.lock', '**/pnpm-workspace.yaml', '**/*.gemspec', '**/mix.exs', '**/mix.lock', '**/pubspec.yaml', '**/pubspec.lock',
@@ -141,6 +142,15 @@ export const SMALL_NEVER: readonly string[] = [
   '**/pom.xml', '**/*.gradle', '**/*.gradle.kts', '**/gradle.properties', '**/gradle.lockfile', '**/libs.versions.toml',
   '**/gradle-wrapper.properties', '**/*.csproj', '**/*.fsproj', '**/packages.config', '**/packages.lock.json', '**/Directory.Packages.props',
   '**/Dockerfile*', '**/*.Dockerfile', '**/Containerfile', '**/docker-compose*', '**/compose.{yml,yaml}', '**/compose.*.{yml,yaml}',
+];
+
+/**
+ * `smallTickets.never`: migrations, package and lock files, Dockerfiles, `.github/`, and the files that steer the agents,
+ * where a few lines change what every later run does. Wins over `notCounted`.
+ */
+export const SMALL_NEVER: readonly string[] = [
+  ...MIGRATION_PATTERNS,
+  ...PACKAGE_PATTERNS,
   '.github/**', '**/CLAUDE.md', '**/AGENTS.md', '**/.claude/**', '**/zforge.yaml',
 ];
 
@@ -150,6 +160,7 @@ const wholeFrom1 = (max: number) => {
   return z.number({ error }).int(error).min(1, error).max(max, error);
 };
 
+const REPAIR_LINES = 'must be a whole number from 0 to 200';
 const reviewLevelSchema = z.enum(['low', 'balanced', 'max']);
 const levelEntry = z.strictObject({ model: modelId });
 
@@ -336,8 +347,20 @@ export const zforgeConfigSchema = z.strictObject({
   /**
    * The merge line (docs/superpowers/specs/2026-12-24-merge-line-design.md): a person comments `/zforge merge` on a
    * finished change and zforge lands the changes one after another. false: only people merge.
+   * repairLines: docs/superpowers/specs/2026-12-27-changes-that-meet-design.md, part 2.
    */
-  mergeLine: z.strictObject({ enabled: z.boolean().default(true) }).prefault({}),
+  mergeLine: z
+    .strictObject({
+      enabled: z.boolean().default(true),
+      // The largest repair (added and removed lines) that zforge lands at a turn without a new `/zforge merge`; 0: none.
+      repairLines: z
+        .number({ error: REPAIR_LINES })
+        .int(REPAIR_LINES)
+        .min(0, REPAIR_LINES)
+        .max(200, REPAIR_LINES)
+        .default(40),
+    })
+    .prefault({}),
   thirdParty: z.array(thirdPartyEntry).default([]),
   /** Local stand-ins for outside services (design: cloud environments, step E1). Absent stays absent. */
   environments: environmentsSchema.optional(),
