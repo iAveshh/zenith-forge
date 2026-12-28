@@ -43,14 +43,15 @@ const ACCEPT = 'Add the label `zforge:plan-approved` to accept it as built. The 
 const SAY_FIX = 'Comment `/zforge fix` and say what to leave out.';
 
 /** What the comment at the stop says, for the terminal of a laptop run: plain text, and the file's name made safe. */
-export function roadStopPlain(r: RoadFacts, approvers?: string[]): string {
+export function roadStopPlain(r: RoadFacts, approvers?: string[], posted = true): string {
   const plain = (s: string): string => s.replaceAll('`', '');
   return [
     plain(headline(r)),
     ...(r.path === undefined ? [] : [`File: ${JSON.stringify(inert(r.path, [], NAME_MAX))}`]),
     bySize(r) ? `Your turn: look at the change, then choose.\n1. ${plain(ACCEPT)}\n2. ${plain(SAY_FIX)}` : `Your turn: look at the change. ${plain(ACCEPT)}`,
     ...(approvers === undefined ? [] : [`Here only ${approverWords(approvers)} can add the label.`]),
-    'The label counts only when it is added after the comment of zforge on the pull request. Nothing is merged or deployed before you choose.',
+    // Without the record of a stop CI has posted no comment yet, and an approval added now would not count.
+    `${posted ? 'The label counts only when it is added after the comment of zforge on the pull request.' : 'Comment /zforge on the pull request first: the label counts only when it is added after the comment of zforge that this gives.'} Nothing is merged or deployed before you choose.`,
   ].join('\n');
 }
 

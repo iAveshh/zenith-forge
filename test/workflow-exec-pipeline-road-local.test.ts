@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { usePipelineBundle, EV, SYNC, agentRan, git, labelLocal, localPush, pipeline, readyComments, remoteTip, sh, type Pipe } from './helpers/workflow-exec-pipeline.js';
+import { usePipelineBundle, EV, SYNC, agentRan, comments, git, labelLocal, localPush, pipeline, readyComments, remoteTip, sh, type Pipe } from './helpers/workflow-exec-pipeline.js';
 
 usePipelineBundle();
 
@@ -17,6 +17,8 @@ const messages = (p: Pipe): string => git(p, `log --format=%B main..${B}`);
 const record = (p: Pipe): { exitCode: number; codeSig: string } => JSON.parse(p.remoteFile(`${EV}/test-result.json`)) as { exitCode: number; codeSig: string };
 const ready = (p: Pipe, stage: string): string[] => readyComments(p).filter((c) => c.includes(`<!-- zforge:local-step ${stage} -->`));
 const FEATURE = { 'src/feature.js': 'module.exports = 1;\n' };
+/** The newest record of CI's check, which `zforge run` reads on the member's computer. */
+const checkRecord = (p: Pipe): string => git(p, `log -1 --format=%B --grep="(verify)$" main..${B}`);
 
 /** The spec, drafted on the computer; the label, then the approval. */
 const toBuild = (p: Pipe): void => {
@@ -55,6 +57,22 @@ describe('the short road of a local change', { timeout: 900_000 }, () => {
     expect(record(p)).toMatchObject({ exitCode: 1, codeSig: p.codeSig(p.tip()) });
     expect(messages(p)).not.toContain(`Zforge-Verified-Code: ${p.codeSig(p.tip())}`);
     expect(ready(p, 'verify')).toHaveLength(1);
+    expect(checkRecord(p)).toContain('Zforge-Verified-Code: none');
+    expect(agentRan(p)).toBe(false);
+  });
+
+  it('code that CI cannot test: it stops and says why, and records nothing for it', () => {
+    const p = pipeline('road-local-untestable', { aiReview: true });
+    // A link into the records, on main already: the change itself stays small.
+    const main = join(p.dir, 'main-link');
+    sh(p.dir, `git clone -q "${p.origin}" "${main}"`);
+    sh(main, 'mkdir -p docs && ln -s ../zforge-evidence docs/records && git add -A && git -c user.name=member -c user.email=m@m commit -qm link && git push -q origin HEAD:main');
+    toBuild(p);
+    const j = localPush(p, 'build', FEATURE, { describe: true });
+    expect(j.rc, j.out).not.toBe(0);
+    expect(comments(p).some((c) => c.includes('zforge could not test the code of this small change') && c.includes('docs/records'))).toBe(true);
+    expect(ready(p, 'verify')).toEqual([]);
+    expect(messages(p)).not.toContain('(verify)');
     expect(agentRan(p)).toBe(false);
   });
 

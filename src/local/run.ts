@@ -663,14 +663,17 @@ export async function pendingLocalRun(git: Git, start: string, baseSha: string, 
   }
 }
 
-/** Whether CI's test record on `tip` is for the tip's code. Only CI writes that file. */
-async function ciRecorded(git: Git, tip: string, changeId: string): Promise<boolean> {
-  try {
-    const rec = JSON.parse(await git(['cat-file', 'blob', `${tip}:zforge-evidence/${changeId}/test-result.json`])) as { codeSig?: unknown } | null;
-    return rec?.codeSig === await codeSig(git, tip, changeId);
-  } catch {
-    return false;
-  }
+/**
+ * Whether CI ended its check of the tip's code without verifying it: red tests, a test run without a result, or
+ * evidence that is not complete. CI says so with its "(verify)" record. While it has recorded only the build, it still
+ * checks; a member's own commit of that name carries no Zforge-Verified-Code line.
+ */
+async function ciUnverified(git: Git, tip: string, base: string, changeId: string): Promise<boolean> {
+  const subject = `zforge: evidence for ${changeId} (verify)`;
+  const records = (await git(['log', '--topo-order', '--format=%H %s', '--grep=^Zforge-Verified-Code: ', tip, '--not', base])).split('\n');
+  const commit = records.find((l) => l.slice(41) === subject)?.slice(0, 40);
+  if (commit === undefined || !/^Zforge-Verified-Code: none$/m.test(await git(['log', '-1', '--format=%B', commit]))) return false;
+  return (await codeSig(git, commit, changeId)) === (await codeSig(git, tip, changeId));
 }
 
 /** The run ended at its limit of steps (the workflow's step_limit check). */
@@ -1005,7 +1008,9 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
         }
       }
       // Item 8, as CI's branch_update (before any agent; a pull request is where its answers go).
-      if (pr !== null && pass < 2 && (update !== null || !updated)) {
+      // Not at the stop, as CI: an approval there is for the code as it is, and new code from main would end it.
+      const atStop = stage === 'await-plan-approval' && st.facts.road?.road === 'over';
+      if (pr !== null && !atStop && pass < 2 && (update !== null || !updated)) {
         if (update !== null) out(`Answering /zforge update (comment ${update}) on #${pr}.`);
         const merged = await localUpdate({
           gh: d.gh, rg, wt, pr, id, branch, defaultBranch, baseSha, start, stage: st.stage, command: update, verified: st.facts.verified === true, out, err, auto: config.branchUpdate.auto, claim: claimLine,
@@ -1034,7 +1039,7 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
       // A change that grew has no plan document: the words of the stop, not the wait for a plan approval.
       if (stage === 'await-plan-approval' && st.facts.road?.road === 'over') {
         if (st.facts.road.accepted === true) throw new Stop(`Waiting for CI to record that ${id} was accepted as built. If nothing happens, open the run of the zforge workflow in the Actions tab, or comment /zforge on pull request #${pr}, then run again.`, 0, true);
-        throw new Stop(`Nothing to run: ${id} no longer fits the short road.\n${roadStopPlain(st.facts.road, specPlanApprovers(config))}`, 0, true);
+        throw new Stop(`Nothing to run: ${id} no longer fits the short road.\n${roadStopPlain(st.facts.road, specPlanApprovers(config), st.road.stopAt !== undefined)}`, 0, true);
       }
       const why = asking.length === 0 ? waits : `The deploy is held: ${asking.join(', ')} requests changes. When that review is dismissed or replaced by an approval, comment /zforge.`;
       throw new Stop(`Nothing to run: ${id} is at ${stage}. ${why}`.trim(), 0, true);
@@ -1050,8 +1055,8 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
     if (pending !== null && pending === stage && !(command !== null && command.triedBefore)) throw new Stop(`${WAITING[pending]} ${id}.`, 0, true);
     const road = st.facts.road?.road ?? 'normal';
     // On the short road CI tests and records the code first; the verify agent runs only for what CI could not verify.
-    if (stage === 'verify' && road === 'short' && command === null && !(await ciRecorded(wt, start, id))) {
-      throw new Stop(`Waiting for CI to test and record this code of ${id}. It does so when the branch is pushed. If nothing is recorded, open the run of the zforge workflow in the Actions tab, or comment /zforge on pull request #${pr}, then run again.`, 0, true);
+    if (stage === 'verify' && road === 'short' && command === null && !(await ciUnverified(wt, start, baseSha, id))) {
+      throw new Stop(`Waiting for CI to test and record this code of ${id}. It does so when the branch is pushed. If nothing is recorded, open the run of the zforge workflow in the Actions tab, or comment /zforge on pull request #${pr}, then run again. A run that GitHub ended at its time limit records nothing: if the next one ends like that too, fix the tests that do not finish and push.`, 0, true);
     }
     // As CI: with jira.projectKey, a ticket without an id of that project gets no first spec run.
     const key = config.jira?.projectKey;
