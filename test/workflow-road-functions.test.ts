@@ -89,6 +89,9 @@ w checkout -q main; put big.txt 99; w push -q origin HEAD:main; w checkout -q zf
     ['stopped, then only a record', `put src/a.js 40; own 'Zforge-Road: short'; stop_at; put zforge-evidence/issue-1/cost.json 1`],
     ['stopped, then other code and back', `put src/a.js 40; own 'Zforge-Road: short'; stop_at; put src/a.js 50; put src/a.js 40`],
     ['accepted after a stop', `put src/a.js 40; own 'Zforge-Road: short'; stop_at; own 'Zforge-Road: full'; put src/a.js 60`],
+    ['main merged in, and moved on after that', `put src/a.js 2; own 'Zforge-Road: short'
+w checkout -q main; put big.txt 99; w push -q origin HEAD:main; w checkout -q zforge/issue-1; w merge -q --no-ff -m 'Update branch' main~0
+w checkout -q main; put newer.txt 5; w push -q origin HEAD:main; w checkout -q zforge/issue-1`],
   ])('%s', async (_n, branch) => {
     const r = await both(`${STOPPED}\n${branch}\nw push -qf origin HEAD:zforge/issue-1; w fetch -q origin`);
     expect(r.laptop).toEqual(r.shell);
@@ -300,6 +303,21 @@ describe('facts_failed', () => {
     const out = failed(`DEPLOY_JOB=1; ${knobs}`);
     expect(out, out).not.toContain('stopped');
     expect(out).toContain('END');
+  });
+});
+
+describe('road_prompt', () => {
+  const note = (knobs: string): string => bash('ZFORGE_ROAD=short ZFORGE_PROMPT=p RUN_URL=https://run\nstopped() { echo "stopped $1 | ${3:-}"; }\ntry_again() { echo again; }', `${knobs}\nrc=0; road_prompt ai-review || rc=$?\necho "RC $rc"`).out;
+  it('a note of the short road that cannot be written says so in a comment, and the review does not run', () => {
+    const out = note('road_note() { return 1; }');
+    expect(out, out).toContain('stopped the note for the AI review of this small change could not be written');
+    expect(out).toContain('[run log](https://run)');
+    expect(out).toContain('RC 1');
+  });
+  it('a note that was written says nothing', () => {
+    const out = note('road_note() { :; }');
+    expect(out, out).toContain('RC 0');
+    expect(out).not.toContain('stopped');
   });
 });
 

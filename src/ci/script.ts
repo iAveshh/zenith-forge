@@ -1441,7 +1441,7 @@ road_prompt() {
   case "$1/$ZFORGE_ROAD" in
     build/short | verify/short | ai-fix/short | ai-fix/over) ZFORGE_PROMPT+=" Road: short." ;;
     build/full | verify/full | ai-fix/full) ZFORGE_PROMPT+=" Road: full." ;;
-    ai-review/short) road_note || return 1 ;;
+    ai-review/short) road_note || { ${stopCall('the note for the AI review of this small change could not be written, so the review did not run', TRY, `${RUN_LOG}`)}; return 1; } ;;
   esac
 }
 # A change waiting at the stop has no plan document, so no text may ask to approve one: the name of its wait instead of $1.
