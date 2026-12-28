@@ -33,6 +33,9 @@ const REASONS: Record<RoadWhy, string> = {
 };
 const ACCEPT = 'Add the label zforge:plan-approved to accept it as built';
 
+/** A record that zforge writes only for a change that goes on: after a stop it says that the stop is over. */
+const WENT_ON = /^zforge: evidence for \S+ \((?:ai-review|verify|deploy|await-decision)\)$/;
+
 const STOP_COMMENT = /^<!-- zforge:road-stop ([0-9a-f]{64}) ([a-z-]+) -->/;
 
 /** The newest reason zforge gave for stopping `code`. */
@@ -75,11 +78,13 @@ export function roadOf(o: RoadInput): { view: RoadView; stoppedAt?: string } | u
   const built = o.commits.some((c) => has(c, 'short'));
   let at = -1;
   o.commits.forEach((c, i) => { if (c.road?.some((l) => l.startsWith('stopped ')) === true) at = i; });
-  // The stop holds while nothing but records followed it: after other code zforge measures again.
-  if (at >= 0 && o.commits.slice(at + 1).every((c) => isRecord(c) && !has(c, 'short'))) {
+  // The stop holds while nothing followed it but records that a waiting change can get: after other code zforge measures again.
+  if (at >= 0 && o.commits.slice(at + 1).every((c) => isRecord(c) && !has(c, 'short') && !WENT_ON.test(c.subject))) {
     const stop = o.commits[at]!;
     const code = stop.road!.find((l) => l.startsWith('stopped '))!.slice('stopped '.length);
-    const why = reasonOf(o.comments, o.who, code);
+    const said = reasonOf(o.comments, o.who, code);
+    // The label is on again: whether the change goes on is not known here, so the old reason is not claimed.
+    const why = said === 'no-label' && o.labels.includes(SMALL_LABEL) ? undefined : said;
     const todo = why === undefined ? 'Read the newest zforge comment on the pull request.'
       : bySize({ why }) ? `${ACCEPT}, or comment /zforge fix and say what to leave out.` : `${ACCEPT}.`;
     return { view: { state: 'stopped', ...(why === undefined ? {} : { reason: REASONS[why] }), todo }, stoppedAt: stop.at };

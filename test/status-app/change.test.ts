@@ -599,6 +599,37 @@ describe('readChange: the short road of a small ticket', () => {
     expect(v.road).toEqual({ state: 'short' });
   });
 
+  const later = (stage: string): RawCommit => commit(`zforge: evidence for issue-15 (${stage})`, ['Zforge-Evidence-Changed: ai-review.json'], '2026-12-14T21:42:00Z', 'e');
+  it.each(['ai-review', 'verify', 'deploy', 'await-decision'])('a record of the %s stage after the stop: the change went on, the stop is not claimed', async (stage) => {
+    const v = await read([built(), stopped, later(stage)], { comments: [stopNote('size')], labels: ['zforge:small'] });
+    expect(v.road).toEqual({ state: 'short' });
+  });
+  it.each(['ticket-changed', 'ai-fix'])('a record of %s after the stop: it still waits', async (stage) => {
+    const v = await read([built(), stopped, later(stage)], { comments: [stopNote('size')] });
+    expect(v.road?.state).toBe('stopped');
+  });
+  it('the label is on again: the page does not claim that it was taken off', async () => {
+    const v = await read([built(), stopped], { comments: [stopNote('no-label')], labels: ['zforge:small'] });
+    expect(v.road).toEqual({ state: 'stopped', todo: 'Read the newest zforge comment on the pull request.' });
+  });
+
+  it.each([['closed', null], ['closed', AT]])('a stopped change that is %s offers no next step', async (state, merged_at) => {
+    const cs = [...spec, built(), stopped];
+    const pr = { ...open16, state, merged_at, head: { ...pr16.head, sha: cs[cs.length - 1]!.sha } };
+    const v = await readChange(fake({ '/pulls/16/commits': cs, '/issues/16/events': [approved], '/issues/16/comments': [stopNote('size')], [RUNS16]: RUN_OK }), REPO, pr, await config((c) => ({ ...c, aiReview: { ...c.aiReview, enabled: true } })));
+    expect(v.status).toBe('done');
+    expect(v.road).toEqual({ state: 'stopped', reason: 'it is larger than a small change' });
+  });
+  it('zforge\'s own record before the deploy is no verdict of a check', async () => {
+    const records = [{ id: 'pre-done', summary: 'APPROVE: fine' }, { id: 'pre-deploy', source: 'zforge', summary: 'Short road: the tests and the independent AI review are green.' }];
+    const cs = [...spec, built()];
+    const sha = cs[cs.length - 1]!.sha;
+    const at = async (list: unknown[]): Promise<string> => (await readChange(fake({ '/pulls/16/commits': cs, '/issues/16/events': [approved], '/issues/16/comments': [], [RUNS16]: RUN_OK, [`/contents/zforge-evidence/issue-15/checkpoints.json?ref=${sha}`]: file(JSON.stringify(list)) }), REPO, { ...open16, head: { ...pr16.head, sha } }, await config((c) => ({ ...c, aiReview: { ...c.aiReview, enabled: true } })))).verdict;
+    // The verify agent checked it after red tests; zforge's record at the deploy came last.
+    expect(await at(records)).toBe('APPROVE');
+    expect(await at(records.slice(1))).toBe('no check by the builder');
+  });
+
   const full = commit('zforge: road for issue-15', ['Zforge-Road: full', 'Zforge-Verified-Code: none'], '2026-12-14T21:43:00Z', 'f');
   it('accepted as built: the full check, without a plan', async () => {
     const v = await read([built(), stopped, full], { comments: [note(`<!-- zforge:road-accepted ${CODE} -->\nx`)] });

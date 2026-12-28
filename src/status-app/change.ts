@@ -374,7 +374,8 @@ const VERDICT = /^(APPROVE|CONCERNS|BLOCK\w*|REJECT\w*)/i;
 
 function verdictOf(checkpoints: unknown): string {
   if (!Array.isArray(checkpoints)) return 'see review';
-  const entry = [...checkpoints].reverse().find((e) => e?.id === 'pre-deploy' || e?.id === 'pre-done');
+  // zforge's own record before the deploy of a small change is no agent's verdict.
+  const entry = [...checkpoints].reverse().find((e) => (e?.id === 'pre-deploy' || e?.id === 'pre-done') && e.source !== 'zforge');
   const summary = typeof entry?.summary === 'string' ? entry.summary.trim().replace(/^Reviewer verdict\s+/i, '') : '';
   return VERDICT.exec(summary)?.[1].toUpperCase() ?? 'see review';
 }
@@ -564,7 +565,8 @@ export async function readChangeAndText(c: ReadClient, repo: string, pr: PullSum
     updatedAt: pr.updated_at,
     timeline,
     current,
-    ...(road === undefined ? {} : { road }),
+    // Only a change that waits has a next step: a finished or a running one is not to be acted on.
+    ...(road === undefined ? {} : { road: status === 'waiting' ? road : { state: road.state, ...(road.reason === undefined ? {} : { reason: road.reason }) } }),
     owner: issueAuthor ?? pr.user?.login ?? null,
     lastRunAt: run?.run_started_at && !Number.isNaN(Date.parse(run.run_started_at)) ? run.run_started_at : null,
     // Who is waited for, when it is not any writer.
