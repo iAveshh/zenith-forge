@@ -13,6 +13,7 @@ import type { HeadPr, IssueComment } from '../github/client.js';
 import { isZforge, type Identity } from '../github/identity.js';
 import { adfToText } from './adf.js';
 import type { JiraClient } from './client.js';
+import { ROAD_REASONS, type RoadWhy } from '../road/road.js';
 
 export interface ReportGithub {
   pullsByHead(branch: string): Promise<HeadPr[]>;
@@ -132,14 +133,15 @@ export function noticesFor(s: ReportState): Notice[] {
   };
   if (s.delivered) addRun(`Zforge: ticket ${s.key} was already delivered; the dispatch did not run it again.`, 'For more work, create a new ticket.');
   for (const m of s.markers) {
-    const [, kind, value] = MARKER_RE.exec(m)!;
+    const [, kind, value, why] = MARKER_RE.exec(m)!;
     switch (kind) {
       case 'spec-ready': add(`Zforge: spec ready for approval${on} (${value ?? 'unknown'}).`, `${capital(approverWords(s.approvers))} reviews it on GitHub and adds the label zforge:spec-approved.`); break;
       case 'plan-ready': add(`Zforge: plan ready for approval${on} (${value ?? 'unknown'}).`, `${capital(approverWords(s.approvers))} reviews it on GitHub and adds the label zforge:plan-approved.`); break;
       case 'review-ready': add(`Zforge: change verified and ready for review${on} (${(value ?? 'unknown').slice(0, 12)}).`, 'The code is built and its checks passed; the review happens on GitHub.'); break;
       case 'await-review': add(`Zforge: waiting for a reviewer's approval${on}.`, 'A configured reviewer approves the pull request on GitHub.'); break;
       case 'await-deploy-approval': add(`Zforge: deploy approval waiting${on}.`, 'The deploy waits for its approval on GitHub.'); break;
-      case 'road-stop': add(`Zforge: the change is no longer small${on} (${(value ?? 'unknown').slice(0, 12)}).`, 'It left the short road and waits. A person reads the newest zforge comment on GitHub and chooses there.'); break;
+      // The reason is in the first line, which decides what is said again: the same code can stop for another one.
+      case 'road-stop': add(`Zforge: the change no longer fits the short road${on} (${(value ?? 'unknown').slice(0, 12)})${why !== undefined && Object.hasOwn(ROAD_REASONS, why) ? `: ${ROAD_REASONS[why as RoadWhy]}` : ''}.`, 'It left the short road and waits. A person reads the newest zforge comment on GitHub and chooses there.'); break;
       case 'road-accepted': add(`Zforge: the change was accepted as built${on} (${(value ?? 'unknown').slice(0, 12)}).`, 'The full check runs now; nothing is needed from you.'); break;
       case 'ticket-changed': add(`Zforge: ticket changed after the spec was drafted${on} (${(value ?? 'unknown').slice(0, 12)}).`, `Any spec approval given before the change no longer counts; ${s.approvers === undefined ? 'a person' : approverWords(s.approvers)} approves the spec again on GitHub.`); break;
     }

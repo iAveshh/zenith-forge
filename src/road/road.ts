@@ -44,6 +44,20 @@ export interface RoadFacts {
   accepted?: boolean;
 }
 
+/** Why a change stopped, in words for the status page and Jira. */
+export const ROAD_REASONS: Record<RoadWhy, string> = {
+  size: 'it is larger than a small change',
+  'never-path': 'it touches a file that a small change may not touch',
+  unreadable: 'zforge cannot measure it',
+  'no-label': `the label ${SMALL_LABEL} was taken off`,
+  'ai-review-off': 'the AI review is switched off',
+  'high-risk': 'it is high risk now',
+  disabled: 'the short road is switched off',
+  'not-allowed': `a person who may approve did not add the label ${SMALL_LABEL}`,
+  late: `the label ${SMALL_LABEL} was added after the spec was approved`,
+  'no-spec-gate': 'the settings ask for no approval of the spec',
+  'plan-exists': 'a plan was already written',
+};
 /** A smaller change would help against these, so `/zforge fix` is offered. */
 export const bySize = (r: Pick<RoadFacts, 'why'>): boolean => r.why === 'size' || r.why === 'never-path' || r.why === 'unreadable';
 

@@ -77,7 +77,7 @@ const stripe = (tone: string): string | undefined => (tone !== 'y' ? undefined :
 
 /** A change that was built on the short road and no longer fits it waits for a person, not for a plan. */
 export const stoppedShort = (v: ChangeView): boolean => v.road?.state === 'stopped' && v.stage === 'await-plan-approval';
-export const NOT_SMALL = 'not a small change any more';
+export const NOT_SMALL = 'no longer fits the short road';
 
 /** The row the change is on now: its timeline's current row, else its stage's row; null once done. */
 export function currentRow(v: ChangeView): Row | null {

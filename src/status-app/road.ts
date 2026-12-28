@@ -4,7 +4,7 @@
  */
 import { isGateRecord, isZforge, type Identity } from '../github/identity.js';
 import type { LabelEvent } from '../github/client.js';
-import { bySize, isRoadAccepted, SMALL_LABEL, type RoadWhy } from '../road/road.js';
+import { bySize, isRoadAccepted, ROAD_REASONS, SMALL_LABEL, type RoadWhy } from '../road/road.js';
 import { saysShortRoad } from '../road/texts.js';
 import type { RawComment } from './timeline.js';
 import { isRecord, type EvidenceCommit } from './trailers.js';
@@ -18,19 +18,6 @@ export interface RoadView {
   todo?: string;
 }
 
-const REASONS: Record<RoadWhy, string> = {
-  size: 'it is larger than a small change',
-  'never-path': 'it touches a file that a small change may not touch',
-  unreadable: 'zforge cannot measure it',
-  'no-label': `the label ${SMALL_LABEL} was taken off`,
-  'ai-review-off': 'the AI review is switched off',
-  'high-risk': 'it is high risk now',
-  disabled: 'the short road is switched off',
-  'not-allowed': `a person who may approve did not add the label ${SMALL_LABEL}`,
-  late: `the label ${SMALL_LABEL} was added after the spec was approved`,
-  'no-spec-gate': 'the settings ask for no approval of the spec',
-  'plan-exists': 'a plan was already written',
-};
 const ACCEPT = 'Add the label zforge:plan-approved to accept it as built';
 
 /** A record that zforge writes only for a change that goes on: after a stop it says that the stop is over. */
@@ -46,7 +33,7 @@ function reasonOf(comments: RawComment[], who: Identity, code: string): RoadWhy 
     .filter((x) => x !== null && x[1] === code)
     .pop();
   const why = said?.[2];
-  return why !== undefined && why in REASONS ? (why as RoadWhy) : undefined;
+  return why !== undefined && Object.hasOwn(ROAD_REASONS, why) ? (why as RoadWhy) : undefined;
 }
 
 /** Whether zforge said the change takes the short road, while the label that says so is still on. Before the build only. */
@@ -87,7 +74,7 @@ export function roadOf(o: RoadInput): { view: RoadView; stoppedAt?: string } | u
     const why = said === 'no-label' && o.labels.includes(SMALL_LABEL) ? undefined : said;
     const todo = why === undefined ? 'Read the newest zforge comment on the pull request.'
       : bySize({ why }) ? `${ACCEPT}, or comment /zforge fix and say what to leave out.` : `${ACCEPT}.`;
-    return { view: { state: 'stopped', ...(why === undefined ? {} : { reason: REASONS[why] }), todo }, stoppedAt: stop.at };
+    return { view: { state: 'stopped', ...(why === undefined ? {} : { reason: ROAD_REASONS[why] }), todo }, stoppedAt: stop.at };
   }
   if (built) return { view: { state: 'short' } };
   return o.commits.some((c) => c.changed.includes('plan.md')) || !taken(o) ? undefined : { view: { state: 'short' } };

@@ -43,12 +43,22 @@ describe('jira report: notices from state', () => {
     const code = 'a'.repeat(64);
     const f = firsts({ markers: [`<!-- zforge:road-stop ${code} size -->`, `<!-- zforge:road-accepted ${code} -->`] });
     expect(f).toEqual([
-      'Zforge: the change is no longer small on pull request #5 (aaaaaaaaaaaa).',
+      'Zforge: the change no longer fits the short road on pull request #5 (aaaaaaaaaaaa): it is larger than a small change.',
       'Zforge: the change was accepted as built on pull request #5 (aaaaaaaaaaaa).',
     ]);
     const c = (body: string) => ({ login: WORKFLOW_BOT, at: '2026-12-19T10:00:00Z', body });
     expect(markerLines([c(`<!-- zforge:road-stop ${code} no-label -->\nx`)], {})).toEqual([`<!-- zforge:road-stop ${code} no-label -->`]);
     expect(markerLines([c('<!-- zforge:await-review extra -->')], {})).toEqual([]);
+  });
+
+  it('the same code stopped for another reason is news: the reason is in the first line', () => {
+    const code = 'a'.repeat(64);
+    const f = firsts({ markers: [`<!-- zforge:road-stop ${code} size -->`, `<!-- zforge:road-stop ${code} no-label -->`, `<!-- zforge:road-stop ${code} newer-word -->`] });
+    expect(f).toEqual([
+      'Zforge: the change no longer fits the short road on pull request #5 (aaaaaaaaaaaa): it is larger than a small change.',
+      'Zforge: the change no longer fits the short road on pull request #5 (aaaaaaaaaaaa): the label zforge:small was taken off.',
+      'Zforge: the change no longer fits the short road on pull request #5 (aaaaaaaaaaaa).',
+    ]);
   });
 
   it('the proof rule: no PR, no branch and no delivered stop means no notice at all', () => {

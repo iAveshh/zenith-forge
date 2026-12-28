@@ -1642,9 +1642,9 @@ describe('the short road on a card', () => {
   it('a stop: the reason, what to do, and no wait for a plan', async () => {
     await card({ stage: 'await-plan-approval', status: 'waiting', road: { state: 'stopped', reason: 'it is larger than a small change', todo: 'Add the label x.' }, timeline: rows('verify') });
     expect(q('[data-road]')[0]?.textContent).toBe('No longer on the short road: it is larger than a small change. Add the label x.');
-    expect(q('[data-badge]')[0]?.textContent).toBe('NOT A SMALL CHANGE ANY MORE');
+    expect(q('[data-badge]')[0]?.textContent).toBe('NO LONGER FITS THE SHORT ROAD');
     expect(q('[data-seg="build"]')[0]?.dataset['state']).toBe('done');
     expect(q('[data-seg="verify"]')[0]?.dataset['state']).toBe('wait');
-    expect(rowStatus(change(7, { stage: 'await-plan-approval', road: { state: 'stopped' }, timeline: rows('verify') })).text).toBe('waiting: not a small change any more');
+    expect(rowStatus(change(7, { stage: 'await-plan-approval', road: { state: 'stopped' }, timeline: rows('verify') })).text).toBe('waiting: no longer fits the short road');
   });
 });
