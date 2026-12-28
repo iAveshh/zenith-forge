@@ -228,9 +228,10 @@ export type Verdict =
 /**
  * What to do with a pending command at `stage` (M5, M7, the cap of item 4). Revise acts on the document the change
  * waits for: the spec only while no plan exists, the plan only before anything is built. Fix runs once the change is
- * built and was verified, whatever the stage (done and after a deploy included).
+ * built and was verified, whatever the stage (done and after a deploy included). `givenBack`: the fix ran before and
+ * left points open, which the run that said so promised to try again, verified or not.
  */
-export function decide(cmd: CommandComment, o: { stage: Stage; facts: Pick<RunFacts, 'planDrafted' | 'built' | 'verified' | 'road'>; changeId: string; revisions: { spec: number; plan: number }; verifiedOnce: boolean }): Verdict {
+export function decide(cmd: CommandComment, o: { stage: Stage; facts: Pick<RunFacts, 'planDrafted' | 'built' | 'verified' | 'road'>; changeId: string; revisions: { spec: number; plan: number }; verifiedOnce: boolean; givenBack?: boolean }): Verdict {
   const id = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(o.changeId) ? o.changeId : 'the change';
   const refuse = (why: string): Verdict => ({ action: 'refuse', cmd, text: `${handledMarker(cmd.id)}\n${notRun(cmd, why)}` });
   const later = 'Use `/zforge fix` for the code once it is verified, or close this change and open a follow-up ticket.';
@@ -246,7 +247,7 @@ export function decide(cmd: CommandComment, o: { stage: Stage; facts: Pick<RunFa
       const doc = o.stage === 'await-spec-approval' ? 'spec' : 'plan';
       return refuse(`the ${doc} waits for approval again ${now}. Approve the ${doc} first, then write the command again.`);
     }
-    if (o.facts.built && (o.facts.verified || o.verifiedOnce)) return { action: 'fix', cmd };
+    if (o.facts.built && (o.facts.verified || o.verifiedOnce || o.givenBack === true)) return { action: 'fix', cmd };
     return refuse(`the change is not built and verified yet ${now}. This command fixes review comments on verified code. Write it again once the change is verified.`);
   }
   if (atStop) return refuse('the code is already built, and this change has no plan. Use `/zforge fix` and say what to change, or close this change and open a new ticket.');
@@ -755,7 +756,7 @@ export async function pendingCommand(gh: CommandClient, o: { pr: number; issue: 
     return { line: `refused ${cmd.id}` };
   }
   const v = decide(cmd, {
-    stage: o.stage, facts: o.facts, changeId: o.changeId, verifiedOnce: wasVerified(o.log),
+    stage: o.stage, facts: o.facts, changeId: o.changeId, verifiedOnce: wasVerified(o.log), givenBack: openFixes(o.log).has(cmd.id),
     // I2: distinct claimed ids, so repeated lines count once.
     revisions: { spec: new Set(handled.filter((h) => h.kind === 'revise-spec').map((h) => h.id)).size, plan: new Set(handled.filter((h) => h.kind === 'revise-plan').map((h) => h.id)).size },
   });

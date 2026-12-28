@@ -85,6 +85,15 @@ describe('decide (M5, M7, cap)', () => {
     const early = decide(fix, { ...base, stage: 'verify', facts: facts({ planDrafted: true, built: true }) });
     expect((early as { text: string }).text).toContain("not built and verified yet (zforge's current step: `verify`)");
   });
+  it('a fix that was given back runs again on a built change that was never verified', () => {
+    const fix = cmd({ kind: 'fix' });
+    const o = { ...base, stage: 'verify' as const, facts: facts({ built: true }) };
+    expect(decide(fix, { ...o, givenBack: true })).toMatchObject({ action: 'fix' });
+    expect(decide(fix, { ...o, givenBack: false })).toMatchObject({ action: 'refuse' });
+    // Still nothing to fix before anything is built, and never under an approval that is stale.
+    expect(decide(fix, { ...o, givenBack: true, facts: facts() })).toMatchObject({ action: 'refuse' });
+    expect(decide(fix, { ...o, givenBack: true, stage: 'await-spec-approval' })).toMatchObject({ action: 'refuse' });
+  });
 });
 
 describe('trailers', () => {
@@ -189,6 +198,13 @@ describe('pendingCommand (M6)', () => {
     for (const t of ['old remark', 'triage remark', 'Spec drafted', '/zforge revise keep']) expect(r.feedback, t).not.toContain(t);
     expect(r.feedback!.indexOf('please name it Size')).toBeLessThan(r.feedback!.indexOf('on the ticket'));
     expect(gh.posted).toEqual(['<!-- zforge:command-started 14 -->\nzforge is writing the spec again for the `/zforge revise` of @alice, with 4 comments posted since it was written. If no result follows, write the command again.']);
+  });
+  it('after a fix that left points unanswered, /zforge runs it again, also before the change was verified', async () => {
+    const gh = client({ comments: [ic(14, 'alice', '/zforge fix leave the comments out', '2026-12-17T10:00:00Z'), ic(15, 'alice', '/zforge', '2026-12-17T10:10:00Z')] });
+    const o = { ...ctx, stage: 'verify' as const, facts: facts({ built: true }) };
+    expect((await pendingCommand(gh, { ...o, log: 'Zforge-Command-Handled: fix 14\nZforge-Fix-Unanswered: command 14\n' })).line).toBe('fix 14');
+    // Claimed again: handled.
+    expect((await pendingCommand(gh, { ...o, log: 'Zforge-Command-Handled: fix 14\nZforge-Fix-Unanswered: command 14\nZforge-Command-Handled: fix 14\n' })).line).toBe('none');
   });
   it('a handled or refused command is not pending again; a refusal is posted once and handled', async () => {
     const comments = [ic(14, 'alice', '/zforge revise x', '2026-12-17T10:00:00Z')];
