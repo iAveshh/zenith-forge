@@ -274,6 +274,7 @@ describe('core skills content versus the library', () => {
       const list = 'injection, authorization and authentication, secrets in code or logs, dependency changes, and unsafe deserialization or command execution';
       expect(skill('zforge-verify')).toContain(list);
       expect(road('zforge-review')).toContain(list);
+      expect(road('zforge-review')).toMatch(/`Road: full\.`[^\n]*`plan\.md` is missing on purpose/);
     });
     it('a checkpoint reviewer is told that the missing plan is on purpose', () => {
       expect(skill('zforge-checkpoint')).toMatch(/`Road: short\.` or `Road: full\.`[^\n]*`plan\.md`[^\n]*on purpose/);

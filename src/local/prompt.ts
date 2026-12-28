@@ -1,6 +1,6 @@
 import type { Tier } from '../config/schema.js';
 import type { RunFacts, Stage } from '../gates/gates.js';
-import type { Road } from '../road/road.js';
+import { FULL_REVIEW_NOTE, type Road } from '../road/road.js';
 
 /** The values the stage prompt names, as text. The workflow passes shell expansions; stagePrompt passes the values. */
 interface PromptParts {
@@ -89,7 +89,7 @@ export const LOCAL_RUN_NOTE = 'Local run: never push; zforge pushes for you.';
 
 /** What the agent of `stage` is told of the road, as the workflow's road_prompt; `note`: that of the AI review. */
 function roadWords(stage: Stage, road: Road, note: string): string {
-  if (stage === 'ai-review') return road === 'short' ? note : '';
+  if (stage === 'ai-review') return road === 'short' ? note : road === 'full' ? FULL_REVIEW_NOTE : '';
   if (stage !== 'build' && stage !== 'verify' && stage !== 'ai-fix') return '';
   if (road === 'short' || (road === 'over' && stage === 'ai-fix')) return ' Road: short.';
   return road === 'full' ? ' Road: full.' : '';

@@ -5,7 +5,7 @@
  * reaches a script through the step's `env:` and is used only as a quoted shell variable, so ticket titles,
  * branch names and comment text can never become shell code.
  */
-import { ROAD_DIFF_ARGS } from '../road/road.js';
+import { FULL_REVIEW_NOTE, ROAD_DIFF_ARGS } from '../road/road.js';
 import { EFFORTS, type ZforgeConfig } from '../config/schema.js';
 import { box, fold, stopText } from '../github/layout.js';
 import { mergeHow } from '../cli/pr-state.js';
@@ -1441,6 +1441,7 @@ road_prompt() {
   case "$1/$ZFORGE_ROAD" in
     build/short | verify/short | ai-fix/short | ai-fix/over) ZFORGE_PROMPT+=" Road: short." ;;
     build/full | verify/full | ai-fix/full) ZFORGE_PROMPT+=" Road: full." ;;
+    ai-review/full) ZFORGE_PROMPT+="${FULL_REVIEW_NOTE}" ;;
     ai-review/short) road_note || { ${stopCall('the note for the AI review of this small change could not be written, so the review did not run', TRY, `${RUN_LOG}`)}; return 1; } ;;
   esac
 }

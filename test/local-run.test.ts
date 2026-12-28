@@ -1560,6 +1560,12 @@ printf '%s' "$ZFORGE_PROMPT"`);
     expect(stagePrompt({ ...o, pr: 12, local: false })).toBe(shellText('12'));
     expect(stagePrompt({ ...o, pr: null, local: false })).toBe(shellText(''));
     expect(stagePrompt({ ...o, pr: null, local: true })).toBe(`${shellText('')} Local run: never push; zforge pushes for you.`);
+    // A change accepted as built has no plan: the reviewer is told, in the words of the workflow's road_prompt.
+    const words = /\n {4}ai-review\/full\) ZFORGE_PROMPT\+="(.*)" ;;\n/.exec(script)![1]!;
+    const review = { ...o, stage: 'ai-review' as const, pr: 12, local: false };
+    expect(words).toContain('plan.md is missing on purpose');
+    expect(stagePrompt({ ...review, facts: { ...facts, road: { road: 'full', maxLines: 25, maxFiles: 3 } } })).toContain(words);
+    expect(stagePrompt(review)).not.toContain('Road:');
     // With stack.formatCommand: the same note in both.
     const fscript = runHarnessScript('cmd', '', null, ['npm test', `it's "quoted"`], 'agent', true);
     const note = /\nFORMAT_NOTE=(.*)\n/.exec(fscript)![1]!;

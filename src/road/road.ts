@@ -11,6 +11,8 @@ import { authorisedApprovals, isBotLogin, orderedEvents, type LabelEvent } from 
 import { isGateRecord } from '../github/identity.js';
 
 export const SMALL_LABEL = 'zforge:small';
+/** For the reviewer of a change accepted as built: without it the missing plan reads as a finding that nobody can repair. */
+export const FULL_REVIEW_NOTE = ' Road: full. A person accepted this change as built: plan.md is missing on purpose, and that is no finding.';
 /** The record that zforge accepted a change as built, after it saw that who added the label may approve. */
 export const roadAcceptedMarker = (code: string): string => `<!-- zforge:road-accepted ${code} -->`;
 /**

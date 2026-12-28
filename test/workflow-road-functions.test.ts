@@ -314,6 +314,11 @@ describe('road_prompt', () => {
     expect(out).toContain('[run log](https://run)');
     expect(out).toContain('RC 1');
   });
+  it('a change accepted as built: the reviewer is told that there is no plan', () => {
+    const out = note('ZFORGE_ROAD=full\nroad_note() { echo NOTE; }\nprint() { echo "PROMPT $ZFORGE_PROMPT"; }\ntrap print EXIT');
+    expect(out, out).toContain('PROMPT p Road: full. A person accepted this change as built: plan.md is missing on purpose, and that is no finding.');
+    expect(out).not.toContain('NOTE');
+  });
   it('a note that was written says nothing', () => {
     const out = note('road_note() { :; }');
     expect(out, out).toContain('RC 0');
