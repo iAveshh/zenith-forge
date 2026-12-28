@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runHarnessScript } from '../src/ci/script.js';
 import type { ChecksClient, IssueComment, LabelEvent, LocalGithubClient, ReviewComment, ReviewThread } from '../src/github/client.js';
@@ -171,6 +171,7 @@ function fakeGh(o: { pr?: number | null; events?: LabelEvent[]; body?: string; u
     labels: async () => [],
     issueLabels: async () => [],
     permission: async () => 'write',
+    permissionStrict: async () => 'write',
     reviews: async () => [],
     comment: async (n, b) => void (calls.push(`comment ${n}`), bodies.push(b)),
     revocations: async () => [],
@@ -3025,4 +3026,121 @@ git commit -q --allow-empty -m 'note' -m 'Zforge-Fix-Unanswered: command 5'`);
     expect(r.err).toContain('Zforge-Fix-Unanswered or Zforge-Fix-Answer line; nothing was pushed');
     expect(s.remoteTip(BR)).toBeNull();
   }, 60_000);
+});
+
+describe('zforge run on the short road', { timeout: 300_000 }, () => {
+  const EV = `zforge-evidence/${ID}`;
+  const at = (year: number): string => `${year}-01-01T00:00:00Z`;
+  const labelled = (label: string, year: number): LabelEvent => ({ label, actor: 'alice', action: 'labeled', createdAt: at(year) });
+  /** The label was on before the spec was approved. */
+  const SMALL = [labelled('zforge:small', 2098), labelled('zforge:spec-approved', 2099)];
+  const AI = (y: string): string => `${withoutAiOff(y)}aiReview:\n  enabled: true\n`;
+  const BODY = 'printf %s "$ZFORGE_ROAD" > "$DIR/road"\necho more >> code.txt && git add code.txt && git commit -qm more';
+  const agent = (s: Scn): { prompt: string; road: string } => ({ prompt: readFileSync(join(s.dir, 'args'), 'utf8'), road: readFileSync(join(s.dir, 'road'), 'utf8') });
+  const put = (s: Scn, path: string, text: string): void => {
+    mkdirSync(dirname(join(s.work, path)), { recursive: true });
+    writeFileSync(join(s.work, path), text);
+  };
+  const commit = (s: Scn, message: string): void => void sh(s.work, `git add -A && git commit -q --allow-empty -m '${message}'`);
+  /** A branch with its spec and no plan; `more` adds commits on top before the push. */
+  const branch = (s: Scn, more: () => void = () => {}): void => {
+    sh(s.work, `git switch -q -c ${BR}`);
+    put(s, `${EV}/meta.json`, '{"zforgeVersion":"0","harness":null,"auth":null,"tier":"medium","gates":["spec","plan","deploy"]}');
+    put(s, `${EV}/spec.md`, GOOD_SPEC);
+    commit(s, 'spec');
+    more();
+    sh(s.work, `git push -q origin ${BR} && git switch -q main`);
+  };
+  /** Code of `lines` lines, and CI's record of the build: the line of the short road and a test result for `code`. */
+  const built = (s: Scn, o: { lines?: number; record?: 'this code' | 'other code'; exit?: number } = {}) => async (): Promise<void> => {
+    put(s, 'code.txt', 'x\n'.repeat(o.lines ?? 2));
+    commit(s, 'code');
+    const git = gitRunner(s.work, s.env);
+    const sig = o.record === 'other code' ? 'e'.repeat(64) : await codeSig(git, 'HEAD', ID);
+    put(s, `${EV}/test-output.txt`, 'ran\n');
+    put(s, `${EV}/test-result.json`, JSON.stringify({ command: 'npm test', exitCode: o.exit ?? 1, codeSig: sig }));
+    commit(s, `zforge: evidence for ${ID} (build)\n\nZforge-Road: short`);
+  };
+  const branchBuilt = async (s: Scn, o: Parameters<typeof built>[1] = {}): Promise<void> => {
+    branch(s);
+    sh(s.work, `git switch -q ${BR}`);
+    await built(s, o)();
+    sh(s.work, `git push -q origin ${BR} && git switch -q main`);
+  };
+  const go = (s: Scn, events: LabelEvent[] = SMALL, env: NodeJS.ProcessEnv = {}) => run(s, { env: { ...s.env, ...env } }, fakeGh({ pr: 7, events }));
+
+  it('the build: no plan, the prompt says the road, and ZFORGE_ROAD is zforge\'s own and not the shell\'s', async () => {
+    const s = scenario('short-build', BODY, { yaml: AI });
+    branch(s);
+    const r = await go(s, SMALL, { ZFORGE_ROAD: 'full' });
+    expect(r.code, r.err + r.out).toBe(0);
+    expect(r.out).toContain('Running build for issue-1');
+    expect(agent(s).road).toBe('short');
+    expect(agent(s).prompt).toContain(' Road: short.');
+  });
+
+  it('without the label: the plan is next, and no road is said', async () => {
+    const s = scenario('short-none', BODY, { yaml: AI });
+    branch(s);
+    const r = await go(s, [labelled('zforge:spec-approved', 2099)], { ZFORGE_ROAD: 'short' });
+    expect(r.out, r.err).toContain('Running draft-plan for issue-1');
+    expect(agent(s).road).toBe('normal');
+    expect(agent(s).prompt).not.toContain('Road:');
+  });
+
+  it('CI has no record for this code: it waits, names what for, and runs no agent', async () => {
+    const s = scenario('short-wait', BODY, { yaml: AI });
+    await branchBuilt(s, { record: 'other code' });
+    const r = await go(s);
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toContain('Waiting for CI to test and record this code of issue-1. It does so when the branch is pushed. If nothing is recorded, open the run of the zforge workflow in the Actions tab, or comment /zforge on pull request #7, then run again.');
+    expect(s.ran()).toBe(false);
+  });
+
+  it.each([['red tests', 1], ['green tests, but evidence missing', 0]])('CI recorded this code (%s): the verify agent runs', async (_n, exit) => {
+    const s = scenario(`short-verify-${exit}`, BODY, { yaml: AI });
+    await branchBuilt(s, { record: 'this code', exit });
+    const r = await go(s);
+    expect(r.out, r.err).toContain('Running verify for issue-1');
+    expect(agent(s).road).toBe('short');
+    expect(agent(s).prompt).toContain(' Road: short.');
+  });
+
+  it('at the stop it says why and what a person can choose, and runs nothing', async () => {
+    const s = scenario('short-stop', BODY, { yaml: AI });
+    await branchBuilt(s, { lines: 40 });
+    const r = await go(s);
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toContain('This change is larger than a small one: 40 lines in 1 file (limit 25 lines in 3 files).');
+    expect(r.out).toContain('Add the label zforge:plan-approved to accept it as built.');
+    expect(r.out).toContain('Comment /zforge fix and say what to leave out.');
+    expect(r.out).not.toContain('plan.md');
+    expect(s.ran()).toBe(false);
+  });
+
+  it('accepted, and CI has not recorded it yet: it waits for that record', async () => {
+    const s = scenario('short-accepted', BODY, { yaml: AI });
+    await branchBuilt(s, { lines: 40 });
+    sh(s.work, `git switch -q ${BR}`);
+    commit(s, `zforge: road for ${ID}\n\nZforge-Road: stopped ${await codeSig(gitRunner(s.work, s.env), 'HEAD', ID)}`);
+    sh(s.work, `git push -q origin ${BR} && git switch -q main`);
+    const r = await go(s, [...SMALL, labelled('zforge:plan-approved', 2100)]);
+    expect(r.out, r.err).toContain('Waiting for CI to record that issue-1 was accepted as built.');
+    expect(s.ran()).toBe(false);
+  });
+
+  it('the AI review is told what is missing on purpose', async () => {
+    const s = scenario('short-review', 'printf %s "$ZFORGE_ROAD" > "$DIR/road"\nmkdir -p zforge-work/review\necho \'[]\' > zforge-work/review/findings.json', { yaml: AI });
+    await branchBuilt(s, { record: 'this code', exit: 0 });
+    sh(s.work, `git switch -q ${BR}`);
+    put(s, `${EV}/pr.md`, GOOD_PR);
+    put(s, `${EV}/cost.json`, '{"costUsd":0.1}');
+    put(s, `${EV}/checkpoints.json`, '[{"id":"pre-design","source":"advisor","summary":"ok","at":"2099-01-01T00:00:00Z"}]');
+    commit(s, `zforge: evidence for ${ID} (verify)\n\nZforge-Verified-Code: ${await codeSig(gitRunner(s.work, s.env), 'HEAD', ID)}`);
+    sh(s.work, `git push -q origin ${BR} && git switch -q main`);
+    const r = await go(s);
+    expect(r.out, r.err).toContain('Running ai-review for issue-1');
+    expect(agent(s).prompt).toContain(' Road: short. plan.md, review.md and security.md are missing on purpose');
+    expect(agent(s).road).toBe('short');
+  });
 });

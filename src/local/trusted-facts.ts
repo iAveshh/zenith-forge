@@ -14,8 +14,10 @@ import type { EvidenceFolder } from '../evidence/folder.js';
 import { nextStage, requiredGates, type RunFacts, type Stage } from '../gates/gates.js';
 import { approvalsFromEvents, authorisedApprovals, WORKFLOW_BOT, type BranchPush, type GithubClient, type Review } from '../github/client.js';
 import { classifyRisk, raiseOnly } from '../risk/tier.js';
-import { deriveFacts } from '../gates/facts.js';
+import { deriveFacts, type RoadInput } from '../gates/facts.js';
 import { issueNumberOf } from '../change-id.js';
+import { MAX_INPUT } from '../cli/input.js';
+import { DIFF_TOO_LARGE, ROAD_DIFF_ARGS } from '../road/road.js';
 import { RECORD_NAMES, RECORD_PATTERNS } from '../evidence/record-names.js';
 
 /** Runs git with these arguments in the repository; resolves to stdout, rejects on a non-zero exit. */
@@ -316,6 +318,72 @@ export async function ticketSnap(git: Git, tip: string, base: string, changeId: 
   return v.length > 0 ? v[v.length - 1]![1]! : null;
 }
 
+/** What the road of a small ticket is read from on the branch (the flags that road_read gives `zforge facts`). */
+export interface RoadRecords {
+  /** A commit of the change ever touched its plan.md. */
+  planned: boolean;
+  lines: ('short' | 'full')[];
+  /** With the line full: the time of the stop record before it. */
+  fullStopAt?: string | undefined;
+  /** The time of the record of the stop for the present code. */
+  stopAt?: string | undefined;
+  /** The diff of a change that was built short; null for any other. */
+  diff: string | null;
+}
+
+/**
+ * The size is that of the commits: a setting or an attribute file of this computer must not change the count. The
+ * workflow needs none of this, as it measures in a new bare repository.
+ */
+async function roadDiff(git: Git, from: string, to: string): Promise<string> {
+  try {
+    const diff = await git(['--no-replace-objects', '-c', 'core.attributesFile=/dev/null', ...ROAD_DIFF_ARGS, '--diff-algorithm=myers', from, to]);
+    return Buffer.byteLength(diff) > MAX_INPUT ? DIFF_TOO_LARGE : diff;
+  } catch (e) {
+    if (!(e as Error).message.includes('attr-source')) throw e;
+    throw new Error('This change is on the short road, and zforge needs Git 2.41 or later to measure it. Update Git and run again.');
+  }
+}
+
+const STOPPED = '^Zforge-Road: stopped [0-9a-f]{64}$';
+
+/**
+ * As the workflow's road_read, for a laptop run and the merge line. `base` is the default branch as it is now: the
+ * change is measured against it as it was merged into the branch. A read that fails rejects.
+ */
+export async function readRoad(git: Git, o: { tip: string; base: string; changeId: string }): Promise<RoadRecords> {
+  const own = `--grep=${ownSubject(o.changeId)}`;
+  const log = await git(['log', '-E', own, '--format=%B', o.tip, '--not', o.base]);
+  const newest = async (from: string, line: string, format: string): Promise<string> =>
+    (await git(['log', '-E', '--all-match', '--topo-order', '-1', `--format=${format}`, own, `--grep=${line}`, from, '--not', o.base])).trim();
+  const planned = (await git(['log', '--full-history', '-1', '--format=%H', o.tip, '--not', o.base, '--', `zforge-evidence/${o.changeId}/plan.md`])).trim() !== '';
+  const out: RoadRecords = { planned, lines: [], diff: null };
+  if (/^Zforge-Road: full$/m.test(log)) {
+    out.lines.push('full');
+    out.fullStopAt = (await newest(await newest(o.tip, '^Zforge-Road: full$', '%H'), STOPPED, '%cI')) || undefined;
+  }
+  if (/^Zforge-Road: short$/m.test(log)) {
+    out.lines.push('short');
+    out.diff = await roadDiff(git, (await git(['merge-base', o.base, o.tip])).trim(), o.tip);
+  }
+  const stop = await newest(o.tip, STOPPED, '%H');
+  if (stop === '') return out;
+  // The stop counts only for the code it was said of, and only while no other code stood on the branch since.
+  let code: string;
+  try {
+    code = await codeSig(git, o.tip, o.changeId);
+  } catch (e) {
+    if (e instanceof UndecodablePaths) return out;
+    throw e;
+  }
+  if (!(await git(['log', '-1', '--format=%B', stop])).split('\n').includes(`Zforge-Road: stopped ${code}`)) return out;
+  for (const c of (await git(['rev-list', '--first-parent', `${stop}..${o.tip}`])).split('\n').filter(Boolean)) {
+    if ((await codeSig(git, c, o.changeId)) !== code) return out;
+  }
+  out.stopAt = (await git(['log', '-1', '--format=%cI', stop])).trim() || undefined;
+  return out;
+}
+
 /** meta.json's tier, or low when it is missing or unreadable (as meta_tier: only ever a floor). */
 export function metaTier(read: () => string): Tier {
   try {
@@ -403,7 +471,7 @@ async function atTip(git: Git, tip: string, changeId: string): Promise<void> {
  */
 export async function localStage(o: {
   git: Git;
-  gh: GithubClient & ActivityClient;
+  gh: GithubClient & ActivityClient & NonNullable<RoadInput['gh']>;
   tip: string;
   base: string;
   changeId: string;
@@ -411,7 +479,7 @@ export async function localStage(o: {
   config: ZforgeConfig;
   evidenceDir: string;
   sleep?: (ms: number) => Promise<void>;
-}): Promise<{ stage: Stage; tier: Tier; facts: RunFacts }> {
+}): Promise<{ stage: Stage; tier: Tier; facts: RunFacts; road: RoadRecords }> {
   const folder: EvidenceFolder = { root: join(o.evidenceDir, o.changeId), changeId: o.changeId };
   await atTip(o.git, o.tip, o.changeId);
   await specPlanOk(o.git, o.tip, o.changeId);
@@ -430,7 +498,14 @@ export async function localStage(o: {
     for (const f of DOC_FILES) written[f] = await pathTime(o.git, o.tip, o.changeId, f, o.base);
     times = { at: written, written };
   }
+  const road = await readRoad(o.git, o);
+  const issue = issueNumberOf(o.changeId) ?? undefined;
   const facts = await deriveFacts({
+    road: {
+      lines: road.lines, stopAt: road.stopAt, fullStopAt: road.fullStopAt, planned: road.planned, diff: road.diff,
+      // Without a pull request nothing is approved yet, so no label can change the next step.
+      ...(o.pr === null ? {} : { gh: o.gh, pr: o.pr, issue }),
+    },
     ticketChangedAt: times.at['ticket.md'] ?? undefined,
     folder,
     tier,
@@ -451,5 +526,5 @@ export async function localStage(o: {
   delete facts.ci;
   const approvals = o.pr === null ? [] : await authorisedApprovals(approvalsFromEvents(await o.gh.labelEvents(o.pr)), (l) => o.gh.permission(l), [], specPlanApprovers(o.config));
   const stage = nextStage(requiredGates(o.config, tier), approvals, [WORKFLOW_BOT], facts, tier, o.config.deploy.approval);
-  return { stage, tier, facts };
+  return { stage, tier, facts, road };
 }

@@ -10,6 +10,8 @@ import { LOGIN_RE } from '../github/ticket.js';
 import { bySize, ROAD_ACCEPTED, SMALL_LABEL, type RoadFacts } from './road.js';
 
 const LABEL = `\`${SMALL_LABEL}\``;
+/** A file name of the branch is cut to this length wherever it is shown outside a fence. */
+const NAME_MAX = 80;
 /** Said once per pull request that the label does not count; the spec ready comment carries it when it says so. */
 export const ROAD_IGNORED = '<!-- zforge:road-ignored -->';
 /** With the reason: the same code stopped for another reason is news, and the older comment would be wrong. */
@@ -37,13 +39,27 @@ function headline(r: RoadFacts): string {
   }
 }
 
+const ACCEPT = 'Add the label `zforge:plan-approved` to accept it as built. The full check then runs.';
+const SAY_FIX = 'Comment `/zforge fix` and say what to leave out.';
+
+/** What the comment at the stop says, for the terminal of a laptop run: plain text, and the file's name made safe. */
+export function roadStopPlain(r: RoadFacts, approvers?: string[]): string {
+  const plain = (s: string): string => s.replaceAll('`', '');
+  return [
+    plain(headline(r)),
+    ...(r.path === undefined ? [] : [`File: ${JSON.stringify(inert(r.path, [], NAME_MAX))}`]),
+    bySize(r) ? `Your turn: look at the change, then choose.\n1. ${plain(ACCEPT)}\n2. ${plain(SAY_FIX)}` : `Your turn: look at the change. ${plain(ACCEPT)}`,
+    ...(approvers === undefined ? [] : [`Here only ${approverWords(approvers)} can add the label.`]),
+    'The label counts only when it is added after the comment of zforge on the pull request. Nothing is merged or deployed before you choose.',
+  ].join('\n');
+}
+
 /** The one comment at the stop of a change that was built on the short road and no longer fits it. */
 export function roadStopText(o: { road: RoadFacts; code: string; local: boolean; id?: string | undefined; approvers?: string[] | undefined }): string {
   const r = o.road;
-  const accept = 'Add the label `zforge:plan-approved` to accept it as built. The full check then runs.';
   const choose = bySize(r)
-    ? ['**Your turn: look at the change, then choose.**', `1. ${accept}`, '2. Comment `/zforge fix` and say what to leave out.']
-    : [`**Your turn: look at the change.** ${accept}`];
+    ? ['**Your turn: look at the change, then choose.**', `1. ${ACCEPT}`, `2. ${SAY_FIX}`]
+    : [`**Your turn: look at the change.** ${ACCEPT}`];
   const who = o.approvers === undefined ? '' : ` Here only ${approverWords(o.approvers)} can add it.`;
   const local = o.local ? [`This change runs on a person's computer: after your choice, that person runs \`node .zforge/zforge.mjs run ${o.id ?? '<id>'}\`.`] : [];
   return [
@@ -104,9 +120,8 @@ export function roadIgnoredText(r: RoadFacts | undefined, planned = false): stri
   return [`${ROAD_IGNORED}\n**The label ${LABEL} does not count for this change: ${why}.**`, `Nothing is needed from you. ${goesOn}`].join('\n\n');
 }
 
-/** The files that were not counted are named to the reviewer: at most this many, each cut to this length. */
+/** The files that were not counted are named to the reviewer: at most this many. */
 const LEFT_MAX = 20;
-const NAME_MAX = 80;
 
 /** The sentences the AI reviewer's prompt gets on the short road. */
 export function shortRoadNote(o: { config: ZforgeConfig['smallTickets']; left: string[]; merged: string[]; secrets?: string[] }): string {

@@ -228,6 +228,8 @@ function postedId(out: string): number {
 
 /** What a local run (`zforge run`) needs on top: labels, the ticket text and the pull request of the branch. */
 export interface LocalGithubClient extends GithubClient, TicketClient {
+  /** As permission, but a lookup that fails rejects: the road of a small ticket is never picked on a guess. */
+  permissionStrict(login: string): Promise<string | null>;
   /** Every push to the branch, newest first; rejects when it cannot be read. */
   branchActivity(branch: string): Promise<BranchPush[]>;
   /** The blob of a file at a commit; '' when it is not there. */

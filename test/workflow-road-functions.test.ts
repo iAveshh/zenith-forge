@@ -1,6 +1,6 @@
 // The shell functions of the short road, run alone: the facts they read from git, and the order of what they do.
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -8,6 +8,7 @@ import { loadConfig } from '../src/config/load.js';
 import { PRELUDE_CORE } from '../src/ci/script.js';
 import { renderWorkflow } from '../src/ci/workflow.js';
 import { claudeCodeAdapter } from '../src/harness/claude-code.js';
+import { readRoad, type Git } from '../src/local/trusted-facts.js';
 
 const from = PRELUDE_CORE.indexOf('ROAD_ARGS=()');
 const FUNCTIONS = PRELUDE_CORE.slice(from, PRELUDE_CORE.indexOf('EV="zforge-evidence/$ID"', from));
@@ -52,6 +53,47 @@ facts() {
   echo "STOP [$ROAD_STOP]"
 }
 stop_here() { w push -qf origin HEAD:zforge/issue-1; fgit fetch -q "$ORIGIN_URL" +refs/heads/zforge/issue-1:refs/remotes/tip; own "Zforge-Road: stopped $(code_sig refs/remotes/tip)"; }`;
+
+/** The workflow's own code_sig, not the stand-in of REPO: a stop record names the signature. */
+const fnOf = (name: string): string => {
+  const at = PRELUDE_CORE.indexOf(`\n${name}() {\n`);
+  return PRELUDE_CORE.slice(at + 1, PRELUDE_CORE.indexOf('\n}\n', at + 1) + 3);
+};
+
+/** The road that the workflow's road_read and a laptop's readRoad find for the same branch. */
+const both = async (branch: string): Promise<{ shell: unknown; laptop: unknown }> => {
+  const r = bash(`${REPO}\n${/\nRECORD_NAMES='[^'\n]*'/.exec(PRELUDE_CORE)?.[0] ?? ''}\n${fnOf('code_sig')}`, `${branch}\nfacts\n[ -z "$ROAD_DIFF" ] || cp "$ROAD_DIFF" diff.out`);
+  expect(r.rc, r.out).toBe(0);
+  const words = (/^ARGS (.*)$/m.exec(r.out)?.[1] ?? '').split(' ');
+  const flag = (name: string): string | undefined => (words.includes(name) ? words[words.indexOf(name) + 1] : undefined);
+  const git: Git = async (args) => execFileSync('git', args, { cwd: join(dir, 'w'), encoding: 'utf8', env: { PATH: process.env['PATH']!, HOME: dir } });
+  const rev = async (ref: string): Promise<string> => (await git(['rev-parse', ref])).trim();
+  const road = await readRoad(git, { tip: await rev('HEAD'), base: await rev('origin/main'), changeId: 'issue-1' });
+  const iso = (t: string | undefined): number | undefined => (t === undefined ? undefined : Date.parse(t));
+  return {
+    shell: {
+      planned: flag('--road-planned') === 'yes', lines: words.flatMap((w, i) => (w === '--road-line' ? [words[i + 1]] : [])),
+      fullStopAt: iso(flag('--road-full-stop')), stopAt: iso(flag('--road-stop')), diff: flag('--road-diff') === undefined ? null : readFileSync(join(dir, 'diff.out'), 'utf8'),
+    },
+    laptop: { planned: road.planned, lines: road.lines, fullStopAt: iso(road.fullStopAt), stopAt: iso(road.stopAt), diff: road.diff },
+  };
+};
+const STOPPED = `stop_at() { w push -qf origin HEAD:zforge/issue-1; fgit fetch -q "$ORIGIN_URL" +refs/heads/zforge/issue-1:refs/remotes/tip; own "Zforge-Road: stopped $(code_sig refs/remotes/tip)"; }`;
+
+describe('a laptop and the workflow read the same road from one branch', () => {
+  it.each([
+    ['no line at all', `put src/a.js 2`],
+    ['built short, main merged in and moved on', `put src/a.js 2; own 'Zforge-Road: short'
+w checkout -q main; put big.txt 99; w push -q origin HEAD:main; w checkout -q zforge/issue-1; w merge -q --no-ff -m 'Update branch' main~0`],
+    ['a plan was drafted once', `put zforge-evidence/issue-1/plan.md 2; w rm -q zforge-evidence/issue-1/plan.md; w commit -qm gone`],
+    ['stopped, then only a record', `put src/a.js 40; own 'Zforge-Road: short'; stop_at; put zforge-evidence/issue-1/cost.json 1`],
+    ['stopped, then other code and back', `put src/a.js 40; own 'Zforge-Road: short'; stop_at; put src/a.js 50; put src/a.js 40`],
+    ['accepted after a stop', `put src/a.js 40; own 'Zforge-Road: short'; stop_at; own 'Zforge-Road: full'; put src/a.js 60`],
+  ])('%s', async (_n, branch) => {
+    const r = await both(`${STOPPED}\n${branch}\nw push -qf origin HEAD:zforge/issue-1; w fetch -q origin`);
+    expect(r.laptop).toEqual(r.shell);
+  });
+});
 
 describe('road_read', () => {
   it('measures against the main that was merged into the branch, not the main the job started with', () => {

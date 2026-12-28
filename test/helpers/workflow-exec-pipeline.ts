@@ -1078,7 +1078,7 @@ function refusedDeploy(p: Pipe, d: { rc: number; out: string }): void {
    * (never Zforge-Verified-Code), pushed as the person. The first push opens the pull request and labels it (a labeled
    * event); a later one fires synchronize. Returns that CI run job.
    */
-  const localPush = (p: Pipe, stage: string, files: Record<string, string> = {}, o: { date?: string; preDeploy?: boolean; extra?: NodeJS.ProcessEnv; mutate?: (run: string) => string; noJob?: boolean } = {}): ReturnType<Pipe['job']> => {
+  const localPush = (p: Pipe, stage: string, files: Record<string, string> = {}, o: { date?: string; preDeploy?: boolean; describe?: boolean; extra?: NodeJS.ProcessEnv; mutate?: (run: string) => string; noJob?: boolean } = {}): ReturnType<Pipe['job']> => {
     p.n += 1;
     const h = join(p.dir, `member${p.n}`);
     const before = remoteTip(p);
@@ -1095,7 +1095,8 @@ function refusedDeploy(p: Pipe, d: { rc: number; out: string }): void {
     const steps: Record<string, string> = {
       'draft-spec': `printf '${PIPE_SPEC}local run ${p.n}\\n' > "${draft}" && ${F} evidence write --change issue-1 --name spec.md --from "${draft}" > /dev/null && printf '${PIPE_PR}' > "${draft}" && ${F} evidence write --change issue-1 --name pr.md --from "${draft}" > /dev/null && ${F} checkpoint record --change issue-1 --id pre-design --source advisor --summary "scope ok" > /dev/null`,
       'draft-plan': `printf '# Plan\\n\\n1. test first\\n' > "${draft}" && ${F} evidence write --change issue-1 --name plan.md --from "${draft}" > /dev/null && ${F} checkpoint record --change issue-1 --id post-plan --source advisor --summary "plan ok" > /dev/null`,
-      build: 'true',
+      // describe: the builder's final description, as on the short road.
+      build: o.describe ? `printf '${PIPE_PR_VERIFIED}' > "${draft}" && ${F} evidence write --change issue-1 --name pr.md --from "${draft}" > /dev/null` : 'true',
       verify: `printf '${PIPE_PR_VERIFIED}' > "${draft}" && ${F} evidence write --change issue-1 --name pr.md --from "${draft}" > /dev/null && printf 'reviewed locally\\n' > "${draft}" && ${F} evidence write --change issue-1 --name review.md --from "${draft}" > /dev/null && printf 'scan performed\\n' > "${draft}" && ${F} evidence write --change issue-1 --name security.md --from "${draft}" > /dev/null && ${F} checkpoint record --change issue-1 --id pre-done --source advisor --summary "complete" > /dev/null${o.preDeploy === false ? '' : ` && ${F} checkpoint record --change issue-1 --id pre-deploy --source advisor --summary "safe to deploy" > /dev/null`}`,
     };
     // Zforge run's trusted meta.json (with the run recorded) and its cost.json.

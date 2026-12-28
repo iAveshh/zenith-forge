@@ -1499,7 +1499,7 @@ road_over() {
 # runs in this pass (red tests, incomplete evidence, or nothing that can be recorded); 2: the records could not be saved.
 short_verify() {
   local attempt pok="" raced=""
-  TESTS_RAN="" TESTED_SIG="" SYNC_FAILED="" FMT_COMMITTED=""
+  TESTS_RAN="" TESTED_SIG="" SYNC_FAILED="" FMT_COMMITTED="" SHORT_SAVED=""
   sync_to_pushed || return 1
   [ -z "$DISCARDED" ] || side_comment "$(discarded_note)"
   # A format commit here voids nothing: no review was made before it. ROAD_FORMAT: set where there is a format step.
@@ -1518,6 +1518,7 @@ short_verify() {
     if [ -n "$PERSIST_LEASE_FAIL" ]; then raced=1; elif [ -z "\${PERSIST_NET_FAIL:-}" ]; then break; fi
   done
   PERSIST_SENT=""
+  SHORT_SAVED="$pok"
   if [ -z "$pok" ]; then
     if [ -n "\${PERSIST_HANDLED:-}" ]; then
       PRE_HEAD="$TIP_SHA" PRE_REMOTE_TIP="$TIP_SHA" REWIND_PENDING=1
@@ -3876,7 +3877,27 @@ ${ai === null ? '' : `  # A local AI review counts only for the code it reviewed
       LOCAL_COMMIT=""
     fi
   fi
-`}  if [ -z "$LOCAL_COMMIT" ]; then
+`}  # On the short road CI verifies without an agent. What it cannot verify is recorded, so that zforge run on the
+  # member's computer knows to run the verify agent.
+  if [ "$stage" = verify ] && [ -z "$LOCAL_COMMIT" ] && [ "$ZFORGE_ROAD" = short ]; then
+    local rc=0
+    short_verify || rc=$?
+    case "$rc" in 0) return 0 ;; 2) return 1 ;; esac
+    if [ -z "$TESTS_RAN" ]; then
+      why="\${LINKS_BAD:+ The code has a symlink that resolves into zforge-evidence/, or a symlink inside it ($LINKS_BAD).}"
+      ${stopCall('zforge could not test the code of this small change', TRY, `Nothing was recorded for this code.$why ${RUN_LOG}`)}
+      return 1
+    fi
+    if [ -z "$SHORT_SAVED" ]; then
+      TESTED_SIG=""
+      # The tests ran the repository's code: a new copy of the CLI.
+      extract_trusted || return 1
+      local_persist verify "$TIP_SHA" || return 1
+    fi
+    local_ready verify
+    return 2
+  fi
+  if [ -z "$LOCAL_COMMIT" ]; then
     # Item 9: CI measures the baseline before the member's first build, and persists it.
     if [ "$stage" = build ] && [ "$BASELINE_ON" = true ] && [ ! -e "$EV/baseline.json" ]; then
       baseline || return 1

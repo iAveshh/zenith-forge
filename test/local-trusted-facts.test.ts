@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runHarnessScript } from '../src/ci/script.js';
 import { loadConfig } from '../src/config/load.js';
-import type { BranchPush, GithubClient, LabelEvent, Review } from '../src/github/client.js';
+import type { BranchPush, GithubClient, LabelEvent, Review, ReviewClient } from '../src/github/client.js';
 import { handledFromLog } from '../src/github/command.js';
 import { ciCommits, codeSig, isZforgeMessage, localStage, ownSubject, pathTime, ticketSnap, RECORD_NAMES, RECORD_PATTERNS, verifiedAt, type Git } from '../src/local/trusted-facts.js';
 
@@ -252,7 +252,7 @@ describe('M1: commits merged in from the default branch never count for this cha
 
 describe('localStage', () => {
   const cfg = () => loadConfig(resolve('test/fixtures/zforge.valid.yaml'));
-  function fakeGh(o: { events?: LabelEvent[]; reviews?: Review[]; paths?: string[]; issueLabels?: string[] } = {}): GithubClient & { calls: string[]; branchActivity(branch: string): Promise<BranchPush[]>; fileSha(path: string, ref: string): Promise<string> } {
+  function fakeGh(o: { events?: LabelEvent[]; reviews?: Review[]; paths?: string[]; issueLabels?: string[] } = {}): GithubClient & Pick<ReviewClient, 'permissionStrict' | 'issueComments'> & { calls: string[]; branchActivity(branch: string): Promise<BranchPush[]>; fileSha(path: string, ref: string): Promise<string> } {
     const calls: string[] = [];
     return {
       calls,
@@ -268,6 +268,8 @@ describe('localStage', () => {
       environmentHasReviewers: async () => false,
       branchActivity: async () => pushLog(),
       fileSha: async () => '',
+      permissionStrict: async () => 'write',
+      issueComments: async () => [],
     };
   }
   /** Each first-parent commit of HEAD was pushed alone, at its commit date. */
@@ -480,6 +482,76 @@ describe('localStage', () => {
     expect(isZforgeMessage('format: files')).toBe(true);
     expect(isZforgeMessage('fix the zforge: thing')).toBe(false);
     expect(isZforgeMessage('retry CI')).toBe(false);
+  });
+});
+
+describe('localStage: the road of a small ticket', () => {
+  const cfg = () => loadConfig(resolve('test/fixtures/zforge.valid.yaml'));
+  const config = () => ({ ...cfg(), aiReview: { ...cfg().aiReview, enabled: true } });
+  const events = (specAt: number): LabelEvent[] => [
+    { label: 'zforge:small', actor: 'alice', action: 'labeled', createdAt: iso(specAt - 5) },
+    { label: 'zforge:spec-approved', actor: 'alice', action: 'labeled', createdAt: iso(specAt) },
+  ];
+  const gh = (e: LabelEvent[], fail = false) => ({
+    labelEvents: async () => e,
+    changedPaths: async () => [], labels: async () => [], issueLabels: async () => [],
+    permission: async () => 'write',
+    permissionStrict: async () => { if (fail) throw new Error('502'); return 'write'; },
+    issueComments: async () => [],
+    reviews: async () => [], revocations: async () => [], zforgeComments: async () => [], environmentHasReviewers: async () => false,
+    branchActivity: async () => run(['log', '--first-parent', '--format=%H %P %ct', 'HEAD']).trim().split('\n').map((l) => {
+      const [after, ...rest] = l.split(' ');
+      const at = Number(rest.pop());
+      return { actor: null, after: after!, before: rest[0] ?? '0'.repeat(40), at: iso(at) };
+    }),
+    fileSha: async () => '',
+  }) as never;
+  const spec = (): { b: string; tip: string; at: number } => {
+    const b = commit('base', { 'src/a.ts': 'a' });
+    const tip = commit('spec', { [`${EV}/spec.md`]: 'spec\n', [`${EV}/meta.json`]: '{"tier":"medium"}' });
+    return { b, tip, at: clock + 50 };
+  };
+  const stage = (tip: string, base: string, client: never) => localStage({ git, gh: client, tip, base, changeId: ID, pr: 7, config: config(), evidenceDir: join(dir, 'zforge-evidence') });
+
+  it('the label before the approval: short, so no plan is drafted', async () => {
+    const { b, tip, at } = spec();
+    const r = await stage(tip, b, gh(events(at)));
+    expect(r.stage).toBe('build');
+    expect(r.facts.road).toMatchObject({ road: 'short', by: 'alice' });
+  });
+  it('a change that grew is over, with the diff taken from the commits and not the work tree', async () => {
+    const { b, at } = spec();
+    const tip = commit('zforge: evidence for issue-1 (build)\n\nZforge-Road: short', { 'src/big.ts': 'x\n'.repeat(40) });
+    write('src/big.ts', 'x\n');
+    const r = await stage(tip, b, gh(events(at)));
+    expect(r.facts.road).toMatchObject({ road: 'over', why: 'size', lines: 40 });
+    expect(r.stage).toBe('await-plan-approval');
+    expect(r.road.diff).toContain('src/big.ts');
+  });
+  it('the git settings of the member do not change the count', async () => {
+    const { b, at } = spec();
+    write('.git/info/attributes', 'src/** diff=x\n');
+    run(['config', 'diff.x.binary', 'false']);
+    run(['config', 'diff.noprefix', 'true']);
+    run(['config', 'diff.renames', 'copies']);
+    const tip = commit('zforge: evidence for issue-1 (build)\n\nZforge-Road: short', { 'src/big.ts': 'x\n'.repeat(40) });
+    expect((await stage(tip, b, gh(events(at)))).facts.road).toMatchObject({ road: 'over', lines: 40 });
+  });
+  it('a read that fails is an error, never a road', async () => {
+    const { b, tip, at } = spec();
+    await expect(stage(tip, b, gh(events(at), true))).rejects.toThrow('502');
+  });
+  it('a Git without --attr-source: says to update Git, only for a change on the short road', async () => {
+    const { b, tip, at } = spec();
+    const old: Git = async (args) => {
+      const flag = args.find((a) => a.startsWith('--attr-source'));
+      if (flag !== undefined) throw new Error(`git ${args[0]} failed: unknown option: ${flag}`);
+      return run(args);
+    };
+    const go = (t: string) => localStage({ git: old, gh: gh(events(at)), tip: t, base: b, changeId: ID, pr: 7, config: config(), evidenceDir: join(dir, 'zforge-evidence') });
+    expect((await go(tip)).stage).toBe('build');
+    const built = commit('zforge: evidence for issue-1 (build)\n\nZforge-Road: short', { 'src/b.ts': 'b\n' });
+    await expect(go(built)).rejects.toThrow('This change is on the short road, and zforge needs Git 2.41 or later to measure it. Update Git and run again.');
   });
 });
 
