@@ -83,7 +83,7 @@ describe('the deploy job on the short road', { timeout: 900_000 }, () => {
     expect(agents(p)).toEqual(['draft-spec', 'build', 'ai-fix', 'ai-review']);
     expect(prompt(p, 'ai-fix')).toContain('Road: short.');
     // The check of the skill's step 2 agrees with the prompt: no checkpoint on a plan is asked for.
-    expect(readFileSync(`${p.log}.aifix-check-0`, 'utf8').trim()).toBe('0');
+    expect(readFileSync(`${p.log}.fixcheck-0`, 'utf8').trim()).toBe('0');
     expect(messages(p)).not.toContain('Zforge-Road: full');
     expect(stops(p)).toHaveLength(1);
   });

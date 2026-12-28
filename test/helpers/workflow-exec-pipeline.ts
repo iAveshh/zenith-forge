@@ -551,7 +551,7 @@ case "$ZFORGE_STAGE" in
     n="$(ls "$LOG".aifix-* 2> /dev/null | wc -l)"
     if [ -f zforge-work/ci-results.md ]; then cp zforge-work/ci-results.md "$LOG.ciresults-$n"; fi
     # Step 2 of the build skill, with the agent's own environment: what the check answered.
-    rc=0; $F checkpoint check --change "$ID" --before build > /dev/null 2>&1 || rc=$?; echo "$rc" > "$LOG.aifix-check-$n"
+    rc=0; $F checkpoint check --change "$ID" --before build > /dev/null 2>&1 || rc=$?; echo "$rc" > "$LOG.fixcheck-$n"
     echo "$n" > "$LOG.aifix-$n"
     # What a person's /zforge fix gave it, and its prompt. AGENT_ANSWERS: the answers file it writes.
     if [ -f zforge-work/review/human-findings.json ]; then cp zforge-work/review/human-findings.json "$LOG.human-$n"; printf '%s' "$2" > "$LOG.prompt-$n"; fi
