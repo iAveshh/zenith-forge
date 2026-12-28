@@ -354,6 +354,25 @@ describe('ZFORGE_ROAD in the trusted commands', () => {
   });
 });
 
+describe('/zforge fix at the stop (ZFORGE_ROAD=over)', () => {
+  const env = (stage: string | undefined) => ({ env: { ZFORGE_ROAD: 'over', ...(stage === undefined ? {} : { ZFORGE_STAGE: stage }) } });
+  const check = (before: string, stage: string | undefined) => run(['checkpoint', 'check', '--change', 'ov', '--before', before], env(stage));
+  it('asks the builder for the checkpoints of the short road before it builds, and for nothing less elsewhere', () => {
+    expect(run(['evidence', 'init', '--change', 'ov', '--tier', 'medium']).code).toBe(0);
+    expect(run(['checkpoint', 'record', '--change', 'ov', '--id', 'pre-design', '--source', 'reviewer-subagent', '--summary', 's']).code).toBe(0);
+    const fix = check('build', 'ai-fix');
+    expect(fix.code, fix.err).toBe(0);
+    for (const stage of [undefined, 'build', 'verify']) expect(check('build', stage).err, stage).toContain('checkpoint:post-plan');
+    for (const before of ['done', 'deploy']) {
+      const err = check(before, 'ai-fix').err;
+      for (const x of ['post-plan', 'pre-done']) expect(err, before).toContain(`checkpoint:${x}`);
+    }
+    const verify = run(['evidence', 'verify', '--change', 'ov'], env('ai-fix')).err;
+    for (const x of ['plan.md', 'review.md', 'security.md', 'checkpoint:post-plan', 'checkpoint:pre-done']) expect(verify).toContain(x);
+    expect(run(['checkpoint', 'small-deploy', '--change', 'ov', '--code', 'c'.repeat(64)], env('ai-fix')).err).toContain('short road');
+  });
+});
+
 describe('checkpoint small-deploy', () => {
   const CODE = 'c'.repeat(64);
   const short = { env: { ZFORGE_ROAD: 'short' } };
