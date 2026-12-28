@@ -269,6 +269,11 @@ describe('core skills content versus the library', () => {
       const t = road('zforge-build');
       for (const part of ['`Road: short.`', '`Road: full.`', '"Design"', 'tests first', '`post-plan`', '`pr.md`', 'AC<n>', 'ai-fix']) expect(t).toContain(part);
     });
+    it('build and intake say what does not count towards the limit, and that no test is trimmed for it', () => {
+      const t = road('zforge-build');
+      for (const part of ['`smallTickets.notCounted`', 'by default tests and documentation', 'do not count', 'Never drop or trim a test']) expect(t).toContain(part);
+      expect(skill('zforge-intake')).toContain('files of `smallTickets.notCounted` in `zforge.yaml`, by default tests and documentation, do not count');
+    });
     it('verify repairs what zforge could not record and keeps the other steps', () => {
       const t = road('zforge-verify');
       for (const part of ['`Road: short.`', '`Road: full.`', 'repair', 'every step', 'Step 8', 'build command', 'STOP', 'dependencies']) expect(t).toContain(part);
