@@ -406,6 +406,10 @@ describe('gate comments (zforge gate)', async () => {
     const plain = fake();
     expect(await postGate(plain.gh, { kind: 'review-ready', pr: 4, code, stage: 'await-deploy-approval', requesters: [] })).toBe('posted');
     expect(plain.posted[0]).not.toContain('override');
+    const accepted = fake();
+    expect(await postGate(accepted.gh, { kind: 'review-ready', pr: 4, code, stage: 'done', requesters: [], overridden: true, accepted: [3] })).toBe('posted');
+    expect(accepted.posted[0]).toContain('Nobody checked again: criterion 3. A person had accepted that with the label `zforge:ai-review-override`.');
+    expect(accepted.posted[0]).not.toContain('did not approve this code');
   });
 
   it('review-ready at done says when the deployed code is older than the verified code', async () => {

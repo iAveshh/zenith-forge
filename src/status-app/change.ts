@@ -6,6 +6,7 @@ import { nothingReported, summarize, totalOf, type Spend } from '../evidence/spe
 import { ConfigError, parseConfig } from '../config/load.js';
 import { specPlanApprovers, type ZforgeConfig, type Tier } from '../config/schema.js';
 import { AI_REVIEW_OVERRIDE, aiReviewFactsOf } from '../gates/facts.js';
+import { acceptable, mergeAsked } from '../review/accepted.js';
 import { nextStage, requiredGates, type AiReviewFacts } from '../gates/gates.js';
 import {
   approvalsFromEvents, limitApprovals,
@@ -17,6 +18,7 @@ import {
   reviewsFromRest,
   type RestLabelEvent,
   type RestReview,
+  type IssueComment,
 } from '../github/client.js';
 import { identityOf, isGateRecord, isZforge, type Identity } from '../github/identity.js';
 import { parseCommand } from '../github/command.js';
@@ -437,10 +439,10 @@ export async function readChangeAndText(c: ReadClient, repo: string, pr: PullSum
   const seen = reviewsFromRest(rawReviews, rawEvents);
   let reviews = seen;
   if (ai !== null) {
-    facts.aiReview = aiFacts(ai, verifiedCodeOf(commits), labelEvents);
+    facts.aiReview = await aiFacts(ai, verifiedCodeOf(commits), labelEvents, comments);
     // As src/gates/facts.ts: with the reviewer on (not overridden), an approval counts only after the green record.
-    if (!facts.aiReview.overridden) {
-      const greenAt = Date.parse(facts.aiReview.greenAt ?? '');
+    if (!facts.aiReview.overridden || facts.aiReview.accepted !== undefined) {
+      const greenAt = Date.parse(facts.aiReview.accepted?.at ?? facts.aiReview.greenAt ?? '');
       reviews = reviews.filter((r) => r.state.toUpperCase() !== 'APPROVED' || Date.parse(r.submittedAt ?? '') > greenAt);
     }
   }
@@ -602,11 +604,27 @@ async function readAi(c: ReadClient, base: string, n: number, file: (name: strin
   };
 }
 
-/** The AI reviewer's facts as the CLI derives them, with the override label read from the label events. */
-function aiFacts(ai: AiRead, code: string | null, labelEvents: LabelEvent[]): AiReviewFacts {
+/**
+ * The AI reviewer's facts as the CLI derives them, with the override label read from the label events. What a person
+ * accepted is shown when the record, the label and the commands allow it: no activity list and no write access is read
+ * here, and the card gives no merge right.
+ */
+async function aiFacts(ai: AiRead, code: string | null, labelEvents: LabelEvent[], comments: RawComment[]): Promise<AiReviewFacts> {
   const out = aiReviewFactsOf(ai.rec, ai.replies, ai.decisions, code ?? undefined);
   // A person's /zforge (resume) is not read: it starts a run, which the card shows as the agent at work.
   if (ai.rec !== null && out.reviewedCode) out.overridden = overrideAdded(labelEvents, ai.rec.at);
+  if (ai.rec === null || !out.reviewedCode || out.overridden) return out;
+  const found = acceptable(ai.rec, answeredIds(ai.decisions, [...ai.rec.findings, ...ai.rec.bodyOnly]), labelEvents);
+  if (found === null || isBotLogin(found.login)) return out;
+  const writers = new Set(comments.filter((c) => MAY_RUN.has(c.author_association ?? '')).map((c) => c.user?.login ?? ''));
+  const all = comments.map((c): IssueComment => ({
+    ...(typeof c.id === 'number' ? { id: c.id } : {}), login: c.user?.login ?? '', at: c.created_at, body: c.body ?? '',
+    ...(typeof c.updated_at === 'string' ? { updatedAt: c.updated_at } : {}),
+  }));
+  if ((await mergeAsked(all, found.labelAt, async (l) => writers.has(l))) !== null) {
+    out.overridden = true;
+    out.accepted = { criteria: found.criteria, at: ai.rec.at };
+  }
   return out;
 }
 

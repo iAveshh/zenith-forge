@@ -840,6 +840,22 @@ describe('readChange with the AI reviewer on', () => {
     expect(reviewText?.comments.find((x) => x.id === 203)?.findingKey).toBe('1');
   });
 
+  it('shows what a person accepted by label as accepted for a later review of zforge (label, then /zforge merge)', async () => {
+    const owed = finding({ id: 'criteria-unverified', file: 'PR description', title: 'Acceptance criteria without a verdict' });
+    const rec = record({ findings: [], bodyOnly: [owed], criteria: [{ criterion: 1, verdict: 'unverified', evidence: 'needs a phone' }] });
+    const before = (ms: number): string => new Date(Date.parse(AT) - ms).toISOString();
+    const label = { event: 'labeled', label: { name: 'zforge:ai-review-override' }, actor: { login: 'iAveshh' }, created_at: before(60_000) };
+    const say = (body: string, id: number) => ({ id, body, created_at: before(30_000), updated_at: before(30_000), author_association: 'OWNER', user: { login: 'iAveshh' }, html_url: `${URL}#issuecomment-${id}` });
+    const stage = async (comments: unknown[]) => (await read({
+      [ev('ai-review.json')]: json(rec),
+      '/issues/16/events': [...eventsBefore(cs.at(-1)!.commit.committer.date), label],
+      '/issues/16/comments': [...issueComments, ...comments],
+    })).view.stage;
+    expect(await stage([])).toBe('await-ai-review-help');
+    expect(await stage([say('/zforge merge', 301)])).not.toBe('await-ai-review-help');
+    expect(await stage([say('/zforge merge', 301), say('/zforge merge off', 302)])).toBe('await-ai-review-help');
+  });
+
   it('shows the record\'s review level, and a finding the second look did not confirm as not-confirmed', async () => {
     const rec = structuredClone(record({ level: 'max' }));
     Object.assign([...rec.findings, ...rec.bodyOnly][1]!, { status: 'fixed', closedBy: 'not-confirmed', closedRound: 2, secondLook: { verdict: 'rejected', reason: 'r' } });

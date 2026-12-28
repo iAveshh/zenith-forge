@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { lineStepCmd, lineWantedCmd } from '../src/cli/line.js';
 import { bareGit, type RunGit } from '../src/git/branch-update.js';
-import { GhCliClient, type BranchPull, type BranchPush, type IssueComment, type MergeMethod, type Review } from '../src/github/client.js';
+import { GhCliClient, type BranchPull, type BranchPush, type IssueComment, type LabelEvent, type MergeMethod, type Review } from '../src/github/client.js';
 import { loadConfig } from '../src/config/load.js';
 import { notFinishedComment, scopeComment } from '../src/line/comments.js';
 import { objection } from '../src/line/reviews.js';
@@ -70,8 +70,9 @@ class Hub implements LineClient {
   async labels(): Promise<string[]> {
     return [];
   }
+  overrides: LabelEvent[] = [];
   async labelEvents() {
-    return [];
+    return this.overrides;
   }
   async issueLabels(): Promise<string[]> {
     return [];
@@ -287,6 +288,20 @@ describe('lineStep', () => {
     expect(hub.told(1)).toHaveLength(1);
     expect(hub.told(1)[0]).toContain('**zforge is merging `zforge/issue-1` into main.**');
     expect(hub.told(2)).toEqual([]);
+  });
+
+  it('the comment before the merge names the criteria that nobody checked again', async () => {
+    const owed = { id: 'criteria-unverified', severity: 'high', file: 'PR description', title: 't', body: 'b', status: 'open' };
+    const record = { round: 1, codeSig: 'a'.repeat(64), at: '2026-12-24T12:00:00Z', depth: 'balanced', restarts: 0, findings: [], bodyOnly: [owed], e2e: { passed: 0, failed: 0 }, green: false, history: [], criteria: [{ criterion: 3, verdict: 'unverified', evidence: 'needs a phone' }] };
+    change('issue-1', 1, { 'a.txt': 'a\n', 'zforge-evidence/issue-1/ai-review.json': JSON.stringify(record) });
+    ask(1);
+    hub.overrides = [{ label: 'zforge:ai-review-override', actor: 'alice', action: 'labeled', createdAt: '2026-12-24T11:00:00Z' }];
+    await lineStep(
+      { gh: hub, git: bareGit(fresh), store, dispatch: async () => true, token: () => TOKEN1, now: () => new Date(clock), sleep: async () => {} },
+      { run: ended('issue-1'), defaultBranch: 'main', protectedPaths: PROTECTED_PATHS, config: { ...config, aiReview: { ...config.aiReview, enabled: true } } },
+    );
+    expect(hub.merges).toHaveLength(1);
+    expect(hub.told(1)[0]).toContain('Nobody checked again: criterion 3. A person had accepted that with the label `zforge:ai-review-override`.');
   });
 
   it('the comment before the merge names what was merged in, the solved files and the deployed commit', async () => {
