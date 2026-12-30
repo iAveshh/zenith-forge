@@ -298,8 +298,9 @@ export function buildPrText(o: {
   // A review that was not green ran too: a person may have overridden it.
   const reviewed = !o.config.aiReview.enabled || (o.code !== undefined && record?.codeSig === o.code);
   const what = o.config.aiReview.enabled ? 'The tests and the AI review' : 'The tests';
+  const checked = (read('review.md') ?? '').trim() !== '';
   const skipped = ready ? skippedLine(o.road, {
-    checked: (read('review.md') ?? '').trim() !== '',
+    checked,
     after: facts.tested && reviewed ? `${what} ran.` : `${what} still apply.`,
   }) : null;
   // The measured facts come first: reviewers see them before the agent's text, and nothing in it can hide them.
@@ -375,7 +376,9 @@ export function buildPrText(o: {
   const unverified = (verified?.points.length ?? 0) - passed - failed;
   const counts = verified === null ? '' : ` (${passed} of ${verified.points.length} passed${failed > 0 ? `, ${failed} failed` : ''}${unverified > 0 ? `, ${unverified} not verified` : ''})`;
   const around = verified === null ? safe(parts.find((x) => x.name === 'How verified')?.body ?? '') : safe(verified.rest);
-  const byAgent = 'The agent that verified the change wrote this. zforge did not check it line by line.';
+  // Off the normal road nothing on the branch says for sure which agent wrote pr.md, so none is named.
+  const author = o.road !== undefined && o.road.road !== 'normal' ? 'An agent of zforge' : 'The agent that verified the change';
+  const byAgent = `${author} wrote this. zforge did not check it line by line.`;
 
   /** The body with at most `room` characters of agent text; `cut` when some did not fit. */
   const render = (room: number): { text: string; cut: boolean } => {

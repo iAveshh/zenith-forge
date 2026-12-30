@@ -183,7 +183,8 @@ raced_note() { call raced_note; }
 rewind_unpersisted() { call "rewind \${REWIND_PENDING:-no} $PRE_REMOTE_TIP"; }
 own_verified() { call own_verified; }
 comment() { call comment; }
-side_comment() { :; }
+side_comment() { call "side $1"; }
+discarded_note() { echo "left out at step $stage: $DISCARDED"; }
 stopped() { call "stopped $1 | \${3:-}"; }
 try_again() { echo again; }`;
 const verify = (knobs: string): { rc: string; calls: string[]; out: string } => {
@@ -205,6 +206,25 @@ describe('short_verify', () => {
     expect(r.calls).toContain('persist verify tip-read');
     // With the pull request, so that a STOP that a person overruled is read as overruled.
     expect(r.calls.find((c) => c.startsWith('tcli checkpoint stops'))).toContain('--pr 4 --repo o/r');
+  });
+
+  it('posts nothing about the files the build left: its own run has reported what the agent left', () => {
+    const r = verify('DISCARDED="junit.xml "');
+    expect(r.rc, r.out).toBe('0');
+    expect(r.calls.filter((c) => c.startsWith('side'))).toEqual([]);
+  });
+
+  it('after an agent run that reported nothing (a fix), what is discarded is told once, with the step', () => {
+    const r = verify('DISCARDED="src/a.js " AGENT_UNSEEN=1\nshort_verify || :');
+    expect(r.calls.filter((c) => c.startsWith('side'))).toEqual(['side left out at step verify: src/a.js ']);
+  });
+
+  it('an empty text is never posted as a comment', () => {
+    const at = PRELUDE_CORE.indexOf('comment() {\n  [');
+    const fn = PRELUDE_CORE.slice(at, PRELUDE_CORE.indexOf('\n}\n', at) + 3);
+    expect(at).toBeGreaterThan(-1);
+    const r = bash(`post_why() { echo "POSTED [$1]"; }\n${fn}`, 'comment ""; comment word');
+    expect(r.out.match(/POSTED .*/g)).toEqual(['POSTED [word]']);
   });
 
   it.each([

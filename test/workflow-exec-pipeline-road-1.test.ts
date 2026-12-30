@@ -50,6 +50,19 @@ describe('the short road in the workflow', { timeout: 900_000 }, () => {
     expect(comments(p).filter((c) => c.includes('<!-- zforge:road-taken -->'))).toEqual([expect.stringContaining('chosen by alice.')]);
   });
 
+  it('posts no note for what its own steps left, and one for a file a fix run did not push', () => {
+    const p = pipeline('road-left', { aiReview: true });
+    toBuild(p);
+    ok(p.job('run', LABELED));
+    const notes = (): string[] => comments(p).filter((c) => c.includes('left out of the tests'));
+    expect(notes()).toEqual([]);
+    const c = String(say(p, 1, '/zforge fix add a line'));
+    const fixed = ok(p.job('run', { EVENT_NAME: 'issue_comment', ISSUE_NUMBER: '5', COMMENT_ID: c }, { AGENT_FIX_CODE: '1', AGENT_JUNIT: '1', AGENT_ANSWERS: JSON.stringify({ h1: { result: 'fixed', text: 'done' } }) }));
+    expect(fixed.stage, fixed.out).toBe('deploy');
+    expect(agents(p).slice(3)).toEqual(['ai-fix', 'ai-review']);
+    expect(notes()).toEqual([expect.stringMatching(/step `verify`[\s\S]*junit\.xml/)]);
+  });
+
   it('red tests after the build: the verify agent runs in the same pass and repairs them', () => {
     const p = pipeline('road-red', { aiReview: true });
     toBuild(p);

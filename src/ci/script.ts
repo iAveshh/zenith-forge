@@ -1499,10 +1499,12 @@ road_over() {
 # Stage verify on the short road: zforge's tests and the evidence check alone. 0: verified, next pass; 1: the verify agent
 # runs in this pass (red tests, incomplete evidence, or nothing that can be recorded); 2: the records could not be saved.
 short_verify() {
-  local attempt pok="" raced=""
+  local attempt pok="" raced="" stage=verify
   TESTS_RAN="" TESTED_SIG="" SYNC_FAILED="" FMT_COMMITTED="" SHORT_SAVED=""
   sync_to_pushed || return 1
-  [ -z "$DISCARDED" ] || side_comment "$(discarded_note)"
+  # What the build pass and zforge's tests left is no news; a fix run reports nothing itself (AGENT_UNSEEN).
+  [ -z "\${AGENT_UNSEEN:-}" ] || [ -z "$DISCARDED" ] || side_comment "$(discarded_note)"
+  AGENT_UNSEEN=""
   # A format commit here voids nothing: no review was made before it. ROAD_FORMAT: set where there is a format step.
   [ -z "\${ROAD_FORMAT:-}" ] || "$ROAD_FORMAT"
   tested_code
@@ -2792,6 +2794,7 @@ deploy_tree_ok() {
   DEPLOY_TIP="$RTIP"
 }
 ${STOP_FUNCTIONS}comment() {
+  [ -n "$1" ] || return 0
   COMMENTED=1
   # To the log too: before the spec's pull request exists there is nowhere else to say why the run stopped.
   local m="\${1//[$'\\r\\n']/ }"
@@ -3426,6 +3429,8 @@ ${net ? '    chmod 700 -- "$RD" || return 1\n' : ''}${rv.secondLook === true ? '
 ${net ? '  net_agent_begin "$stage" || return 1\n' : ''}  rf_snap
   # From the launch until the evidence is persisted, any failure rewinds the own branch to its pre-run tip.
   REWIND_PENDING=1
+  # Until a sync after it has said what it discarded, the work tree can hold files of this run (short_verify).
+  [ "$stage" = ai-review ] || AGENT_UNSEEN=1
 ${rv !== null && (rv.e2eStart || rv.e2eCommand) ? '  if [ "$stage" = ai-review ]; then review_e2e; fi\n' : ''}${rv === null ? '' : '  if [ "$stage" = ai-review ]; then review_prompt || viol=1; fi\n'}  began=$SECONDS
   set +e
 ${rv === null ? `  ${net ? '"\${AGENT_CMD[@]}" setsid -w' : 'setsid'} timeout -k 30 "$HARNESS_TIMEOUT" ${STACK_ENV} "\${AGENT[@]}"${programArgs} > "$result" &
@@ -3524,6 +3529,7 @@ ${format ? `  # Set only by this run's own format step (a skipped step must not 
     elif [ -n "$DISCARDED" ]; then
       side_comment "$(discarded_note)"
     fi
+    [ -n "$SYNC_FAILED" ] || AGENT_UNSEEN=""
     # A saved test result is what marks a change as built: a build run that failed, or left no code on the branch,
     # gets none, so the next run builds again instead of verifying nothing.
     built=1

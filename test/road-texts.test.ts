@@ -138,6 +138,12 @@ describe('the road in the spec ready comment', () => {
   it('says nothing without the label', async () => {
     for (const road of [undefined, { road: 'normal', why: 'no-label', ...max } as const]) expect(await ready(road)).not.toMatch(/road|zforge:small/i);
   });
+  it('names the step that follows the approval: building on the short road, planning otherwise', async () => {
+    const short = await ready({ road: 'short', by: 'amy', ...max });
+    expect(short).toContain('Building starts by itself.');
+    expect(short).not.toContain('Planning starts');
+    expect(await ready({ road: 'normal', why: 'no-label', ...max })).toContain('Planning starts by itself.');
+  });
 });
 
 describe('gate: the comments of the road that only zforge\'s own count for', () => {

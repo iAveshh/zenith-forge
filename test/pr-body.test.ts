@@ -69,8 +69,24 @@ describe('the road in the description', () => {
   it('accepted after it grew', () => {
     expect(body({ road: 'full', ...max })).toContain('accepted this change as built.');
   });
-  it('any other change: the same text as without a road', () => {
-    for (const road of [{ road: 'normal', why: 'no-label', ...max }, { road: 'over', why: 'size', ...max }] as const) expect(body(road)).toBe(body(undefined));
+  it('says who wrote the description: no guess about which agent off the normal road', () => {
+    const agent = 'An agent of zforge wrote this. zforge did not check it line by line.';
+    const verified = 'The agent that verified the change wrote this. zforge did not check it line by line.';
+    const roads: RoadFacts[] = [{ road: 'short', by: 'amy', ...max }, { road: 'over', why: 'size', ...max }, { road: 'full', ...max }];
+    const off = [...roads.map((r) => body(r)), ...roads.map((r) => body(r, { 'review.md': 'ok' })), ...roads.map((r) => body({ ...r, checked: true }))];
+    for (const b of off) {
+      expect(b).toContain(agent);
+      expect(b).not.toContain('change wrote this');
+    }
+    for (const normal of [body({ road: 'normal', why: 'no-label', ...max }), body(undefined)]) {
+      expect(normal).toContain(verified);
+      expect(normal).not.toContain(agent);
+    }
+  });
+
+  it('any other change: the same text as without a road, but for who wrote it on the over road', () => {
+    expect(body({ road: 'normal', why: 'no-label', ...max })).toBe(body(undefined));
+    expect(body({ road: 'over', why: 'size', ...max })).toBe(body(undefined).replace('The agent that verified the change', 'An agent of zforge'));
   });
 });
 

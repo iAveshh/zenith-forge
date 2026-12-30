@@ -42,7 +42,7 @@ The spec and plan comments quote "Open questions". Answer them in a comment, the
 
 A small ticket can take a shorter road. You choose it with the label `zforge:small`. zforge never chooses it for you.
 
-**This has not been tried on real tickets yet.** It is built and tested against stand-ins only. We expect a small ticket to cost less and to wait less, but nobody has measured it.
+**We recommend it for small, low-risk tickets.** In a first trial with six tickets (2026-12-28) the four that stayed small cost 1.79 to 2.53 USD at API prices up to the deploy, against 3.39 for one similar ticket on the normal road, and needed one approval less. A ticket that grew too large saved nothing: it cost 4.15 and needed two approvals. The AI review found both mistakes that we had hidden for it. Six tickets are few, so look at your own numbers too.
 
 ### Choose it
 
@@ -76,7 +76,7 @@ At most 25 added and removed lines in at most 3 files. zforge measures this itse
 zforge stops after the build. It merges nothing, deploys nothing and starts no further agent. One comment, headed "This change no longer fits the short road", says why and asks you to choose:
 
 1. **Add `zforge:plan-approved`** to accept the change as built. The full check then runs, and the change stays on the normal road. The label counts only when you add it after that comment. If it is already there, remove it and add it again. When the code changes while zforge waits, add it again too.
-2. **Comment `/zforge fix`** and say what to leave out. The comment offers this only when a smaller change would help.
+2. **Comment `/zforge fix`** and say what to leave out. The comment offers this only when a smaller change would help. The agent may not delete a file: when a whole file must go, delete it yourself on the pull request's branch.
 
 The same stop can come later, when a repair or a merge of the default branch makes the change too large. It also comes when you remove `zforge:small` after the build. Removing a label starts no run by itself, so comment `/zforge`.
 
