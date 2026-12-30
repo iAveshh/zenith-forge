@@ -1736,7 +1736,7 @@ git push -q origin ${BR} && git switch -q main`);
     expect(renaming).toContain('zforge: renumber for issue-1');
     expect(renaming).toContain('Zforge-Verified-Code: none\nZforge-Local-Run: zforge run');
     expect(gh.bodies.filter((b) => b.startsWith('<!-- zforge:renumbered '))).toHaveLength(1);
-    expect(readFileSync(join(s.dir, 'args'), 'utf8')).toContain('The next free number in `migrations` is 019.');
+    expect(readFileSync(join(s.dir, 'args'), 'utf8')).toContain('The next free number in `migrations` is 019. Use it for a new file,');
     expect(sh(s.work, 'git status --porcelain')).toBe('');
   }, 90_000);
 
