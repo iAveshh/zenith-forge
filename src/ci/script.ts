@@ -4347,7 +4347,7 @@ ticket_record() {
     PERSIST_SENT="\${PERSIST_SENT:--}"
     if own="$(own_sha)" && persist_evidence "ticket\${1:+-changed}" "$own"; then
       PERSIST_SENT=""
-      [ -z "$1" ] || gate ticket-changed --from "$RUNNER_TEMP/ticket-snapshot.json" --sig "$ZFORGE_TICKET_SIG" --record "$t/old" \${PLAN_AT:+--planned}
+      [ -z "$1" ] || gate ticket-changed --from "$RUNNER_TEMP/ticket-snapshot.json" --sig "$ZFORGE_TICKET_SIG" --record "$t/old" --facts "\${FACTS:-}" \${PLAN_AT:+--planned}
       return 0
     fi
     [ -n "$PERSIST_LEASE_FAIL\${PERSIST_NET_FAIL:-}" ] || { PERSIST_SENT=""; return 1; }
@@ -4766,7 +4766,7 @@ ${ai === null && !ci ? '' : `  # One pass past the cap: a stage that runs no age
   # Item 1 (I1): at any stage after the spec, a ticket that differs from its snapshot is recorded again and announced (an
   # approval must then be later than that record); a drafted spec with no snapshot gets one while it waits (m10).
   if [ "$STAGE" != draft-spec ] && [ -n "$SPEC_AT" ] && [[ "\${ZFORGE_TICKET_SIG:-}" =~ ^[0-9a-f]{64}$ ]] \\
-    && { [ -n "$TICKET_DIFF" ] || { [ -z "$TICKET_SNAP" ] && [ "$STAGE" = await-spec-approval ]; }; }; then
+    && { [ -n "$TICKET_DIFF" ] || { [ -z "$TICKET_SNAP" ] && [[ "$STAGE" = @(await-spec-approval|await-spec-answer) ]]; }; }; then
     if ! ticket_record "$TICKET_DIFF"; then
       ${stopCall('the ticket #$ISSUE changed or has no record yet, and it could not be recorded', TRY, 'The agent was not run.')}
       FAILED=1
@@ -4779,9 +4779,9 @@ ${ai === null && !ci ? '' : `  # One pass past the cap: a stage that runs no age
   fi
   # n2: the notice of the latest ticket change, posted again (once per signature: its marker) while the spec waits, when
   # an earlier post failed.
-  if [ "$STAGE" = await-spec-approval ] && [ -n "$TICKET_SNAP" ] && [ "$TICKET_SNAP" = "\${ZFORGE_TICKET_SIG:-}" ] \\
+  if [[ "$STAGE" = @(await-spec-approval|await-spec-answer) ]] && [ -n "$TICKET_SNAP" ] && [ "$TICKET_SNAP" = "\${ZFORGE_TICKET_SIG:-}" ] \\
     && [ "$(fgit log -1 --format=%s refs/remotes/tip --not "$BASE_SHA" -- "$EV/ticket.md" 2> /dev/null || true)" = "zforge: evidence for $ID (ticket-changed)" ]; then
-    gate ticket-changed --from "$RUNNER_TEMP/ticket-snapshot.json" --sig "$ZFORGE_TICKET_SIG" --record /dev/null \${PLAN_AT:+--planned}
+    gate ticket-changed --from "$RUNNER_TEMP/ticket-snapshot.json" --sig "$ZFORGE_TICKET_SIG" --record /dev/null --facts "$FACTS" \${PLAN_AT:+--planned}
   fi
   # Items 4 and 6: a person's pending /zforge revise or /zforge fix runs in place of the stage (cmd_pending).
   if [ -n "$PR" ] && [ -z "$LOCAL_MODE" ]; then cmd_pending; fi
@@ -4849,11 +4849,12 @@ ${ai === null ? '' : `    ai-review) SKILL=zforge-review ;;
       DONE=1
       break
       ;;
-    await-spec-approval | await-plan-approval | done)
+    await-spec-approval | await-spec-answer | await-plan-approval | done)
       # A run that failed after saving the spec leaves the branch without a pull request to approve it on.
-      if [ "$STAGE" = await-spec-approval ] && [ -z "$PR" ]; then open_pr || { echo "::error::could not open the pull request"; FAILED=1; break; }; fi
+      if [[ "$STAGE" = @(await-spec-approval|await-spec-answer) ]] && [ -z "$PR" ]; then open_pr || { echo "::error::could not open the pull request"; FAILED=1; break; }; fi
       # The document's open questions are quoted (item 4), from its blob on the authenticated remote tip.
       if [ "$STAGE" = await-spec-approval ]; then gate spec-ready --at "\${SPEC_AT:-unknown}" --facts "$FACTS" --doc "$(doc_of spec.md)"; fi
+      if [ "$STAGE" = await-spec-answer ]; then gate spec-question --at "\${SPEC_AT:-unknown}" --facts "$FACTS" --doc "$(doc_of spec.md)"; fi
       if [ "$STAGE" = await-plan-approval ]; then gate plan-ready --at "\${PLAN_AT:-unknown}" --facts "$FACTS" --doc "$(doc_of plan.md)"; fi
       if [ "$STAGE" = done ]; then review_gate review-ready; fi
       DONE=1

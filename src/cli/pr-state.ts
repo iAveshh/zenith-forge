@@ -78,8 +78,16 @@ export function stateBox(state: PrState, config: ZforgeConfig, facts: StateFacts
           : `To have it written again, comment \`/zforge revise\` and say what to change. ${NEWEST} has the details.`,
       ].join('\n'));
     }
-    case 'await-spec-answer':
-      return you(`**Your turn: answer a question of the spec.** zforge cannot go on without it. ${NEWEST} says how.`);
+    case 'await-spec-answer': {
+      const url = facts.link('spec.md');
+      return you([
+        "**Your turn: answer the spec's question.** zforge cannot go on without it.",
+        `${facts.planned === true || facts.built === true
+          ? `Edit ${url === null ? 'the spec' : `[the spec](${url})`} on the branch, answer there, then comment \`/zforge\`.`
+          : 'Comment `/zforge revise` and write your answer.'} ${NEWEST} shows the question.`,
+        ...(state.local === true ? [`Then run \`node .zforge/zforge.mjs run ${facts.id}\` where this change runs.`] : []),
+      ].join('\n'));
+    }
     case 'await-road':
       return you(`**Your turn: this change no longer fits the short road.** ${NEWEST} says why and what you can choose.${done()}`);
     case 'await-decision':

@@ -1,5 +1,6 @@
 /**
- * zforge's gate comments (`zforge gate`, layout: one box for what the reader must do): spec and plan ready, review ready, the high-tier human steps, the deploy
+ * zforge's gate comments (`zforge gate`, layout: one box for what the reader must do): spec and plan ready, a question of
+ * the spec that needs an answer, review ready, the high-tier human steps, the deploy
  * approval and the changed ticket. Built here, not in the workflow's shell, so zforge text and the requester's
  * mentions cannot be mixed up (S1) and the rendered workflow stays small. Every comment is zforge text plus, last, the
  * requester's logins (matched against LOGIN_RE again, at most PEOPLE_MAX). A marker in the comment makes each one once
@@ -11,7 +12,7 @@ import { approverWords, capital } from '../config/schema.js';
 import { DOCS } from '../docs-url.js';
 import { LOGIN_RE, PEOPLE_MAX } from './ticket.js';
 import { STAGES } from '../gates/gates.js';
-import { openQuestionCount, QUESTIONS_CAP, sectionOf } from '../evidence/document.js';
+import { openQuestionCount, openQuestionList, QUESTIONS_CAP, sectionOf, shownQuestions } from '../evidence/document.js';
 import { box, fold, stopText, tameFences } from './layout.js';
 import { defang, sliceSafe, unmention } from '../cli/pr-body.js';
 import { scrubSecrets } from '../evidence/scrub.js';
@@ -32,8 +33,8 @@ export interface GateClient {
   prAuthor(pr: number): Promise<string>;
 }
 
-export type GateKind = 'spec-ready' | 'plan-ready' | 'review-ready' | 'await-review' | 'deploy-approval' | 'deploy-wait' | 'ticket-changed' | 'ci' | 'road-stop' | 'road-ignored' | 'road-accepted';
-export const GATE_KINDS: readonly GateKind[] = ['spec-ready', 'plan-ready', 'review-ready', 'await-review', 'deploy-approval', 'deploy-wait', 'ticket-changed', 'ci', 'road-stop', 'road-ignored', 'road-accepted'];
+export type GateKind = 'spec-ready' | 'spec-question' | 'plan-ready' | 'review-ready' | 'await-review' | 'deploy-approval' | 'deploy-wait' | 'ticket-changed' | 'ci' | 'road-stop' | 'road-ignored' | 'road-accepted';
+export const GATE_KINDS: readonly GateKind[] = ['spec-ready', 'spec-question', 'plan-ready', 'review-ready', 'await-review', 'deploy-approval', 'deploy-wait', 'ticket-changed', 'ci', 'road-stop', 'road-ignored', 'road-accepted'];
 
 export interface GateInput {
   kind: GateKind;
@@ -45,7 +46,7 @@ export interface GateInput {
   environment?: string;
   /** The requester's logins (item 2). */
   requesters: string[];
-  /** spec-ready / plan-ready: the document's trusted time. */
+  /** spec-ready / spec-question / plan-ready: the document's trusted time. */
   at?: string;
   tier?: string;
   /** review-ready, await-review, deploy-approval: the CODE SIG of the verified tip. */
@@ -83,12 +84,16 @@ export interface GateInput {
   /** spec-ready: a plan exists already. plan-ready: code is built already. Neither is written again. */
   planned?: boolean;
   built?: boolean;
+  /** spec-question: the label `zforge:spec-approved` is on (since `labelAt`), where it cannot count. */
+  labelOn?: boolean;
   /** ticket-changed: the comment's text (changedComment). */
   text?: string;
   id?: string;
-  /** spec-ready / plan-ready: the document's text, for its "Open questions" section (item 4, S2). */
+  /** spec-ready / spec-question / plan-ready: the document's text, for its open questions (item 4, S2). */
   doc?: string;
-  /** review-ready: false when the AI review is switched off. */
+  /** spec-ready, spec-question, under documentation standard 3 only (the `specQuestions` fact). */
+  specQuestions?: { count: number; needsAnswer: number[] };
+  /** spec-ready, review-ready: false when the AI review is switched off. */
   aiReview?: boolean;
   /** spec-ready, road-stop, road-ignored, review-ready: the road of a small ticket (the `road` fact). */
   road?: RoadFacts;
@@ -112,6 +117,22 @@ export const REVIEW_REQUEST_MAX = 15;
 
 export { QUESTIONS_CAP };
 
+/** A document's words as a comment quotes them: scrubbed, without mentions, links or markers. */
+const quotable = (raw: string, secrets: string[]): string =>
+  // Inside the fence an entity prints as typed (b6): `<` is followed by a zero-width space instead of escaped, which
+  // keeps it visible and still forges no hidden marker.
+  unmention(defang(scrubSecrets(raw, secrets))).replace(/&lt;/g, '<\u200b');
+/** Fenced with a backtick run longer than any in it, so the quote cannot close the block. */
+const fenced = (text: string): string => {
+  const fence = '`'.repeat(Math.max(3, Math.max(0, ...[...text.matchAll(/`+/g)].map((m) => m[0].length)) + 1));
+  return `${fence}text\n${text}\n${fence}`;
+};
+/** A long quote cut at QUESTIONS_CAP, fenced, and said so. */
+function cutQuote(raw: string, kind: 'spec' | 'plan', secrets: string[]): string {
+  const text = sliceSafe(quotable(raw, secrets), QUESTIONS_CAP);
+  return `${fenced(text)}${text.length < raw.length ? `\n(cut at ${QUESTIONS_CAP} characters; the full list is in the ${kind})` : ''}`;
+}
+
 /**
  * Item 4 (S2): the document's "Open questions" section for the spec- and plan-ready comments, as zforge-built text: the
  * agent's words scrubbed, defanged (no links, closing keywords or HTML: every `<` broken by a zero-width space, so no hidden marker), without
@@ -123,14 +144,68 @@ export function openQuestions(doc: string, kind: 'spec' | 'plan', secrets: strin
   if (s === null) return '';
   if (s.empty || openQuestionCount(doc) === 0) return `Open questions in the ${kind}: none.`;
   const one = openQuestionCount(doc) === 1;
-  // Inside the fence an entity prints as typed (b6): `<` is followed by a zero-width space instead of escaped, which
-  // keeps it visible and still forges no hidden marker.
-  const text = sliceSafe(unmention(defang(scrubSecrets(s.body.trim(), secrets))).replace(/&lt;/g, '<\u200b'), QUESTIONS_CAP);
-  const cut = text.length < s.body.trim().length ? `\n(cut at ${QUESTIONS_CAP} characters; the full list is in the ${kind})` : '';
-  const longest = Math.max(0, ...[...text.matchAll(/`+/g)].map((m) => m[0].length));
-  const fence = '`'.repeat(Math.max(3, longest + 1));
-  return `**Open question${one ? '' : 's'}.** Answer ${one ? 'it' : 'them'} ${rewrite ? 'with `/zforge revise`' : `by editing the ${kind} on the branch`}, or approve and the ${kind} stays as it is:\n\n${fence}text\n${text}\n${fence}${cut}`;
+  return `**Open question${one ? '' : 's'}.** Answer ${one ? 'it' : 'them'} ${rewrite ? 'with `/zforge revise`' : `by editing the ${kind} on the branch`}, or approve and the ${kind} stays as it is:\n\n${cutQuote(s.body.trim(), kind, secrets)}`;
 }
+
+/** "1", "1 and 2", "1, 2 and 3". */
+const numbered = (n: number[]): string => `question${n.length === 1 ? '' : 's'} ${n.length === 1 ? n[0] : `${n.slice(0, -1).join(', ')} and ${n.at(-1)}`}`;
+
+/**
+ * Under documentation standard 3 an approval answers the questions whose default this comment showed in full
+ * (`shownQuestions`, the same rule that says what is settled). So the comment says which ones it did not show, and which
+ * shown one has no answer to approve.
+ */
+function answeredByApproval(doc: string, secrets: string[], rewrite: boolean, aiReview: boolean): string {
+  const all = openQuestionList(doc);
+  if (all.length === 0) return 'Open questions in the spec: none.';
+  const shown = shownQuestions(doc);
+  const left = all.slice(shown.length).map((q) => q.n);
+  const formless = shown.filter((q) => q.form === 'none').map((q) => q.n);
+  const one = all.length === 1;
+  const change = rewrite ? 'comment `/zforge revise` and say it.' : 'edit the spec on the branch.';
+  const intro = shown.length === 0
+    ? `They are too long to show here. To answer ${one ? 'it' : 'them'} now, ${change}`
+    : shown.every((q) => q.form !== 'default')
+      ? `To answer ${one ? 'it' : 'them'} now, ${change}`
+      : `Approving the spec answers ${left.length > 0 ? 'each question shown here' : one ? 'it' : 'each one'} as it says after "If you approve". For another answer ${change}`;
+  const them = (n: number[]): string => (n.length === 1 ? 'it' : 'them');
+  return [
+    `**Open question${one ? '' : 's'}.** ${intro}`,
+    ...(shown.length === 0 ? [] : [fenced(quotable(shown.map((q) => q.text).join('\n').trimEnd(), secrets))]),
+    ...(left.length === 0 ? [] : [`Not shown here: ${numbered(left)}. Read ${them(left)} in the spec. Approving does not settle ${them(left)}${aiReview ? `, and the AI review asks ${them(left)}` : ''}.`]),
+    ...(formless.length === 0 ? [] : [`${capital(numbered(formless))} ${formless.length === 1 ? 'has' : 'have'} no answer to approve${aiReview ? `, so the AI review asks ${them(formless)}` : ''}.`]),
+  ].join('\n\n');
+}
+
+/**
+ * The spec-question comment below its marker: what is open and how to answer it. No approval counts here, so it names
+ * no approval label (except to say that one which is on does not count).
+ */
+function questionText(g: GateInput): string {
+  const open = g.doc === undefined ? [] : openQuestionList(g.doc).filter((q) => q.form === 'needs-answer');
+  const n = g.specQuestions?.needsAnswer.length ?? open.length;
+  const one = n === 1;
+  const id = g.id !== undefined && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(g.id) ? g.id : undefined;
+  // A plan under this spec, or code, exists already: the spec is not written again, and `/zforge revise` is refused.
+  const kept = g.planned === true || g.built === true;
+  const where = id === undefined ? 'the spec' : `\`zforge-evidence/${id}/spec.md\``;
+  const how = kept
+    ? `${g.built === true ? 'The code is built' : 'A plan exists'} already, so the spec is not written again. Edit ${where} on the branch, answer there, then comment \`/zforge\`.`
+    : `Comment \`/zforge revise\` and write your answer${one ? '' : 's'}.`;
+  return [
+    `### Spec: ${n} question${one ? ' needs' : 's need'} your answer`,
+    box('IMPORTANT', [
+      `**Your turn: answer ${one ? 'it' : 'them'}.** zforge cannot go on without ${one ? 'it' : 'them'}.`,
+      how,
+      ...(g.local === true ? [`Then the person who runs this change runs \`node .zforge/zforge.mjs run ${id ?? '<id>'}\`.`] : []),
+    ].join('\n')),
+    `**Open question${one ? '' : 's'}.**${g.docUrl === undefined ? '' : ` ([read the full spec](${g.docUrl}))`}`,
+    ...(open.length === 0 ? [] : [cutQuote(open.map((q) => q.text).join('\n').trimEnd(), 'spec', g.secrets ?? [])]),
+    ...(kept ? [] : [`After three redrafts \`/zforge revise\` is used up. Then edit the spec on the branch and comment \`/zforge\`.`]),
+    ...(g.labelOn === true ? [LABEL_HELD] : []),
+  ].join('\n\n');
+}
+const LABEL_HELD = 'The label `zforge:spec-approved` does not count while a question needs an answer.';
 
 /** At most this many points of the document are listed under "What you approve". */
 const POINTS_MAX = 8;
@@ -197,7 +272,8 @@ function points(doc: string, kind: 'spec' | 'plan', secrets: string[]): string[]
 
 /** The spec-ready and plan-ready comment below its marker. */
 function readyText(g: GateInput, doc: 'spec' | 'plan'): string {
-  const n = g.doc === undefined ? 0 : openQuestionCount(g.doc);
+  const asked = doc === 'spec' ? g.specQuestions : undefined;
+  const n = asked !== undefined ? asked.count : g.doc === undefined ? 0 : openQuestionCount(g.doc);
   const id = g.id !== undefined && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(g.id) ? g.id : undefined;
   const who = g.approvers === undefined ? '' : ` Here only ${approverWords(g.approvers)} can approve.`;
   // The short road has no plan: the build follows the approval of the spec.
@@ -211,7 +287,7 @@ function readyText(g: GateInput, doc: 'spec' | 'plan'): string {
   const where = g.docUrl !== undefined ? `([read the full ${doc}](${g.docUrl}), ${tier})` : `(${tier}${id === undefined ? '' : `; the full ${doc} is \`zforge-evidence/${id}/${doc}.md\` on the branch`})`;
   const list = g.doc === undefined ? [] : points(g.doc, doc, g.secrets ?? []);
   const what = list.length === 0 ? `**What you approve:** the ${doc} ${where}` : `**What you approve** ${where}\n\n${list.map((p) => `- ${p}`).join('\n')}`;
-  const q = g.doc === undefined ? '' : openQuestions(g.doc, doc, g.secrets, !kept);
+  const q = g.doc === undefined ? '' : asked === undefined ? openQuestions(g.doc, doc, g.secrets, !kept) : answeredByApproval(g.doc, g.secrets ?? [], !kept, g.aiReview !== false);
   const road = doc === 'spec' ? roadLine(g.road) : { text: '', once: false };
   return [
     ...(road.once ? [ROAD_IGNORED] : []),
@@ -335,10 +411,27 @@ export async function postGate(gh: GateClient, g: GateInput, warn: (m: string) =
     return g.asked !== true || has(mark) ? 'skipped' : post(`${mark}\n${head}\n\n${box('IMPORTANT', todo)}`);
   };
   switch (g.kind) {
+    case 'spec-question': {
+      const key = `<!-- zforge:spec-question ${g.at ?? 'unknown'} -->`;
+      // A label added after the comment is said once per label event, as an approval that does not count is.
+      const held = g.labelOn === true ? `<!-- zforge:approval-held spec ${g.labelAt ?? 'unknown'} -->` : '';
+      if (has(key)) {
+        if (held === '' || has(held)) return 'skipped';
+        await gh.comment(g.pr, [`${held}\n**That approval does not count.**`, box('IMPORTANT', '**Your turn: answer the question first.** The zforge comment above says how.'), LABEL_HELD].join('\n\n'));
+        return 'posted';
+      }
+      if (valid(g.requesters).length > 0) await gh.addAssignees(g.pr, valid(g.requesters)).catch(() => warn('could not assign the pull request to the requester'));
+      return post(`${key}\n${held === '' ? '' : `${held}\n`}${questionText(g)}`);
+    }
     case 'spec-ready':
     case 'plan-ready': {
       const doc = g.kind === 'spec-ready' ? 'spec' : 'plan';
       const key = `<!-- zforge:${g.kind} ${g.at ?? 'unknown'} -->`;
+      // An approval settles the questions this comment shows, so one that cannot show them is not posted: the next run does.
+      if (doc === 'spec' && (g.specQuestions?.count ?? 0) > 0 && openQuestionList(g.doc ?? '').length !== g.specQuestions!.count) {
+        warn('the questions of the spec could not be read; the spec-ready comment waits for the next run');
+        return 'skipped';
+      }
       // Once per label event, also when the ready comment is there already. No mentions: nobody is asked to act by name.
       const ignored = async (): Promise<'posted' | 'skipped'> => {
         if (g.approvers === undefined || g.notCounted === undefined) return 'skipped';
