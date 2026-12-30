@@ -25,7 +25,7 @@ describe('the merge line in the workflow (7): a merge by hand', { timeout: 900_0
 
     // The closed pull request runs the job `line` alone: no run job reports.
     p.runOut = {};
-    const closed = { CLOSED_PR: String(prOf(2)), CLOSED_REF: branchOf(2), CLOSED_HEAD: head, CLOSED_MERGE: merge, CLOSED_MERGED: 'true' };
+    const closed = { CLOSED_PR: String(prOf(2)), CLOSED_REF: branchOf(2), CLOSED_BASE: 'main', CLOSED_HEAD: head, CLOSED_MERGE: merge, CLOSED_MERGED: 'true' };
     const job = ok(p.job('line', closed));
     expect(job.out).toContain('said on the pull request');
     const said = bodies(p, 2, `<!-- zforge:line-by-hand ${merge} -->`);
