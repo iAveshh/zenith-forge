@@ -131,11 +131,11 @@ export const plainPath = (path: string): boolean => path.length <= 300 && path.s
 export function hintNote(o: { next: Record<string, string> }): string {
   const said = Object.entries(o.next).flatMap(([folder, number]) =>
     (folder === '' || plainPath(folder)) && /^V?[0-9]+$/.test(number) ? [`The next free number in ${folder === '' ? 'the top folder' : `\`${folder}\``} is ${number}.`] : []);
-  return said.length === 0 ? '' : ` ${said.join(' ')} Use it for a new file, also when the spec or the plan names a lower number; a higher one in the approved spec stays. A file that this change already has keeps its number: zforge gives it another one itself when that is needed.`;
+  return said.length === 0 ? '' : ` ${said.join(' ')} Use it for a new file, also when the spec or the plan names a lower number; a higher one in the approved spec or plan stays. A file that this change already has keeps its number (zforge gives it another one itself when that is needed), unless two different files of this change share one.`;
 }
 
 /** For verify and the AI review: told a next number, an agent took the change's own file for wrong. */
-export const OWN_NOTE = " zforge itself looks after the numbers of this change's numbered files. A number that another open change has too, that leaves a gap or that is not the one in the spec or the plan is no finding: do not rename such a file and do not stop for it.";
+export const OWN_NOTE = " zforge itself looks after the numbers of this change's numbered files. A number that another open change has too, that leaves a gap or that is not the one in the spec or the plan is no finding: do not rename such a file and do not stop for it. Two different files of this change with the same number that are no up and down pair are still a finding: zforge does not repair that. Say this too in the question of a checkpoint.";
 
 export function renamedNote(renames: readonly Renamed[]): string {
   const said = renames.flatMap((r) => (r.to !== null && plainPath(r.from) && plainPath(r.to) ? [`\`${r.from}\` is now \`${r.to}\``] : []));

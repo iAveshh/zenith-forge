@@ -529,7 +529,7 @@ describe('resolve-check from a renaming', { timeout: 60_000 }, () => {
 
 describe('numbers note', { timeout: 60_000 }, () => {
   const OWN =
-    " zforge itself looks after the numbers of this change's numbered files. A number that another open change has too, that leaves a gap or that is not the one in the spec or the plan is no finding: do not rename such a file and do not stop for it.";
+    " zforge itself looks after the numbers of this change's numbered files. A number that another open change has too, that leaves a gap or that is not the one in the spec or the plan is no finding: do not rename such a file and do not stop for it. Two different files of this change with the same number that are no up and down pair are still a finding: zforge does not repair that. Say this too in the question of a checkpoint.";
   const note = async (stage: string, rules = RULE): Promise<string> => {
     sync();
     let out = '';
@@ -549,7 +549,7 @@ describe('numbers note', { timeout: 60_000 }, () => {
     on('zforge/issue-1');
     commit({ 'migrations/017_b.sql': 'b\n' });
     gh('pulls.json', [otherPr('zforge/issue-2')]);
-    expect(await note('draft-plan')).toBe(' The next free number in `migrations` is 022. Use it for a new file, also when the spec or the plan names a lower number; a higher one in the approved spec stays. A file that this change already has keeps its number: zforge gives it another one itself when that is needed.\n');
+    expect(await note('draft-plan')).toBe(' The next free number in `migrations` is 022. Use it for a new file, also when the spec or the plan names a lower number; a higher one in the approved spec or plan stays. A file that this change already has keeps its number (zforge gives it another one itself when that is needed), unless two different files of this change share one.\n');
     expect(await note('build')).toContain('is 022.');
     // verify and the AI review get no number: they took the change's own file for wrong.
     expect(await note('draft-spec')).toBe('');
@@ -584,7 +584,7 @@ describe('numbers note', { timeout: 60_000 }, () => {
 describe('the texts of numbered files', () => {
   it('leaves a strange name out of a prompt', () => {
     expect(renamedNote([{ from: 'migrations/1_a b.sql', to: 'migrations/2_a b.sql' }, { from: 'm/1_$(x).sql', to: 'm/2_$(x).sql' }, { from: 'm/1_x.sql', to: null }])).toBe('');
-    expect(hintNote({ next: { 'mig`rations': '2', 'db/ok': 'V019', '': '3' } })).toBe(' The next free number in `db/ok` is V019. The next free number in the top folder is 3. Use it for a new file, also when the spec or the plan names a lower number; a higher one in the approved spec stays. A file that this change already has keeps its number: zforge gives it another one itself when that is needed.');
+    expect(hintNote({ next: { 'mig`rations': '2', 'db/ok': 'V019', '': '3' } })).toBe(' The next free number in `db/ok` is V019. The next free number in the top folder is 3. Use it for a new file, also when the spec or the plan names a lower number; a higher one in the approved spec or plan stays. A file that this change already has keeps its number (zforge gives it another one itself when that is needed), unless two different files of this change share one.');
     expect(hintNote({ next: {} })).toBe('');
   });
 
