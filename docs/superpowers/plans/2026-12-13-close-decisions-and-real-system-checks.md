@@ -605,7 +605,7 @@ After release 2.2.0 (owner, 2026-12-27: "Cheaper small tickets" first, and a sma
 
 - [x] The owner approved the design `superpowers/specs/2026-12-27-small-tickets-design.md` on 2026-12-27.
 - [x] The short road for small tickets (W74) and the setting for the thinking effort: merged, PR 111, with the owner's yes of 2026-12-28.
-- [ ] An older weakness found in its review (W128): after a run that was killed, zforge's own lines on the branch are not checked again. The AI review and the tests before the deploy still run. Repair to be planned with the owner.
+- [x] An older weakness found in its review (W128): after a run that was killed, zforge's own lines on the branch were not checked again, and a forged line with a forged review record skipped the AI review too. Repaired with the `settle` jobs (plan `2026-12-30-settle-after-a-dead-run.md`); tested against stand-ins only. Open: a real run on GitHub with a cancelled job; `deploy.json` and the other `Zforge-*` lines of a killed job.
 - [x] A trial with six small tickets on real GitHub, two of them with a planted trap (2026-12-28, `acceptance/small-tickets.md`): about 40 percent cheaper than one similar ticket on the normal road, both traps found.
 - [x] Four small faults the trial showed (SR1 to SR4): repaired and merged with PR 112 (main f8a3463).
 - [x] May an agent delete a file (W129, SR5)? The owner said yes on 2026-12-28. A plain `git rm <file>` is merged (PR 113) and not yet seen on real GitHub.

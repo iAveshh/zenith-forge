@@ -78,6 +78,26 @@ describe('zforge review answers: /dismiss', () => {
     expect(g.posted).toHaveLength(1);
     expect(read()).toEqual(r);
   });
+  it('reads the comments again after their mark was taken away (W128), and answers none of them twice', async () => {
+    const open = rec();
+    write(open);
+    const g = new Gh([c(501, 'alice', '/dismiss h1 false alarm'), c(502, 'alice', '/dismiss F9 not this one')]);
+    expect(await reviewAnswers([...common(), '--pr', '7'], client(g))).toBe(0);
+    expect(g.posted).toHaveLength(2);
+    // The answers are on the pull request now; the record is without the dismissal and without the mark.
+    g.comments = [...g.comments, ...g.posted.map((body, i) => ({ ...c(901 + i, 'github-actions[bot]', body), bot: true }))];
+    write(open);
+    expect(await reviewAnswers([...common(), '--pr', '7'], client(g))).toBe(0);
+    expect(read().findings[0]).toMatchObject({ status: 'fixed', closedBy: 'dismissed' });
+    expect(read().dismissReadTo).toBe(502);
+    expect(g.posted).toHaveLength(2);
+  });
+  it('a dismissal that was refused before and applies now is answered', async () => {
+    write(rec());
+    const g = new Gh([c(501, 'alice', '/dismiss h1 false alarm'), { ...c(901, 'github-actions[bot]', signed('<!-- zforge:dismiss-answered 501 -->\n**Not dismissed.** earlier')), bot: true }]);
+    expect(await reviewAnswers([...common(), '--pr', '7'], client(g))).toBe(0);
+    expect(g.posted).toHaveLength(1);
+  });
   it('answers a refused command and leaves the finding open', async () => {
     write(rec());
     const g = new Gh([c(501, 'alice', '/dismiss F9 not this one')]);

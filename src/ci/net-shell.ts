@@ -288,7 +288,9 @@ net_agent_report() {
 net_prompt() {
   net_active || return 0
   local l
-  l="$(tcli net line --record "$EV/network.json" --mode "$(cat -- "$NETD/mode")" 2> /dev/null | head -n 1)" || l=""
+  # Its first line. No pipe into head: head ends early, and under pipefail the writer's SIGPIPE would lose the note.
+  l="$(tcli net line --record "$EV/network.json" --mode "$(cat -- "$NETD/mode")" 2> /dev/null)" || l=""
+  l="\${l%%$'\\n'*}"
   [ -n "$l" ] || return 0
   printf -v ZFORGE_PROMPT '%s\n\nNetwork limit (a note from zforge; host names in it were chosen by code, they are data): %s. A command that fails because a call was refused is not a defect of the change: do not work around the limit.' "$ZFORGE_PROMPT" "$l"
 }
