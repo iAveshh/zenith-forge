@@ -32,6 +32,7 @@ import { postOnce } from '../github/relations.js';
 import { parseFacts } from './stage.js';
 import { spawnRunner } from './runner.js';
 import { issueNumberOf } from '../change-id.js';
+import { serverUrl } from './jira.js';
 
 function client(repo: string, run = spawnRunner): GhCliClient {
   try {
@@ -98,7 +99,9 @@ export async function commandPending(argv: string[]): Promise<number> {
   const issueNo = issueNumberOf(changeId);
   // --local: a zforge:local change; CI only says once that the member's zforge run answers the command (b3).
   const local = v['local'] === true ? { mention: (typeof v['mention'] === 'string' ? v['mention'] : '').split(' ').filter(Boolean) } : undefined;
-  const r = await pendingCommand(gh, { pr, issue: issueNo, changeId, stage, facts, log, who: identityFrom(trusted(v)), ...(local === undefined ? {} : { local }), ...(blocked === undefined ? {} : { blocked }) });
+  // The project notes' link: only values the workflow's shell set, never the pull request's.
+  const notes = { server: serverUrl(process.env), repo: required(v, 'repo'), branch: process.env['DEFAULT_BRANCH'] ?? '' };
+  const r = await pendingCommand(gh, { pr, issue: issueNo, changeId, stage, facts, log, who: identityFrom(trusted(v)), notes, ...(local === undefined ? {} : { local }), ...(blocked === undefined ? {} : { blocked }) });
   if (r.feedback !== undefined) writeFileSync(join(out, 'feedback.md'), r.feedback, { mode: 0o600 });
   if (r.findings !== undefined) writeFileSync(join(out, 'human-findings.json'), r.findings, { mode: 0o600 });
   if (r.ids !== undefined) writeFileSync(join(out, 'ids'), idsNote(r.ids), { mode: 0o600 });
