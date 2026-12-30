@@ -68,7 +68,7 @@ The spec has [open questions](../daily-use.md#open-questions-of-a-spec). Each on
 - You approved the spec, and the question says what happens "If you approve". The comment under the spec must have shown it whole.
 - You answered it in `/decide`.
 
-If you or another person with write access wrote comments before the build started (also after the spec approval), the reviewer reads them first. Your words win. When they leave the question open, it is still asked. When zforge cannot pass all those words on, it asks each question.
+If you or another person with write access wrote comments before the build started (also after the spec approval; without a plan, until the current code is verified), the reviewer reads them first. Your words win. When they leave the question open, it is still asked. When zforge cannot pass all those words on, it asks each question.
 
 An answer from your approval closes only that question. It never closes or lowers a finding, an acceptance criterion or a security check.
 

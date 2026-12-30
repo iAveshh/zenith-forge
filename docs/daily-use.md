@@ -56,7 +56,7 @@ The text after "If you approve" says what the spec does now. **Approving the spe
 - A question about personal data or security counts as answered only when its text says what is stored or opened, where, for how long and who can read it.
 - The answer closes only that question. A bug, an unmet acceptance criterion or a security fault is still a finding.
 
-**Your own words win.** A comment that you write before the build starts (up to the plan approval), on the pull request or the ticket, goes to the later steps: plan, build, verify and AI review. A plain comment counts too. You need write access. Where your words differ from the spec's answer, your words win.
+**Your own words win.** A comment that you write before the build starts (up to the plan approval; on a small ticket without a plan, until the current code is verified), on the pull request or the ticket, goes to the later steps: plan, build, verify and AI review. A plain comment counts too. You need write access. Where your words differ from the spec's answer, your words win.
 
 If your project has no spec approval (`gates`), nothing is answered this way, and the AI review asks each question.
 

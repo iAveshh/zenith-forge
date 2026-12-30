@@ -53,7 +53,7 @@ export interface SpecQuestions {
   /** The approval that counts for this text (only where the spec gate is required). */
   /**
    * `since`: when the spec was written. `until`: what people wrote up to then is read with the approval, since they may
-   * write after it and before the work starts (the plan approval; without a plan the first verified code); never before `at`.
+   * write after it and before the work starts (the plan approval; without a plan the verification of the current code); never before `at`.
    */
   approved?: { by: string; at: string; since: string; until: string; words: boolean };
   /** The numbers of the defaults that approval settled. */

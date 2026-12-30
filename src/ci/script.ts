@@ -4560,7 +4560,7 @@ cmd_done() {
   if [ "$HUMAN_FIX" = 1 ]; then
     fix_done "$at" "$changed" "$credited" || ok=1
   elif [[ "$PERSISTED" =~ ^[0-9a-f]{40}$ ]]; then
-    tcli command done --repo "$GITHUB_REPOSITORY" --pr "$PR" --kind "\${CMD%% *}" --comment "\${CMD#* }" --commit "$at" --changed "$changed" --threads "$CMD_IN/threads.json" || echo "::warning::the answer to the /zforge command could not be posted"
+    tcli command done --repo "$GITHUB_REPOSITORY" --pr "$PR" --kind "\${CMD%% *}" --comment "\${CMD#* }" --commit "$at" --changed "$changed" --threads "$CMD_IN/threads.json" --facts "$FACTS" || echo "::warning::the answer to the /zforge command could not be posted"
   fi
   CMD=""
   CMD_IN=""
@@ -4854,7 +4854,7 @@ ${ai === null ? '' : `    ai-review) SKILL=zforge-review ;;
       if [[ "$STAGE" = @(await-spec-approval|await-spec-answer) ]] && [ -z "$PR" ]; then open_pr || { echo "::error::could not open the pull request"; FAILED=1; break; }; fi
       # The document's open questions are quoted (item 4), from its blob on the authenticated remote tip.
       if [ "$STAGE" = await-spec-approval ]; then gate spec-ready --at "\${SPEC_AT:-unknown}" --facts "$FACTS" --doc "$(doc_of spec.md)"; fi
-      if [ "$STAGE" = await-spec-answer ]; then gate spec-question --at "\${SPEC_AT:-unknown}" --facts "$FACTS" --doc "$(doc_of spec.md)"; fi
+      if [ "$STAGE" = await-spec-answer ]; then gate spec-question --at "\${SPEC_AT:-unknown}" --facts "$FACTS" --doc "$(doc_of spec.md)" \${ZFORGE_ASKED:+--asked}; fi
       if [ "$STAGE" = await-plan-approval ]; then gate plan-ready --at "\${PLAN_AT:-unknown}" --facts "$FACTS" --doc "$(doc_of plan.md)"; fi
       if [ "$STAGE" = done ]; then review_gate review-ready; fi
       DONE=1

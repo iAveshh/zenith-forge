@@ -93,7 +93,7 @@ What this settles is kept small, because an agent wrote the default:
 - Trusted code tells the later steps only the numbers of the settled questions, who approved and when. The words stay in `spec.md`, as data.
 - An approval settles the questions of exactly the text it counts for, and only those that the comment "Spec ready" showed in full. That comment is cut at 2,000 characters today. In future it shows whole questions and says which ones it left out.
 
-A person's own words come first. What people with write access wrote between "Spec ready" and the approval goes to every later step, also when it is a plain comment. When there is such a comment, the default settles nothing by itself: the reviewer reads the words and asks only when they leave a question open. A plain comment written after the approval counts too, up to the plan approval (without a plan: up to the first verification of the code).
+A person's own words come first. What people with write access wrote between "Spec ready" and the approval goes to every later step, also when it is a plain comment. When there is such a comment, the default settles nothing by itself: the reviewer reads the words and asks only when they leave a question open. A plain comment written after the approval counts too, up to the plan approval (without a plan: up to the verification of the current code).
 
 What we give up: today the reviewer asks a second time, on its own. A person who approves without reading the questions loses that second chance.
 

@@ -489,7 +489,9 @@ export async function peopleFile(o: PeopleSources & {
   const first = [...kept.filter((x) => before(x)), ...kept.filter((x) => !before(x))];
   for (const x of first.slice(0, FEEDBACK_MAX)) {
     const edited = o.window !== undefined && x.updatedAt !== undefined && !unedited({ at: x.at, updatedAt: x.updatedAt });
-    const block = `### ${x.login}, ${x.where}, ${x.at}${edited ? ' (edited after it was written)' : ''}\n${cut(lf(x.body), PEOPLE_TEXT_CAP, `[cut at ${PEOPLE_TEXT_CAP} characters]`)}\n`;
+    // Its author says it is not zforge's: the words stay a person's, and the heading says how they begin.
+    const notice = /^\s*<!-- zforge:/.test(x.body) ? ' that begins as a zforge notice (posted by a local run, or pasted)' : '';
+    const block = `### ${x.login}, ${x.where}${notice}, ${x.at}${edited ? ' (edited after it was written)' : ''}\n${cut(lf(x.body), PEOPLE_TEXT_CAP, `[cut at ${PEOPLE_TEXT_CAP} characters]`)}\n`;
     if (size(block) + 1 > budget) break;
     budget -= size(block) + 1;
     blocks.set(x, block);
@@ -498,7 +500,7 @@ export async function peopleFile(o: PeopleSources & {
   const out = left + kept.length - fit.length;
   // An unchecked author may have written in the window.
   const lost = o.window !== undefined && (left > 0 || kept.some((x) => before(x) && (!blocks.has(x) || lf(x.body).length > PEOPLE_TEXT_CAP)));
-  return `${head}${lost ? '(Words written before the code was built are left out or cut.)\n\n' : ''}${out > 0 ? `(${out} older or unchecked texts left out)\n\n` : ''}${fit.join('\n')}`;
+  return `${head}${lost ? '(Some words that go with the approval of the spec are left out or cut.)\n\n' : ''}${out > 0 ? `(${out} older or unchecked texts left out)\n\n` : ''}${fit.join('\n')}`;
 }
 
 /** The stages whose agent reads zforge-work/people.md (the plan's only after an approved spec). */
@@ -995,6 +997,8 @@ export async function commandDone(gh: Pick<CommandClient, 'issueComments' | 'com
   failed?: boolean;
   /** A fix run's answers (judgeFix): the comment that lists them, and what the thread replies say. */
   judged?: FixJudged;
+  /** A redraft of the spec: a question of it needs an answer, so nothing is to be approved. */
+  needsAnswer?: boolean;
 }): Promise<number> {
   if (o.failed === true) {
     const marker = failedMarker(o.id);
@@ -1015,7 +1019,9 @@ export async function commandDone(gh: Pick<CommandClient, 'issueComments' | 'com
     const doc = o.kind === 'revise-spec' ? 'spec' : 'plan';
     await gh.comment(o.pr, [
       `${marker}\n**The ${doc} did not change.** zforge wrote it again for the \`/zforge revise\` (comment ${o.id}) and left it as it was (commit ${o.commit}).`,
-      box('IMPORTANT', `**Your turn: approve the ${doc} as it is, or edit it on the branch.**`),
+      box('IMPORTANT', doc === 'spec' && o.needsAnswer === true
+        ? `**Your turn: answer the question of the spec.** Comment \`/zforge revise <answer>\`.\nWhen the three redrafts are used up: ${answerByHand('`spec.md` (under `zforge-evidence/`)')}`
+        : `**Your turn: approve the ${doc} as it is, or edit it on the branch.**`),
     ].join('\n\n'));
     return 1;
   }

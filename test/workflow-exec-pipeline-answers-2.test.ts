@@ -76,6 +76,15 @@ describe('a question that needs an answer', { timeout: 600_000 }, () => {
   it('after the third redraft: no fourth, then an edit on the branch and `/zforge` go on', () => {
     const p = drafted('answers-cap', HELD);
     for (let i = 0; i < 3; i++) expect(ok(comment(p, ANSWER, { AGENT_QUESTIONS: HELD })).out).toContain('stage await-spec-answer');
+    // A redraft that left the spec as it was says how to answer, never to approve.
+    const left = marked(p, '**The spec did not change.**');
+    expect(left).toHaveLength(3);
+    expect(left[0]).toContain('**Your turn: answer the question of the spec.**');
+    expect(left[0]).not.toMatch(/approve/i);
+    // A `/zforge` of a person is answered once for this text of the spec.
+    expect(marked(p, '<!-- zforge:spec-still-open ')).toEqual([]);
+    for (let i = 0; i < 2; i++) expect(ok(comment(p, '/zforge')).out).toContain('stage await-spec-answer');
+    expect(marked(p, '<!-- zforge:spec-still-open ')).toHaveLength(1);
     expect(agents(p)).toEqual(Array(4).fill('draft-spec'));
     ok(comment(p, ANSWER, { AGENT_QUESTIONS: BOTH }));
     expect(agents(p)).toEqual(Array(4).fill('draft-spec'));

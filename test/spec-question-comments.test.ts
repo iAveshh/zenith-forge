@@ -182,11 +182,42 @@ describe('the spec-question comment', () => {
     expect(await ask({}, [`<!-- zforge:spec-question ${AT} -->\n...`])).toBe('');
   });
 
-  it('is not posted again for an edit that leaves the same questions open, and is when they or the way to answer change', async () => {
+  const STILL = '**The question of the spec is still open.**';
+
+  it('says in a short comment, once per text, that the question is still open after a redraft or an edit', async () => {
     const first = await ask();
     const at = '2026-02-02T00:00:00Z';
-    expect(await ask({ at }, [first])).toBe('');
-    expect(await ask({ at, doc: spec('- Which unit? **If you approve:** weeks.', '- **Needs an answer:** which system gets the orders?') }, [first])).toBe('');
+    const short = await ask({ at }, [first]);
+    expect(short).toBe([
+      `<!-- zforge:spec-still-open ${at} -->\n${STILL}`,
+      `> [!IMPORTANT]\n> **Your turn: answer it.** Comment \`/zforge revise <answer>\`.\n> When the three redrafts are used up: ${answerByHand('`zforge-evidence/issue-3/spec.md`')}`,
+      'cc @amy',
+    ].join('\n\n'));
+    expect(await ask({ at }, [first, short])).toBe('');
+    expect(await ask({ at, asked: true }, [first, short])).toBe('');
+    const edited = spec('- Which unit? **If you approve:** weeks.', '- **Needs an answer:** which system gets the orders?');
+    expect(await ask({ at: '2026-02-03T00:00:00Z', doc: edited }, [first, short])).toContain(STILL);
+  });
+
+  it('answers a `/zforge` of a person while the question is open, once per text; a run nobody asked for stays silent', async () => {
+    const first = await ask();
+    expect(await ask({}, [first])).toBe('');
+    const short = await ask({ asked: true }, [first]);
+    expect(short).toContain(STILL);
+    expect(await ask({ asked: true }, [first, short])).toBe('');
+  });
+
+  it('names only the edit on the branch when a plan exists, and the local run', async () => {
+    const first = await ask({ planned: true, local: true });
+    const short = await ask({ planned: true, local: true, asked: true }, [first]);
+    expect(short).toContain(`> **Your turn: answer it.** ${answerByHand('`zforge-evidence/issue-3/spec.md`')}`);
+    expect(short).toContain('node .zforge/zforge.mjs run issue-3');
+    expect(short).not.toContain('zforge revise');
+  });
+
+  it('is asked in full again when the questions or the way to answer change', async () => {
+    const first = await ask();
+    const at = '2026-02-02T00:00:00Z';
     expect(await ask({ at, doc: spec('- **Needs an answer:** which file format?'), ...of(1, [1]) }, [first])).toContain('which file format?');
     expect(await ask({ at, planned: true }, [first])).toContain('A plan exists already');
     // Another spec comment came in between: the question is asked again.
@@ -294,6 +325,7 @@ describe('the other texts at this stage', () => {
     const read = (...after: ReturnType<typeof bot>[]) => stopOf([paused, ...after], identityOf({ github: {} } as never), [], null, Date.parse('2026-12-25T11:00:00Z'))?.status;
     expect(read()).toBe('limited');
     expect(read(bot(`<!-- zforge:spec-question ${AT} -->\nx`, 2))).toBeUndefined();
+    expect(read(bot(`<!-- zforge:spec-still-open ${AT} -->\nx`, 2))).toBeUndefined();
   });
 
   it('the changed-ticket notice does not ask to approve while a question needs an answer', () => {

@@ -208,7 +208,17 @@ describe('zforge review facts', () => {
     out = '';
     expect(await facts(['--app-started', 'yes', '--facts', JSON.stringify({ specDrafted: true, planDrafted: true, built: true, verified: true, deployed: false, specQuestions })])).toBe(0);
     expect(out).toContain('alice approved the spec at 2026-12-30T10:00:00Z, which answers question 1');
-    expect(await facts(['--app-started', 'yes', '--facts', '{"specQuestions":1}'])).toBe(2);
+    // Facts that cannot be read settle nothing: a warning, and the review still runs.
+    out = '';
+    const warned = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      expect(await facts(['--app-started', 'yes', '--facts', '{"specQuestions":1}'])).toBe(0);
+      expect(warned.mock.calls.map((c) => String(c[0])).join('')).toContain('::warning::what the approval of the spec settled could not be read');
+    } finally {
+      warned.mockRestore();
+    }
+    expect(out).toContain('each is a decision');
+    expect(out).not.toContain('approved the spec');
   });
   it('prints the level sentence for level max or depth thorough, not for balanced (B2)', async () => {
     const yaml = (ai: string): void => writeFileSync(join(base, 'zforge.yaml'), `client: c\nharness: claude-code\nstack: { language: ts, testCommand: npm test }\ncodeHost: { kind: github, defaultBranch: main }\ndeploy: { adapter: command, command: echo, environment: staging }\naiReview: { enabled: true, ${ai} }\n`);
@@ -288,7 +298,7 @@ describe('settled questions in the facts (documentation standard 3)', () => {
     expect(t({ count: 2, needsAnswer: [], settled: [1, 2], approved })).toBe(LISTS.replace('lists 3', 'lists 2'));
   });
   it('with words of people the reviewer reads them first, and a missing or partial file settles nothing', () => {
-    expect(t({ count: 3, needsAnswer: [], settled: [1, 2], approved: { ...approved, words: true } })).toBe(`${LISTS} People also wrote comments before the code was built: read zforge-work/people.md first. Where their words speak about one of these questions, follow the words, and raise a decision only when they leave it open. When that file is missing, or says that words written before the code was built are left out or cut, each question is a decision. Question 3 is a decision unless answered in ai-review-decisions.json.`);
+    expect(t({ count: 3, needsAnswer: [], settled: [1, 2], approved: { ...approved, words: true } })).toBe(`${LISTS} People also wrote comments that go with that approval: read zforge-work/people.md first. Where their words speak about one of these questions, follow the words, and raise a decision only when they leave it open. When that file is missing, or says that some of those words are left out or cut, each question is a decision. Question 3 is a decision unless answered in ai-review-decisions.json.`);
   });
   it('nothing settled, no approval, a login that is none, a bad time or a number out of range: each is a decision', () => {
     for (const q of [

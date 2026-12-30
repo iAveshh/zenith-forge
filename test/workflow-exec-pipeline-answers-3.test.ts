@@ -8,7 +8,7 @@ import { BOTH, drafted, ok, people, prompt, toReview } from './helpers/answers.j
 usePipelineBundle();
 
 const STAGES = ['draft-plan', 'build', 'verify', 'ai-review'];
-const FOLLOW = 'People also wrote comments before the code was built: read zforge-work/people.md first.';
+const FOLLOW = 'People also wrote comments that go with that approval: read zforge-work/people.md first.';
 const SAID = 'Count sick leave after the third day.';
 
 describe('words of a person before the approval', { timeout: 600_000 }, () => {

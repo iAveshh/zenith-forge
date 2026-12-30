@@ -1051,6 +1051,17 @@ ${GOOD_SPEC.replace('## Problem', '## Problem\nRevised.')}SPEC`;
     expect(again.out).toContain('Nothing to run: issue-1 is at await-spec-approval.');
   }, 60_000);
 
+  it('a redraft that left a spec with a question that needs an answer says how to answer, not to approve', async () => {
+    const s = scenario('revise-open', `cat zforge-work/feedback.md > /dev/null`);
+    const spec = GOOD_SPEC.replace(/## Open questions\n[\s\S]*$/, '## Open questions\n- **Needs an answer:** which system?\n');
+    sh(s.work, `git switch -q -c ${BR} && mkdir -p zforge-evidence/${ID} && echo '{"zforgeVersion":"0","harness":null,"auth":null,"tier":"medium","gates":["spec","plan","deploy"],"docStandard":3}' > zforge-evidence/${ID}/meta.json && printf '%s' '${spec}' > zforge-evidence/${ID}/spec.md && git add -A && git commit -qm spec && git push -q origin ${BR} && git switch -q main && git branch -q -D ${BR}`);
+    const gh = fakeGh({ pr: 7, prComments: [{ id: 501, login: 'alice', at: '2099-01-01T00:00:00Z', updatedAt: '2099-01-01T00:00:00Z', body: '/zforge revise call it Size' }] });
+    await run(s, {}, gh);
+    expect(s.ran()).toBe(true);
+    expect(gh.bodies.join('\n')).toContain('**Your turn: answer the question of the spec.**');
+    expect(gh.bodies.join('\n')).not.toContain('approve the spec as it is');
+  }, 60_000);
+
   // A person merged the open change issue-10 into this branch: its claims must not count against this change's limit.
   it('another change\'s handled commands on the branch do not use up this change\'s redrafts', async () => {
     const s = scenario('revise-merged', `cat zforge-work/feedback.md > /dev/null`);

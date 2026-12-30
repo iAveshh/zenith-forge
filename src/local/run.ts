@@ -1706,7 +1706,7 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
       // A claimed command whose run changed nothing is answered as such (a redraft left the document as it was).
       keepWorktree = false;
       const judged = humanFix ? judge(false) : undefined;
-      await commandDone(d.gh, { pr: claim.pr, kind: claim.kind, id: claim.id, commit: start, changed: false, threads: command?.result.threads ?? [], ...(judged === undefined ? {} : { judged }) })
+      await commandDone(d.gh, { pr: claim.pr, kind: claim.kind, id: claim.id, commit: start, changed: false, needsAnswer: (st.facts.specQuestions?.needsAnswer.length ?? 0) > 0, threads: command?.result.threads ?? [], ...(judged === undefined ? {} : { judged }) })
         .catch((e: unknown) => err(`warning: the answer to the /zforge command could not be posted: ${firstLine(e)}`));
       claimDone = true;
       if (judged !== undefined && judged.verdict !== 'answered') throw new Stop(await unanswered(judged, start));
@@ -1763,7 +1763,7 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
       const tried = humanFix && !changed ? await earlierFix(hw, baseSha, command.ids, id) : { commit: '', ids: [] };
       const earlier = tried.commit;
       const judged = humanFix ? judge(changed, tried.ids) : undefined;
-      await commandDone(d.gh, { pr, kind: command.kind, id: command.id, commit: earlier || (/^[0-9a-f]{40}$/.test(fixCommit) ? fixCommit : pushed), changed: changed || earlier !== '', earlier: earlier !== '', threads: command.result.threads ?? [], ...(judged === undefined ? {} : { judged }) })
+      await commandDone(d.gh, { pr, kind: command.kind, id: command.id, commit: earlier || (/^[0-9a-f]{40}$/.test(fixCommit) ? fixCommit : pushed), changed: changed || earlier !== '', earlier: earlier !== '', needsAnswer: (st.facts.specQuestions?.needsAnswer.length ?? 0) > 0, threads: command.result.threads ?? [], ...(judged === undefined ? {} : { judged }) })
         .catch((e: unknown) => err(`warning: the answer to the /zforge command could not be posted: ${firstLine(e)}`));
       if (judged !== undefined && judged.verdict !== 'answered') stopped = await unanswered(judged, pushed);
     }

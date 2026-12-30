@@ -320,7 +320,7 @@ const RUN_FAILED = [
 /** The fallback text of a second stop at a usage limit, which has no marker (src/ci/script.ts). */
 const PAUSED_UNMARKED = ['Zforge paused at stage', '**zforge stopped: the usage limit was reached.**'];
 /** The workflow's comments that show a run got as far as a gate (src/github/gate.ts), or to a merge conflict. */
-const MOVED_ON = [...Object.values(MARKERS), '<!-- zforge:spec-ready', '<!-- zforge:spec-question', '<!-- zforge:plan-ready', '<!-- zforge:conflict-help'];
+const MOVED_ON = [...Object.values(MARKERS), '<!-- zforge:spec-ready', '<!-- zforge:spec-question', '<!-- zforge:spec-still-open', '<!-- zforge:plan-ready', '<!-- zforge:conflict-help'];
 /** Who the workflow starts a run for (src/ci/workflow.ts). */
 const MAY_RUN: ReadonlySet<string> = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 /** A command with nothing to show for it counts no longer than the longest run job, plus a little for its start. */

@@ -179,6 +179,8 @@ describe('hasJiraId (the ticket text, before an agent runs)', () => {
   });
 });
 
+const OUTSIDE = 'open questions: text outside the list; put each question in its own list item, and indent by two spaces what belongs to a question';
+
 describe('open questions and their two forms (docStandard 3)', () => {
   const spec = (body: string): string => GOOD_SPEC.replace(/## Open questions\n[\s\S]*$/, `## Open questions\n${body}\n`);
   const forms = (body: string): string[] => openQuestionList(spec(body)).map((q) => q.form);
@@ -248,12 +250,12 @@ describe('open questions and their two forms (docStandard 3)', () => {
     expect(questionFormProblems(spec('Should it be blue? **If you approve:** yes'))).toEqual([]);
     expect(forms(`Which system?\n\n${DEF}`)).toEqual(['none', 'default']);
     expect(forms(`**Needs an answer:** which system?\n\n${DEF}`)).toEqual(['needs-answer', 'default']);
-    expect(questionFormProblems(spec(`Which system?\n\n${DEF}`))).toEqual(['open questions: text outside the list; put each question in its own list item']);
+    expect(questionFormProblems(spec(`Which system?\n\n${DEF}`))).toEqual([OUTSIDE]);
   });
   it('two paragraphs without a list: the default of the first does not answer the second', () => {
     const t = spec('Which colour? **If you approve:** blue.\n\nWho may read the addresses?');
     expect(openQuestionList(t).map((q) => q.form)).toEqual(['none']);
-    expect(questionFormProblems(t)).toEqual(['open questions: text outside the list; put each question in its own list item']);
+    expect(questionFormProblems(t)).toEqual([OUTSIDE]);
   });
   it('a list indented as a whole is still a list, and a thematic break is no question', () => {
     expect(forms('  - A? **If you approve:** no\n  - B?')).toEqual(['default', 'none']);
@@ -281,7 +283,7 @@ describe('open questions and their two forms (docStandard 3)', () => {
   it('a paragraph after an item is no part of it, so the default above does not answer it', () => {
     const t = spec(`${DEF}\n\nAnd who can read the file?\n\n${DEF}`);
     expect(openQuestionList(t).map((q) => q.form)).toEqual(['none', 'default']);
-    expect(questionFormProblems(t)).toEqual(['open questions: text outside the list; put each question in its own list item']);
+    expect(questionFormProblems(t)).toEqual([OUTSIDE]);
     expect(forms(`${DEF}\n\n  More about it.\nwrapped`)).toEqual(['default']);
   });
   it('shownQuestions: whole questions while they fit, none after the first that does not', () => {
@@ -347,12 +349,44 @@ describe('open questions, fail closed (standard 3)', () => {
     for (const a of ['open it in a new tab', 'open-source only', 'unknown users see nothing']) expect(forms(`- A? **If you approve:** ${a}`), a).toEqual(['default']);
   });
 
+  it('takes words that put the answer off at the start, and pending or not decided as a whole answer, as no answer', () => {
+    for (const a of ['TBD by ops', 'tbd - next week', 'to be decided by ops', 'To be determined in sprint 2', 'pending', 'Pending.', 'not decided', 'Not yet decided.', 'not decided yet']) {
+      expect(forms(`- A? **If you approve:** ${a}`), a).toEqual(['none']);
+    }
+    for (const a of ['pending orders are kept', 'not decided by the user but by the config', 'open, no login.', 'open - anyone can read', 'Open to everyone']) {
+      expect(forms(`- A? **If you approve:** ${a}`), a).toEqual(['default']);
+    }
+    for (const a of ['open', 'Open.', '**open**']) expect(forms(`- A? **If you approve:** ${a}`), a).toEqual(['none']);
+  });
+  it('takes a quote, a tag or a numbered question line directly below an item, and a line indented by one after a blank, as outside', () => {
+    const Q = '- A? **If you approve:** no';
+    for (const tail of ['\n> Which system?', '\n<details>', '\n</details>', '\nQuestion 2: which system?', '\nQ2: which system?', '\n**Question 2:** which?', '\n**Q2**: which?', '\n\n Which system?']) {
+      expect(questionFormProblems(spec(`${Q}${tail}`)), tail).toEqual([OUTSIDE]);
+      expect(forms(`${Q}${tail}`), tail).toEqual(['none']);
+    }
+    for (const tail of ['\n  > a quote of the item', '\n  <br>', '\n  Q2: a part of it', '\nQuestions are welcome: ops.', '\n\n  more of it']) {
+      expect(forms(`${Q}${tail}`), tail).toEqual(['default']);
+    }
+  });
+  it('holds "needs an answer" with bold inside, as a sentence of its own and in brackets', () => {
+    for (const t of ['Needs an **answer**: who?', 'Needs _an_ answer - who?', 'Who pays? Needs an answer.', 'Who pays? Needs an **answer**.', 'Who pays (needs an answer)']) {
+      expect(forms(`- ${t} **If you approve:** ops`), t).toEqual(['needs-answer']);
+    }
+    for (const t of ['Who knows whether it needs an answer.', 'Is this what needs an answer from ops']) expect(forms(`- ${t} **If you approve:** ops`), t).toEqual(['default']);
+  });
+  it('says "nothing after" only when nothing stands there, else that the answer is unclear', () => {
+    expect(questionFormProblems(spec('- A? **If you approve:**'))).toEqual(['open question 1: nothing after "If you approve"']);
+    for (const a of ['TBD', '?', 'pending', '-']) {
+      expect(questionFormProblems(spec(`- A? **If you approve:** ${a}`)), a).toEqual(['open question 1: no clear answer after "If you approve"; write the answer as a sentence']);
+    }
+  });
   it('reads long hostile text in under a second each', () => {
     const cases = {
       blank: `${Q}${'\n'.repeat(5000)}  end`, spaces: `${Q}${'\n '.repeat(5000)}\n  end`,
       megabyte: `${Q}\n${' '.repeat(1 << 20)}x`, dots: `${Q}\n  ${'.'.repeat(1 << 20)}x`, none: `- ${'. '.repeat(1 << 19)}x`,
       fences: `${Q}\n${'```a\n'.repeat(100_000)}`, indented: `- x\n${'  ```a\n'.repeat(100_000)}`, breaks: '- x\n```\n'.repeat(50_000),
-      stars: `${Q} ${'*'.repeat(1 << 20)}`, ticks: `${Q} ${Array.from({ length: 1400 }, (_, i) => `${'`'.repeat(i + 1)} a`).join(' ')}`,
+      stars: `${Q} ${'*'.repeat(1 << 20)}`, sentence: `- ${'.) '.repeat(1 << 18)}x`, brackets: `- (${' '.repeat(1 << 20)}x`, numbered: `${Q}\nq1${' '.repeat(1 << 20)}x`,
+      quotes: `- .${')'.repeat(1 << 20)}x`, ticks: `${Q} ${Array.from({ length: 1400 }, (_, i) => `${'`'.repeat(i + 1)} a`).join(' ')}`,
     };
     for (const [name, body] of Object.entries(cases)) {
       const from = Date.now();

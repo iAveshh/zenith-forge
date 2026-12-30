@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { answerByHand } from '../src/evidence/document.js';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -398,6 +399,16 @@ describe('commandDone', () => {
     expect(await commandDone(gh, { pr: 7, kind: 'revise-plan', id: 14, commit: 'd'.repeat(40), changed: true, threads: [] })).toBe(0);
     expect(await commandDone(gh, { pr: 7, kind: 'revise-plan', id: 14, commit: 'd'.repeat(40), changed: false, threads: [] })).toBe(1);
     expect(gh.posted[0]).toContain('**The plan did not change.**');
+    expect(gh.posted[0]).toContain('approve the plan as it is, or edit it on the branch');
+  });
+  it('a redraft that left a spec with a question that needs an answer says how to answer, not to approve', async () => {
+    const gh = client();
+    expect(await commandDone(gh, { pr: 7, kind: 'revise-spec', id: 14, commit: 'd'.repeat(40), changed: false, threads: [], needsAnswer: true })).toBe(1);
+    expect(gh.posted[0]).toContain('**The spec did not change.**');
+    expect(gh.posted[0]).toContain('**Your turn: answer the question of the spec.**');
+    expect(gh.posted[0]).toContain('`/zforge revise <answer>`');
+    expect(gh.posted[0]).toContain(answerByHand('`spec.md` (under `zforge-evidence/`)'));
+    expect(gh.posted[0]).not.toMatch(/approve/i);
   });
 });
 
@@ -618,13 +629,14 @@ describe('peopleFor after an approved spec (documentation standard 3)', () => {
     expect(text).toContain('count sick leave');
     expect(text).not.toContain('left out or cut');
     const long = { ...gh, issueComments: async () => [say('amy', 5, 'x'.repeat(5000))] };
-    expect(await peopleFor(long, { pr: 7, stage: 'ai-review', specWindow })).toContain('(Words written before the code was built are left out or cut.)');
+    expect(await peopleFor(long, { pr: 7, stage: 'ai-review', specWindow })).toContain('(Some words that go with the approval of the spec are left out or cut.)');
   });
   it('passes over only zforge\'s own comments: a person\'s is read though it starts like a marker', async () => {
     const marked = { ...gh, issueComments: async () => [say('amy', 5, '<!-- zforge:note -->\ncount sick leave'), say('github-actions[bot]', 5, 'from zforge', { bot: true })] };
     const text = (await peopleFor(marked, { pr: 7, stage: 'ai-review', specWindow }))!;
     expect(text).toContain('count sick leave');
     expect(text).not.toContain('from zforge');
+    expect(text).toContain('### amy, pull request comment that begins as a zforge notice (posted by a local run, or pasted), 2026-12-20T05:00:00Z');
   });
   it('writes no file when a permission lookup fails: words would be missing from it', async () => {
     const down = { ...gh, permission: async (): Promise<string> => { throw new Error('down'); } };

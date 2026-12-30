@@ -246,7 +246,7 @@ describe('what an approval settles', () => {
     });
     expect(q.approved?.words).toBe(false);
   });
-  it('words: up to the plan approval, the plan where no approval is needed, the first verified code, or now', async () => {
+  it('words: up to the plan approval, the plan where no approval is needed, the verification of the current code, or now', async () => {
     const said = { pr: [ready(), c('bob', clock(6), 'count it')] };
     const gated = { ...config, gates: { ...base.gates, low: ['spec', 'plan'] as ('spec' | 'plan')[] } };
     const of = async (g: Gh, o: Parameters<typeof settle>[1]) => (await settle(g, o)).approved!;

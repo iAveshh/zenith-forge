@@ -181,14 +181,21 @@ const APPROVE_MARK = /(\*\*|__)\s*if\s+you\s+approve\s*(?::\s*\1|\1\s*:)/gi;
 /*
  * "Needs an answer" holds the change however it is written, since passing over it is the worse mistake: before a colon
  * or a dash anywhere, at the start of a line after any markup, or in bold. No pattern here reaches over lines more than
- * once from one place (long hostile text).
+ * once from one place (long hostile text). Bold and italic marks are dropped first, so none inside the words hides them.
  */
 const NEEDS_SAID = /needs\s+an\s+answer(?:\*|_|`|<\/[A-Za-z]{1,10}>)*[ \t]*[:–—-]/i;
 const NEEDS_LINE = /^(?:[ \t#>*_~+-]|<[^<>\n]{0,200}>|\d+[.)]|\[[ xX]?\])*needs\s+an\s+answer/im;
 const NEEDS_OPENED = /(?:\*\*|__)needs\s+an\s+answer\b/i;
+/** As a sentence of its own after another one (a line start is NEEDS_LINE), or in brackets. */
+const NEEDS_SENTENCE = /[.!?]["')\]]*\s+needs\s+an\s+answer[ \t]*\./i;
+const NEEDS_BRACKETS = /\(\s*needs\s+an\s+answer\s*\)/i;
 const BOLD = /\*\*[^*]*(?:\*(?!\*)[^*]*)*\*\*|__[^_]*(?:_(?!_)[^_]*)*__/g;
-const needsAnswer = (mask: string): boolean =>
-  NEEDS_SAID.test(mask) || NEEDS_LINE.test(mask) || NEEDS_OPENED.test(mask) || (mask.match(BOLD) ?? []).some((b) => /needs\s+an\s+answer/i.test(b));
+const unmarked = (s: string): string => s.replace(/[*_]+/g, '');
+const needsAnswer = (mask: string): boolean => {
+  const plain = unmarked(mask);
+  return [NEEDS_SAID, NEEDS_LINE, NEEDS_SENTENCE, NEEDS_BRACKETS].some((re) => re.test(plain)) || NEEDS_OPENED.test(mask)
+    || (mask.match(BOLD) ?? []).some((b) => /needs\s+an\s+answer/i.test(unmarked(b)));
+};
 
 /** A heading: it starts something that is no part of the item above. */
 const HEADING = /^ {0,3}(?:#|#{3,6})(?:[ \t]|$)/;
@@ -196,6 +203,8 @@ const HEADING = /^ {0,3}(?:#|#{3,6})(?:[ \t]|$)/;
 const SECTION_LINE = /^ {0,3}##(?!#)/;
 /** Looks like a list item and is none in Markdown: what follows may be a question of its own. */
 const LOOKALIKE = /^ ?(?:[•‣◦▪●·–—]|\(?(?:[A-Za-z]|\d{1,2}|[ivx]{2,4})\)|\d+[.)](?=[^\s\d])|-(?=[^\s\d-]))/;
+/** Directly below an item and no part of it: an unindented quote or tag, or a line that is a numbered question. */
+const APART = /^(?:>|<[A-Za-z!/])|^ ?(?:\*\*|__)?(?:question|q)[ \t]{0,3}\d{1,3}(?:\*\*|__)?[ \t]{0,3}:/i;
 const ITEM_HEAD = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:\[[ xX]\]\s*)?/;
 const WORD = /[\p{L}\p{N}]/u;
 
@@ -204,6 +213,8 @@ interface Read extends OpenQuestion {
   marks: number;
   before: boolean;
   after: boolean;
+  /** Something stands after the marker, though it may be no answer. */
+  stands: boolean;
   /** A code fence that nothing closes starts in it. */
   unclosed: boolean;
   /** Text before the first item of a list, or text after an item that is no part of it. */
@@ -212,13 +223,16 @@ interface Read extends OpenQuestion {
   written?: number;
 }
 
-/** Words that put the answer off: the whole answer, or its start before punctuation. */
-const PUT_OFF = /^(?:to be decided|unknown|undecided|decide later|open|\?)(?=$|[.,;:!?()…—–]|[ \t]+[-—–(])/i;
+/**
+ * Words that put the answer off: at the start whatever follows (TBD, to be decided or determined), at the start before
+ * punctuation, or as the whole answer. "Open" followed by a comma or a dash is an answer ("open, no login").
+ */
+const PUT_OFF = /^(?:(?:tbd|to be (?:decided|determined))\b|(?:unknown|undecided|decide later|\?)(?=$|[.,;:!?()…—–]|[ \t]+[-—–(])|open(?=[.!]*$|[:?(…]|[ \t]+\()|(?:pending|not (?:yet )?decided)(?: yet)?[.,;:!?…]*$)/i;
 
 /** What stands after a marker is no answer when it is empty, filler or puts it off; none, no and nothing are answers. */
 const answers = (text: string): boolean => {
   const t = text.replace(/[*_`~>]/g, '').trim();
-  return WORD.test(t) && !/^(?:tbd|n\/a|na|no response)[.!,;:]*$/i.test(t) && !PUT_OFF.test(t);
+  return WORD.test(t) && !/^(?:n\/a|na|no response)[.!,;:]*$/i.test(t) && !PUT_OFF.test(t);
 };
 
 function readQuestions(spec: string): Read[] {
@@ -244,8 +258,8 @@ function readQuestions(spec: string): Read[] {
     const mask = masked.slice(a, b).join('\n');
     const marks = [...mask.matchAll(APPROVE_MARK)];
     let broken = false;
-    // Text outside the list: a heading, a break, a look-alike item, or a line that is not indented after a blank line or
-    // a fence. A wrapped sentence directly below the item stays part of it.
+    // Text outside the list: a heading, a break, a look-alike item, a line that is APART, or one indented by at most one
+    // space after a blank line or a fence. A wrapped sentence directly below the item stays part of it.
     let outside = preamble && from === 0;
     let fenceEnded = false;
     for (let i = a; i < b; i++) {
@@ -254,15 +268,16 @@ function readQuestions(spec: string): Read[] {
       if (fenced[i]) fenceEnded = true;
       else if (SECTION_LINE.test(l)) continue;
       else if (HEADING.test(l) || THEMATIC_BREAK.test(l)) outside = true;
-      else if (i > a && (LOOKALIKE.test(l) || (/^\S/.test(l) && (fenceEnded || lines[i - 1]!.trim() === '')))) outside = true;
+      else if (i > a && (LOOKALIKE.test(l) || APART.test(l) || (/^ ?\S/.test(l) && (fenceEnded || lines[i - 1]!.trim() === '')))) outside = true;
     }
     const needs = needsAnswer(mask);
     const one = marks.length === 1 ? marks[0]! : undefined;
     const written = starts.length === 0 ? undefined : /^ {0,3}(\d+)[.)]\s/.exec(text)?.[1];
     const before = one !== undefined && WORD.test(text.slice(0, one.index).replace(ITEM_HEAD, ''));
-    const after = one !== undefined && answers(text.slice(one.index + one[0].length));
+    const rest = one === undefined ? '' : text.slice(one.index + one[0].length);
+    const after = one !== undefined && answers(rest);
     out.push({
-      n: out.length + 1, text, marks: marks.length, before, after, unclosed: broken, outside,
+      n: out.length + 1, text, marks: marks.length, before, after, stands: rest.replace(/[*_`~>]/g, '').trim() !== '', unclosed: broken, outside,
       // What is outside the list is not answered by the default above it.
       form: needs ? 'needs-answer' : before && after && !broken && !outside ? 'default' : 'none',
       ...(written === undefined ? {} : { written: Number(written) }),
@@ -283,7 +298,7 @@ export function openQuestionList(spec: string): OpenQuestion[] {
 export function questionFormProblems(spec: string): string[] {
   return readQuestions(spec).flatMap((q) => {
     const at = `open question ${q.n}`;
-    if (q.outside) return ['open questions: text outside the list; put each question in its own list item'];
+    if (q.outside) return ['open questions: text outside the list; put each question in its own list item, and indent by two spaces what belongs to a question'];
     // The numbers are said to people and to the reviewer as counted from the top.
     if (q.written !== undefined && q.written !== q.n) return [`${at} is written as number ${q.written}: number the list from 1 in order, or use bullets`];
     if (q.unclosed) return [`${at}: a code fence is not closed`];
@@ -291,7 +306,8 @@ export function questionFormProblems(spec: string): string[] {
     if (q.marks === 0) return [`${at} needs one of the forms "**If you approve:** <answer>" or "**Needs an answer:** <question>"`];
     if (q.marks > 1) return [`${at} has "If you approve" more than once`];
     if (!q.before) return [`${at}: nothing before "If you approve"`];
-    return q.after ? [] : [`${at}: nothing after "If you approve"`];
+    if (q.after) return [];
+    return [q.stands ? `${at}: no clear answer after "If you approve"; write the answer as a sentence` : `${at}: nothing after "If you approve"`];
   });
 }
 

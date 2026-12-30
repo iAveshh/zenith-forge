@@ -210,6 +210,27 @@ function answeredByApproval(doc: string, secrets: string[], rewrite: boolean, ai
   ].join('\n\n');
 }
 
+/** How to answer: in the comment while the spec can be written again, else (or after the redrafts) in the file. */
+const whereSpec = (id: string | undefined): string => (id !== undefined && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(id) ? `\`zforge-evidence/${id}/spec.md\`` : 'the spec');
+
+/**
+ * The short word to a person who acted (a redraft, an edit or `/zforge`) while the same question is still open: the full
+ * comment is above, so this one only says so and how to end it.
+ */
+function stillOpenText(g: GateInput): string {
+  const one = (g.specQuestions?.needsAnswer.length ?? holding(g.doc).length) === 1;
+  const byHand = answerByHand(whereSpec(g.id));
+  return [
+    `**The question${one ? '' : 's'} of the spec ${one ? 'is' : 'are'} still open.**`,
+    box('IMPORTANT', [
+      `**Your turn: answer ${one ? 'it' : 'them'}.** ${specKept(g) ? byHand : 'Comment `/zforge revise <answer>`.'}`,
+      ...(specKept(g) ? [] : [`When the three redrafts are used up: ${byHand}`]),
+      ...(g.local === true ? [`Then the person who runs this change runs \`node .zforge/zforge.mjs run ${g.id ?? '<id>'}\`.`] : []),
+    ].join('\n')),
+    ...(g.labelOn === true ? [LABEL_HELD] : []),
+  ].join('\n\n');
+}
+
 /**
  * The spec-question comment below its marker: what is open and how to answer it. No approval counts here, so it names
  * no approval label (except to say that one which is on does not count).
@@ -221,7 +242,7 @@ function questionText(g: GateInput): string {
   const id = g.id !== undefined && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(g.id) ? g.id : undefined;
   // A plan under this spec, or code, exists already: the spec is not written again, and `/zforge revise` is refused.
   const kept = specKept(g);
-  const where = id === undefined ? 'the spec' : `\`zforge-evidence/${id}/spec.md\``;
+  const where = whereSpec(g.id);
   const how = kept
     ? `${g.built === true ? 'The code is built' : 'A plan exists'} already, so the spec is not written again. ${answerByHand(where)}`
     : `Comment \`/zforge revise\` and write your answer${one ? '' : 's'}.`;
@@ -456,6 +477,11 @@ export async function postGate(gh: GateClient, g: GateInput, warn: (m: string) =
       // A label added after the comment is said once per label event, as an approval that does not count is.
       const held = g.labelOn === true ? `<!-- zforge:approval-held spec ${g.labelAt ?? 'unknown'} -->` : '';
       if (has(key) || same) {
+        // A new text that asks the same (a redraft or an edit), or a person's /zforge: said once per text.
+        const still = `<!-- zforge:spec-still-open ${g.at ?? 'unknown'} -->`;
+        if ((g.asked === true || !has(key)) && !has(still)) {
+          return post(`${still}\n${held === '' || has(held) ? '' : `${held}\n`}${stillOpenText(g)}`);
+        }
         if (held === '' || has(held)) return 'skipped';
         await gh.comment(g.pr, [`${held}\n**That approval does not count.**`, box('IMPORTANT', '**Your turn: answer the question first.** The zforge comment above says how.'), LABEL_HELD].join('\n\n'));
         return 'posted';

@@ -48,7 +48,7 @@ export async function settleQuestions(o: {
       (await authorisedOrThrow(countingApprovals(gate, events, [WORKFLOW_BOT], o.facts), permission, specPlanApprovers(o.config)))[0];
     const a = await counting('spec');
     if (a?.at === undefined || !LOGIN_RE.test(a.actor)) return none;
-    // Where the words end: the plan approval (where none is asked, the plan), without a plan the first verified code.
+    // Where the words end: the plan approval (where none is asked, the plan), without a plan the verification of the current code.
     const end = !o.facts.planDrafted ? o.facts.deployUpdatedAt : gates.includes('plan') ? (await counting('plan'))?.at : o.facts.planWrittenAt;
     const until = Math.max(Date.parse(a.at), end === undefined ? Date.now() : Date.parse(end));
     // `words` stays true until the texts were read.
