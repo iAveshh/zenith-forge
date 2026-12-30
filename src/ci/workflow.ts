@@ -628,6 +628,7 @@ function lineJob(config: ZforgeConfig, restart: boolean): Record<string, unknown
           COMMENT_ID: '${{ github.event.comment.id }}',
           // A closed pull request: a word after a merge by hand (line/by-hand.ts). Checked by the CLI.
           CLOSED_PR: '${{ github.event.pull_request.number }}', CLOSED_REF: '${{ github.event.pull_request.head.ref }}',
+          CLOSED_BASE: '${{ github.event.pull_request.base.ref }}',
           CLOSED_HEAD: '${{ github.event.pull_request.head.sha }}', CLOSED_MERGE: '${{ github.event.pull_request.merge_commit_sha }}',
           CLOSED_MERGED: "${{ github.event.action == 'closed' && github.event.pull_request.merged }}",
         },

@@ -3272,10 +3272,14 @@ describe('the merge line in the workflow', () => {
   it('on: the line job gets the closed pull request as variables only; merged only for the close itself', () => {
     expect(stepOf(on, 'line', 'line')['env']).toMatchObject({
       CLOSED_PR: '${{ github.event.pull_request.number }}', CLOSED_REF: '${{ github.event.pull_request.head.ref }}',
+      CLOSED_BASE: '${{ github.event.pull_request.base.ref }}',
       CLOSED_HEAD: '${{ github.event.pull_request.head.sha }}', CLOSED_MERGE: '${{ github.event.pull_request.merge_commit_sha }}',
       CLOSED_MERGED: "${{ github.event.action == 'closed' && github.event.pull_request.merged }}",
     });
-    expect(stepOf(on, 'line', 'line')['run']).not.toContain('github.event');
+    const script = stepOf(on, 'line', 'line')['run'] as string;
+    expect(script).not.toContain('github.event');
+    // As one word with its option: a value that begins with a dash is never taken as an option.
+    for (const [o, v] of [['pr', 'PR'], ['ref', 'REF'], ['base', 'BASE'], ['head', 'HEAD'], ['merge', 'MERGE']]) expect(script).toContain(`--closed-${o}="$CLOSED_${v}"`);
   });
 
   it('on: only the line job gets actions: write besides restart; it checks out the default branch and holds no secret', () => {
@@ -3360,7 +3364,7 @@ esac
     // Re-pinned 2026-12-28 (changes that meet, part 2): the resolve note lets the builder adapt files that one of the two changes had changed.
     // Re-pinned 2026-12-30 (a word after a merge by hand): the job line hands the closed pull request to its step; the prelude is unchanged.
     const text = renderWorkflow(zforgeConfigSchema.parse({ client: 'c', harness: 'claude-code', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' } }), adapter);
-    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('8cd1c65866c6348e0084e8f04bd0b9dacc8e5e417c2a30d7b48fd4af4adfa0d7');
+    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('79a381e328c3d4d0b7e61b126dd3089536b246f66b709ac49e5d545aa0955cdc');
   });
 
   it('on: every script parses, and the widest render stays under 460,000 bytes', () => {

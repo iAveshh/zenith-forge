@@ -137,7 +137,7 @@ For anything else zforge does not merge: it lists the files, says which limit wa
 
 If you accepted the AI review with the label `zforge:ai-review-override` because of a criterion it could not check, and commented `/zforge merge` after you added the label, that stays accepted at the turn ([details](guides/ai-review.md#when-the-review-pauses)).
 
-If you merge a finished change by hand instead, zforge does not stop you. When the default branch had moved since the change was tested, zforge writes one comment on the pull request: the commits the change was not tested with, and that you should run the tests of the default branch now. It says nothing about a change whose code zforge had not verified, or when it cannot read what it needs. The comment does not prevent a break; `/zforge merge` does.
+If you merge a finished change by hand instead, zforge does not stop you. When the default branch had moved since the change was tested, zforge writes one comment on the pull request: the commits the change was not tested with, and that you should run the tests of the default branch now. It says nothing about a change whose code zforge had not verified, or when it cannot read what it needs. The comment does not prevent a break; `/zforge merge` does. With GitHub's own merge queue, the queue tests the change with the newest default branch, and the comment can still appear; you can then ignore it.
 
 A change built on a member's computer that is behind at its turn is not merged: comment `/zforge update`, run `zforge run <id>`, then comment `/zforge merge` again.
 

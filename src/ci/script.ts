@@ -5163,7 +5163,8 @@ const LINE_LOCAL_TURN = `  if [ -n "$TURN_ON" ] && [ -n "$LOCAL_MODE" ] && ! { b
 /**
  * Step `line` of the job `line`: one step of the merge line (`zforge line step`) from the default branch's CLI. A run of
  * a change is passed on only when it was a turn or gave a line output; a closed pull request and the weekly sweep are not.
- * env: GH_TOKEN, DEFAULT_BRANCH, CHANGE, TURN, JOB_OUTCOME, RUN_LINE, RUN_STAGE, RUN_TIP, RUN_BASE, RUN_LIMITED, RESTARTED, COMMENT_ID.
+ * env: GH_TOKEN, DEFAULT_BRANCH, CHANGE, TURN, JOB_OUTCOME, RUN_LINE, RUN_STAGE, RUN_TIP, RUN_BASE, RUN_LIMITED, RESTARTED, COMMENT_ID,
+ * CLOSED_MERGED, CLOSED_PR, CLOSED_REF, CLOSED_BASE, CLOSED_HEAD, CLOSED_MERGE.
  */
 export const LINE_SCRIPT = `set -euo pipefail
 ${TRUSTED_TOOLS}args=(--repo "$GITHUB_REPOSITORY" --default-branch "$DEFAULT_BRANCH" --git-dir "$(mktemp -d "$RUNNER_TEMP/line.XXXXXX")" --config "$RUNNER_TEMP/zforge.yaml")
@@ -5175,7 +5176,7 @@ if [ -n "$CHANGE" ] && [ -n "$TURN$RUN_LINE" ]; then
   args+=(--change "$CHANGE" --token "$TURN" --outcome "$JOB_OUTCOME" --stage "$RUN_STAGE" --tip "$RUN_TIP" --base "$RUN_BASE" --restarted "\${RESTARTED:-no}" --command "$COMMAND" --limited "\${RUN_LIMITED:-}" --verified "\${RUN_VERIFIED:-}")
 fi
 if [ "\${CLOSED_MERGED:-}" = true ]; then
-  args+=(--closed-merged true --closed-pr "$CLOSED_PR" --closed-ref "$CLOSED_REF" --closed-head "$CLOSED_HEAD" --closed-merge "$CLOSED_MERGE")
+  args+=(--closed-merged true --closed-pr="$CLOSED_PR" --closed-ref="$CLOSED_REF" --closed-base="$CLOSED_BASE" --closed-head="$CLOSED_HEAD" --closed-merge="$CLOSED_MERGE")
 fi
 ${CLI} line step "\${args[@]}"
 `;

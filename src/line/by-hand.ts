@@ -37,15 +37,15 @@ async function mainBefore(git: RunGit, head: string, merge: string): Promise<str
   const [, first, second] = (await ok(git, ['rev-list', '--parents', '-n', '1', merge])).trim().split(' ');
   if (first === undefined) throw new Error('the merge commit has no parent');
   if (second !== undefined) return first;
-  const own = await commits(git, ['--no-merges', '--topo-order', head, '--not', merge]);
+  const own = await commits(git, ['--no-merges', head, '--not', merge]);
   let base: string | undefined;
   if (own.length > 0) {
-    // A rebase: the newest commits of main are the head's own, in order; one dropped as empty has no partner.
-    let next = 0;
+    // A rebase: the newest commits of main are the head's own, in any order; one dropped as empty has no partner.
+    const used = new Set<Commit>();
     for (const c of await commits(git, ['--first-parent', `--max-count=${own.length}`, merge])) {
-      const partner = own.findIndex((o, i) => i >= next && o.key === c.key);
-      if (partner < 0 || c.parents.length !== 1) break;
-      next = partner + 1;
+      const partner = own.find((o) => !used.has(o) && o.key === c.key);
+      if (partner === undefined || c.parents.length !== 1) break;
+      used.add(partner);
       base = c.parents[0];
     }
   }
@@ -54,7 +54,7 @@ async function mainBefore(git: RunGit, head: string, merge: string): Promise<str
 }
 
 /** The commits of main that the merged change was not tested with (oldest first); null: nothing to say. Rejects when it cannot tell. */
-export async function untested(git: RunGit, o: { head: string; merge: string; changeId: string }): Promise<{ base: string; commits: string[] } | null> {
+export async function untested(git: RunGit, o: { head: string; merge: string }): Promise<{ base: string; commits: string[] } | null> {
   if (![o.head, o.merge].every((s) => SHA.test(s))) throw new Error('head and merge must be full commit ids');
   await ensure(git, o.head);
   await ensure(git, o.merge);
@@ -91,17 +91,12 @@ export async function byHand(d: ByHandDeps, o: { closed: Closed; defaultBranch: 
     const on = await d.git(['merge-base', '--is-ancestor', merge, main]);
     if (on.code === 1) return nothing(`not merged into ${o.defaultBranch}`);
     if (on.code !== 0) throw new Error('git merge-base failed');
-    const found = await untested(d.git, { head, merge, changeId: change });
+    const found = await untested(d.git, { head, merge });
     if (found === null) return nothing(`${o.defaultBranch} had not moved`);
     const text = async (args: string[]): Promise<string> => ok(d.git, args);
     if (!(await verifiedAt(text, head, change, found.base)).verified) return nothing('its code was not verified');
     const posted = (await readAgain(d.sleep, () => d.gh.issueComments(pr), () => false)).filter(isGateRecord).map((c) => unsigned(c.body));
-    const has = (start: string): boolean => posted.some((b) => b.startsWith(start));
-    if (has(`<!-- zforge:line-by-hand ${merge} -->`)) return `${change}: the merge by hand was said before`;
-    // zforge's own merge: it said it was merging this commit, and not afterwards that it did not.
-    const own = posted.flatMap((b) => new RegExp(`^<!-- zforge:line-merging ${head} ([0-9]+) -->`).exec(b)?.[1] ?? []);
-    const stopped = (id: string): boolean => ['refused', 'error', 'label', 'review', 'road'].some((w) => has(`<!-- zforge:line-${w} ${head} ${id} -->`)) || has(`<!-- zforge:line-off ${id} -->`);
-    if (own.some((id) => !stopped(id))) return nothing('zforge merged it');
+    if (posted.some((c) => c.startsWith(`<!-- zforge:line-by-hand ${merge} -->`))) return `${change}: the merge by hand was said before`;
     await d.gh.comment(pr, byHandComment({ merge, defaultBranch: o.defaultBranch, commits: found.commits }));
     return `${change}: merged by hand without a test with the newest ${o.defaultBranch}; said on the pull request`;
   } catch (e) {
