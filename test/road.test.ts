@@ -68,6 +68,31 @@ describe('measureChange', () => {
     put('.config/test/y.ts', 'a\n');
     expect(measure()).toEqual({ lines: 0, files: 0 });
   });
+  it('counts a deleted file, also under notCounted: deleted tests must not stay unseen', () => {
+    put('test/x.test.ts', 'a\nb\n');
+    put('docs/guide.md', 'a\n');
+    commit();
+    base = git('rev-parse', 'HEAD').trim();
+    rmSync(join(dir, 'test/x.test.ts'));
+    rmSync(join(dir, 'docs/guide.md'));
+    expect(measure()).toEqual({ lines: 3, files: 2 });
+  });
+  it('a moved test counts with the lines of its old path', () => {
+    put('test/x.test.ts', 'a\nb\n');
+    commit();
+    base = git('rev-parse', 'HEAD').trim();
+    git('mv', 'test/x.test.ts', 'test/y.test.ts');
+    expect(measure()).toEqual({ lines: 2, files: 1 });
+  });
+  it('a file added and deleted on the branch counts nothing', () => {
+    put('test/x.test.ts', 'a\n');
+    put('src/new.ts', 'a\n');
+    commit();
+    rmSync(join(dir, 'test/x.test.ts'));
+    rmSync(join(dir, 'src/new.ts'));
+    put('src/b.ts', 'y\n');
+    expect(measure()).toEqual({ lines: 2, files: 1 });
+  });
   it('a path of never wins over notCounted', () => {
     put('test/package.json', '{}\n');
     expect(measure()).toEqual({ lines: 1, files: 1, never: 'test/package.json' });

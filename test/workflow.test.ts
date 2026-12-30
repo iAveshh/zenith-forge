@@ -1479,6 +1479,8 @@ describe('AI review in the workflow', () => {
   const sha = (s: string): string => execFileSync('sha256sum', { input: s, encoding: 'utf8' }).split(' ')[0]!;
 
   it('on, default: the render is the one before round 2, byte for byte', () => {
+    // Re-pinned 2026-12-28 (the agents may delete a file): only the harness allow and deny lists differ (`git rm`); render diff checked.
+    // Re-pinned 2026-12-30 (a flag after a file name is denied too): only `Bash(git rm * -*)` differs; all old pins pass with it taken out.
     // Re-pinned 2026-12-25 (W39: branch_update reads the default branch again for /zforge update; only that block differs, render diff checked).
     // Re-pinned for stack environments (2026-12-21): the config step publishes ZFORGE_STACK_HOME and ZFORGE_STACK_PATH, and the builder agent's line runs with them; nothing else moved (render diff checked).
     // Re-pinned after that change's review: the agent program is found on the trusted PATH (agent_program) and BUNDLE_PATH is gone.
@@ -1585,8 +1587,8 @@ describe('AI review in the workflow', () => {
     // --renamed-out, --numbers-only and --renamed and knows `numbers`, the loop calls it again before verify, and the
     // prelude's sha256 (render diff checked: only those lines).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '683109030f2de86c234edb6144f79d24a256a6e9751839e048c22b858fbb2c21'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '21b869bb43b95f5e9d51dced43bf2eac4ed8cac4e5b16ae359af419640ea4216'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', 'a9c9253eda6881ef0d272f4638f9adc1edc6b69f8c3b7ff8771a8f70223c339e'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '7d7e75a9ac729b2dd09d9d2b91c4642974776e62943ae85cd30d30d2ae544130'],
       [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '69daa931f7d1b7302245e79f0ee20a534c2d6247cbe855c50cb9644bc44138bc'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
@@ -1597,6 +1599,8 @@ describe('AI review in the workflow', () => {
   // The same day: the recorded answers (Zforge-Fix-Answer) in fix_done and in the refused trailers (render diff checked).
   // Re-pinned 2026-12-26 (a retried /zforge fix is compared with the code before its first try): earlier_fix and cmd_done.
   it('off: equals the workflow rendered before the AI reviewer, byte for byte', () => {
+    // Re-pinned 2026-12-28 (the agents may delete a file): only the harness allow and deny lists differ (`git rm`); render diff checked.
+    // Re-pinned 2026-12-30 (a flag after a file name is denied too): only `Bash(git rm * -*)` differs; all old pins pass with it taken out.
     // Re-pinned 2026-12-25 (W39: branch_update reads the default branch again for /zforge update; only that block differs, render diff checked).
     // Re-pinned 2026-12-21: the Claude Code pin moved to 2.1.354 (the claude-code values only).
     // The sha256 of the current off render, for each kind of sign-in. It differs from the render before the AI reviewer
@@ -1757,8 +1761,8 @@ describe('AI review in the workflow', () => {
     // --renamed-out, --numbers-only and --renamed and knows `numbers`, the loop calls it again before verify, and the
     // prelude's sha256 (render diff checked: only those lines).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '20cc8349b471e184bdcdab5bac463e408d512fe6ef6608d5af8eef40fb16e11d'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', 'f060bf7c267dba699f52af778f0961aa58f3a2a54212802487b9e4b088f6f5f3'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', 'aecd2ea525a2c682651aed8d27e9436dc12cbb7f576785f9ff228594dd65b8e1'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '89f23caee8ad1a9d38ec411d0d329af916fea59961d3838d6c8dc21c87a7b52f'],
       [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', 'c28dab1c78278f3b402671eeccb957a4c35169816c429a56288a73a5104bf0a7'],
     ];
     for (const [c, h, want] of cases) {
@@ -2348,6 +2352,8 @@ describe('off render pin (Batch B, network limits)', () => {
 // Re-pinned 2026-12-26 (W83, W84): the verify and deploy stop comments come from the CLI (verify-note, deploy-note), and the
 // concurrent-push note moved into the prelude (raced_note) to keep the size limit.
 it('off render, prelude hash aside, is the render before Batch B', () => {
+    // Re-pinned 2026-12-28 (the agents may delete a file): only the harness allow and deny lists differ (`git rm`); render diff checked.
+    // Re-pinned 2026-12-30 (a flag after a file name is denied too): only `Bash(git rm * -*)` differs; all old pins pass with it taken out.
     // Re-pinned 2026-12-27 (the short road's workflow): the road-stop comment goes through the CLI, the road's prompt notes, waits and deploy record, and the prelude's sha256 (render diff checked).
     for (const [name, c, h] of kinds) expect(pinOf(c, h), name).toBe(PINNED[name]);
   });
@@ -3346,6 +3352,8 @@ esac
 
   // The pins above turn the line off; this one is the default render, line on. Moved only after reading the diff.
   it('on: the default render is pinned', () => {
+    // Re-pinned 2026-12-28 (the agents may delete a file): only the harness allow and deny lists differ (`git rm`); render diff checked.
+    // Re-pinned 2026-12-30 (a flag after a file name is denied too): only `Bash(git rm * -*)` differs; all old pins pass with it taken out.
     // Re-pinned 2026-12-25 (W39: branch_update reads the default branch again for /zforge update; only that block differs, render diff checked).
     // Re-pinned 2026-12-24 (merge line, fourth review: line_verified, NEEDS_VERIFY, resolve_unchecked; render diff checked).
     // Re-pinned 2026-12-24 (merge line, fifth review: line_verified only from this job's own tests, always written; render diff checked).
@@ -3376,7 +3384,7 @@ esac
     // Re-pinned 2026-12-28 (changes that meet, part 2): the resolve note lets the builder adapt files that one of the two changes had changed.
     // Re-pinned 2026-12-30 (a word after a merge by hand): the job line hands the closed pull request to its step; the prelude is unchanged.
     const text = renderWorkflow(zforgeConfigSchema.parse({ client: 'c', harness: 'claude-code', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' } }), adapter);
-    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('cea70611171aeb622961a231038f545fba1729da92f2f76ed7ada837a8076764');
+    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('a622a8d1b94ca8c9fb98a84f403ee2b3fe2a86c22c7e34c55ca1c5b1bba2c817');
   });
 
   it('on: every script parses, and the widest render stays under 460,000 bytes', () => {

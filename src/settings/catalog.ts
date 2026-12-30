@@ -105,7 +105,7 @@ export const SETTINGS: readonly Setting[] = [
     ['smallTickets.enabled', 'true', 'Lets a person send a small ticket down a shorter road with the label `zforge:small`, added before the spec is approved; `false` gives the label no effect.'],
     ['smallTickets.maxLines', '25', 'The most added and removed lines a small change may have (1 to 500).'],
     ['smallTickets.maxFiles', '3', 'The most files a small change may have (1 to 50).'],
-    ['smallTickets.notCounted', 'test folders and test files, `docs/` and `*.md`', 'File patterns whose changes do not count towards these two limits, matched without regard to upper and lower case; your list replaces the whole default.'],
+    ['smallTickets.notCounted', 'test folders and test files, `docs/` and `*.md`', 'File patterns whose changes do not count towards these two limits (a deleted file always counts), matched without regard to upper and lower case; your list replaces the whole default.'],
     ['smallTickets.never', 'migrations, package and lock files, Dockerfiles, `.github/` and the files that steer the agents', 'File patterns that make a change not small however few lines it has, also when `notCounted` matches them, matched without regard to upper and lower case; your list replaces the whole default.'],
   ]),
   ...list('Deploy', [
