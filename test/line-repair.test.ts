@@ -171,6 +171,38 @@ describe('smallRepair', () => {
     await refused(/skips or focuses/);
   });
 
+  it('refuses a repair that removes a test of the change itself', async () => {
+    const both = "it('a', () => {});\nit('b', () => {});\n";
+    usual({ 'test/mine.test.ts': both });
+    commit({ 'test/mine.test.ts': "it('a', () => {});\n" });
+    await refused(/^it removes a test$/);
+    // A renamed test and a changed line inside one stay allowed.
+    commit({ 'test/mine.test.ts': "it('a', () => { x(); });\nit('b, renamed', () => {});\n" });
+    expect(await judge()).toMatchObject({ ok: true });
+  });
+
+  it.each([
+    'it(', 'test(', 'describe(', 'context(', 'specify(', 'it.each([1])(', 'it.each`', 'test.only(', 'it.concurrent(', 'test.describe(', 'scenario(',
+    'def test_a(self):', 'async def test_a():', 'func TestA(t *testing.T) {', '@Test', '@ParameterizedTest', '[Fact]', '[Theory]', '[Test]', '[TestMethod]',
+    '#[test]', '#[tokio::test]', 'fn test_a() {', 'it "adds" do', "it 'adds' do", 'test "adds" do',
+  ])('counts %s as the start of a test', async (start) => {
+    usual({ 'test/mine.test.ts': `x\n  ${start}\ny\n` });
+    commit({ 'test/mine.test.ts': 'x\ny\n' });
+    await refused(/^it removes a test$/);
+  });
+
+  it('a call that only ends in test( is not a test', async () => {
+    usual({ 'test/mine.test.ts': 'expect(re.test(a)).toBe(true);\nawait(submit());\n@TestInstance\n' });
+    commit({ 'test/mine.test.ts': 'expect(a).toBe(1);\n' });
+    expect(await judge()).toMatchObject({ ok: true });
+  });
+
+  it.each(['pkg/CLAUDE.md', 'pkg/AGENTS.md', 'pkg/.claude/settings.json', 'sub/zforge.yaml', 'src/.gitattributes', 'sub/.github/x', 'sub/.mcp.json'])('refuses %s, which steers the agents or zforge', async (file) => {
+    usual({}, { [file]: 'a\n' });
+    commit({ [file]: 'b\n' });
+    await refused(/steers the agents or zforge/);
+  });
+
   it('keeps the lines of a test that main has', async () => {
     usual({ 'test/mine.test.ts': 'mine\n' }, { 'test/theirs.test.ts': lines(5, { 2: 'theirs' }) }, { 'test/theirs.test.ts': lines(5) });
     commit({ 'test/theirs.test.ts': `${lines(5, { 2: 'theirs' })}more\n`, 'test/mine.test.ts': 'mine, adapted\n' });

@@ -144,14 +144,17 @@ export const PACKAGE_PATTERNS: readonly string[] = [
   '**/Dockerfile*', '**/*.Dockerfile', '**/Containerfile', '**/docker-compose*', '**/compose.{yml,yaml}', '**/compose.*.{yml,yaml}',
 ];
 
+/** `.github/` and the files that steer the agents or zforge, where a few lines change what every later run does. */
+export const STEERING_PATTERNS: readonly string[] = ['.github/**', '**/CLAUDE.md', '**/AGENTS.md', '**/.claude/**', '**/zforge.yaml'];
+
 /**
- * `smallTickets.never`: migrations, package and lock files, Dockerfiles, `.github/`, and the files that steer the agents,
- * where a few lines change what every later run does. Wins over `notCounted`.
+ * `smallTickets.never`: migrations, package and lock files, Dockerfiles, `.github/`, and the files that steer the agents.
+ * Wins over `notCounted`.
  */
 export const SMALL_NEVER: readonly string[] = [
   ...MIGRATION_PATTERNS,
   ...PACKAGE_PATTERNS,
-  '.github/**', '**/CLAUDE.md', '**/AGENTS.md', '**/.claude/**', '**/zforge.yaml',
+  ...STEERING_PATTERNS,
 ];
 
 const filePatterns = z.array(z.string().min(1, 'must be a file pattern such as "docs/**"'));

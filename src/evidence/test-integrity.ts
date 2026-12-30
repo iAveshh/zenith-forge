@@ -59,6 +59,24 @@ const MARKER = new RegExp(
   + ')',
 );
 
+/**
+ * Where a test case or group starts, in the usual stacks; global, to count them in a line. A call such as `re.test(` is
+ * not one (no `.` before the name).
+ */
+export const TEST_START = new RegExp(
+  [
+    '(?<![\\w$.])(?:it|test|describe|context|specify|scenario)(?:\\.(?:each|only|concurrent|describe|serial|parallel))*\\s*[(`]',
+    '(?<![\\w$.])(?:it|test|describe|context|specify|scenario)\\s+(["\']).*?\\1.*?\\bdo\\b',
+    '(?<![\\w$])def test_',
+    '(?<![\\w$])func Test',
+    '(?<![\\w$])fn test_',
+    '@(?:Test|ParameterizedTest)(?![\\w$])',
+    '\\[(?:Fact|Theory|Test|TestMethod)(?![\\w$])',
+    '#\\[(?:tokio::)?test(?=[\\](])',
+  ].join('|'),
+  'g',
+);
+
 /** A path as git wrote it: the double quotes around an unusual path are stripped, its escapes kept. */
 function unquote(s: string): string {
   const t = s.endsWith('\t') ? s.slice(0, -1) : s;

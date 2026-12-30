@@ -5,8 +5,8 @@
  * judged is refused, and what cannot be read rejects.
  */
 import picomatch from 'picomatch';
-import { MIGRATION_PATTERNS, PACKAGE_PATTERNS, type ZforgeConfig } from '../config/schema.js';
-import { isTestPath, testIntegrity } from '../evidence/test-integrity.js';
+import { MIGRATION_PATTERNS, PACKAGE_PATTERNS, STEERING_PATTERNS, type ZforgeConfig } from '../config/schema.js';
+import { isTestPath, TEST_START, testIntegrity } from '../evidence/test-integrity.js';
 import { touchedByEither, type RunGit } from '../git/branch-update.js';
 import { classifyRisk } from '../risk/tier.js';
 import { ROAD_DIFF_ARGS } from '../road/road.js';
@@ -16,6 +16,8 @@ export { touchedByEither };
 export interface Repaired { file: string; lines: number }
 
 const CHARS_PER_LINE = 100;
+/** Files that steer the agents or zforge, in any folder. */
+const STEERING: readonly string[] = [...STEERING_PATTERNS, '**/.gitattributes', '**/.github/**', '**/.mcp.json'];
 
 const out = async (git: RunGit, args: string[]): Promise<string> => {
   const r = await git(args);
@@ -29,12 +31,14 @@ interface Hunks {
   added: number[];
   /** The characters of all those lines. */
   chars: number;
+  /** The test starts that the added lines hold, less those of the removed lines. */
+  starts: number;
   patch: string;
 }
 
 async function hunks(git: RunGit, from: string, to: string, file: string): Promise<Hunks> {
   const patch = await out(git, ['--literal-pathspecs', '-c', 'core.quotePath=false', ROAD_DIFF_ARGS[0]!, 'diff', '-U0', '--no-color', '--no-renames', '--no-ext-diff', '--no-textconv', '--ignore-submodules=none', from, to, '--', file]);
-  const h: Hunks = { removed: [], added: [], chars: 0, patch };
+  const h: Hunks = { removed: [], added: [], chars: 0, starts: 0, patch };
   let inHunk = false;
   let before = 0;
   let after = 0;
@@ -49,6 +53,7 @@ async function hunks(git: RunGit, from: string, to: string, file: string): Promi
       if (l.startsWith('-')) h.removed.push(before++);
       else h.added.push(after++);
       h.chars += l.length - 1;
+      h.starts += (l.startsWith('-') ? -1 : 1) * (l.slice(1).match(TEST_START)?.length ?? 0);
     }
   }
   return h;
@@ -92,6 +97,7 @@ export async function smallRepair(git: RunGit, o: {
   if (o.files.some((f) => guarded.includes(f))) return no('it changes a protected file');
   if (o.files.some((f) => matches(f, ['.github/**']))) return no('it changes a file under .github/');
   if (o.files.some((f) => matches(f, PACKAGE_PATTERNS))) return no('it changes a package, lock or Docker file');
+  if (o.files.some((f) => matches(f, STEERING))) return no('it changes a file that steers the agents or zforge');
 
   const tokens = (await out(git, ['--literal-pathspecs', ...ROAD_DIFF_ARGS, o.tree, o.tip, '--', ...o.files])).split('\0');
   const plain = new Set<string>();
@@ -128,6 +134,7 @@ export async function smallRepair(git: RunGit, o: {
     const tests = testIntegrity(repair.patch);
     if (tests === null || tests.skips.length > 0 || tests.binary.length > 0) return no('it skips or focuses a test');
     if (isTestPath(file) && !(await keepsTests(git, o, file, repair))) return no('it changes or removes a line of a test that came from the default branch');
+    if (isTestPath(file) && repair.starts < 0) return no('it removes a test');
   }
   if (chars > max * CHARS_PER_LINE) return no(`it changes ${chars} characters, and at most ${max * CHARS_PER_LINE} are allowed (100 for each line of mergeLine.repairLines)`);
   return { ok: true, files };

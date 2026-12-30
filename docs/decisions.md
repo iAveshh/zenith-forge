@@ -410,3 +410,4 @@ The owner said yes to the design on 2026-12-27 (`docs/superpowers/specs/2026-12-
 4. **100 characters for each allowed line**, so 4,000 for 40.
 5. **The code at the first `/zforge merge` must be the code the label was given for.** Cost if wrong: one more question.
 6. **A `/dismiss` that came after the round does not make a repair land.** Cost if wrong: one more `/zforge merge`.
+7. **A repair removes no test and changes no file that steers the agents or zforge,** in any folder. Cost if wrong: one more `/zforge merge`.
