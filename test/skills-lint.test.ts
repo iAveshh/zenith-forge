@@ -254,6 +254,15 @@ describe('core skills content versus the library', () => {
     expect(skill('zforge-verify')).toMatch(/test command and, when one is set, the configured build command/);
   });
 
+  it('zforge-build says how to take out a whole file, and that no test is deleted to get green', () => {
+    expect(skill('zforge-build')).toMatch(/`git rm <file>` \(no flags\)[^\n]*commit/);
+    expect(skill('zforge-build')).toMatch(/Never delete or empty a test to get the tests green/);
+  });
+
+  it('zforge-verify repairs a failing test without deleting a test', () => {
+    expect(skill('zforge-verify')).toMatch(/^Never delete or empty a test to get the tests green, on any road\.$/m);
+  });
+
   describe('the short road of a small ticket', () => {
     const road = (name: string): string => sections(skill(name)).find((x) => x.heading === '## The road of a small ticket')?.lines.join('\n') ?? '';
 
@@ -271,8 +280,8 @@ describe('core skills content versus the library', () => {
     });
     it('build and intake say what does not count towards the limit, and that no test is trimmed for it', () => {
       const t = road('zforge-build');
-      for (const part of ['`smallTickets.notCounted`', 'by default tests and documentation', 'do not count', 'Never drop or trim a test']) expect(t).toContain(part);
-      expect(skill('zforge-intake')).toContain('files of `smallTickets.notCounted` in `zforge.yaml`, by default tests and documentation, do not count');
+      for (const part of ['`smallTickets.notCounted`', 'by default tests and documentation', 'do not count', 'A deleted file always counts', 'Never drop or trim a test']) expect(t).toContain(part);
+      expect(skill('zforge-intake')).toContain('files of `smallTickets.notCounted` in `zforge.yaml`, by default tests and documentation, do not count; a deleted file always counts');
     });
     it('verify repairs what zforge could not record and keeps the other steps', () => {
       const t = road('zforge-verify');
@@ -457,7 +466,7 @@ describe('verify, checkpoint, ship, deploy skills, reviewer agent and AGENTS.md'
 
   it('every backticked git/gh command outside a Never section is on the allow list', () => {
     const allowed = [
-      /^git (status|diff|log|show|add|commit|checkout|switch|branch)\b/,
+      /^git (status|diff|log|show|add|rm|commit|checkout|switch|branch)\b/,
       /^git push origin HEAD$/,
       /^gh pr (create|view|checks|comment|edit)\b/,
     ];

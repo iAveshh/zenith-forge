@@ -120,8 +120,8 @@ const effort = z.enum(EFFORTS, { error: 'must be low, medium, high, xhigh or max
 
 /**
  * `smallTickets.notCounted` when zforge.yaml does not set it: files whose lines do not make a change larger
- * (docs/superpowers/specs/2026-12-27-small-tickets-design.md). Matched as measureChange does: dot files too, upper and
- * lower case alike.
+ * (docs/superpowers/specs/2026-12-27-small-tickets-design.md); a deleted file always counts. Matched as measureChange
+ * does: dot files too, upper and lower case alike.
  */
 export const SMALL_NOT_COUNTED: readonly string[] = [
   '**/test/**', '**/tests/**', '**/__tests__/**', '**/*.test.*', '**/*.spec.*', '**/test_*.py', '**/*_test.py', '**/*_test.go', 'src/test/**',
