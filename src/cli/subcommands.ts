@@ -28,6 +28,7 @@ export const SUBCOMMANDS = [
   'stale-labels',
   'stamp',
   'doc-times',
+  'settle',
   'sign-in-check',
   'agent-model',
   'run',

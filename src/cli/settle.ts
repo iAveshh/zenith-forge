@@ -1,0 +1,169 @@
+/**
+ * `zforge settle --change <id> --job run|deploy --repo o/r --run <run id> --attempt <n> --git-dir <repo> --tip <sha>
+ * --base <sha>` (W128): after a job that did not end with success, what was pushed during it does not count as verified
+ * or reviewed. Makes one commit on top of `tip` in <repo> and prints it, or prints nothing when nothing has to change;
+ * the workflow pushes it. The old tip is what GitHub's activity log of zforge/<id> held when the job began (the job's
+ * `started_at`: neither can be written by an agent). The `Zforge-Verified-Code` trailer stays only when the old tip
+ * already held it for the present code, the trusted records go back to those of the old tip, and spec.md, plan.md and
+ * ticket.md stay, named in Zforge-Evidence-Changed when they differ. In doubt (no old tip): not verified, not reviewed,
+ * every text named. env: GH_TOKEN.
+ */
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { parseArgs } from 'node:util';
+import { BOT_EMAIL, BOT_NAME } from '../bot.js';
+import { GhCliClient, type CommandRunner } from '../github/client.js';
+import { readAgain } from '../line/step.js';
+import { codeSig, verifiedTrailer, type Git } from '../local/trusted-facts.js';
+import { parseChangeId, required, UsageError } from './context.js';
+import { spawnRunner } from './runner.js';
+import { gitDirRunner } from './stamp.js';
+
+const TEXTS = ['spec.md', 'plan.md', 'ticket.md'];
+/**
+ * The trusted records that go back. ai-review-posted.json too: it says which posts are zforge's, so a forged one could
+ * make an agent's own post count (a question a person then answers). Taken back, a post of the dead job is made again.
+ * checkpoints.json keeps every STOP. cost.json stays: that money was spent.
+ */
+const RECORDS = ['ai-review.json', 'ai-review-replies.json', 'ai-review-decisions.json', 'ai-review-posted.json', 'baseline.json', 'network.json', 'checkpoints.json'];
+const CHECKPOINTS = 'checkpoints.json';
+const SHA = /^[0-9a-f]{40}$/;
+
+interface Job { name?: unknown; started_at?: unknown; runner_id?: unknown; steps?: unknown }
+
+export async function settleCmd(argv: string[], run: CommandRunner = spawnRunner, _env: NodeJS.ProcessEnv = process.env,
+  sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))): Promise<number> {
+  const { values } = parseArgs({ args: argv, options: {
+    change: { type: 'string' }, job: { type: 'string' }, repo: { type: 'string' }, run: { type: 'string' }, attempt: { type: 'string' },
+    'git-dir': { type: 'string' }, tip: { type: 'string' }, base: { type: 'string' },
+  } });
+  const id = parseChangeId(required(values, 'change'));
+  const [job, repo, runId, attempt, dir, tip, base] = ['job', 'repo', 'run', 'attempt', 'git-dir', 'tip', 'base'].map((n) => required(values, n)) as [string, string, string, string, string, string, string];
+  if (job !== 'run' && job !== 'deploy') throw new UsageError('--job must be run or deploy');
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) || !/^[0-9]+$/.test(runId) || !/^[0-9]+$/.test(attempt)) throw new UsageError('--repo must be owner/name, --run and --attempt numbers');
+  if (!SHA.test(tip) || !SHA.test(base)) throw new UsageError('--tip and --base must be commit shas');
+  const warn = (why: string): void => void process.stderr.write(`::warning::${why}\n`);
+  const git = gitDirRunner(run, dir);
+  const out = async (args: string[], set: string[] = []): Promise<string> => {
+    const r = await git(args, set);
+    if (r.exitCode !== 0) throw new Error(`git ${args[0]} failed`);
+    return r.stdout;
+  };
+  const read: Git = (args) => out(args);
+
+  /** When the job began, in whole seconds; 'never' when no runner took it (no agent ran); undefined: not known. */
+  const jobStart = async (): Promise<number | 'never' | undefined> => {
+    try {
+      const r = await run('gh', ['api', `repos/${repo}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`]);
+      if (r.exitCode !== 0) throw new Error('gh api failed');
+      const found = (JSON.parse(r.stdout) as { jobs: Job[] }).jobs.find((j) => j.name === job);
+      if (found === undefined) return undefined;
+      // Cancelled while it waited: its "start" can be long before the runs ahead of it ended.
+      if (!found.runner_id && (!Array.isArray(found.steps) || found.steps.length === 0)) return 'never';
+      const at = typeof found.started_at === 'string' ? Date.parse(found.started_at) : NaN;
+      return Number.isNaN(at) ? undefined : Math.floor(at / 1000);
+    } catch (e) {
+      warn(`the jobs of this run could not be read: ${(e as Error).message.split('\n', 1)[0]}`);
+      return undefined;
+    }
+  };
+  const start = await jobStart();
+  if (start === 'never') return 0;
+
+  /** The branch's tip when the job began; null when it cannot be told. */
+  const tipAt = async (seconds: number): Promise<string | null> => {
+    try {
+      const gh = new GhCliClient(run, repo);
+      // The log can lag behind a push: read it again while its newest entry is not the tip.
+      const pushes = await readAgain(sleep, () => gh.branchActivity(`zforge/${id}`), (p) => p[0]?.after !== tip);
+      // Newest first. Whole seconds: an entry in the job's first second counts as made during it.
+      const after = pushes.find((p) => Math.floor(Date.parse(p.at) / 1000) < seconds)?.after;
+      if (after === undefined || !SHA.test(after)) return null;
+      return (await git(['merge-base', '--is-ancestor', after, tip])).exitCode === 0 ? after : null;
+    } catch (e) {
+      warn(`the activity log of zforge/${id} could not be read: ${(e as Error).message.split('\n', 1)[0]}`);
+      return null;
+    }
+  };
+  const old = start === undefined ? null : await tipAt(start);
+  if (old === tip) return 0;
+  if (old === null) warn(`what zforge/${id} held when the ${job} job began is not known: nothing of it counts as verified or reviewed`);
+  // A settle commit since the job began: the job started on records that a dead job had written, so those do not count
+  // either. (An agent can write such a subject: it only loses trust by that.)
+  const settled = old !== null && (await out(['log', '-1', '--format=%H', `--grep=^zforge: settle for ${id.replace(/\./g, '\\.')}$`, `${old}..${tip}`])).trim() !== '';
+  const trusted = settled ? null : old;
+
+  const path = (file: string): string => `zforge-evidence/${id}/${file}`;
+  /** The `ls-tree` line of a file at a commit; '' when it is not there. */
+  const entry = (commit: string, file: string): Promise<string> => out(['ls-tree', commit, '--', path(file)]);
+  const blob = (line: string): { mode: string; sha: string } | undefined => {
+    const m = /^(100644|100755) blob ([0-9a-f]{40})\t/.exec(line);
+    return m === null ? undefined : { mode: m[1]!, sha: m[2]! };
+  };
+  /** The checkpoint records of a commit; none when there is no readable list. */
+  const checkpoints = async (commit: string | null): Promise<Record<string, unknown>[]> => {
+    const b = commit === null ? undefined : blob(await entry(commit, CHECKPOINTS));
+    if (b === undefined) return [];
+    try {
+      const list = JSON.parse(await out(['cat-file', 'blob', b.sha])) as unknown;
+      return Array.isArray(list) ? list.filter((r): r is Record<string, unknown> => r !== null && typeof r === 'object') : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const tmp = mkdtempSync(join(tmpdir(), 'zforge-settle-'));
+  try {
+    const index = [`GIT_INDEX_FILE=${join(tmp, 'index')}`];
+    await out(['read-tree', tip], index);
+    for (const file of RECORDS) {
+      let want = trusted === null ? undefined : blob(await entry(trusted, file));
+      if (file === CHECKPOINTS) {
+        // A STOP only holds work back: one that the dead job's reviewer gave stays. A person's `/dismiss stop` is read
+        // from the pull request again.
+        const plain = (r: Record<string, unknown>): string => JSON.stringify({ ...r, overruled: undefined });
+        const list = await checkpoints(trusted);
+        const have = new Set(list.map(plain));
+        const stops = [...(trusted === old ? [] : await checkpoints(old)), ...(await checkpoints(tip))]
+          .filter((r) => r['verdict'] === 'stop')
+          .map((r) => JSON.parse(plain(r)) as Record<string, unknown>)
+          .filter((r) => !have.has(plain(r)) && (have.add(plain(r)), true));
+        if (stops.length > 0) {
+          writeFileSync(join(tmp, file), JSON.stringify([...list, ...stops], null, 2));
+          want = { mode: '100644', sha: (await out(['hash-object', '-w', '--no-filters', join(tmp, file)])).trim() };
+        }
+      }
+      // Whatever stands there now (a file, a link or a folder) goes.
+      const there = (await out(['ls-tree', '-r', '-z', '--name-only', tip, '--', path(file)])).split('\0').filter((p) => p !== '');
+      for (const p of there) await out(['update-index', '--force-remove', '--', p], index);
+      if (want !== undefined) await out(['update-index', '--add', '--replace', '--cacheinfo', `${want.mode},${want.sha},${path(file)}`], index);
+    }
+    const tree = (await out(['write-tree'], index)).trim();
+
+    let code = 'none';
+    if (trusted !== null) {
+      try {
+        const sig = await codeSig(read, tip, id);
+        if ((await verifiedTrailer(read, trusted, base)) === sig) code = sig;
+      } catch (e) {
+        warn(`the code signature could not be computed: ${(e as Error).message.split('\n', 1)[0]}`);
+      }
+    }
+    const changed: string[] = [];
+    for (const file of TEXTS) {
+      if (old === null || (await entry(old, file)) !== (await entry(tip, file))) changed.push(file);
+    }
+    const same = tree === (await out(['rev-parse', `${tip}^{tree}`])).trim();
+    if (same && changed.length === 0 && (await verifiedTrailer(read, tip, base)) === code) return 0;
+
+    const who = ['AUTHOR', 'COMMITTER'].flatMap((w) => [`GIT_${w}_NAME=${BOT_NAME}`, `GIT_${w}_EMAIL=${BOT_EMAIL}`]);
+    const lines = [...(changed.length > 0 ? [`Zforge-Evidence-Changed: ${changed.join(' ')}`] : []), `Zforge-Verified-Code: ${code}`];
+    const commit = (await out(['commit-tree', tree, '-p', tip, '-m', `zforge: settle for ${id}`, '-m', lines.join('\n')], who)).trim();
+    if (!SHA.test(commit)) throw new Error('the settle commit could not be made');
+    process.stdout.write(`${commit}\n`);
+    return 0;
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}

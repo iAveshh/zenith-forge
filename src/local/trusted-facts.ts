@@ -97,7 +97,7 @@ function trailerOf(body: string): string | null {
  * verified_trailer: the newest Zforge-Verified-Code value on the change's own commits up to tip (tip --not base, M1:
  * a commit merged in from the default branch never counts; topological order), or none.
  */
-async function verifiedTrailer(git: Git, tip: string, base: string): Promise<string> {
+export async function verifiedTrailer(git: Git, tip: string, base: string): Promise<string> {
   let body = '';
   try {
     body = await git(['log', '--topo-order', '-1', '--format=%B', '--grep=^Zforge-Verified-Code: ', tip, '--not', base]);
