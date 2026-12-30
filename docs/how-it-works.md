@@ -30,7 +30,7 @@ The agent is Claude Code or Copilot. Each run does one stage, then ends.
 - **Spec** and **plan:** written as files on the change's branch, `zforge/issue-<number>`.
 - **Build:** the code and its tests.
 - **Verify:** a review and a security review of the change.
-- **AI review:** a second, read-only agent compares the change with the spec and plan. It comments on lines and loops with the builder. On by default with Claude Code; not available with Copilot. See [AI review](guides/ai-review.md).
+- **AI review:** a second, read-only agent compares the change with the spec and plan. It comments on lines and loops with the builder. On by default with Claude Code; not available with Copilot. When you only answer its question, it checks only the answer. See [AI review](guides/ai-review.md).
 
 ## zforge
 

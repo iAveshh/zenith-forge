@@ -609,7 +609,7 @@ After release 2.2.0 (owner, 2026-12-27: "Cheaper small tickets" first, and a sma
 - [x] A trial with six small tickets on real GitHub, two of them with a planted trap (2026-12-28, `acceptance/small-tickets.md`): about 40 percent cheaper than one similar ticket on the normal road, both traps found.
 - [x] Four small faults the trial showed (SR1 to SR4): repaired and merged with PR 112 (main f8a3463).
 - [x] May an agent delete a file (W129, SR5)? The owner said yes on 2026-12-28. A plain `git rm <file>` is built and not yet seen on real GitHub.
-- [ ] The cheaper round after an answer (W112), a pull request of its own.
+- [x] The cheaper round after an answer (W112), a pull request of its own: built, only tests show it. A real run on GitHub is still to be made.
 - [x] The owner approved the design for changes that meet (W5, W43, W58, W59, W61, W67) on 2026-12-27, all four parts: `superpowers/specs/2026-12-27-changes-that-meet-design.md`.
 - [ ] Changes that meet, in three pull requests after the short road and less waiting are merged: repairs and accepted criteria, numbered files, the comment after a merge by hand.
 - [x] Learning from zforge's own runs: designed, see "Repeated mistakes" below.
