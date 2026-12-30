@@ -132,8 +132,8 @@ export async function numberFacts(git: RunGit, o: { tip: string; base: string; c
 /** planNumbers on facts; `lost` files give `ask` unless `yes` or their rule says renumber. */
 export function planOf(f: NumberFacts, o: { yes: boolean; starts?: Record<string, number> }): NumberPlan;
 export async function renumberCommit(git: RunGit, o: { tip: string; base: string; changeId: string; renames: Rename[]; records?: { from: string; to: string | null }[]; by?: number; deployed: ReadonlySet<string>; handled?: number; localRun?: boolean; protectedPaths: readonly string[] }): Promise<{ commit: string } | { problem: string }>;
-/** What zforge renamed since the change's last verification (for the notes to verify and review). */
-export async function renamedSince(git: RunGit, o: { tip: string; base: string; changeId: string }): Promise<Rename[]>;
+/** Every renaming of the change, from the first name (for the notes to verify and review: the review runs after verify). */
+export async function renamedOf(git: RunGit, o: { tip: string; base: string; changeId: string }): Promise<Rename[]>;
 export async function deployCommit(git: RunGit, o: { tip: string; changeId: string }): Promise<string>;
 ```
 

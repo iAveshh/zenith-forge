@@ -33,7 +33,6 @@ const BLOB_MODES = new Set(['100644', '100755', '120000']);
 const TEXT_MODES = new Set(['100644', '100755']);
 const DEPLOY_BEGAN = /^Zforge-Deploy-Began: [0-9a-f]{40}$/;
 const RENUMBERED = 'Zforge-Renumbered: ';
-const VERIFIED = /^Zforge-Verified-Code: [0-9a-f]{64}$/;
 const evidence = (path: string): boolean => path === 'zforge-evidence' || path.startsWith('zforge-evidence/');
 
 const out = async (git: RunGit, args: string[]): Promise<string> => {
@@ -385,13 +384,14 @@ export async function renumberCommit(git: RunGit, o: {
   return { commit };
 }
 
-/** What zforge renamed since the change's last verification (for the notes to verify and review). */
-export async function renamedSince(git: RunGit, o: { tip: string; base: string; changeId: string }): Promise<Rename[]> {
-  const commits = await history(git, o.tip, o.base);
-  const since = commits.map((c) => c.lines.some((l) => VERIFIED.test(l))).lastIndexOf(true);
-  /** By the present name: the name at the last verification. */
+/**
+ * Every renaming zforge made on the change, from the name a file had first (for the notes to verify and review). Also
+ * those before a verification: the AI review runs after it, and an approved spec keeps the first name.
+ */
+export async function renamedOf(git: RunGit, o: { tip: string; base: string; changeId: string }): Promise<Rename[]> {
+  /** By the present name: the first name. */
   let names = new Map<string, string>();
-  for (const c of commits.slice(since + 1)) {
+  for (const c of await history(git, o.tip, o.base)) {
     const moved = records(c, o.changeId);
     const next = new Map(names);
     for (const r of moved) next.delete(r.from);

@@ -8,7 +8,7 @@ import type { RunGit } from '../git/branch-update.js';
 import { APPROVER_ROLES, type GhCliClient } from '../github/client.js';
 import { askedByComment } from '../github/command.js';
 import { askNumbersComment, hintNote, problemNumbersComment, renamedNote, updateNumbersComment, type Renamed } from './comments.js';
-import { numberFacts, otherChanges, planInput, planOf, renamedSince, renumberCommit, type NumberFacts } from './git.js';
+import { numberFacts, otherChanges, planInput, planOf, renamedOf, renumberCommit, type NumberFacts } from './git.js';
 import { readNumbered, type AskedBy, type NumberPlan, type Numbered } from './names.js';
 
 /** Whether a comment allowed a renaming. Rejects when GitHub cannot say; false without a pull request. */
@@ -132,6 +132,6 @@ export async function numbersNote(
     const others = await otherChanges(d.git, d.gh, { self: o.changeId, base: o.base, rules });
     note += hintNote({ next: nextNumbers(await numberFacts(d.git, { tip: o.tip, base: o.base, changeId: o.changeId, rules, others, askedBy: async () => false })) });
   }
-  if (o.stage === 'verify' || o.stage === 'ai-review') note += renamedNote(await renamedSince(d.git, { tip: o.tip, base: o.base, changeId: o.changeId }));
+  if (o.stage === 'verify' || o.stage === 'ai-review') note += renamedNote(await renamedOf(d.git, { tip: o.tip, base: o.base, changeId: o.changeId }));
   return note;
 }

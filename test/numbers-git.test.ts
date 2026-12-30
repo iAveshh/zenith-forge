@@ -7,7 +7,7 @@ import { bareGit, type RunGit } from '../src/git/branch-update.js';
 import type { OpenPull } from '../src/github/client.js';
 import { PROTECTED_PATHS } from '../src/install/install.js';
 import { codeSig, verifiedAt } from '../src/local/trusted-facts.js';
-import { deployCommit, numberFacts, otherChanges, planOf, renamedSince, renumberCommit, type NumberFacts, type OtherChange } from '../src/numbers/git.js';
+import { deployCommit, numberFacts, otherChanges, planOf, renamedOf, renumberCommit, type NumberFacts, type OtherChange } from '../src/numbers/git.js';
 import type { NumberRule } from '../src/numbers/names.js';
 import { isRecord } from '../src/status-app/trailers.js';
 
@@ -385,8 +385,8 @@ describe('renumberCommit', () => {
   });
 });
 
-describe('renamedSince', () => {
-  it('joins the renamings since the last verification', async () => {
+describe('renamedOf', () => {
+  it('joins every renaming of the change, also one from before a verification: the review that follows it must hear it', async () => {
     on('zforge/issue-1');
     commit({ 'migrations/017_b.sql': 'b\n' });
     renumbered([{ from: 'migrations/015_b.sql', to: 'migrations/017_b.sql' }]);
@@ -395,8 +395,8 @@ describe('renamedSince', () => {
     renumbered([{ from: 'migrations/018_b.sql', to: 'migrations/020_b.sql' }, { from: 'migrations/015_g.sql', to: null }]);
     commit({}, 'fix\n\nZforge-Renumbered: {"from":"migrations/020_b.sql","to":"migrations/099_b.sql"}');
     sync();
-    expect(await renamedSince(git, { tip: tip('zforge/issue-1'), base: tip('main'), changeId: 'issue-1' })).toEqual([
-      { from: 'migrations/017_b.sql', to: 'migrations/020_b.sql' },
+    expect(await renamedOf(git, { tip: tip('zforge/issue-1'), base: tip('main'), changeId: 'issue-1' })).toEqual([
+      { from: 'migrations/015_b.sql', to: 'migrations/020_b.sql' },
       { from: 'migrations/018_c.sql', to: 'migrations/019_c.sql' },
     ]);
   });
