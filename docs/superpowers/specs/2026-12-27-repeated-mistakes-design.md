@@ -1,6 +1,6 @@
 # Repeated mistakes: fewer specs and plans sent back
 
-Status: part 1 is in main with PR 120; parts 2 and 3 are built, pull request open. The owner approved the design on 2026-12-27, all three parts. Reviewed by an agent other than the author, which counted the numbers again; its findings are worked in.
+Status: part 1 is in main with PR 120; parts 2 and 3 are in main with PR 122, shown by the trial and by tests, not seen on real GitHub yet. The owner approved the design on 2026-12-27, all three parts. Reviewed by an agent other than the author, which counted the numbers again; its findings are worked in.
 
 ## Why
 

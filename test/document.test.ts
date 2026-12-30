@@ -433,6 +433,35 @@ describe('the form of an "Answered" line (docStandard 3)', () => {
     expect(answeredProblems(assumed(`- **Answered:** ${'x'.repeat(380)} (t)`))).toEqual([]);
   });
 
+  it('accepts a line that only speaks of an answer', () => {
+    for (const body of ['- The owner answered: keep 30 days', '- **Owner answered:** 30 days', '- Questions answered: none']) {
+      expect(answeredProblems(assumed(body)), body).toEqual([]);
+    }
+  });
+
+  it('refuses a marker that starts the text or a sentence', () => {
+    for (const body of [
+      '> Answered: days (x)', '<b>Answered:</b> days (x)', '- *Answered*: days (x)', '- Who reads it. Answered: all (x)',
+      '- Is it **new?** Answered: yes (x)', '- They said "stop!" **Answered:** yes (x)',
+    ]) expect(answeredProblems(assumed(body)).length, body).toBe(1);
+  });
+
+  it('refuses a near miss of the bold marker', () => {
+    for (const body of ['- **Answered (ticket):** yes', '- **Answered from the ticket:** days', '- **Answered** – yes (ticket)']) {
+      const p = answeredProblems(assumed(body));
+      expect(p.length, body).toBe(1);
+      expect(p[0], body).toContain(RIGHT);
+    }
+  });
+
+  it('sees a list nested with one tab', () => {
+    for (const body of ['- **Answered:** as follows (ticket)\n\t- one', '- **Answered:** as follows (ticket)\n \t- one']) {
+      const p = answeredProblems(assumed(body));
+      expect(p.length, body).toBe(1);
+      expect(p[0], body).toContain('has a list inside it');
+    }
+  });
+
   it('refuses the bold marker in any other section', () => {
     for (const name of ['Design', 'Open questions', 'Risks and rollback']) {
       const p = answeredProblems(setBody(goodSpec, name, '- **Answered:** yes (ticket)'));

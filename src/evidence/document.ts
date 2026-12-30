@@ -423,8 +423,15 @@ const ANSWERED = /^ ?(?:[-*+]|\d+[.)])\s+\*\*Answered(?::\*\*|\*\*:)\s*/i;
 
 /** The bold marker however it is underlined or closed: `**Answered:**`, `__Answered**:` and `**Answered: …**`. */
 const ANSWERED_BOLD = /(?:\*\*|__)answered(?:\*\*|__)?\s*:/i;
-/** "answered" before a colon, bold or not. */
-const ANSWERED_SAID = /(?<![a-z])answered(?:\*\*|__|\*|_)?\s*:/i;
+/*
+ * What may stand before the text of a line: list and quote marks, a checkbox, HTML tags, emphasis. No two of these begin
+ * alike, so a long run of them is read once.
+ */
+const TEXT_START = /^(?:[\s*_~>+-]|\d+[.)]|\[[ xX]?\]|<[^<>\n]{0,200}>)*/.source;
+/** "answered" before a colon, bold or not, where it starts the line's text or a sentence. */
+const ANSWERED_SAID = new RegExp(`(?:${TEXT_START}|[.?!][*_~"'”’]*(?:\\s+[*_~]*)?)answered(?:\\*\\*|__|\\*|_)?\\s*:`, 'i');
+/** A line whose text starts with a bold "Answered": where it is not ANSWERED, it is a near miss of it. */
+const ANSWERED_NEAR = new RegExp(`${TEXT_START}(?:\\*\\*|__)answered(?![\\p{L}\\p{N}])`, 'iu');
 /** What may stand before a marker that starts its line: a list mark at any indent, a checkbox. */
 const ANSWERED_HEAD = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:\[[ xX]\]\s*)?$/;
 const ITEM_MARK = /^\s*(?:[-*+]|\d+[.)])\s/;
@@ -506,11 +513,12 @@ export function answeredProblems(spec: string): string[] {
       if (ANSWERED.test(l)) {
         close();
         bullet = { text: l.trim(), list: false };
-      } else if (bullet !== null && /^\s{2,}/.test(l) && ITEM_MARK.test(l)) bullet.list = true;
+      } else if (bullet !== null && /^(?: {2,}| ?\t)/.test(l) && ITEM_MARK.test(l)) bullet.list = true;
       else if (bullet !== null && !ITEM_MARK.test(l) && !THEMATIC_BREAK.test(l) && !(blank && !/^\s/.test(l))) bullet.text += ` ${l.trim()}`;
       else {
         close();
-        if (ANSWERED_SAID.test(maskSpans(l))) problems.push(`assumptions: "Answered" in another form; ${ANSWERED_FORM}`);
+        const mask = maskSpans(l);
+        if (ANSWERED_SAID.test(mask) || ANSWERED_NEAR.test(mask)) problems.push(`assumptions: "Answered" in another form; ${ANSWERED_FORM}`);
       }
       blank = false;
     }
