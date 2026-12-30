@@ -6,6 +6,7 @@ import { inFlightOrder } from './waiting.js';
 
 const WAITING_ON: Record<string, string> = {
   'await-spec-approval': 'waiting on spec approval',
+  'await-spec-answer': 'waiting on an answer to the spec',
   'await-plan-approval': 'waiting on plan approval',
   'await-decision': 'waiting on a decision the AI review asked for',
   'await-ai-review-help': 'waiting on a person: the AI review is paused',

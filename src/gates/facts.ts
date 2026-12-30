@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { specPlanApprovers, type ZforgeConfig, type Tier } from '../config/schema.js';
-import { checkDocument, docOpts } from '../evidence/document.js';
+import { checkDocument, docOpts, questionFacts } from '../evidence/document.js';
 import { folderDocStandard, type EvidenceFolder } from '../evidence/folder.js';
 import { verifyEvidence } from '../evidence/verify.js';
 import { readCi } from '../checks/read.js';
@@ -37,6 +37,12 @@ function specDrafted(folder: EvidenceFolder, jiraKey: string | undefined, ticket
   } catch {
     return false;
   }
+}
+
+/** The spec's open questions, under documentation standard 3 only; absent without a spec. */
+function specQuestions(folder: EvidenceFolder): RunFacts['specQuestions'] {
+  const path = join(folder.root, 'spec.md');
+  return folderDocStandard(folder) >= 3 && nonBlank(path) ? questionFacts(readFileSync(path, 'utf8')) : undefined;
 }
 
 export function later(a: string | undefined, b: string | undefined): string | undefined {
@@ -294,6 +300,9 @@ export async function deriveFacts(o: FactsInput): Promise<RunFacts> {
     verified: false,
     deployed,
   };
+  // Before the road is read: an approval of a spec with a question that needs an answer counts for nothing there too.
+  const questions = specQuestions(o.folder);
+  if (questions !== undefined) facts.specQuestions = questions;
   if (o.specUpdatedAt !== undefined) facts.specUpdatedAt = o.specUpdatedAt;
   if (o.planUpdatedAt !== undefined) facts.planUpdatedAt = o.planUpdatedAt;
   const specWritten = o.specWrittenAt ?? o.specUpdatedAt;

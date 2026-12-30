@@ -78,6 +78,8 @@ export function stateBox(state: PrState, config: ZforgeConfig, facts: StateFacts
           : `To have it written again, comment \`/zforge revise\` and say what to change. ${NEWEST} has the details.`,
       ].join('\n'));
     }
+    case 'await-spec-answer':
+      return you(`**Your turn: answer a question of the spec.** zforge cannot go on without it. ${NEWEST} says how.`);
     case 'await-road':
       return you(`**Your turn: this change no longer fits the short road.** ${NEWEST} says why and what you can choose.${done()}`);
     case 'await-decision':

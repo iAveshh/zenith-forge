@@ -147,6 +147,7 @@ const CI_WAIT = "It waits for your own CI's required checks. CI reads them: push
 /** What each waiting stage waits on, as `zforge run` prints it. */
 export const WAITS_ON: Readonly<Record<string, string>> = {
   'await-spec-approval': 'It waits for a person with write access to add the label zforge:spec-approved.',
+  'await-spec-answer': 'It waits for an answer to a question of the spec: a person with write access comments /zforge revise and the answer on the pull request.',
   'await-plan-approval': 'It waits for a person with write access to add the label zforge:plan-approved.',
   'await-review': 'It waits for a configured reviewer to approve the pull request; then comment /zforge.',
   'await-deploy-approval': 'It waits for the deploy approval (a person with write access adds the label zforge:deploy-approved).',

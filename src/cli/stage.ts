@@ -9,6 +9,7 @@ import { humanReviewerRequired, nextStage, requiredGates, type Approval, type Ru
 import { filledFromModel, reviewerHarnesses, specPlanApprovers, type Harness, type ZforgeConfig } from '../config/schema.js';
 import { approvalsFromEvents, authorisedApprovals, GhCliClient } from '../github/client.js';
 import { voiceFromEnv } from '../github/voice.js';
+import { LOGIN_RE } from '../github/ticket.js';
 import { effortLoses } from '../harness/model-needs.js';
 import { compareVersions, REVIEWER_HARNESSES, reviewerCanLimitHttp } from '../harness/index.js';
 import { hasLocalResources } from '../env/schema.js';
@@ -465,7 +466,36 @@ export function parseFacts(text: string): RunFacts {
   if (r['aiReview'] !== undefined) parseAiReview(r['aiReview']);
   if (r['ci'] !== undefined) parseCi(r['ci']);
   if (r['road'] !== undefined) parseRoad(r['road']);
+  if (r['specQuestions'] !== undefined) parseSpecQuestions(r['specQuestions']);
   return r as unknown as RunFacts;
+}
+
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+
+/**
+ * Exactly the shape of SpecQuestions: numbers, a login, times and booleans. Anything more is refused, so no words of an
+ * agent can travel in this fact to a prompt.
+ */
+function parseSpecQuestions(x: unknown): void {
+  const object = (v: unknown, keys: string[]): v is Record<string, unknown> =>
+    typeof v === 'object' && v !== null && !Array.isArray(v) && Object.keys(v).every((k) => keys.includes(k));
+  const bad = (what: string): never => {
+    throw new UsageError(`--facts.specQuestions${what}`);
+  };
+  if (!object(x, ['count', 'needsAnswer', 'approved', 'settled'])) bad(' must be {count, needsAnswer, settled, approved?}');
+  const q = x as Record<string, unknown>;
+  const count = q['count'];
+  if (typeof count !== 'number' || !Number.isInteger(count) || count < 0) bad('.count must be a whole number');
+  for (const k of ['needsAnswer', 'settled']) {
+    const list = q[k];
+    if (!Array.isArray(list) || list.some((n) => !Number.isInteger(n) || (n as number) < 1 || (n as number) > (count as number))) bad(`.${k} must be a list of question numbers`);
+  }
+  const a = q['approved'];
+  if (a === undefined) return;
+  const time = (v: unknown): boolean => typeof v === 'string' && ISO_TIME.test(v) && !Number.isNaN(Date.parse(v));
+  if (!object(a, ['by', 'at', 'since', 'words']) || typeof a['by'] !== 'string' || !LOGIN_RE.test(a['by']) || !time(a['at']) || !time(a['since']) || typeof a['words'] !== 'boolean') {
+    bad('.approved must be {by: login, at: ISO time, since: ISO time, words: boolean}');
+  }
 }
 
 /** Only what nextStage reads; an unknown road must not read as the normal one. */

@@ -14,6 +14,7 @@ export const OpenLink = createContext<(url: string) => Promise<boolean>>(async (
 
 const WAITING_ON: Record<string, string> = {
   'await-spec-approval': 'spec approval',
+  'await-spec-answer': 'an answer',
   'await-plan-approval': 'plan approval',
   'await-decision': 'decision',
   'await-ai-review-help': 'AI review paused',

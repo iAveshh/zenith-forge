@@ -17,7 +17,7 @@ import { approvalsFromEvents, approverCheck, isBotLogin, unedited, type IssueCom
 import { box, stopText } from './layout.js';
 import { LOGIN_RE } from './ticket.js';
 import { clean, oneLine as flat } from '../review/findings.js';
-import type { RunFacts, Stage } from '../gates/gates.js';
+import { unanswered, type RunFacts, type Stage } from '../gates/gates.js';
 
 /** What a comment that starts with `/zforge` asks for (first line only, M4). */
 export type CommandKind = 'resume' | 'revise' | 'fix' | 'update' | 'merge' | 'merge-off' | 'unknown';
@@ -249,7 +249,7 @@ export type Verdict =
  * built and was verified, whatever the stage (done and after a deploy included). `givenBack`: the fix ran before and
  * left points open, which the run that said so promised to try again, verified or not.
  */
-export function decide(cmd: CommandComment, o: { stage: Stage; facts: Pick<RunFacts, 'planDrafted' | 'built' | 'verified' | 'road'>; changeId: string; revisions: { spec: number; plan: number }; verifiedOnce: boolean; givenBack?: boolean }): Verdict {
+export function decide(cmd: CommandComment, o: { stage: Stage; facts: Pick<RunFacts, 'planDrafted' | 'built' | 'verified' | 'road' | 'specQuestions'>; changeId: string; revisions: { spec: number; plan: number }; verifiedOnce: boolean; givenBack?: boolean }): Verdict {
   const id = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(o.changeId) ? o.changeId : 'the change';
   const refuse = (why: string): Verdict => ({ action: 'refuse', cmd, text: `${handledMarker(cmd.id)}\n${notRun(cmd, why)}` });
   const later = 'Use `/zforge fix` for the code once it is verified, or close this change and open a follow-up ticket.';
@@ -258,6 +258,20 @@ export function decide(cmd: CommandComment, o: { stage: Stage; facts: Pick<RunFa
   const atStop = o.stage === 'await-plan-approval' && o.facts.road?.road === 'over';
   // The stop comment offers a fix only where a smaller change would help.
   if (atStop && !bySize(o.facts.road!)) return refuse('this change no longer fits the short road, and a change of its code would not help. Add the label `zforge:plan-approved` to accept it as built, or close this change and open a new ticket.');
+  // A question that needs an answer: nothing is approved here, so no way out of this stage says to approve.
+  if (o.stage === 'await-spec-answer') {
+    const byHand = `Edit \`zforge-evidence/${id}/spec.md\` on the branch, answer the question there, then comment \`/zforge\`.`;
+    const stale = o.facts.planDrafted ? `a plan already exists for this spec, so a new spec would leave the plan (and any code) built for the old one.`
+      : o.facts.built ? 'the change is already built, so a new spec would leave that code built for the old one.'
+      : o.revisions.spec >= REVISE_CAP ? `the spec was already written again ${REVISE_CAP} times for this change (that is the limit, and runs that failed count too).`
+      : null;
+    if (cmd.kind === 'fix') {
+      const n = unanswered(o.facts);
+      const which = n.length <= 1 ? `question ${n.join('')} of the spec needs` : `questions ${n.slice(0, -1).join(', ')} and ${n.at(-1)} of the spec need`;
+      return refuse(`${which} an answer first ${now}. ${stale === null ? 'Comment `/zforge revise` and write the answer.' : byHand}`);
+    }
+    return stale === null ? { action: 'revise', doc: 'spec', cmd } : refuse(`${stale} ${byHand}`);
+  }
   if (cmd.kind === 'fix') {
     if (atStop) return { action: 'fix', cmd };
     // b2: never new code under a spec or plan whose approval is stale (a changed ticket, an edited document).
