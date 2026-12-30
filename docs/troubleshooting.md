@@ -64,6 +64,19 @@ A comment about a stop starts `zforge stopped: ...` and says in a box what to do
 | `zforge stopped: the AI review is paused after round ...` | the comment lists the ways on; see [AI review](guides/ai-review.md) |
 | `nothing was deployed` | add required reviewers to the environment, or see [deploy](guides/deploy.md) |
 
+## A numbered file
+
+With [`numberedFiles`](daily-use.md#numbered-files) set.
+
+| zforge says | Fix |
+|---|---|
+| `a numbered file that was deployed to ... needs a person` (the run log says `await-numbers`) | the file needs a new number, and your deploy environment may have run it under the old one. Rename the entry in its migration table to the name in the comment (or reset that database), then comment `/zforge update renumber`. Or take the change out of the line with `/zforge merge off` and sort it out by hand |
+| `numbered files of this change need a new number` | nothing was deployed. Comment `/zforge update` |
+| `zforge cannot give a numbered file of this change a free number` | rename the file by hand on the change's branch to a number higher than the default branch has, push, then comment `/zforge` |
+| the change was not merged because of its new number | zforge could not accept the renaming, for example because another deployed change was closed meanwhile. Look at the file names, then comment `/zforge merge` again |
+
+The run says `await-numbers` while it waits for you; no agent runs.
+
 ## The guard failed
 
 The comment says `zforge stopped: the agent changed protected files or git's own state.` The agent changed `.zforge`, `.claude`, workflows, `zforge.yaml`, CODEOWNERS or similar, or git's own state (`.git`). zforge put the branch back, commented and failed the run.

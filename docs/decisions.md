@@ -411,3 +411,16 @@ The owner said yes to the design on 2026-12-27 (`docs/superpowers/specs/2026-12-
 5. **The code at the first `/zforge merge` must be the code the label was given for.** Cost if wrong: one more question.
 6. **A `/dismiss` that came after the round does not make a repair land.** Cost if wrong: one more `/zforge merge`.
 7. **A repair removes no test and changes no file that steers the agents or zforge,** in any folder. Cost if wrong: one more `/zforge merge`.
+
+## 2026-12-30: numbered files
+
+The owner approved the design on 2026-12-27; these points were left open and Claude chose the careful reading. Design: part 1 of `docs/superpowers/specs/2026-12-27-changes-that-meet-design.md`.
+
+1. **A record of a deploy** that a killed run leaves cannot be told from a real one. It can only cause a question or a higher number.
+2. **Two deploys that begin at the same moment** with one number both stop. Cost: both files then count as deployed, so both ask a person.
+3. **`branchUpdate.auto: false`:** zforge renames only at a turn or for a command.
+4. **A turn that ends with a number that was wrong when it began** is given up, so that no change gets turns for ever.
+5. **A new name that meets another file,** also only by upper and lower case, or a protected path, goes to a person. zforge does not skip the number, because the check before a merge must come to the same one.
+6. **Versions and dates in parts** are not supported, and `zforge setup` does not propose the setting for them.
+7. **A yes to renaming a deployed file** counts while its comment is there and unedited.
+8. **What setup proposes:** nothing in test, example, vendor or docs folders, nothing for Markdown files, and nothing where a journal, snapshot, checksum or `.py` file is beside the migrations. A numbered `.sql` file with such a word in its name is a migration. Cost if wrong: you add or remove the setting by hand.

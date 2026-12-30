@@ -33,6 +33,10 @@ Design: `docs/superpowers/specs/2026-12-24-merge-line-design.md`. Rows to run on
 | ML-25 | The verify step repairs a few lines in a file outside the conflicts: the change lands without a second `/zforge merge`, and the comment before the merge lists the file and links the lines | |
 | ML-26 | A change accepted with `zforge:ai-review-override` for a criterion nobody can check keeps going after its turn, and the comment before the merge names the criterion | |
 | ML-27 | A person merges a finished change by hand after the default branch moved (by merge commit, squash and rebase, with the branch deleted; one rebase merge of a branch with two parallel lines): one comment names the commits it was not tested with. None after a merge by hand with an unmoved branch, and no such comment appears after `/zforge merge` lands a change | |
+| ML-28 | With `numberedFiles`: two finished changes add a migration with the same number, neither deployed; `/zforge merge` on both: the second gets the next number, one comment names both names, and both land | not run yet |
+| ML-29 | The change with the higher number is finished first while the lower one waits in the line: the lower one lands first | not run yet |
+| ML-30 | A deployed file whose number is taken: the change is held with the question, and the next change gets its turn | not run yet |
+| ML-31 | After that question, the entry renamed by hand and `/zforge update renumber`, then `/zforge merge`: the change lands with the new number | not run yet |
 
 ## To confirm on real GitHub
 

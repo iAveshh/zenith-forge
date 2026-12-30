@@ -1673,3 +1673,45 @@ describe('zforge setup: what it says to a newcomer', () => {
     expect(r.out).not.toContain(DAILY);
   });
 });
+
+describe('zforge setup: numbered files', () => {
+  const WITH_MIGRATIONS = { ...NODE, 'migrations/001_init.sql': 'create table a (id int);\n' };
+  const numbered = (s: Scene): unknown => (parse(s.show(BRANCH, 'zforge.yaml')) as Record<string, unknown>)['numberedFiles'];
+  const FLAGS = ['--agents', 'key', '--deploy', 'node d.mjs', '--test', 'npm test', '--high-risk', 'none', '--reviewer', 'alice', '--yes-github'];
+
+  it('asks one question, says what renumber is for, and writes the setting', async () => {
+    const s = scene(WITH_MIGRATIONS);
+    const r = await setup(s, FLAGS, { say: ['', ''] });
+    expect(r, r.err).toMatchObject({ code: 0 });
+    expect(r.asked.filter((q) => q.includes('free number'))).toHaveLength(1);
+    expect(r.out).toContain('migrations/*.sql');
+    expect(r.out).toContain('/zforge update renumber');
+    expect(r.out).not.toMatch(JARGON);
+    expect(numbered(s)).toEqual([{ files: ['migrations/*.sql'], afterDeploy: 'ask' }]);
+    expect(s.posted().body).toContain('- Free numbers for: `migrations/*.sql`');
+  });
+
+  it('n writes nothing', async () => {
+    const s = scene(WITH_MIGRATIONS);
+    const r = await setup(s, [...FLAGS, '--install', 'npm ci'], { say: ['n'] });
+    expect(r, r.err).toMatchObject({ code: 0 });
+    expect(numbered(s)).toBeUndefined();
+  });
+
+  it.each([[['--yes'], [{ files: ['migrations/*.sql'], afterDeploy: 'ask' }]], [['--yes', '--numbered-files', 'none'], undefined], [['--numbered-files', 'yes', '--install', 'npm ci'], [{ files: ['migrations/*.sql'], afterDeploy: 'ask' }]]])('by flag %j it asks nothing', async (flags, want) => {
+    const s = scene(WITH_MIGRATIONS);
+    const r = await setup(s, [...FLAGS, ...flags]);
+    expect(r, r.err).toMatchObject({ code: 0, asked: [] });
+    expect(numbered(s)).toEqual(want);
+  });
+
+  it('asks nothing where nothing is proposed, and refuses yes there', async () => {
+    const s = scene({ ...NODE, 'migrations/20261227101500_x.sql': '' });
+    refused(s, await setup(s, [...FLAGS, '--yes', '--numbered-files', 'yes']), 2, /--numbered-files yes: .*no folder/);
+    refused(s, await setup(s, [...FLAGS, '--yes', '--numbered-files', 'maybe']), 2, /--numbered-files takes yes or none/);
+    const r = await setup(s, [...FLAGS, '--yes']);
+    expect(r, r.err).toMatchObject({ code: 0 });
+    expect(r.out).not.toContain('free number');
+    expect(numbered(s)).toBeUndefined();
+  });
+});

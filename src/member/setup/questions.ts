@@ -4,6 +4,7 @@ import { stackCommandPrefixes } from '../../ci/prefixes.js';
 import { plain, shownProblem } from '../../cli/settings.js';
 import type { ZforgeConfig } from '../../config/schema.js';
 import { NO_TEST_WARNING, TEST_COMMAND_UNSET, type DetectedStack } from '../../install/detect.js';
+import { numberedSuggestion } from '../../install/github-files.js';
 import { highRiskPaths } from '../../install/risk.js';
 import { askLine } from '../ask.js';
 import { api, WrongUse } from '../project.js';
@@ -208,6 +209,20 @@ export async function highRisk(x: Context, files: string[]): Promise<string[]> {
     if (unmatched.length === 0) return found;
     say(`No file of the project matches: ${unmatched.map(plain).join(', ')}. Paths start at its top folder, for example src/auth or **/*.sql.`);
   }
+}
+
+/** The migration folders whose files zforge should keep free of equal numbers, one question for all of them. */
+export async function numberedFiles(x: Context, files: string[], deploys: boolean): Promise<string[]> {
+  const flag = x.flags['numbered-files'];
+  if (flag !== undefined && NONE.test(flag)) return [];
+  const found = numberedSuggestion(files);
+  if (flag === 'yes' && found.length === 0) throw new WrongUse('--numbered-files yes: the project has no folder of migrations that begin with short numbers. Leave the flag out, or write numberedFiles in zforge.yaml yourself');
+  if (flag === 'yes' || found.length === 0) return found;
+  say(`\nThe files here begin with a number, such as migrations:\n${found.map((f) => `  ${plain(f)}`).join('\n')}
+zforge can keep two changes from using the same number: it renames a change's file when the number is taken or too low.${deploys
+    ? '\nA file that was already deployed is renamed only after you comment /zforge update renumber on the change.' : ''}
+Answer n when a tool links these files to each other, or keeps a list of their names.`);
+  return await yesNo(x, 'Give each such file a free number?', 'y', '--numbered-files <yes|none>') ? found : [];
 }
 
 /** The logins as GitHub takes them, and one plain line when one cannot review. */

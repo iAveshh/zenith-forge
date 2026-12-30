@@ -72,6 +72,7 @@ export function pullText(t: Text): string {
     `- ${agentsLine(a.runs)}`,
     a.deploy === null ? '- Deploy: none' : `- Deploy: ${command(a.deploy.command)} in the GitHub environment ${command(a.deploy.environment)}, approved ${a.deploy.approval === 'label' ? 'with the label `zforge:deploy-approved` (weaker)' : 'by a reviewer'}`,
     a.highRisk.length > 0 && a.reviewers.length > 0 ? `- A person approves every change in: ${a.highRisk.map(command).join(', ')}` : '- No folder needs a person\'s approval',
+    ...(a.numberedFiles === undefined ? [] : [`- Free numbers for: ${a.numberedFiles.map(command).join(', ')}`]),
     ...(a.reviewers.length === 0 ? [] : [`- Reviewers: ${a.reviewers.map(command).join(', ')}`]),
     `- Owner of zforge's files (GitHub's CODEOWNERS file asks for their review when those change): ${command(t.owner)}`,
     ...(t.paths.length > 0 && (a.highRisk.length === 0 || a.reviewers.length === 0)
