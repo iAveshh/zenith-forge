@@ -207,6 +207,41 @@ describe('a rebase merge', () => {
     const at = mergeByHand('rebase');
     expect(await untested(git, { head: at.head, merge: at.merge })).toEqual({ base: same, commits: [same] });
   }, 60_000);
+
+  it('does not take an older commit of main that looks like one of the change for its own', async () => {
+    await change(false);
+    const late = commit({ 'src/late.js': 'l\n' }, 'late');
+    await verify();
+    run(['push', '-q', 'origin', 'zforge/issue-1']);
+    // Picked to main and amended: the same author, date and subject. The rebase then drops the change's own.
+    run(['switch', '-q', 'main']);
+    run(['cherry-pick', late]);
+    writeFileSync(join(work, 'src/extra.js'), 'x\n');
+    run(['add', '-A']);
+    run(['commit', '-q', '--amend', '--no-edit']);
+    const picked = run(['rev-parse', 'HEAD']);
+    run(['push', '-q', 'origin', 'main']);
+    clock += 601;
+    const at = mergeByHand('rebase');
+    expect(await untested(git, { head: at.head, merge: at.merge })).toEqual({ base: picked, commits: [picked] });
+  }, 60_000);
+});
+
+describe('a merge commit made the other way round', () => {
+  it.each(['the head of the change', 'a commit on top of it'])('finds main before it when its first parent is %s', async (first) => {
+    await change();
+    const other = moveMain({ 'src/other.js': 'o\n' });
+    run(['switch', '-q', 'zforge/issue-1']);
+    const head = run(['rev-parse', 'HEAD']);
+    if (first === 'a commit on top of it') commit({ 'src/top.js': 't\n' }, 'on top');
+    run(['merge', '-q', '--no-ff', '-m', "Merge branch 'main'", 'main']);
+    const merge = run(['rev-parse', 'HEAD']);
+    run(['push', '-q', 'origin', 'HEAD:main']);
+    expect(await untested(git, { head, merge })).toEqual({ base: other, commits: [other] });
+    await tell(closed({ head, merge }));
+    expect(mine()).toHaveLength(1);
+    expect(mine()[0]).toContain(`these commits of main: ${s(other)}.`);
+  }, 60_000);
 });
 
 describe('what else is said or not', () => {

@@ -32,7 +32,7 @@ Design: `docs/superpowers/specs/2026-12-24-merge-line-design.md`. Rows to run on
 | ML-24 | With "dismiss stale approvals" on, the deploy record dismisses the approval of a high-risk change: zforge still counts it, and `/zforge merge` takes the change (what GitHub's own merge rule then answers is recorded here) | pass (2026-12-26, PR 152): zforge took the change into the line and merged it; GitHub allowed the merge, as the branch rule there requires a pull request but no number of approvals |
 | ML-25 | The verify step repairs a few lines in a file outside the conflicts: the change lands without a second `/zforge merge`, and the comment before the merge lists the file and links the lines | |
 | ML-26 | A change accepted with `zforge:ai-review-override` for a criterion nobody can check keeps going after its turn, and the comment before the merge names the criterion | |
-| ML-27 | A person merges a finished change by hand after the default branch moved (by merge commit, squash and rebase, with the branch deleted; one rebase merge of a branch with two parallel lines): one comment names the commits it was not tested with. None after a merge by hand with an unmoved branch | |
+| ML-27 | A person merges a finished change by hand after the default branch moved (by merge commit, squash and rebase, with the branch deleted; one rebase merge of a branch with two parallel lines): one comment names the commits it was not tested with. None after a merge by hand with an unmoved branch, and no such comment appears after `/zforge merge` lands a change | |
 
 ## To confirm on real GitHub
 

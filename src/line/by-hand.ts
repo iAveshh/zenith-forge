@@ -21,14 +21,14 @@ const ok = async (git: RunGit, args: string[]): Promise<string> => {
   return r.stdout;
 };
 
-interface Commit { id: string; parents: string[]; key: string }
+interface Commit { id: string; parents: string[]; key: string; at: number }
 
-/** `key`: what a rebase keeps of a commit (author name, e-mail and date, and the subject). */
+/** `key`: what a rebase keeps of a commit (author name, e-mail and date, and the subject). `at`: the committer date in seconds. */
 async function commits(git: RunGit, args: string[]): Promise<Commit[]> {
-  const out = await ok(git, ['log', '--date=raw', '--format=%H%x00%P%x00%an%x00%ae%x00%ad%x00%s%x00', ...args]);
+  const out = await ok(git, ['log', '--date=raw', '--format=%H%x00%P%x00%an%x00%ae%x00%ad%x00%s%x00%ct%x00', ...args]);
   const f = out.split('\0');
   const list: Commit[] = [];
-  for (let i = 0; i + 5 < f.length; i += 6) list.push({ id: f[i]!.trim(), parents: f[i + 1]!.split(' ').filter(Boolean), key: f.slice(i + 2, i + 6).join('\0') });
+  for (let i = 0; i + 6 < f.length; i += 7) list.push({ id: f[i]!.trim(), parents: f[i + 1]!.split(' ').filter(Boolean), key: f.slice(i + 2, i + 6).join('\0'), at: Number(f[i + 6]) });
   return list;
 }
 
@@ -36,13 +36,25 @@ async function commits(git: RunGit, args: string[]): Promise<Commit[]> {
 async function mainBefore(git: RunGit, head: string, merge: string): Promise<string> {
   const [, first, second] = (await ok(git, ['rev-list', '--parents', '-n', '1', merge])).trim().split(' ');
   if (first === undefined) throw new Error('the merge commit has no parent');
-  if (second !== undefined) return first;
+  if (second !== undefined) {
+    // Made the other way round (`git merge main` on the change's head, then pushed): main is the second parent.
+    const holds = async (parent: string): Promise<boolean> => {
+      const r = await git(['merge-base', '--is-ancestor', head, parent]);
+      if (r.code !== 0 && r.code !== 1) throw new Error(`git merge-base failed (exit ${r.code})`);
+      return r.code === 0;
+    };
+    return (await holds(first)) && !(await holds(second)) ? second : first;
+  }
   const own = await commits(git, ['--no-merges', head, '--not', merge]);
   let base: string | undefined;
   if (own.length > 0) {
     // A rebase: the newest commits of main are the head's own, in any order; one dropped as empty has no partner.
     const used = new Set<Commit>();
-    for (const c of await commits(git, ['--first-parent', `--max-count=${own.length}`, merge])) {
+    // GitHub replays all commits of a rebase merge at once: one committed well before `merge` was on main already,
+    // also when it looks like one of the head's own (picked there and amended).
+    const newest = await commits(git, ['--first-parent', `--max-count=${own.length}`, merge]);
+    for (const c of newest) {
+      if (newest[0]!.at - c.at > 600) break;
       const partner = own.find((o) => !used.has(o) && o.key === c.key);
       if (partner === undefined || c.parents.length !== 1) break;
       used.add(partner);
