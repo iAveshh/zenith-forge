@@ -45,7 +45,7 @@
 
 **Interfaces:** Produces `answeredLines(spec: string): string[]`, the text after `**Answered:**` of each top-level bullet of `## Assumptions`, in order.
 
-- [ ] Failing tests: the function (two lines; none; a fence; another section; a bullet with a continued line), and the comment: a block `**Answered from the project's own texts.** Say so if one is wrong:` with one bullet each, cleaned and scrubbed the same way as the open questions, at most 5 bullets and 1,200 characters, then `and N more in the spec`. No block without such lines, and none in "Plan ready".
+- [ ] Failing tests: the function (two lines; none; a fence; another section; a bullet with a continued line), and the comment: a block `**Answered by the agent, from the ticket or the project.** Say so if one is wrong:` with one bullet each, cleaned and scrubbed the same way as the open questions, at most 5 bullets and 1,200 characters, then `and N more in the spec`. No block without such lines, and none in "Plan ready".
 - [ ] Implement, reuse the existing helpers for cleaning and cutting. Commit.
 
 ### Task 3: The first redraft points to the project notes

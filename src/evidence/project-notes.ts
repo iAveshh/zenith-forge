@@ -7,7 +7,7 @@ import { BEGIN_MD, END_MD } from '../install/install.js';
 /** A longer section costs every agent run more than it should (about 750 tokens). */
 export const NOTES_LIMIT = 3000;
 
-const HEADING = /^## project notes[ \t]*$/i;
+const HEADING = /^ {0,3}##[ \t]+project notes(?:[ \t]+#+)?[ \t]*$/i;
 /** A heading of level 1 or 2 ends the section. */
 const NEXT = /^ {0,3}#{1,2}(?:[ \t]|$)/;
 

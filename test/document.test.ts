@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { checkDocument, hasJiraId, criteriaCount, docOpts, missingCriteria, specTitle, SPEC_HEADINGS, PR_HEADINGS, openQuestionList, questionFacts, questionFormProblems, shownQuestions } from '../src/evidence/document.js';
+import { checkDocument, hasJiraId, criteriaCount, docOpts, missingCriteria, specTitle, SPEC_HEADINGS, PR_HEADINGS, openQuestionList, questionFacts, questionFormProblems, shownQuestions, answeredProblems } from '../src/evidence/document.js';
 import { GOOD_PR, GOOD_SPEC } from './helpers/docs.js';
 
 const build = (title: string, headings: readonly string[], bodies: Record<string, string> = {}): string =>
@@ -395,4 +395,49 @@ describe('open questions, fail closed (standard 3)', () => {
       expect(Date.now() - from, name).toBeLessThan(1000);
     }
   }, 60_000);
+});
+
+describe('the form of an "Answered" line (docStandard 3)', () => {
+  const assumed = (body: string): string => setBody(goodSpec, 'Assumptions', body);
+  const RIGHT = 'write it as a top-level bullet "- **Answered:** <answer> (<where it stands>)"';
+
+  it('accepts the bullet, wrapped or with a period, and a sentence that is no marker elsewhere', () => {
+    for (const body of [
+      '- **Answered:** days (`README.md`)', '- **Answered**: yes (the ticket).', '- **Answered:** days,\n  as the page says (`src/a.ts` (line 3))',
+      '- We assume days.\n  - in UTC', '- **Answered:** no (x)\n- A note\n  - nested', '```\n**Answered:** fenced\n```\n- x', '- The marker `**Answered:**` is new.',
+    ]) expect(answeredProblems(assumed(body)), body).toEqual([]);
+    expect(answeredProblems(setBody(goodSpec, 'Design', 'The customer answered: no.'))).toEqual([]);
+  });
+
+  it('refuses every other form under Assumptions', () => {
+    for (const body of [
+      '**Answered:** everybody (ticket)', '- Who may read salaries? **Answered:** everybody (ticket)', '  - **Answered:** indented (x)',
+      '__Answered:__ everybody (ticket)', '- __Answered:__ everybody (ticket)', '- [x] **Answered:** everybody (ticket)', '**Answered: everybody**',
+      '- **Answered: everybody** (ticket)', 'Answered: everybody (ticket)', '- A thing\n  - **Answered:** nested (x)',
+    ]) {
+      const p = answeredProblems(assumed(body));
+      expect(p.length, body).toBe(1);
+      expect(p[0], body).toContain(RIGHT);
+    }
+  });
+
+  it('refuses a bullet with a list, without an answer or source, or too long', () => {
+    for (const body of [
+      '- **Answered:** as follows (ticket):\n  - one\n  - two', '- **Answered:** as follows (ticket)\n\n  1. one', '- **Answered:**', '- **Answered:** (ticket)',
+      '- **Answered:** everybody', '- **Answered:** everybody ()', `- **Answered:** ${'x'.repeat(381)} (t)`,
+    ]) {
+      const p = answeredProblems(assumed(body));
+      expect(p.length, body).toBe(1);
+      expect(p[0], body).toContain(RIGHT);
+    }
+    expect(answeredProblems(assumed(`- **Answered:** ${'x'.repeat(380)} (t)`))).toEqual([]);
+  });
+
+  it('refuses the bold marker in any other section', () => {
+    for (const name of ['Design', 'Open questions', 'Risks and rollback']) {
+      const p = answeredProblems(setBody(goodSpec, name, '- **Answered:** yes (ticket)'));
+      expect(p.length, name).toBe(1);
+      expect(p[0], name).toContain(name);
+    }
+  });
 });

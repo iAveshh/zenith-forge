@@ -13,7 +13,7 @@ import { approverWords, capital } from '../config/schema.js';
 import { DOCS } from '../docs-url.js';
 import { LOGIN_RE, PEOPLE_MAX } from './ticket.js';
 import { STAGES } from '../gates/gates.js';
-import { answerByHand, answeredLines, openQuestionCount, openQuestionList, QUESTIONS_CAP, sectionOf, shownQuestions } from '../evidence/document.js';
+import { answerByHand, answeredLines, finalSource, openQuestionCount, openQuestionList, QUESTIONS_CAP, sectionOf, shownQuestions } from '../evidence/document.js';
 import { box, fold, stopText, tameFences } from './layout.js';
 import { defang, sliceSafe, unmention } from '../cli/pr-body.js';
 import { scrubSecrets } from '../evidence/scrub.js';
@@ -215,6 +215,16 @@ const ANSWERED_MAX = 5;
 const ANSWERED_CAP = 1200;
 /** One line is cut here, so that one long answer does not hide the others. */
 const ANSWERED_LINE = 400;
+/** A longer source of a cut line is not kept. */
+const ANSWERED_SOURCE = 200;
+
+/** A long line, edited by hand: cut before its source, which the person who approves needs most. */
+function cutAnswer(line: string): string {
+  if (line.length <= ANSWERED_LINE) return line;
+  const source = finalSource(line)?.source;
+  const tail = source !== undefined && source.length <= ANSWERED_SOURCE ? source : '(source not shown, read the spec)';
+  return `${sliceSafe(line, ANSWERED_LINE - tail.length - 2)}… ${tail}`;
+}
 
 /**
  * The spec's "Answered" lines for the spec-ready comment, so that the person who approves can say that one is wrong:
@@ -225,9 +235,7 @@ function answeredText(doc: string, secrets: string[]): string {
   const shown: string[] = [];
   let used = 0;
   for (const line of all.slice(0, ANSWERED_MAX)) {
-    const clean = quotable(line.replace(/\s+/g, ' '), secrets);
-    const cut = sliceSafe(clean, ANSWERED_LINE);
-    const bullet = wrapped(`- ${cut}${cut.length < clean.length ? '…' : ''}`);
+    const bullet = wrapped(`- ${cutAnswer(quotable(line.replace(/\s+/g, ' '), secrets))}`);
     used += bullet.length + 1;
     if (used > ANSWERED_CAP) break;
     shown.push(bullet);
@@ -235,7 +243,7 @@ function answeredText(doc: string, secrets: string[]): string {
   if (shown.length === 0) return '';
   const more = all.length - shown.length;
   return [
-    '**Answered from the project\'s own texts.** Say so if one is wrong:',
+    '**Answered by the agent, from the ticket or the project.** Say so if one is wrong:',
     fenced(shown.join('\n')),
     ...(more === 0 ? [] : [`and ${more} more in the spec`]),
   ].join('\n\n');

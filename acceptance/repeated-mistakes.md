@@ -2,7 +2,7 @@
 
 Design: `docs/superpowers/specs/2026-12-27-repeated-mistakes-design.md`, parts 2 (checks before a person reads) and 3 (project notes). A result is recorded only if observed.
 
-**Result of the trial (2026-12-30, spec and plan only, not on real GitHub):** with the new checks, Haiku 5.5 made 23 percent fewer faults, and with checks and project notes 35 percent fewer. Of the faults that people had found in the same ticket before, 31 and 41 percent fewer. The bar was set before the first run: at least a third fewer known faults, and no new kind of fault. The checks alone miss it narrowly. Checks and notes together reach it. No new kind of fault showed that the checks or notes seem to cause.
+**Result of the trial (2026-12-30, spec and plan only, not on real GitHub):** with the new checks, Haiku 5.5 made 23 percent fewer faults, and with checks and project notes 35 percent fewer. Of the faults that people had found in the same ticket before, 31 and 41 percent fewer. The bar was set before the first run: at least a third fewer known faults, and no new kind of fault. The checks alone miss it narrowly. Checks and notes together reach it. No new kind of fault showed that the checks or notes seem to cause. The owner of zforge saw the result and decided on 2026-12-30 to keep both, because checks and notes together pass the bar, and the checks alone did most for the worst mistake (wrong rollbacks 13 to 3 of 18).
 
 ## Faults counted
 

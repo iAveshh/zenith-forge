@@ -58,6 +58,16 @@ describe('documentation standard', () => {
     writeFileSync(ev('q', 'meta.json'), JSON.stringify({ ...meta('q'), docStandard: 2 }));
     wr('q', 'spec.md', open);
   });
+  it('evidence write refuses an "Answered" line in another form under standard 3 only', () => {
+    init('n');
+    const bad = GOOD_SPEC.replace(/## Assumptions\n[\s\S]*?(?=## Open questions)/, '## Assumptions\n**Answered:** everybody (ticket)\n\n');
+    const r = run(['evidence', 'write', '--change', 'n', '--name', 'spec.md'], bad);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('- **Answered:** <answer> (<where it stands>)');
+    expect(existsSync(ev('n', 'spec.md'))).toBe(false);
+    writeFileSync(ev('n', 'meta.json'), JSON.stringify({ ...meta('n'), docStandard: 2 }));
+    wr('n', 'spec.md', bad);
+  });
   it('a hand-edited spec with a formless question stays drafted', () => {
     gitInit(); init('h');
     writeFileSync(ev('h', 'spec.md'), GOOD_SPEC.replace(/## Open questions\n[\s\S]*$/, '## Open questions\n- Which colour?\n'));

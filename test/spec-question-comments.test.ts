@@ -386,7 +386,7 @@ else process.exit(9);
 });
 
 const assumed = (...lines: string[]): string => `## Goals\n- One thing.\n\n## Assumptions\n${lines.join('\n')}\n\n## Open questions\nNone.\n`;
-const ANSWERED = '**Answered from the project\'s own texts.** Say so if one is wrong:';
+const ANSWERED = '**Answered by the agent, from the ticket or the project.** Say so if one is wrong:';
 
 describe('answeredLines', () => {
   it('reads each top-level "Answered" bullet of Assumptions, in order', () => {
@@ -396,8 +396,17 @@ describe('answeredLines', () => {
 
   it('is empty without such lines or without the section', () => {
     expect(answeredLines(assumed('None.'))).toEqual([]);
-    expect(answeredLines(assumed('- It was **Answered:** somewhere.', '  - **Answered:** nested (x)'))).toEqual([]);
+    expect(answeredLines(assumed('- It was said and answered: no.', '- The text `**Answered:**` is a marker.'))).toEqual([]);
     expect(answeredLines('## Goals\n- x\n')).toEqual([]);
+  });
+
+  it('still lists what a person edited by hand into another form', () => {
+    expect(answeredLines(assumed('**Answered:** everybody (ticket)'))).toEqual(['everybody (ticket)']);
+    expect(answeredLines(assumed('- Who may read salaries? **Answered:** everybody (ticket)'))).toEqual(['Who may read salaries? Answered: everybody (ticket)']);
+    expect(answeredLines(assumed('  - **Answered:** indented (x)'))).toEqual(['indented (x)']);
+    expect(answeredLines(assumed('- [x] **Answered:** ticked (x)'))).toEqual(['ticked (x)']);
+    expect(answeredLines(assumed('__Answered:__ underlined (x)'))).toEqual(['underlined (x)']);
+    expect(answeredLines(assumed('**Answered: everybody**'))).toEqual(['everybody']);
   });
 
   it('reads none inside a code fence or in another section', () => {
@@ -438,6 +447,16 @@ describe('the spec-ready comment lists what the agent answered itself', () => {
     const text = await post({ doc: assumed(...[1, 2, 3, 4, 5, 6, 7].map((n) => `- **Answered:** answer ${n} (x)`)), ...of(0) });
     expect(text).toContain('- answer 5 (x)\n```\n\nand 2 more in the spec');
     expect(text).not.toContain('answer 6');
+  });
+
+  it('keeps the source of a long line that it cuts, or says that it is not shown', async () => {
+    const long = 'word '.repeat(200);
+    const kept = await post({ doc: assumed(`- **Answered:** ${long}(\`src/a.ts\` (line 3))`), ...of(0) });
+    expect(kept.replace(/\n\s*/g, ' ')).toContain('… (`src/a.ts` (line 3))');
+    for (const doc of [`- **Answered:** ${long}`, `- **Answered:** short (${long})`]) {
+      const text = await post({ doc: assumed(doc), ...of(0) });
+      expect(text.replace(/\n\s*/g, ' ')).toContain('… (source not shown, read the spec)');
+    }
   });
 
   it('stays within 1,200 characters, also with very long lines', async () => {

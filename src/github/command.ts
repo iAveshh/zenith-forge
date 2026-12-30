@@ -823,6 +823,18 @@ function notesHint(at: NotesAt | undefined): string {
 }
 
 /**
+ * Whether a comment already pointed to the notes: once per change, as a usage limit gives a command back and the count of
+ * redrafts alone would say it again. A local run comments under the member's own login.
+ */
+async function hintSaid(comments: IssueComment[], isPerson: IsPerson, who: Identity): Promise<boolean> {
+  for (const c of comments) {
+    if (!c.body.includes(HINT_MARKER)) continue;
+    if (isZforge(c, who) || c.body.startsWith('<!-- zforge:command-started ') || (await isPerson(c.login))) return true;
+  }
+  return false;
+}
+
+/**
  * The pending command of a change (M6): the newest `/zforge revise` or `/zforge fix` of a person with write access,
  * unless a commit of this change names it in a Zforge-Command-Handled line (`log`: the change's own commit messages)
  * or zforge answered it with a refusal. A refused command gets that one comment here and is done; one that runs
@@ -900,9 +912,7 @@ export async function pendingCommand(gh: CommandClient, o: { pr: number; issue: 
     let issueComments: IssueComment[] = [];
     if (o.issue !== null) issueComments = await gh.issueComments(o.issue).catch(() => []);
     const f = await feedbackFile({ cmd, earlier, doc: v.doc, since, prComments: comments, issueComments, reviewComments, reviews, isPerson });
-    // Once per change: a usage limit gives a command back, so the count alone would say it again.
-    const said = comments.some((c) => isZforge(c, o.who) && c.body.includes(HINT_MARKER));
-    const hint = revisions.spec === 0 && revisions.plan === 0 && !said ? notesHint(o.notes) : '';
+    const hint = revisions.spec === 0 && revisions.plan === 0 && !(await hintSaid(comments, isPerson, o.who)) ? notesHint(o.notes) : '';
     await once(startedMarker(cmd.id), `zforge is writing the ${v.doc} again for the \`/zforge revise\` of @${cmd.login}, with ${f.count} comment${f.count === 1 ? '' : 's'} posted since it was written. If no result follows, write the command again.${cutNote(f.commandCut, f.textsCut)}${f.left > 0 ? ` ${f.left} older or unchecked comment${f.left === 1 ? ' was' : 's were'} left out.` : ''}${earlierNote}${hint}`);
     return { line: `revise-${v.doc} ${cmd.id}`, feedback: f.text, ...also };
   }

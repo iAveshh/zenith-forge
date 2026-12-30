@@ -279,6 +279,22 @@ describe('pendingCommand (M6)', () => {
     expect(newer.posted).toHaveLength(1);
     expect(newer.posted[0]).not.toContain('project notes');
   });
+  it('finds the hint in a comment of a local run, posted under a member\'s own login', async () => {
+    const hinted = `${HINT}\n<!-- zforge:notes-hint -->`;
+    const newer = ic(16, 'alice', '/zforge revise once more', '2026-12-17T11:00:00Z');
+    for (const own of [
+      ic(15, 'alice', `text\n\n${hinted}`, '2026-12-17T10:01:00Z'),
+      ic(15, 'tri', `<!-- zforge:command-started 14 -->\ntext\n\n${hinted}`, '2026-12-17T10:01:00Z'),
+    ]) {
+      const gh = revising([own, newer]);
+      await pendingCommand(gh, spec);
+      expect(gh.posted[0], own.body).not.toContain('project notes');
+    }
+    // A comment of someone without write access that only holds the marker changes nothing.
+    const other = revising([ic(15, 'tri', hinted, '2026-12-17T10:01:00Z'), newer]);
+    await pendingCommand(other, spec);
+    expect(other.posted[0]).toContain('project notes');
+  });
   it('after a fix that left points unanswered, /zforge runs it again, also before the change was verified', async () => {
     const gh = client({ comments: [ic(14, 'alice', '/zforge fix leave the comments out', '2026-12-17T10:00:00Z'), ic(15, 'alice', '/zforge', '2026-12-17T10:10:00Z')] });
     const o = { ...ctx, stage: 'verify' as const, facts: facts({ built: true }) };

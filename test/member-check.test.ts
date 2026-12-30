@@ -954,6 +954,12 @@ describe('zforge check: project notes', () => {
   const block = (inside = 'zforge rules'): string => `<!-- BEGIN zforge -->\n# zenith-forge\n\n${inside}\n<!-- END zforge -->\n`;
   /** Notes of exactly `n` characters. */
   const notes = (n: number): string => `## Project notes\n\n${'x'.repeat(n)}\n`;
+  it('finds the heading also with more spaces, an indent or closing marks', async () => {
+    for (const h of ['##  Project notes', '   ## Project notes', '## Project notes ##', '## Project notes ##  ']) {
+      expect(await found(`${h}\n\n${'x'.repeat(3001)}\n`), h).toHaveLength(1);
+    }
+    expect(await found(`    ## Project notes\n\n${'x'.repeat(3001)}\n`)).toEqual([]);
+  });
 
   it('is silent without notes, and with notes of 3,000 characters or less', async () => {
     expect(await found(block())).toEqual([]);

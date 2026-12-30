@@ -421,9 +421,30 @@ export function criteriaTexts(spec: string): string[] {
 /** `**Answered:**` at the start of a bullet, the colon inside or outside the bold. */
 const ANSWERED = /^ ?(?:[-*+]|\d+[.)])\s+\*\*Answered(?::\*\*|\*\*:)\s*/i;
 
+/** The bold marker however it is underlined or closed: `**Answered:**`, `__Answered**:` and `**Answered: …**`. */
+const ANSWERED_BOLD = /(?:\*\*|__)answered(?:\*\*|__)?\s*:/i;
+/** "answered" before a colon, bold or not. */
+const ANSWERED_SAID = /(?<![a-z])answered(?:\*\*|__|\*|_)?\s*:/i;
+/** What may stand before a marker that starts its line: a list mark at any indent, a checkbox. */
+const ANSWERED_HEAD = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:\[[ xX]\]\s*)?$/;
+const ITEM_MARK = /^\s*(?:[-*+]|\d+[.)])\s/;
+
+/** The `(…)` that ends a line (a period may follow) and what stands before it; null without one. */
+export function finalSource(line: string): { answer: string; source: string } | null {
+  const t = line.trim().replace(/\.$/, '').trimEnd();
+  if (!t.endsWith(')')) return null;
+  let depth = 0;
+  for (let i = t.length - 1; i >= 0; i--) {
+    if (t[i] === ')') depth++;
+    else if (t[i] === '(' && --depth === 0) return { answer: t.slice(0, i).trim(), source: t.slice(i) };
+  }
+  return null;
+}
+
 /**
- * What the agent answered itself: the text after `**Answered:**` of each top-level bullet of "## Assumptions", outside
- * code fences, in order, one line each with the bullet's wrapped lines (not its nested list).
+ * What the agent answered itself: the text after `**Answered:**` of the lines of "## Assumptions" outside code fences, in
+ * order, one line each with its wrapped lines (not a nested list). `evidence write` takes a top-level bullet only; a
+ * line that a person edited into another form is listed too, whole when the marker stands mid-sentence.
  */
 export function answeredLines(spec: string): string[] {
   const s = parse(spec).sections.find((x) => x.name === 'Assumptions');
@@ -435,14 +456,67 @@ export function answeredLines(spec: string): string[] {
       blank = true;
       continue;
     }
-    if (ANSWERED.test(l)) {
-      out.push(l.replace(ANSWERED, '').trim());
+    const m = ANSWERED_BOLD.exec(maskSpans(l));
+    if (m !== null) {
+      const head = l.slice(0, m.index);
+      let rest = l.slice(m.index + m[0].length);
+      const closed = /(?:\*\*|__)\s*:$/.test(m[0]) || /^\s*(?:\*\*|__)/.test(rest);
+      rest = closed ? rest.replace(/^\s*(?:\*\*|__)/, '') : rest.replace(/(?:\*\*|__)\s*$/, '');
+      out.push(ANSWERED_HEAD.test(head) ? rest.trim() : `${head.replace(ITEM_MARK, '')}Answered: ${rest.trim()}`);
       open = true;
-    } else if (/^\s*(?:[-*+]|\d+[.)])\s/.test(l) || THEMATIC_BREAK.test(l) || (blank && !/^\s/.test(l))) open = false;
+    } else if (ITEM_MARK.test(l) || THEMATIC_BREAK.test(l) || (blank && !/^\s/.test(l))) open = false;
     else if (open) out[out.length - 1] += ` ${l.trim()}`;
     blank = false;
   }
   return out.map((x) => x.trim()).filter((x) => x !== '');
+}
+
+/** An "Answered" bullet in all, so that the spec-ready comment shows it whole. */
+const ANSWERED_LENGTH = 400;
+const ANSWERED_FORM = 'write it as a top-level bullet "- **Answered:** <answer> (<where it stands>)"';
+
+/**
+ * Problems for `evidence write` under standard 3: a line that says it was answered in a form that the spec-ready comment
+ * would not show whole with its source.
+ */
+export function answeredProblems(spec: string): string[] {
+  const problems: string[] = [];
+  for (const s of parse(spec).sections) {
+    if (s.name !== 'Assumptions') {
+      if (unfenced(s.body).some((l) => ANSWERED_BOLD.test(maskSpans(l)))) problems.push(`${s.name}: "**Answered:**" belongs under Assumptions only; there ${ANSWERED_FORM}`);
+      continue;
+    }
+    let bullet: { text: string; list: boolean } | null = null;
+    let blank = false;
+    const close = (): void => {
+      if (bullet === null) return;
+      const said = finalSource(bullet.text.replace(ANSWERED, ''));
+      const wrong = bullet.list ? 'has a list inside it'
+        : bullet.text.replace(ANSWERED, '') === '' || said?.answer === '' ? 'has no answer'
+        : said === null || said.source === '()' ? 'does not end with where the answer stands, in brackets'
+        : bullet.text.length > ANSWERED_LENGTH ? `is longer than ${ANSWERED_LENGTH} characters` : undefined;
+      if (wrong !== undefined) problems.push(`assumptions: an "Answered" bullet ${wrong}; ${ANSWERED_FORM}, at most ${ANSWERED_LENGTH} characters and without a list inside it`);
+      bullet = null;
+    };
+    for (const l of unfenced(s.body)) {
+      if (l.trim() === '') {
+        blank = true;
+        continue;
+      }
+      if (ANSWERED.test(l)) {
+        close();
+        bullet = { text: l.trim(), list: false };
+      } else if (bullet !== null && /^\s{2,}/.test(l) && ITEM_MARK.test(l)) bullet.list = true;
+      else if (bullet !== null && !ITEM_MARK.test(l) && !THEMATIC_BREAK.test(l) && !(blank && !/^\s/.test(l))) bullet.text += ` ${l.trim()}`;
+      else {
+        close();
+        if (ANSWERED_SAID.test(maskSpans(l))) problems.push(`assumptions: "Answered" in another form; ${ANSWERED_FORM}`);
+      }
+      blank = false;
+    }
+    close();
+  }
+  return problems;
 }
 
 export interface VerifiedPoint { how: string; result: 'Passed' | 'Failed' | 'Not verified' }

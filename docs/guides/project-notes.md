@@ -13,7 +13,7 @@ Project notes are facts about your project that every agent should know. You wri
 - A new field on an order also needs changes in the tests that list all fields of an order.
 ```
 
-The heading is exactly `## Project notes`. The section ends at the next heading of level 1 or 2.
+The heading is `## Project notes`. The section ends at the next heading of level 1 or 2.
 
 ## What a note is
 

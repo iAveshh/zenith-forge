@@ -126,7 +126,7 @@ For the plan:
 1. For each new test: can its set-up exist, can the expected value come, and does it fail without the change?
 2. Search for the existing tests that this change breaks, also fixed lists of fields and complete typed objects. Put each into the task that breaks it.
 
-Point 2 of the spec could hide a hard question behind a wrong source. So the comment "Spec ready" lists the "Answered" lines too, and the reviewer checks that each source says so.
+Point 2 of the spec could hide a hard question behind a wrong source. So the comment "Spec ready" lists the "Answered" lines too, and the reviewer checks that each source says so. So that the list misses none, `evidence write` takes such a line only as a top-level bullet of at most 400 characters that ends with its source in brackets.
 
 The same lists go into the question for the second agent (checkpoints `pre-design` and `post-plan`), which answers them point by point. That also happens for a new draft, where new contradictions came in (W32). Today that question is only general: "is the problem understood".
 
@@ -195,7 +195,7 @@ The branch `lessons` was parked because an agent wrote the lesson. Ticket text c
 
 ## Result of the trial
 
-2026-12-30, spec and plan only, Haiku 5.5 with 24 runs each: the new checks gave 31 percent fewer known faults, checks with notes 41 percent. The bar of a third is missed narrowly by the checks alone and reached with notes. No new kind of fault showed that they seem to cause. Sonnet 5.6 got no worse. Details and limits: `acceptance/repeated-mistakes.md`.
+2026-12-30, spec and plan only, Haiku 5.5 with 24 runs each: the new checks gave 31 percent fewer known faults, checks with notes 41 percent. The bar of a third is missed narrowly by the checks alone and reached with notes. No new kind of fault showed that they seem to cause. Sonnet 5.6 got no worse. The owner of zforge saw the result and decided on 2026-12-30 to keep both, because checks and notes together pass the bar, and the checks alone did most for the worst mistake (wrong rollbacks 13 to 3 of 18). Details and limits: `acceptance/repeated-mistakes.md`.
 
 ## Order of building
 
