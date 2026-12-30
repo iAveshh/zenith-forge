@@ -6,6 +6,10 @@ import { join } from 'node:path';
 import { parse } from 'yaml';
 import { zforgeConfigSchema } from '../src/config/schema.js';
 import { getAdapter } from '../src/harness/index.js';
+import { nextStage } from '../src/gates/gates.js';
+import { aiReviewFactsOf } from '../src/gates/facts.js';
+import { fingerprint, type Finding } from '../src/review/findings.js';
+import type { Decisions, ReviewRecord } from '../src/review/records.js';
 import { renderWorkflow } from '../src/ci/workflow.js';
 import { useWorkflowExecBundle, ZFORGE_YAML, OK_CLAUDE, bad, bundle, comment, logOf, records, remoteRef, scenario, sh, wfAi } from './helpers/workflow-exec.js';
 import { withoutAiOff } from './helpers/fresh-fixture.js';
@@ -409,6 +413,67 @@ exec "${join(bin, 'gh-stub')}" "$@"
       expect(log).not.toContain('HIJACKED');
       expect(log).toContain('agent 1 -p');
       expect(log).toContain('Review facts: The app is running at http://localhost:8787; e2e use: api.');
+    });
+
+    /**
+     * A first review round asks a question (d1); `review post` then holds its answer. The reviewer stand-in writes a full
+     * review, or in an answer round `reply`. The review commands are the real CLI, with an app that the round may start.
+     */
+    const answerCase = (name: string, stages: string, reply: Obj): { s: Scn; record: () => Obj; log: () => string } => {
+      const e2e = { start: 'node s.js', ready: 'http://localhost:8787/health', use: [] };
+      const wfApp = parse(renderWorkflow(zforgeConfigSchema.parse({ ...(parse(readFileSync(ZFORGE_YAML, 'utf8')) as Obj), aiReview: { enabled: true, e2e } }), getAdapter('claude-code'))) as Obj;
+      const q = { id: 'd1', severity: 'decision', file: 'legit.txt', title: 'Which?', body: 'b', status: 'open' };
+      const full = { findings: [q], criteria: [{ criterion: 1, verdict: 'met', by: 'code', file: 'legit.txt', line: 1, why: 'a text file', evidence: 'says legit' }], load: { needed: false, why: 'text only' } };
+      const reviewer = 'echo "agent $REVIEWER_RUN $1" >> "$LOG"; printf "%s\\n" "$2" | grep -o "Review facts:.*" >> "$LOG"; mkdir -p zforge-work/review; ' +
+        `if printf "%s" "$2" | grep -q "Answer round:"; then echo '${JSON.stringify(reply)}' > zforge-work/review/findings.json; ` +
+        `else echo '${JSON.stringify(full)}' > zforge-work/review/findings.json; echo tried > zforge-work/review/e2e.md; fi; cat "$FIXTURE"`;
+      const answer = { d1: { login: 'alice', at: '2099-01-01T00:00:00.000Z', text: 'a)', fingerprint: fingerprint(q as Finding) } };
+      const setup = `git switch -q -c zforge/issue-1 && echo legit > legit.txt && mkdir -p zforge-evidence/issue-1 && echo '{"tier":"medium"}' > zforge-evidence/issue-1/meta.json && printf '# Spec\\n\\n## Acceptance criteria\\n\\n1. It says legit.\\n' > zforge-evidence/issue-1/spec.md && git add -A && git commit -qm ev && git push -q origin zforge/issue-1 && git switch -q main && git branch -q -D zforge/issue-1`;
+      const s = scenario(name, 'fake', reviewer, { STUB_PR: '42', STAGES: stages, REAL_CLI: bundle, REAL_REVIEW: 'answer-round,facts,record', DECIDE: JSON.stringify(answer) },
+        { wf: wfApp, setup, yaml: (y) => withoutAiOff(y) + "aiReview: { enabled: true, e2e: { start: 'node s.js', ready: 'http://localhost:8787/health', use: [] } }\n" });
+      const show = (file: string): string => sh(s.work, `git --git-dir="${s.origin}" show zforge/issue-1:zforge-evidence/issue-1/${file}`);
+      return { s, record: () => JSON.parse(show('ai-review.json')) as Obj, log: () => logOf(s) };
+    };
+    const times = (text: string, part: string): number => text.split(part).length - 1;
+    const settled = { findings: [], answers: [{ id: 'd1', verdict: 'settled', reason: 'the code does it' }] };
+
+    it('(AR1) an answered question gives a short review without the app and ends green', () => {
+      const c = answerCase('ar-settled', 'ai-review,ai-review,await-decision', settled);
+      expect(c.s.run('run'), c.s.out()).toBe(0);
+      expect(times(c.log(), 'agent 1 -p')).toBe(2);
+      // The app is started for the first round only.
+      expect(times(c.log(), 'cli review e2e start')).toBe(1);
+      expect(c.log()).toContain('Review facts: Answer round: the code is the one you reviewed. Check only the answers to these questions: d1.');
+      expect(times(c.log(), '--answer-round d1')).toBe(1);
+      expect(c.record()).toMatchObject({ round: 2, green: true, answerRound: { from: 1 }, criteria: [{ criterion: 1, verdict: 'met' }] });
+      // The first round's notes stay on the branch.
+      expect(sh(c.s.work, `git --git-dir="${c.s.origin}" show zforge/issue-1:zforge-evidence/issue-1/review-e2e.md`)).toContain('tried');
+    });
+
+    it('(AR2) an answer that asks for a change is recorded with its finding, and the next stage is ai-fix', () => {
+      const change = { findings: [{ id: 'n1', severity: 'high', file: 'legit.txt', title: 'Change it', body: 'b', evidence: 'legit.txt:1', status: 'open' }],
+        answers: [{ id: 'd1', verdict: 'change', reason: 'the answer asks for it' }] };
+      const c = answerCase('ar-change', 'ai-review,ai-review,await-decision', change);
+      expect(c.s.run('run'), c.s.out()).toBe(0);
+      const rec = c.record() as unknown as ReviewRecord;
+      expect(rec).toMatchObject({ round: 2, green: false, answerRound: { from: 1 } });
+      const decisions = JSON.parse(sh(c.s.work, `git --git-dir="${c.s.origin}" show zforge/issue-1:zforge-evidence/issue-1/ai-review-decisions.json`)) as Decisions;
+      // The stand-in's answer is dated in the future; a real one is older than the round that checked it.
+      decisions['d1']!.at = rec.history[0]!.at;
+      const facts = { specDrafted: true, planDrafted: true, built: true, verified: true, deployed: false, aiReview: aiReviewFactsOf(rec, {}, decisions, rec.codeSig) };
+      expect(nextStage([], [], [], facts)).toBe('ai-fix');
+    });
+
+    it('(AR3) a reviewer that leaves out the answer is followed by one full round in the same job, and no third one', () => {
+      const c = answerCase('ar-silent', 'ai-review,ai-review,ai-review,ai-review,await-decision', { findings: [] });
+      expect(c.s.run('run')).not.toBe(0);
+      // The first round, the answer round that gave nothing, the full round. Then the stage repeats without progress.
+      expect(times(c.log(), 'agent 1 -p')).toBe(3);
+      expect(times(c.log(), '--answer-round d1')).toBe(1);
+      expect(times(c.log(), 'cli review e2e start')).toBe(2);
+      expect(c.s.out()).toContain('stage ai-review repeated without progress');
+      expect(c.record()).toMatchObject({ round: 2 });
+      expect(c.record()['answersFailed']).toBeUndefined();
     });
 
     it('(AI14) an ai-fix run that changes no code and writes no replies is marked: the job pauses, no restart', () => {

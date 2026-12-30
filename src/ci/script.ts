@@ -1597,6 +1597,8 @@ REVIEW_HARNESS=""
 REVIEW_INTEGRITY=unknown
 REVIEW_APP_STARTED=yes
 REVIEW_START_FINDING=""
+# The ids of an answer round's questions (review_open); empty: a full round. Never read from disk after the agent ran.
+REVIEW_ANSWERS=""
 RD=""
 # Content signature of the work tree outside zforge-work/ (tracked and untracked files; ignored files are not seen).
 tree_sig() {
@@ -1629,7 +1631,7 @@ review_diff() {
   fgit -c core.quotePath=false diff --name-only --no-renames "$mb" "$RTIP" -- . ':(exclude)zforge-evidence' > "$RD/changed-files.txt" || return 1
 }
 review_open() {
-  local j rc=0
+  local j rc=0 re='^[A-Za-z0-9_. -]+$'
   # The reviewer (and the app) see exactly the PUSHED code: an earlier run's uncommitted or unpushed edits are
   # discarded first (fail closed), and the record is bound to the CODE SIG of that tip.
   if ! sync_to_pushed; then
@@ -1652,6 +1654,9 @@ review_open() {
   # The test-integrity counts of zforge's own diff, made now, before the app starts (d,r,s,b or unknown).
   REVIEW_INTEGRITY="$(tcli review integrity --patch-file "$RD/diff.patch")" || REVIEW_INTEGRITY=unknown
   [[ "$REVIEW_INTEGRITY" =~ ^[0-9]+,[0-9]+,[0-9]+,[0-9]+$ ]] || REVIEW_INTEGRITY=unknown
+  # The same code, and only answers are new: the reviewer checks only those. Decided before anything of the change runs.
+  REVIEW_ANSWERS="$(tcli review answer-round --change "$ID" --code "$TIP_CODE" --config "$ZFORGE_CONFIG"${tier})" || REVIEW_ANSWERS=""
+  [[ "$REVIEW_ANSWERS" =~ $re ]] || REVIEW_ANSWERS=""
   j="$(tcli harness-args --stage ai-review --harness ${ai.harness} --config "$ZFORGE_CONFIG"${tier} \${ZFORGE_CREDENTIAL_ENV:+--secret-env "$ZFORGE_CREDENTIAL_ENV"})" || return 1
   REVIEW_HARNESS="$j"
   REVIEW_APP_STARTED=yes
@@ -1666,7 +1671,7 @@ review_open() {
 # by review_open from zforge's own diff, before the app started.
 review_prompt() {
   local facts argv
-  facts="$(tcli review facts --change "$ID" --app-started "$REVIEW_APP_STARTED" --config "$ZFORGE_CONFIG"${tier} --integrity "$REVIEW_INTEGRITY")" || return 1
+  facts="$(tcli review facts --change "$ID" --app-started "$REVIEW_APP_STARTED" --config "$ZFORGE_CONFIG"${tier} --integrity "$REVIEW_INTEGRITY" \${REVIEW_ANSWERS:+--answer-round "$REVIEW_ANSWERS"})" || return 1
   [ -n "$facts" ] || return 0
   argv="$(mktemp "$RUNNER_TEMP/argv.XXXXXX")" || return 1
   printf '%s' "$REVIEW_HARNESS" | ZFORGE_PROMPT="$ZFORGE_PROMPT $facts" node -e '${REVIEW_ARGV}' > "$argv" || { rm -f -- "$argv"; echo "::error::harness-args gave no usable reviewer command"; return 1; }
@@ -1675,6 +1680,8 @@ review_prompt() {
 }
 ${ai.e2eStart || ai.e2eCommand ? `# The app (PR code) and the e2e command start inside the runner-file bracket, before the reviewer; a failure is data.
 review_e2e() {
+  # An answer round starts no app and runs no e2e command.
+  [ -z "$REVIEW_ANSWERS" ] || return 0
 ${ai.e2eStart ? `  local so rc=0
   so="$(tcli review e2e start${as})" || rc=$?
   [ -z "$so" ] || printf '%s\\n' "$so"
@@ -1764,6 +1771,8 @@ second_look() {
 review_evidence() {
   local f
   if [ -L "$EV" ] || [ ! -d "$EV" ]; then return 0; fi
+  # An answer round tried nothing: the earlier round's notes and screenshots stay.
+  [ -z "$REVIEW_ANSWERS" ] || return 0
   rm -f -- "$EV/review-e2e.md" "$EV"/review-e2e-*.png
   if [ -f "$RD/e2e.md" ]; then tcli evidence write --change "$ID" --name review-e2e.md --config "$ZFORGE_CONFIG" < "$RD/e2e.md" > /dev/null || return 1; fi
   for f in "$RD"/shots/review-e2e-*.png; do
@@ -1799,7 +1808,9 @@ ${ai.secondLook === true ? '    SL_OUT=""\n' : ''}    printf '%s\\n' '{"findings
   if [ "\${1:-}" = local ]; then facts=(--local-facts); else facts=(--reviewer-changed-files "$changed" --app-started "$REVIEW_APP_STARTED" --start-findings "$RD/start-findings.json"); rm -f -- "$RD/start-findings.json"; if [ "$REVIEW_APP_STARTED" = no ] && [ -n "$REVIEW_START_FINDING" ]; then printf '%s\\n' "$REVIEW_START_FINDING" > "$RD/start-findings.json" || return 1; fi; fi
   [[ "$TIP_CODE" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::no CODE SIG of the reviewed code"; return 1; }
   # The e2e that ran, from the trusted log (a local run's, taken from its commit; none when absent): never the agent's counts.
-  tcli review record --change "$ID" --findings "$f" --e2e "$RD/e2e.json" --diff "$RD/diff.patch" --changed-files "$RD/changed-files.txt" --code "$TIP_CODE" --config "$ZFORGE_CONFIG"${tier} --e2e-log "$RD/review-log.jsonl" "\${facts[@]}" --head "$REVIEW_HEAD"${ai.secondLook === true ? ' \${SL_OUT:+--second-look "$SL_OUT"}' : ''}
+  tcli review record --change "$ID" --findings "$f" --e2e "$RD/e2e.json" --diff "$RD/diff.patch" --changed-files "$RD/changed-files.txt" --code "$TIP_CODE" --config "$ZFORGE_CONFIG"${tier} --e2e-log "$RD/review-log.jsonl" "\${facts[@]}" --head "$REVIEW_HEAD"${ai.secondLook === true ? ' \${SL_OUT:+--second-look "$SL_OUT"}' : ''} \${REVIEW_ANSWERS:+--answer-round} || return 1
+  # The answers could not be checked: no round was added, so the run loop's next AI review (a full one) is progress.
+  if [ -n "$REVIEW_ANSWERS" ] && node -e 'process.exit(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).answersFailed?0:1)' "$EV/ai-review.json"; then LAST=""; fi
 }
 # An ai-fix run that left the pushed code as it was ($1: the CODE SIG before the run) and recorded no replies ($2: the
 # replies record before it) is marked with review fix-noop: the next stage is await-ai-review-help, never another ai-fix.
