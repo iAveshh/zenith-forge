@@ -13,6 +13,7 @@ import { GhCliClient, type OpenPull } from '../github/client.js';
 import type { Suggestion } from '../install/github-files.js';
 import { installZforge, type InstallResult } from '../install/install.js';
 import { parse as parseYaml } from 'yaml';
+import { code, fenceFor } from '../github/safe-text.js';
 import { CLI_PATH, MANIFEST, manifestOf, ownCli, WORKFLOW } from './check.js';
 import { api, ProjectError, trustedFile, WrongUse, type Project } from './project.js';
 import { git, signIn, type Clone } from './propose.js';
@@ -207,14 +208,7 @@ export async function render(c: Clone, replaced: string[], d: RenderDeps, now: D
 
 // ---------- text of a pull request ----------
 
-const fenceFor = (s: string, least: number): string => '`'.repeat(Math.max(least, ...[...s.matchAll(/`+/g)].map((m) => m[0].length + 1)));
-
-/** A code span that `s`, one line, cannot leave. */
-export function code(s: string): string {
-  const fence = fenceFor(s, 1);
-  const pad = s.startsWith('`') || s.endsWith('`') ? ' ' : '';
-  return `${fence}${pad}${s}${pad}${fence}`;
-}
+export { code };
 
 /** The lines of a code block that `s` cannot leave. */
 export function fenced(s: string, language = ''): string[] {

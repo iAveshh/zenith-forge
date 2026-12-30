@@ -477,7 +477,7 @@ describe('zforge update, in the version of this program', () => {
     const dry = await update(s, ['--dry-run']);
     expect(dry.code, dry.err).toBe(0);
     expect(dry.out).toContain('## Settings your project suggests\n\n- ');
-    expect(dry.out).toContain('- `numberedFiles`: migrations/*.sql hold files');
+    expect(dry.out).toContain('- `numberedFiles`: `migrations/*.sql` hold files');
     const r = await update(s);
     expect(r.code, r.err).toBe(0);
     // Line for line, so that it can be copied into zforge.yaml.

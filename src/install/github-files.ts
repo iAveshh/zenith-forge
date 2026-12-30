@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import picomatch from 'picomatch';
 import { Lexer, parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { ZFORGE_JOB_NAMES, ZFORGE_WORKFLOW_FILES } from '../ci/workflow.js';
+import { code } from '../github/safe-text.js';
 import { MIGRATION_PATTERNS, type ZforgeConfig } from '../config/schema.js';
 import { readNumbered, unsupported } from '../numbers/names.js';
 
@@ -371,11 +372,11 @@ function ciSuggestion(g: GithubFiles, config: ZforgeConfig): Suggestion[] {
   for (const name of [...checks].slice(SUGGEST_MAX)) leave(`over the limit of ${SUGGEST_MAX}`, name);
   const skipped = [...left].flatMap(([reason, set]) => {
     const only = [...set].filter((n) => !checks.has(n) || reason.startsWith('over'));
-    return only.length === 0 ? [] : [`${reason} (${only.length}: ${some(only, REASON_NAMES_MAX)})`];
+    return only.length === 0 ? [] : [`${reason} (${only.length}: ${some(only.map((n) => code(n)), REASON_NAMES_MAX)})`];
   });
   return [{
     setting: 'ci',
-    why: `your pull requests run these checks; zforge can wait for them.${skipped.length > 0 ? ` Left out: ${skipped.join('; ')}.` : ''}${g.unreadable.length > 0 ? ` Not read: ${some(g.unreadable)}.` : ''}`,
+    why: `your pull requests run these checks; zforge can wait for them.${skipped.length > 0 ? ` Left out: ${skipped.join('; ')}.` : ''}${g.unreadable.length > 0 ? ` Not read: ${some(g.unreadable.map((f) => code(f)))}.` : ''}`,
     yaml: toYaml({ ci: { enabled: true, requiredChecks: [...checks].slice(0, SUGGEST_MAX) } }),
   }];
 }
@@ -389,7 +390,7 @@ function titleSuggestion(g: GithubFiles, config: ZforgeConfig): Suggestion[] {
     inputs.some((i) => (k === 'requireScope' ? String(i[k]) === 'true' : isSet(i[k]))));
   return [{
     setting: 'pullRequest.titleStyle',
-    why: `${w.file} asks for Conventional Commits titles.${more.length > 0 ? ` It also sets ${more.join(', ')}: zforge's fallback title (\`chore: ...\`) has no scope.` : ''}`,
+    why: `${code(w.file)} asks for Conventional Commits titles.${more.length > 0 ? ` It also sets ${more.join(', ')}: zforge's fallback title (\`chore: ...\`) has no scope.` : ''}`,
     yaml: toYaml({ pullRequest: { titleStyle: 'conventional' } }),
   }];
 }
@@ -459,7 +460,7 @@ function tierSuggestion(config: ZforgeConfig, trackedFiles: readonly string[]): 
   // The general globs first, so the cap cuts the folder-by-folder ones.
   const general = (glob: string): number => (glob.startsWith('**/') ? 0 : 1);
   const listed = open.sort((a, b) => general(a.glob) - general(b.glob)).slice(0, TIER_PATHS_MAX);
-  const kinds = [...new Set(listed.map((o) => o.kind))].map((k) => `${k} (${clean(listed.find((o) => o.kind === k)!.file, 80)})`);
+  const kinds = [...new Set(listed.map((o) => o.kind))].map((k) => `${k} (${code(clean(listed.find((o) => o.kind === k)!.file, 80))})`);
   const more = open.length - listed.length;
   return [{
     setting: 'tiers.rules',
@@ -526,7 +527,7 @@ function numberedFilesSuggestion(config: ZforgeConfig, trackedFiles: readonly st
   if (files.length === 0) return [];
   return [{
     setting: 'numberedFiles',
-    why: `${clean(files.join(', '), 300)} hold files that begin with a number. With this, zforge gives a change a free number before its deploy. A file that was already deployed is renamed only after a person comments \`/zforge update renumber\`. Leave it out when a tool links these files to each other (${DOCS}/daily-use.md#numbered-files).`,
+    why: `${some(files.map((f) => code(clean(f))))} hold files that begin with a number. With this, zforge gives a change a free number before its deploy. A file that was already deployed is renamed only after a person comments \`/zforge update renumber\`. Leave it out when a tool links these files to each other (${DOCS}/daily-use.md#numbered-files).`,
     yaml: toYaml({ numberedFiles: [{ files, afterDeploy: 'ask' }] }),
   }];
 }

@@ -38,3 +38,13 @@ export const defang = (s: string): string =>
     .replace(/</g, '&lt;')
     .replace(/(?:\[|&(?:#x0*5b|lbrack|lsqb);)(?=\s*(?:\\?!|&(?:#x0*21|excl);))/gi, '$&\u200b')
     .replace(MEASURED, (m) => `${m.slice(0, 15)}\u200b${m.slice(15)}`);
+
+/** A backtick fence longer than any in `s`, at least `least` long. */
+export const fenceFor = (s: string, least: number): string => '`'.repeat(Math.max(least, ...[...s.matchAll(/`+/g)].map((m) => m[0].length + 1)));
+
+/** A code span that `s`, one line, cannot leave. */
+export function code(s: string): string {
+  const fence = fenceFor(s, 1);
+  const pad = s.startsWith('`') || s.endsWith('`') ? ' ' : '';
+  return `${fence}${pad}${s}${pad}${fence}`;
+}
