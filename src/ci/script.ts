@@ -730,7 +730,7 @@ ${CLI} review restart --change "$CHANGE" --stage "$AI_STAGE" --outcome "$JOB_OUT
  */
 export const DEPLOY_CHECK_SCRIPT = `set -euo pipefail
 ${TRUSTED_TOOLS}export GH_CONFIG_DIR="$(mktemp -d "$RUNNER_TEMP/gh.XXXXXX")"
-OUT="$(${CLI} deploy-waiting --repo "$GITHUB_REPOSITORY" --run "$GITHUB_RUN_ID" --change "$CHANGE" --code "$CODE" --default-branch "$DEFAULT_BRANCH")" || OUT=""
+OUT="$(${CLI} deploy-waiting --repo "$GITHUB_REPOSITORY" --run "$GITHUB_RUN_ID" --change "$CHANGE" --code "$CODE" --default-branch "$DEFAULT_BRANCH" --config "$RUNNER_TEMP/zforge.yaml")" || OUT=""
 printf '%s\\n' "$OUT" | grep '^::' || true
 ASK=yes
 # A failed call leaves OUT empty, so the deploy is asked for.
@@ -1887,6 +1887,25 @@ numbers_note() {
   { fetch_tip && base_full && note="$(tcli numbers note --git-dir "$FR" --tip "$RTIP" --base "$BASE_SHA" --change "$ID" --stage "$1" --repo "$GITHUB_REPOSITORY" --config "$ZFORGE_CONFIG")"; } \\
     || { echo "::warning::the numbered files could not be read for the prompt"; note=""; }
   ZFORGE_PROMPT+="$note"
+}
+# Before a deploy (numbers deploy): numbered files are looked at once more, and the record that this deploy begins is
+# pushed on top of DEPLOY_TIP, which stays the commit that is deployed. It needs GitHub: before net_open_for_deploy.
+numbers_begin() {
+  local r="" c
+  grep -q numberedFiles "$ZFORGE_CONFIG" || return 0
+  if fetch_tip && [ "$RTIP" = "$DEPLOY_TIP" ] && base_full \
+    && r="$(tcli numbers deploy --git-dir "$FR" --tip "$DEPLOY_TIP" --change "$ID" --default-branch "$DEFAULT_BRANCH" --repo "$GITHUB_REPOSITORY" --pr "$PR" --config "$ZFORGE_CONFIG")"; then
+    case "$r" in
+      none) return 0 ;;
+      stop) COMMENTED=1; return 1 ;;
+      "began "*)
+        c="\${r#began }"
+        [[ "$c" =~ ^[0-9a-f]{40}$ ]] && tgit fetch -q --no-tags "$FR" "$c" && tgit update-ref "refs/remotes/origin/zforge/$ID" "$c" && tgit reset -q --mixed "$c" && return 0
+        ;;
+    esac
+  fi
+  ${stopCall('the numbers of its files could not be checked, so nothing was deployed', TRY, `${RUN_LOG}`)}
+  return 1
 }
 `;
 
@@ -4768,7 +4787,7 @@ ${ai === null && !ci ? '' : `  # One pass past the cap: a stage that runs no age
       *) ${stopCall('the record of the short road could not be saved', TRY, `${RUN_LOG}`)}; FAILED=1; break ;;
     esac
   fi
-${line ? LINE_LOCAL_TURN : ''}  if [ -z "$LOCAL_MODE" ] && [ -n "$PR" ] && { [ "\${CMD%% *}" = update ] || [ -z "$UPDATED" ] || [ "$STAGE" = verify ]; }; then
+${line ? LINE_LOCAL_TURN : ''}  if [ -z "$LOCAL_MODE" ] && [ -n "$PR" ] && { [ "\${CMD%% *}" = update ] || [ -z "$UPDATED" ] || [[ "$STAGE" = @(verify|await-deploy-approval) ]]; }; then
     branch_update || { echo "::warning::zforge/$ID could not be measured against $DEFAULT_BRANCH; not updated"; UPD=none; }
     [ "\${CMD%% *}" != update ] || { CMD_SEEN="$CMD_SEEN \${CMD#* }"; CMD=""; UPD="\${UPD/none/merged}"; }
     case "$UPD" in
@@ -5517,6 +5536,7 @@ extract_trusted || { ${stopCall("it could not prepare its own tool after the tes
 # The CLI's own deploy checks (evidence, checkpoints, no prior success) against the real evidence folder FIRST; then
 # the evidence folder is hidden and the deploy command runs (I-1), writing deploy.json into OUT_DIR.
 ZFORGE_DEPLOY_ALLOWED=1 tcli deploy --change "$ID" --check-only --config "$ZFORGE_CONFIG"
+numbers_begin || exit 1
 ${net ? 'net_open_for_deploy\n' : ''}out_dir
 hide_evidence
 rf_snap

@@ -1586,10 +1586,11 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-30 (numbered files, renaming at the merge): run_harness calls numbers_note, branch_update passes
     // --renamed-out, --numbers-only and --renamed and knows `numbers`, the loop calls it again before verify, and the
     // prelude's sha256 (render diff checked: only those lines).
+    // Re-pinned 2026-12-30 (numbered files before a deploy): numbers_begin in the deploy step, --config for deploy-check, the loop looks again at await-deploy-approval, and the prelude's sha256 (render diff checked: only those lines).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', 'a9c9253eda6881ef0d272f4638f9adc1edc6b69f8c3b7ff8771a8f70223c339e'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '7d7e75a9ac729b2dd09d9d2b91c4642974776e62943ae85cd30d30d2ae544130'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '69daa931f7d1b7302245e79f0ee20a534c2d6247cbe855c50cb9644bc44138bc'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '167c1ee3e643895f54f152aaf8f4429cdab3dee473acbcdfc7501b61748f3f5f'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '5495fe7651462c09cbafbb2b9cf8bf41593da84f8001cc4ed6eed7fff69d78b3'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '9c5e2d5aeeb61ccab6068c6bf4a4a97c3ddfec17b8b46f294427a8dfc9ce8599'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -1760,10 +1761,11 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-30 (numbered files, renaming at the merge): run_harness calls numbers_note, branch_update passes
     // --renamed-out, --numbers-only and --renamed and knows `numbers`, the loop calls it again before verify, and the
     // prelude's sha256 (render diff checked: only those lines).
+    // Re-pinned 2026-12-30 (numbered files before a deploy): numbers_begin in the deploy step, --config for deploy-check, the loop looks again at await-deploy-approval, and the prelude's sha256 (render diff checked: only those lines).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', 'aecd2ea525a2c682651aed8d27e9436dc12cbb7f576785f9ff228594dd65b8e1'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '89f23caee8ad1a9d38ec411d0d329af916fea59961d3838d6c8dc21c87a7b52f'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', 'c28dab1c78278f3b402671eeccb957a4c35169816c429a56288a73a5104bf0a7'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '1811f08218ad8bb3923c17a2b5c10422ea3da2d1bd10b815d1c888bae24fdb0b'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', 'b36fc3606ffa92656c59e792828e0e1be00d4674f497a7fd11f8ab358b2a7bb6'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '66fd1bbbcb10ad6c8ad9487439c946e4e52f6eeec4e41284f5961f4a94d38341'],
     ];
     for (const [c, h, want] of cases) {
       const a = getAdapter(h as never);
@@ -2226,6 +2228,7 @@ describe('shared prelude: loaded from .zforge/prelude.sh by its sha256, not carr
   it('frees room: with everything on, the workflow is under 280,000 bytes', () => {
     for (const a of [adapter, getAdapter('copilot')]) {
       const c = a === adapter ? FULL_ON : zforgeConfigSchema.parse({ ...FULL_ON, agents: undefined, harness: 'copilot', harnessVersion: '1.2.3' });
+      process.stderr.write(`BYTES ${Buffer.byteLength(renderWorkflow(c, a))}\n`);
       expect(Buffer.byteLength(renderWorkflow(c, a))).toBeLessThan(280_000);
     }
   });
@@ -2302,11 +2305,12 @@ describe('off render pin (Batch B, network limits)', () => {
   // Re-pinned 2026-12-28 (short road trial faults): run_harness sets and clears AGENT_UNSEEN, and the prelude's sha256 (render diff checked).
   // Re-pinned 2026-12-30 (numbered files), here and in the pins above: numbers_note in run_harness, the numbers lines of
   // branch_update and of the loop, and the prelude's sha256 (render diff checked: only those lines).
+  // Re-pinned 2026-12-30 (numbered files before a deploy): numbers_begin in the deploy step, --config for deploy-check, the loop looks again at await-deploy-approval, and the prelude's sha256 (render diff checked: only those lines).
   const PINNED: Record<string, string> = {
-    'anthropic-key': '52523b6e8715196268ddd240a3efd5fb09fe5830caa4794083bed82f407c4fd5',
-    'claude-licence': '3211fc1d3cc707acd62252a50f09ecd5ce782dd5a103795fb9d8c903da928ce8',
-    'openrouter-key': '0ab7b19a830ce24eee031bd4395de32d3ac9ff61b800aa77c2366ebff33f72b7',
-    'copilot-licence': '20fdda9eca529b4d9148e5f53763697c8004de4e3adf7f72adeb1cd59b72324c',
+    'anthropic-key': 'f4f417458c153f9dcb28f612f2fdb4c1aa280c419977526537cb272cc71b886f',
+    'claude-licence': 'cbc980a17645965ae2bd5764f38caa5fa58c5191ab30d48031d7b1b62414782a',
+    'openrouter-key': '3cc7efc625ce469f4ec92d32294a820ef3fd289cec0fa516ae0b25021d7b32de',
+    'copilot-licence': '683ad95ba0e18a95c85450b93dcbe070e85ab8d5d84e74ffd47964235c35742c',
   };
   // Re-pinned 2026-12-24 (the builder's runs get 120 steps), here and above: only `--max-turns 60` became 120 on the builder's
   // command line in the claude-code renders (render diff against the commit before checked). copilot-licence did not move.
@@ -3383,8 +3387,9 @@ esac
     // Re-pinned 2026-12-28 (changes that meet, part 2): line_verified says when this run's own AI review was green, and a restart hands that on.
     // Re-pinned 2026-12-28 (changes that meet, part 2): the resolve note lets the builder adapt files that one of the two changes had changed.
     // Re-pinned 2026-12-30 (a word after a merge by hand): the job line hands the closed pull request to its step; the prelude is unchanged.
+    // Re-pinned 2026-12-30 (numbered files before a deploy): numbers_begin in the deploy step, --config for deploy-check, the loop looks again at await-deploy-approval, and the prelude's sha256 (render diff checked: only those lines).
     const text = renderWorkflow(zforgeConfigSchema.parse({ client: 'c', harness: 'claude-code', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' } }), adapter);
-    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('a622a8d1b94ca8c9fb98a84f403ee2b3fe2a86c22c7e34c55ca1c5b1bba2c817');
+    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('a256e4fddcc7fec718def900b1abcd50119a9c08c998e7107c10ee6586b7a1e5');
   });
 
   it('on: every script parses, and the widest render stays under 460,000 bytes', () => {

@@ -322,6 +322,8 @@ if (a[0] === 'pr' && a[1] === 'comment') {
   save(); process.exit(0);
 }
 if (a[0] === 'api' && /\\/issues\\/\\d+\\/comments$/.test(a[1])) out([S.commentLog || []]);
+// The other open pull requests (numbered files): none.
+if (a[0] === 'api' && a[1] === 'repos/o/r/pulls?state=open&per_page=100') out([[]]);
 if (a[0] === 'api' && /^repos\\/o\\/r\\/pulls\\/\\d+\\/comments$/.test(a[1])) out([[]]);
 // The comment that started a comment run (zforge command classify reads it by id): alice's bare /zforge unless set.
 if (a[0] === 'api' && /^repos\\/o\\/r\\/issues\\/comments\\/\\d+$/.test(a[1])) {
