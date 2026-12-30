@@ -910,6 +910,11 @@ esac
   const exec = (env: NodeJS.ProcessEnv, args: string[]) =>
     spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), CLI, 'facts', '--change', 'r', '--pr', '7', '--repo', 'o/r', ...args], { cwd: dir, encoding: 'utf8', env });
   const np = ['--road-planned', 'no'];
+  /** Under standard 3 the approval of the spec is looked up too: these are the lookups of the road alone. */
+  const roadOnly = () => {
+    const meta = join(dir, 'zforge-evidence', 'r', 'meta.json');
+    writeFileSync(meta, JSON.stringify({ ...JSON.parse(readFileSync(meta, 'utf8')), docStandard: 2 }));
+  };
   const approved = [label('zforge:small', '2099-01-01T00:00:00Z'), label('zforge:spec-approved', spec)];
   const max = { maxLines: 25, maxFiles: 3 };
   const bobs = [label('zforge:small', '2099-01-03T00:00:00Z'), label('zforge:spec-approved', spec, 'bob')];
@@ -965,7 +970,13 @@ esac
     const args = ['--road-line', 'short', ...diffFile(small), '--road-stop', '2099-01-03T00:00:00Z'];
     expect(read(env, args).road).toMatchObject({ road: 'over', why: 'disabled', accepted: true });
   });
+  it('under standard 3 a failed lookup of the approver settles nothing and leaves the road', () => {
+    const out = read(fakeGh([label('zforge:spec-approved', spec, 'bob')], [], false, 'exit 1'), ['--issue', '5', ...np]) as { road?: object; specQuestions?: object };
+    expect(out.road).toEqual({ road: 'normal', why: 'no-label', ...max });
+    expect(out.specQuestions).toEqual({ count: 0, needsAnswer: [], settled: [] });
+  });
   it('a change without the label looks nobody up', () => {
+    roadOnly();
     const unlabelled = [label('zforge:spec-approved', spec, 'bob')];
     expect(read(fakeGh(unlabelled, [], false, 'exit 1'), ['--issue', '5', ...np]).road).toEqual({ road: 'normal', why: 'no-label', ...max });
     expect(readFileSync(join(dir, 'gh.log'), 'utf8')).not.toContain('/permission');
@@ -1005,6 +1016,7 @@ esac
     expect(read(fakeGh(addedByBob, [], false, none), np).road).toMatchObject({ road: 'normal', why: 'not-allowed' });
   });
   it('the setting off: no label event and no permission is read', () => {
+    roadOnly();
     writeFileSync(join(dir, 'zforge.yaml'), `${readFileSync(join(dir, 'zforge.yaml'), 'utf8')}\nsmallTickets:\n  enabled: false\n`);
     expect(read(fakeGh(approved, [], true, down), ['--issue', '5']).road).toEqual({ road: 'normal', why: 'disabled', ...max });
     const log = readFileSync(join(dir, 'gh.log'), 'utf8');
@@ -1019,6 +1031,7 @@ esac
     const plan = (at: string, actor = 'alice', event = 'labeled') => label('zforge:plan-approved', at, actor, event);
 
     it('counts with the stop, a later plan approval and the comment of zforge: also with the label taken off, the setting off and an approver who left', () => {
+      roadOnly();
       writeFileSync(join(dir, 'zforge.yaml'), `${readFileSync(join(dir, 'zforge.yaml'), 'utf8')}\nsmallTickets:\n  enabled: false\n`);
       comment();
       const env = fakeGh([...approved, plan(later, 'bob'), plan('2099-01-05T00:00:00Z', 'bob', 'unlabeled')], [], false, down);

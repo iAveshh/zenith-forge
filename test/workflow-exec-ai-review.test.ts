@@ -962,14 +962,15 @@ exec "${join(bin, 'gh-stub')}" "$@"
       expect(logOf(both)).toContain('cli review record --change issue-1');
     });
 
-    it('(R6d) the review, verify, build and fix runs get zforge-work/people.md when people said something, and no other stage does', () => {
+    it('(R6d) the plan, build, verify, review and fix runs get zforge-work/people.md when the command writes one, and no other stage does', () => {
       const agent = `${REVIEWER}; echo "people=$(cat zforge-work/people.md 2>/dev/null)" >> "$LOG"`;
-      for (const stage of ['ai-review', 'verify', 'build', 'ai-fix', 'draft-plan']) {
+      // At draft-plan the command writes only after an approved spec (peopleFor); the stub writes whenever it is asked.
+      for (const stage of ['ai-review', 'verify', 'build', 'ai-fix', 'draft-plan', 'draft-spec']) {
         const s = scenario(`people-${stage}`, 'fake', agent, { STUB_PR: '42', STAGES: stage, PEOPLE: 'UNTRUSTED WORDS' }, { preBranch: true, wf: wfAi });
         s.run('run');
         const log = logOf(s);
         expect(log, stage).toContain('people=');
-        if (stage === 'draft-plan') expect(log).not.toContain('cli command people');
+        if (stage === 'draft-spec') expect(log).not.toContain('cli command people');
         else {
           expect(log, stage).toContain(`cli command people --repo o/r --pr 42 --stage ${stage}`);
           expect(log, stage).toContain('people=UNTRUSTED WORDS');

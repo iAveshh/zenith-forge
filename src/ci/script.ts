@@ -1671,7 +1671,7 @@ review_open() {
 # by review_open from zforge's own diff, before the app started.
 review_prompt() {
   local facts argv
-  facts="$(tcli review facts --change "$ID" --app-started "$REVIEW_APP_STARTED" --config "$ZFORGE_CONFIG"${tier} --integrity "$REVIEW_INTEGRITY" \${REVIEW_ANSWERS:+--answer-round="$REVIEW_ANSWERS"})" || return 1
+  facts="$(tcli review facts --change "$ID" --app-started "$REVIEW_APP_STARTED" --config "$ZFORGE_CONFIG"${tier} --integrity "$REVIEW_INTEGRITY" \${REVIEW_ANSWERS:+--answer-round="$REVIEW_ANSWERS"} \${FACTS:+--facts "$FACTS"})" || return 1
   [ -n "$facts" ] || return 0
   argv="$(mktemp "$RUNNER_TEMP/argv.XXXXXX")" || return 1
   printf '%s' "$REVIEW_HARNESS" | ZFORGE_PROMPT="$ZFORGE_PROMPT $facts" node -e '${REVIEW_ARGV}' > "$argv" || { rm -f -- "$argv"; echo "::error::harness-args gave no usable reviewer command"; return 1; }
@@ -3451,7 +3451,7 @@ ${line ? '  if [ "$stage" = resolve ]; then cp -- "$CONFLICTS" zforge-work/confl
   # What people with write access said (W24, W36), for the agents that would otherwise ask it again or undo it. At build
   # and verify the command also prints PNOTE, the sentence about files changed since the plan was drafted (W70).
   case "$stage" in
-    build | verify | ai-review | ai-fix)
+    draft-plan | build | verify | ai-review | ai-fix)
       if [ -n "$PR" ]; then
         rm -f -- "$RUNS/people-$ITER.md"
         PNOTE="$(tcli command people --repo "$GITHUB_REPOSITORY" --pr "$PR" --stage "$stage" --facts "$FACTS" --out "$RUNS/people-$ITER.md")" || echo "::warning::what people wrote could not be read"

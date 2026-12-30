@@ -15,6 +15,8 @@ import { answeredIds, descriptionRepaired, readDecisions, readReplies, readRevie
 import { fingerprint, noProgress } from '../review/findings.js';
 import { acceptedAsBuilt, authorisedOrThrow, decideRoad, measureChange, smallLabel, type RoadFacts, type SmallLabel } from '../road/road.js';
 import { countingApprovals, requiredGates, type AiReviewFacts, type Approval, type CiFacts, type RunFacts } from './gates.js';
+import { settleQuestions, type SpecApprovalClient } from './spec-approval.js';
+import { issueNumberOf } from '../change-id.js';
 
 function nonBlank(path: string): boolean {
   try {
@@ -39,10 +41,10 @@ function specDrafted(folder: EvidenceFolder, jiraKey: string | undefined, ticket
   }
 }
 
-/** The spec's open questions, under documentation standard 3 only; absent without a spec. */
-function specQuestions(folder: EvidenceFolder): RunFacts['specQuestions'] {
+/** The spec whose open questions count: under documentation standard 3 only. */
+function askingSpec(folder: EvidenceFolder): string | undefined {
   const path = join(folder.root, 'spec.md');
-  return folderDocStandard(folder) >= 3 && nonBlank(path) ? questionFacts(readFileSync(path, 'utf8')) : undefined;
+  return folderDocStandard(folder) >= 3 && nonBlank(path) ? readFileSync(path, 'utf8') : undefined;
 }
 
 export function later(a: string | undefined, b: string | undefined): string | undefined {
@@ -301,8 +303,8 @@ export async function deriveFacts(o: FactsInput): Promise<RunFacts> {
     deployed,
   };
   // Before the road is read: an approval of a spec with a question that needs an answer counts for nothing there too.
-  const questions = specQuestions(o.folder);
-  if (questions !== undefined) facts.specQuestions = questions;
+  const spec = askingSpec(o.folder);
+  if (spec !== undefined) facts.specQuestions = questionFacts(spec);
   if (o.specUpdatedAt !== undefined) facts.specUpdatedAt = o.specUpdatedAt;
   if (o.planUpdatedAt !== undefined) facts.planUpdatedAt = o.planUpdatedAt;
   const specWritten = o.specWrittenAt ?? o.specUpdatedAt;
@@ -370,6 +372,13 @@ export async function deriveFacts(o: FactsInput): Promise<RunFacts> {
       // Only raise an existing verification time: a revocation alone must not make a deploy approvable.
       if (facts.deployUpdatedAt !== undefined) facts.deployUpdatedAt = later(facts.deployUpdatedAt, newest);
     }
+  }
+  // After the revocations: an approval older than one settles nothing.
+  if (spec !== undefined && o.review !== undefined) {
+    facts.specQuestions = await settleQuestions({
+      spec, questions: facts.specQuestions!, facts, config: o.config, tier: o.tier, gh: o.review.gh as unknown as SpecApprovalClient, pr: o.review.pr,
+      issue: issueNumberOf(o.folder.changeId) ?? undefined, specAt: o.specUpdatedAt, specWrittenAt: specWritten, warn: o.branch?.warn,
+    });
   }
   if (o.road !== undefined) {
     facts.road = await roadFacts(o, o.road, facts);

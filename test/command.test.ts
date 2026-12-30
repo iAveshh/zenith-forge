@@ -590,6 +590,42 @@ describe('peopleFor: which comments each stage gets (R6, W36)', () => {
   });
 });
 
+describe('peopleFor after an approved spec (documentation standard 3)', () => {
+  const at = (h: number): string => `2026-12-20T${String(h).padStart(2, '0')}:00:00Z`;
+  const say = (login: string, h: number, body: string, over = {}) => ({ id: h, login, at: at(h), updatedAt: at(h), body, bot: false, ...over });
+  const gh = {
+    issueComments: async (n: number) => (n === 3 ? [say('amy', 4, 'on the ticket')] : [say('amy', 5, 'count sick leave'), say('amy', 9, 'after the approval'), say('bob', 6, 'fixed a typo here', { updatedAt: at(7) })]),
+    listReviewComments: async () => [],
+    reviewBodies: async () => [{ id: 1, login: 'amy', at: at(6), body: 'in a review' }],
+    permission: async () => 'write',
+    labelEvents: async () => [],
+  };
+  const specWindow = { since: at(3), until: at(8) };
+
+  it('every later stage gets the plain comments before the approval, from the pull request, the ticket and review bodies', async () => {
+    for (const stage of ['draft-plan', 'build', 'verify', 'ai-review', 'ai-fix'] as const) {
+      const text = (await peopleFor(gh, { pr: 7, stage, issue: 3, specWindow }))!;
+      for (const want of ['count sick leave', 'on the ticket', 'in a review', 'fixed a typo here', '(edited after it was written)']) expect(text, `${stage}: ${want}`).toContain(want);
+      expect(text).not.toContain('left out or cut');
+      if (stage !== 'build') expect(text).not.toContain('after the approval');
+    }
+    expect(await peopleFor(gh, { pr: 7, stage: 'draft-plan', issue: 3 })).toBeNull();
+  });
+  it('keeps the words before the approval ahead of later ones, and says when one is left out or cut', async () => {
+    const later = Array.from({ length: 25 }, (_, i) => say('amy', 10, `/decide d${i} yes`));
+    const many = { ...gh, issueComments: async () => [say('amy', 5, 'count sick leave'), ...later] };
+    const text = (await peopleFor(many, { pr: 7, stage: 'ai-review', specWindow }))!;
+    expect(text).toContain('count sick leave');
+    expect(text).not.toContain('left out or cut');
+    const long = { ...gh, issueComments: async () => [say('amy', 5, 'x'.repeat(5000))] };
+    expect(await peopleFor(long, { pr: 7, stage: 'ai-review', specWindow })).toContain('(Words before the approval of the spec are left out or cut.)');
+  });
+  it('writes no file when a permission lookup fails: words would be missing from it', async () => {
+    const down = { ...gh, permission: async (): Promise<string> => { throw new Error('down'); } };
+    await expect(peopleFor(down, { pr: 7, stage: 'ai-review', specWindow })).rejects.toThrow('down');
+  });
+});
+
 describe('zforge command people (the command)', () => {
   it('takes the comments since the commit time of the plan, not since the later time an approval needs', async () => {
     const at = (h: number): string => `2026-12-20T${String(h).padStart(2, '0')}:00:00Z`;

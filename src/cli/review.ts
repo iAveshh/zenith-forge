@@ -28,7 +28,7 @@ import {
   answeredIds, closeRepliedLows, DECISIONS_RECORD, nextRecord, POSTED_RECORD, readDecisions, readPosted, readReplies, readReviewRecord, REPLIES_RECORD, REVIEW_RECORD,
   roundFindings, type Decisions, type PostedIds, type Replies, type ReviewRecord, descriptionRepaired, prSha, inputsSha } from '../review/records.js';
 import { Blocked, COMMON_OPTS, config, folderFor, identityFrom, parse, parsePr, required, requireInitialised, tierFlag, UsageError } from './context.js';
-import { ghClient } from './stage.js';
+import { ghClient, parseFacts } from './stage.js';
 import type { ReviewClient } from '../github/client.js';
 import { nextReadTo, PostedLog, postDecideNotes, postPaused, postReview, postWaiting, readDecide } from '../review/post.js';
 import { dismissReply, readDismissals } from '../review/dismiss.js';
@@ -623,11 +623,13 @@ export async function reviewIntegrity(argv: string[]): Promise<number> {
 /**
  * `zforge review facts --change id --app-started yes|no [--integrity d,r,s,b|unknown]`: prints the "Review facts"
  * sentence of the reviewer's run prompt (see reviewFactsText) from the config, the change's last ai-review.json and the
- * test-integrity counts `--integrity` (as `review integrity` printed them; absent: no sentence). Trusted data only.
+ * test-integrity counts `--integrity` (as `review integrity` printed them; absent: no sentence). `--facts`: the run's
+ * facts, for what the approval of the spec settled. Trusted data only.
  */
 export async function reviewFacts(argv: string[]): Promise<number> {
-  const v = parse(argv, { ...COMMON_OPTS, 'app-started': { type: 'string' }, integrity: { type: 'string' }, tier: { type: 'string' }, 'answer-round': { type: 'string' } });
+  const v = parse(argv, { ...COMMON_OPTS, 'app-started': { type: 'string' }, integrity: { type: 'string' }, tier: { type: 'string' }, 'answer-round': { type: 'string' }, facts: { type: 'string' } });
   const folder = folderFor(v);
+  const questions = typeof v['facts'] === 'string' ? parseFacts(v['facts']).specQuestions : undefined;
   const answerIds = typeof v['answer-round'] === 'string' ? v['answer-round'].split(' ').filter((id) => id !== '') : [];
   const started = required(v, 'app-started');
   if (started !== 'yes' && started !== 'no') throw new UsageError('--app-started must be yes or no');
@@ -637,7 +639,7 @@ export async function reviewFacts(argv: string[]): Promise<number> {
   const tier = tierFlag(v['tier']);
   const e2e = config(v).aiReview.e2e;
   const text = reviewFactsText({
-    e2e, level: reviewLevel(config(v).aiReview, tier), appStarted: started === 'yes', previous: readReviewRecord(folder.root), spec: readSpecText(folder.root), answers: answerIds,
+    e2e, level: reviewLevel(config(v).aiReview, tier), appStarted: started === 'yes', previous: readReviewRecord(folder.root), spec: readSpecText(folder.root), answers: answerIds, questions,
     ...(typeof given === 'string' ? { integrity: counts ?? null } : {}),
   });
   if (text !== '') process.stdout.write(`${text}\n`);
