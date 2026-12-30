@@ -309,6 +309,34 @@ describe('smallRepair', () => {
     await refused(/was deployed/);
   });
 
+  const numbered = (afterDeploy: 'ask' | 'renumber' = 'ask'): ZforgeConfig => ({ ...config, numberedFiles: [{ files: ['db/migrations/*.sql'], afterDeploy }] });
+  const began = (): void => void run(['commit', '-q', '--allow-empty', '-m', `zforge: deploy for issue-1\n\nZforge-Deploy-Began: ${run(['rev-parse', 'HEAD'])}`]);
+
+  it.each(['db/migrations/017_x.sql', 'db/migrations/V1.2__x.sql'])('refuses the numbered file %s, also in a change that was never deployed', async (file) => {
+    usual({}, { [file]: 'a\n' });
+    commit({ [file]: 'b\n' });
+    expect(await judge()).toMatchObject({ ok: true });
+    await refused(/^it changes a numbered file$/, { config: numbered() });
+    await refused(/^it changes a numbered file$/, { config: numbered('renumber') });
+  });
+
+  it('with numberedFiles a high-risk file that is not numbered may be repaired after a deploy', async () => {
+    usual({}, { 'src/payments/charge.ts': 'a\n' });
+    commit({ 'zforge-evidence/issue-1/deploy.json': '{}\n' });
+    began();
+    commit({ 'src/payments/charge.ts': 'b\n' });
+    expect(await judge({ config: numbered() })).toMatchObject({ ok: true });
+    await refused(/was deployed/);
+  });
+
+  it('without numberedFiles the record that a deploy began counts as a deploy', async () => {
+    usual({}, { 'src/payments/charge.ts': 'a\n' });
+    commit({ 'src/payments/charge.ts': 'b\n' });
+    expect(await judge()).toMatchObject({ ok: true });
+    began();
+    await refused(/was deployed/);
+  });
+
   it('a deploy does not stop the repair of another file', async () => {
     usual();
     commit({ 'zforge-evidence/issue-1/deploy.json': '{}\n', 'src/mine.ts': lines(9, { 2: 'x' }) });

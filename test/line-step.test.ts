@@ -91,6 +91,12 @@ class Hub implements LineClient {
     this.closed.push(n);
     this.issues.set(n, { state: 'closed', isPr: false });
   }
+  /** How often the open pull requests were listed. */
+  listed = 0;
+  async openPullRequests() {
+    this.listed++;
+    return [...this.pulls].filter(([, p]) => p.open).map(([branch, p]) => ({ number: p.number, branch, sha: tipOf(branch), base: p.base, here: true }));
+  }
   async branchPull(branch: string): Promise<BranchPull | null> {
     if (this.flaky.pull > 0 && this.flaky.pull--) throw new Error('502');
     const p = this.pulls.get(branch);
@@ -230,7 +236,7 @@ function onChange(id: string, files: Record<string, string>, actor = BOT): strin
 const ended = (id: string, o: Partial<RunEnd> = {}): RunEnd => ({ change: id, token: '', outcome: 'success', stage: 'done', tip: tipOf(`zforge/${id}`), base: tipOf('main'), restarted: false, command: null, limited: false, verified: true, green: false, ...o });
 function step(r: RunEnd | null): Promise<string[]> {
   return lineStep(
-    { gh: hub, git: flaky(bareGit(fresh)), store, dispatch: async (c, t) => (dispatched.push([c, t]), dispatchWorks), token: () => String(++tokens).padStart(32, '0'), now: () => new Date(clock), sleep: async (ms) => void slept.push(ms) },
+    { gh: hub, git: flaky(bareGit(fresh, { name: 'zforge', email: 'zforge@zforge.invalid' })), store, dispatch: async (c, t) => (dispatched.push([c, t]), dispatchWorks), token: () => String(++tokens).padStart(32, '0'), now: () => new Date(clock), sleep: async (ms) => void slept.push(ms) },
     { run: r, defaultBranch: 'main', protectedPaths: PROTECTED_PATHS, config: cfg, url: 'https://github.com/o/r' },
   );
 }
@@ -1851,5 +1857,266 @@ describe('lineStep: the short road is looked at again before the merge', () => {
     expect(held()).toHaveLength(1);
     expect(held()[0]).toContain('no longer fits the short road');
     expect(held()[0]).toContain('/zforge merge');
+  });
+});
+
+describe('lineStep with numbered files', () => {
+  const numbered = (afterDeploy: 'ask' | 'renumber' = 'ask'): void => {
+    cfg = { ...config, numberedFiles: [{ files: ['migrations/*.sql'], afterDeploy }] };
+  };
+  beforeEach(() => numbered());
+  const sql = (n: string, name: string): Record<string, string> => ({ [`migrations/${n}_${name}.sql`]: `-- ${name}\n` });
+  /** A commit without files on a change's branch, as zforge writes its records; `date`: its committer date. */
+  function record(id: string, message: string, date = new Date(clock).toISOString()): string {
+    run(['fetch', '-q', 'origin']);
+    run(['switch', '-q', '-C', `zforge/${id}`, `origin/zforge/${id}`]);
+    const before = run(['rev-parse', 'HEAD']);
+    execFileSync('git', ['commit', '-q', '--allow-empty', '-m', message], { cwd: work, env: { ...env(), GIT_COMMITTER_DATE: date } });
+    run(['push', '-q', 'origin', `zforge/${id}`]);
+    hub.moved(`zforge/${id}`, before);
+    return before;
+  }
+  const deploy = (id: string, date?: string): string =>
+    record(id, `zforge: deploy for ${id}\n\nZforge-Deploy-Began: ${tipOf(`zforge/${id}`)}`, date);
+  /** The turn's run merged main in. */
+  function tookMain(id: string): void {
+    run(['fetch', '-q', 'origin']);
+    run(['switch', '-q', '-C', `zforge/${id}`, `origin/zforge/${id}`]);
+    const before = run(['rev-parse', 'HEAD']);
+    run(['merge', '-q', '--no-edit', 'origin/main']);
+    run(['push', '-q', 'origin', `zforge/${id}`]);
+    hub.moved(`zforge/${id}`, before);
+  }
+  const queued = (id: string, pr: number, files: Record<string, string>): number => {
+    change(id, pr, files);
+    const request = ask(pr);
+    store.state.entries[id] = { request, state: 'queued' };
+    return request;
+  };
+  const merged = (): number[] => hub.merges.map((m) => m.pr);
+
+  it('a number that main has and that was never deployed: not merged, it gets a turn of its own', async () => {
+    change('issue-1', 1, sql('017', 'x'));
+    ask(1);
+    onMain(sql('017', 'y'));
+    tookMain('issue-1');
+    const log = await step(ended('issue-1'));
+    expect(merged()).toEqual([]);
+    expect(store.state.entries['issue-1']!.state).toBe('queued');
+    expect(dispatched.map((d) => d[0])).toEqual(['issue-1']);
+    expect(hub.told(1)).toEqual([]);
+    expect(log.join('\n')).toContain('number');
+  });
+
+  it('a turn that ends with a number that main has gives its turn up, and the next starts', async () => {
+    turn();
+    onChange('issue-1', sql('017', 'x'));
+    ask(1);
+    queued('issue-2', 2, { 'b.txt': 'b\n' });
+    onMain(sql('017', 'y'));
+    tookMain('issue-1');
+    await step(ended('issue-1', { token: TOKEN1 }));
+    expect(merged()).toEqual([]);
+    expect(store.state.entries['issue-1']!.state).toBe('held');
+    expect(dispatched.map((d) => d[0])).toEqual(['issue-2']);
+    expect(hub.told(1)).toHaveLength(1);
+    expect(hub.told(1)[0]).toContain('gave up its turn');
+    expect(hub.told(1)[0]).toContain('free numbers');
+    expect(hub.told(1)[0]).toContain('```text\nmigrations/017_x.sql\n```');
+    expect(hub.told(1)[0]).toContain('`/zforge update`');
+  });
+
+  it.each([['newer', 60_000, 'queued'], ['older', -60_000, 'held']] as const)('a number that another deploy took, its record %s than the turn: %s', async (_, after, state) => {
+    change('issue-1', 1, sql('017', 'x'));
+    const request = ask(1);
+    change('issue-2', 2, sql('017', 'z'));
+    deploy('issue-2', new Date(clock + after).toISOString());
+    store.state = { turn: { change: 'issue-1', request, since: new Date(clock).toISOString(), token: TOKEN1, dispatched: true }, entries: { 'issue-1': { request, state: 'queued' } } };
+    await step(ended('issue-1', { token: TOKEN1 }));
+    expect(merged()).toEqual([]);
+    expect(store.state.entries['issue-1']!.state).toBe(state);
+    expect(dispatched.map((d) => d[0])).toEqual(state === 'queued' ? ['issue-1'] : []);
+  });
+
+  /** issue-1 was deployed with 017, and main has a higher number by now. */
+  function deployedAndLate(): void {
+    change('issue-1', 1, sql('017', 'x'));
+    deploy('issue-1');
+    ask(1);
+    onMain(sql('018', 'y'));
+    tookMain('issue-1');
+  }
+
+  it('a deployed file that is late: held with the question, once, and the next change gets the turn', async () => {
+    deployedAndLate();
+    queued('issue-2', 2, { 'b.txt': 'b\n' });
+    store.lose = 1;
+    await step(ended('issue-1'));
+    expect(merged()).toEqual([]);
+    expect(store.state.entries['issue-1']!.state).toBe('held');
+    expect(dispatched.map((d) => d[0])).toEqual(['issue-2']);
+    expect(hub.told(1)).toHaveLength(1);
+    expect(hub.told(1)[0]).toContain('deployed');
+    expect(hub.told(1)[0]).toContain('migrations/017_x.sql would become migrations/019_x.sql');
+    expect(hub.told(1)[0]).toContain('`/zforge update renumber`');
+    // A new merge comment on the same code is answered too.
+    store.state.turn = null;
+    ask(1);
+    await step(ended('issue-1'));
+    expect(merged()).toEqual([]);
+    expect(hub.told(1)).toHaveLength(2);
+  });
+
+  it('where the rule renumbers deployed files nobody is asked: it gets a turn', async () => {
+    numbered('renumber');
+    deployedAndLate();
+    await step(ended('issue-1'));
+    expect(merged()).toEqual([]);
+    expect(store.state.entries['issue-1']!.state).toBe('queued');
+    expect(hub.told(1)).toEqual([]);
+  });
+
+  it.each([['a person\'s yes', 'alice', 'merged'], ['a yes of somebody without write access', 'mallory', 'held']] as const)('a deployed file that zforge renamed with %s', async (_, login, outcome) => {
+    change('issue-1', 1, sql('017', 'x'));
+    deploy('issue-1');
+    const yes = hub.say(1, login, '/zforge update renumber');
+    onChange('issue-1', { ...sql('019', 'x') });
+    run(['rm', '-q', 'migrations/017_x.sql']);
+    run(['commit', '-q', '-m', `zforge: renumber for issue-1\n\nZforge-Renumbered: ${JSON.stringify({ from: 'migrations/017_x.sql', to: 'migrations/019_x.sql', by: yes })}\nZforge-Verified-Code: none`]);
+    const before = tipOf('zforge/issue-1');
+    run(['push', '-q', 'origin', 'zforge/issue-1']);
+    hub.moved('zforge/issue-1', before);
+    ask(1);
+    await step(ended('issue-1'));
+    expect(merged()).toEqual(outcome === 'merged' ? [1] : []);
+    if (outcome === 'held') {
+      expect(store.state.entries['issue-1']!.state).toBe('held');
+      expect(hub.told(1).at(-1)).toContain('migrations/017_x.sql is gone');
+    }
+  });
+
+  it('a deployed file that an agent renamed is not merged', async () => {
+    change('issue-1', 1, sql('017', 'x'));
+    deploy('issue-1');
+    onChange('issue-1', sql('019', 'x'));
+    run(['rm', '-q', 'migrations/017_x.sql']);
+    run(['commit', '-q', '-m', 'agent']);
+    const before = tipOf('zforge/issue-1');
+    run(['push', '-q', 'origin', 'zforge/issue-1']);
+    hub.moved('zforge/issue-1', before);
+    ask(1);
+    await step(ended('issue-1'));
+    expect(merged()).toEqual([]);
+    expect(store.state.entries['issue-1']!.state).toBe('held');
+  });
+
+  it('another change that cannot be read: no merge, and a turn is not given again and again', async () => {
+    const request = queued('issue-1', 1, sql('017', 'x'));
+    change('issue-2', 2, { 'b.txt': 'b\n' });
+    gitFails = { 'refs/zforge-numbers/': 100, 'ls-remote': 100 };
+    const log = await step(ended('issue-1'));
+    expect(merged()).toEqual([]);
+    expect(log.join('\n')).toContain('could not be checked or merged');
+    store.state = { turn: { change: 'issue-1', request, since: new Date(clock).toISOString(), token: TOKEN1, dispatched: true }, entries: { 'issue-1': { request, state: 'queued' } } };
+    await step(ended('issue-1', { token: TOKEN1 }));
+    expect(merged()).toEqual([]);
+    expect(store.state.entries['issue-1']!.state).toBe('held');
+  });
+
+  /** issue-1 (018) is finished; issue-2 (017) waits in the line. */
+  function higherFirst(): void {
+    change('issue-1', 1, sql('018', 'x'));
+    ask(1);
+    queued('issue-2', 2, sql('017', 'y'));
+  }
+
+  it('a finished change waits for a queued change with a lower number, which gets the turn', async () => {
+    higherFirst();
+    await step(ended('issue-1'));
+    expect(merged()).toEqual([]);
+    expect(store.state.entries['issue-1']!.state).toBe('queued');
+    expect(dispatched.map((d) => d[0])).toEqual(['issue-2']);
+    // Its own turn lands it, and then the higher one is next.
+    await step(ended('issue-2', { token: TOKEN1 }));
+    expect(merged()).toEqual([2]);
+    expect(dispatched.map((d) => d[0])).toEqual(['issue-2', 'issue-1']);
+  });
+
+  it('the lower number gets the turn also before an older request', async () => {
+    queued('issue-1', 1, sql('018', 'x'));
+    queued('issue-2', 2, sql('017', 'y'));
+    await step(null);
+    expect(dispatched.map((d) => d[0])).toEqual(['issue-2']);
+  });
+
+  it.each(['held', 'paused', 'taken out', 'without a counting request', 'in another folder'] as const)('a lower number that is %s holds nobody up', async (what) => {
+    higherFirst();
+    if (what === 'held') store.state.entries['issue-2']!.state = 'held';
+    if (what === 'paused') store.state.entries['issue-2']!.paused = new Date(clock).toISOString();
+    if (what === 'taken out') delete store.state.entries['issue-2'];
+    if (what === 'without a counting request') ask(2, '/zforge merge off');
+    if (what === 'in another folder') cfg = { ...config, numberedFiles: [{ files: ['migrations/*.sql', 'seed/*.sql'], afterDeploy: 'ask' }] };
+    if (what === 'in another folder') {
+      run(['fetch', '-q', 'origin']);
+      run(['switch', '-q', '-C', 'zforge/issue-2', 'origin/zforge/issue-2']);
+      mkdirSync(join(work, 'seed'), { recursive: true });
+      run(['mv', 'migrations/017_y.sql', 'seed/017_y.sql']);
+      run(['commit', '-q', '-m', 'moved']);
+      const before = tipOf('zforge/issue-2');
+      run(['push', '-q', 'origin', 'zforge/issue-2']);
+      hub.moved('zforge/issue-2', before);
+      store.state.entries['issue-2'] = { request: ask(2), state: 'queued' };
+    }
+    await step(ended('issue-1'));
+    expect(merged()).toEqual([1]);
+  });
+
+  it('a circle over two folders ends: the line\'s order decides', async () => {
+    cfg = { ...config, numberedFiles: [{ files: ['migrations/*.sql', 'seed/*.sql'], afterDeploy: 'ask' }] };
+    queued('issue-1', 1, { ...sql('018', 'x'), 'seed/001_x.sql': 'x\n' });
+    queued('issue-2', 2, { ...sql('017', 'y'), 'seed/002_y.sql': 'y\n' });
+    await step(null);
+    expect(dispatched.map((d) => d[0])).toEqual(['issue-1']);
+    await step(ended('issue-1', { token: TOKEN1 }));
+    expect(merged()).toEqual([1]);
+  });
+
+  it('a turn whose run stopped for the numbers: held, one comment that points to the question', async () => {
+    turn();
+    queued('issue-2', 2, { 'b.txt': 'b\n' });
+    hub.say(1, BOT, '<!-- zforge:numbers-ask abc -->\nquestion');
+    await step(ended('issue-1', { token: TOKEN1, stage: 'await-numbers' }));
+    expect(store.state.entries['issue-1']!.state).toBe('held');
+    expect(dispatched.map((d) => d[0])).toEqual(['issue-2']);
+    expect(hub.told(1)).toHaveLength(2);
+    expect(hub.told(1)[1]).toContain('`await-numbers`');
+    expect(hub.told(1)[1]).toContain('comment about the numbered files');
+  });
+
+  it('a renaming that zforge cannot accept by itself: held, and a new /zforge merge lands it', async () => {
+    change('issue-1', 1, sql('017', 'x'));
+    ask(1);
+    onChange('issue-1', sql('9999', 'x'));
+    run(['rm', '-q', 'migrations/017_x.sql']);
+    run(['commit', '-q', '-m', 'agent']);
+    const before = tipOf('zforge/issue-1');
+    run(['push', '-q', 'origin', 'zforge/issue-1']);
+    hub.moved('zforge/issue-1', before);
+    await step(ended('issue-1', { green: true }));
+    expect(merged()).toEqual([]);
+    expect(store.state.entries['issue-1']!.state).toBe('held');
+    expect(hub.told(1)[0]).toContain('higher than the next free number');
+    expect(hub.told(1)[0]).toContain('migrations/9999_x.sql');
+    ask(1);
+    await step(ended('issue-1'));
+    expect(merged()).toEqual([1]);
+  });
+
+  it('without the setting the open pull requests are not listed', async () => {
+    cfg = config;
+    two();
+    await step(ended('issue-1'));
+    expect(merged()).toEqual([1]);
+    expect(hub.listed).toBe(0);
   });
 });

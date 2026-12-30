@@ -191,10 +191,10 @@ describe('turnScope: what zforge added during a turn', () => {
     on('zforge/issue-1');
     // A marker line that a side already shows is the change's own text.
     const good = mergeMain({ 'page.txt': '>>>>>>> an example\nmine\ntheirs\n' });
-    expect(await scope(codeAt, base, good)).toEqual({ ok: true, tree: expect.any(String), solved: ['page.txt'] });
+    expect(await scope(codeAt, base, good)).toEqual({ ok: true, tree: expect.any(String), from: expect.any(String), solved: ['page.txt'] });
     for (const left of [`<<<<<<< ${codeAt}\nmine\ntheirs\n`, `mine\ntheirs\n>>>>>>> ${base}\n`]) {
       const bad = commit({ 'page.txt': left });
-      expect(await scope(codeAt, base, bad), left).toEqual({ ok: false, tree: expect.any(String), solved: expect.any(Array), extra: ['page.txt'], marked: ['page.txt'] });
+      expect(await scope(codeAt, base, bad), left).toEqual({ ok: false, tree: expect.any(String), from: expect.any(String), solved: expect.any(Array), extra: ['page.txt'], marked: ['page.txt'] });
     }
   });
 
@@ -205,9 +205,9 @@ describe('turnScope: what zforge added during a turn', () => {
     on('zforge/issue-1');
     mergeMain();
     const tip = commit({ 'zforge-evidence/issue-1/verify.md': 'ok\n' });
-    expect(await scope(codeAt, base, tip)).toEqual({ ok: true, tree: expect.any(String), solved: [] });
+    expect(await scope(codeAt, base, tip)).toEqual({ ok: true, tree: expect.any(String), from: expect.any(String), solved: [] });
     const foreign = commit({ 'zforge-evidence/issue-9/verify.md': 'no\n' });
-    expect(await scope(codeAt, base, foreign)).toEqual({ ok: false, tree: expect.any(String), solved: expect.any(Array), extra: ['zforge-evidence/issue-9/verify.md'] });
+    expect(await scope(codeAt, base, foreign)).toEqual({ ok: false, tree: expect.any(String), from: expect.any(String), solved: expect.any(Array), extra: ['zforge-evidence/issue-9/verify.md'] });
   });
 
   it('a solved conflict file is allowed, one more changed file is not', async () => {
@@ -216,9 +216,9 @@ describe('turnScope: what zforge added during a turn', () => {
     const base = commit({ 'page.txt': 'theirs\n' });
     on('zforge/issue-1');
     const tip = mergeMain({ 'page.txt': 'mine and theirs\n' });
-    expect(await scope(codeAt, base, tip)).toEqual({ ok: true, tree: expect.any(String), solved: ['page.txt'] });
+    expect(await scope(codeAt, base, tip)).toEqual({ ok: true, tree: expect.any(String), from: expect.any(String), solved: ['page.txt'] });
     const more = commit({ 'other.txt': 'changed\n' });
-    expect(await scope(codeAt, base, more)).toEqual({ ok: false, tree: expect.any(String), solved: expect.any(Array), extra: ['other.txt'] });
+    expect(await scope(codeAt, base, more)).toEqual({ ok: false, tree: expect.any(String), from: expect.any(String), solved: expect.any(Array), extra: ['other.txt'] });
   });
 
   it('a conflict solved against an older default branch, then a newer one merged', async () => {
@@ -231,7 +231,7 @@ describe('turnScope: what zforge added during a turn', () => {
     const base = commit({ 'later.txt': 'l\n' });
     on('zforge/issue-1');
     const tip = mergeMain();
-    expect(await scope(codeAt, base, tip)).toEqual({ ok: true, tree: expect.any(String), solved: ['page.txt'] });
+    expect(await scope(codeAt, base, tip)).toEqual({ ok: true, tree: expect.any(String), from: expect.any(String), solved: ['page.txt'] });
   });
 
   it('protected paths must be the default branch ones, even when they conflicted', async () => {
@@ -240,7 +240,7 @@ describe('turnScope: what zforge added during a turn', () => {
     const base = commit({ 'zforge.yaml': 'x: theirs\n' });
     on('zforge/issue-1');
     const tip = mergeMain({ 'zforge.yaml': 'x: both\n' });
-    expect(await scope(codeAt, base, tip)).toEqual({ ok: false, tree: expect.any(String), solved: expect.any(Array), extra: ['zforge.yaml'], guarded: ['zforge.yaml'] });
+    expect(await scope(codeAt, base, tip)).toEqual({ ok: false, tree: expect.any(String), from: expect.any(String), solved: expect.any(Array), extra: ['zforge.yaml'], guarded: ['zforge.yaml'] });
   });
 
   it('rejects when git cannot compare', async () => {
