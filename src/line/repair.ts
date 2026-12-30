@@ -132,8 +132,8 @@ export async function smallRepair(git: RunGit, o: {
   const total = files.reduce((n, f) => n + f.lines, 0);
   if (total > max) return no(`it changes ${total} lines, and ${allowed}`);
 
-  // With numberedFiles the numbered files are the migrations, and one was refused above.
-  if (rules.length === 0 && o.files.some((f) => matches(f, MIGRATION_PATTERNS) || classifyRisk(o.config, { changedPaths: [f], labels: [] }) === 'high')
+  // A numbered file was refused above. With numberedFiles a high-risk path alone is no migration.
+  if (o.files.some((f) => matches(f, MIGRATION_PATTERNS) || (rules.length === 0 && classifyRisk(o.config, { changedPaths: [f], labels: [] }) === 'high'))
     && (await deployed(git, o))) {
     return no('it changes a migration or a high-risk file of a change that was deployed');
   }

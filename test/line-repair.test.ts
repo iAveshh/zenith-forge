@@ -329,6 +329,14 @@ describe('smallRepair', () => {
     await refused(/was deployed/);
   });
 
+  it('with numberedFiles a migration that no rule matches may still not be repaired after a deploy', async () => {
+    usual({}, { 'db/migrations/1.py': 'a\n' });
+    commit({ 'db/migrations/1.py': 'b\n' });
+    expect(await judge({ config: numbered() })).toMatchObject({ ok: true });
+    began();
+    await refused(/was deployed/, { config: numbered() });
+  });
+
   it('without numberedFiles the record that a deploy began counts as a deploy', async () => {
     usual({}, { 'src/payments/charge.ts': 'a\n' });
     commit({ 'src/payments/charge.ts': 'b\n' });
