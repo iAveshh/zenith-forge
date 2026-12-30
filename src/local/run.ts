@@ -1451,7 +1451,7 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
         const facts = reviewFactsText({
           e2e, appStarted: startFinding === null, previous: readReviewRecord(evidence.folder.root), spec: readSpecText(evidence.folder.root),
           integrity: integrityCounts(testIntegrity(reviewPatch !== null && Buffer.byteLength(reviewPatch) < READ_MAX ? reviewPatch : null)),
-          level: reviewLevel(config.aiReview, st.tier),
+          level: reviewLevel(config.aiReview, st.tier), questions: st.facts.specQuestions,
         });
         if (facts !== '') h = buildCommand(`${prompt} ${facts}`);
       }

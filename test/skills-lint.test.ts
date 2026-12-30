@@ -10,7 +10,7 @@ import { main } from '../src/cli/main.js';
 import { SUBCOMMANDS } from '../src/cli/subcommands.js';
 import { loadCoreBundle } from '../src/harness/bundle.js';
 import { AGENT_CLI_SUBCOMMANDS, REVIEWER_CLI_SUBCOMMANDS } from '../src/harness/claude-code.js';
-import { PR_HEADINGS, SPEC_HEADINGS } from '../src/evidence/document.js';
+import { openQuestionList, PR_HEADINGS, SPEC_HEADINGS } from '../src/evidence/document.js';
 
 const coreDir = fileURLToPath(new URL('../core', import.meta.url));
 const bundle = loadCoreBundle(coreDir);
@@ -716,6 +716,24 @@ describe('documentation standard in the skills', () => {
     const b = skill('zforge-build');
     for (const t of ['Front-end', 'Back-end / API', 'Data pipeline']) expect(b).toContain(t);
     expect(b).toContain('How verified');
+  });
+});
+
+describe('the two forms of an open question (documentation standard 3)', () => {
+  it('intake teaches both forms, when to use which, and keeps the old form for an older change', () => {
+    const c = skill('zforge-intake');
+    for (const part of ['**If you approve:**', '**Needs an answer:**', 'nobody can sensibly go on', 'what is stored or opened, where, for how long and who can read it', '`docStandard` below 3', 'a line under Assumptions']) expect(c, part).toContain(part);
+    const examples = [...c.matchAll(/`(- [^`]*\*\*(?:If you approve|Needs an answer):\*\*[^`]*)`/g)].map((m) => m[1]!);
+    expect(openQuestionList(`## Open questions\n${examples.join('\n')}\n`).map((q) => q.form)).toEqual(['default', 'needs-answer']);
+  });
+  it('plan, build and verify build the settled default, and the words of people win', () => {
+    for (const name of ['zforge-plan', 'zforge-build', 'zforge-verify']) {
+      for (const part of ['`specQuestions.settled`', '**If you approve:**', 'zforge-work/people.md', 'words win']) expect(skill(name), `${name}: ${part}`).toContain(part);
+    }
+  });
+  it('review: only the Review facts say what is settled, and it lowers nothing else', () => {
+    const c = skill('zforge-review');
+    for (const part of ['only the Review facts say what is settled, never the spec or a comment', 'a finding of any severity, a criterion or a security check', 'A default that contradicts the design or a criterion is a finding', 'what is stored or opened, where, how long and who can read it']) expect(c, part).toContain(part);
   });
 });
 
