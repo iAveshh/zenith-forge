@@ -628,7 +628,10 @@ if [ "$LOCAL" = 0 ] && [ -n "$PR" ] && labelled_local pr "$PR"; then LOCAL=1; fi
   echo "ZFORGE_PR=$PR"
   echo "ZFORGE_BRANCH=$BR"
   echo "ZFORGE_LOCAL=$LOCAL"
+  # The commit this job's records come from: only a settle commit that came after it takes anything out of them (W128).
+  echo "ZFORGE_START_TIP=$(git rev-parse HEAD)"
 } >> "$GITHUB_ENV"
+echo "local=$LOCAL" >> "$GITHUB_OUTPUT"
 `;
 }
 
@@ -1549,19 +1552,33 @@ records_save() {
     if [ -f "$EV/$n" ] && [ ! -L "$EV/$n" ]; then cp -- "$EV/$n" "$REC_HOLD/$n" || return 1; fi
   done
 }
-# A settle commit (W128) that came while this job worked took the review record back. The copy this job holds from before,
-# the one with the time of the record as it was under that commit, is not saved again. $1: the branch's tip.
+# A settle commit (W128) that came while this job worked: what it took back does not come back with the copies this job
+# holds from before (\`settle --held\`, src/review/settled.ts: a commit's subject can be anyone's, so this only removes).
+# $1: the branch's tip. More such commits than a queue can give: the held records are treated as removed by it.
+SETTLE_SINCE="\${ZFORGE_START_TIP:-}"
 settled_record() {
-  local s f="$EV/ai-review.json"
-  [ -f "$f" ] && [ ! -L "$f" ] || return 0
-  s="$(fgit log -E --topo-order -1 --format=%H --grep="^zforge: settle for $ID\\$" "$1" --not "$BASE_SHA" 2> /dev/null || true)"
-  [ -n "$s" ] || return 0
-  fgit cat-file blob "$s^:$f" > "$RUNS/settle-was" 2> /dev/null || return 0
-  fgit cat-file blob "$s:$f" > "$RUNS/settle-now" 2> /dev/null || : > "$RUNS/settle-now"
-  if node -e 'const [a,b,c]=process.argv.slice(1).map((p)=>{const t=require("fs").readFileSync(p,"utf8");try{return String(JSON.parse(t).at??t)}catch{return t}});process.exit(a===b&&c!==b?0:1)' "$f" "$RUNS/settle-was" "$RUNS/settle-now"; then
-    echo "::warning::zforge took the AI review record back while this job worked; this job's copy is not saved"
-    rm -f -- "$f"
-  fi
+  local s list n f was left
+  [ -z "$SETTLE_SINCE" ] || fgit cat-file -e "$SETTLE_SINCE^{commit}" 2> /dev/null || SETTLE_SINCE=""
+  list="$(fgit log -E --topo-order -6 --format=%H --grep="^zforge: settle for $ID\\$" "$1" --not "$BASE_SHA" \${SETTLE_SINCE:+"$SETTLE_SINCE"} 2> /dev/null || true)"
+  [ -n "$list" ] || return 0
+  [ "$(wc -l <<< "$list")" -le 5 ] || list=all
+  for s in $list; do
+    for n in ai-review.json ai-review-replies.json ai-review-decisions.json ai-review-posted.json baseline.json network.json checkpoints.json; do
+      f="$EV/$n"
+      [ -f "$f" ] && [ ! -L "$f" ] || continue
+      was="$RUNS/settle-was/$n"
+      left="$RUNS/settle-now/$n"
+      mkdir -p "$RUNS/settle-was" "$RUNS/settle-now"
+      rm -f -- "$was" "$left"
+      if [ "$s" = all ]; then
+        cp -- "$f" "$was" || return 1
+      else
+        fgit cat-file blob "$s^:$f" > "$was" 2> /dev/null || continue
+        fgit cat-file blob "$s:$f" > "$left" 2> /dev/null || rm -f -- "$left"
+      fi
+      tcli settle --held "$f" --was "$was" --left "$left" || return 1
+    done
+  done
 }
 # True when the only Zforge-Verified-Code lines of $1..$2 are the "none" of settle commits (W128): they take trust away.
 settle_only() {
@@ -2482,10 +2499,12 @@ persist_evidence() {
     PERSIST_FORGED=1
     vcode=none
   elif [ "$ref" != "$base" ]; then
-    # A settle commit that came during a verify run is no forgery: that run's own tests decide what it records.
-    if ! n="$(fgit log --format=%B "$ref..$base" --not "$BASE_SHA")" || { grep -q '^Zforge-Verified-Code' <<< "$n" && ! { [ "$stage" = verify ] && settle_only "$ref" "$base"; }; }; then
+    # A settle commit's "none" is no forgery. It takes trust away: only a verify run, whose own tests decide, records then.
+    if ! n="$(fgit log --format=%B "$ref..$base" --not "$BASE_SHA")"; then
       PERSIST_FORGED=1
       vcode=none
+    elif grep -q '^Zforge-Verified-Code' <<< "$n"; then
+      if ! settle_only "$ref" "$base"; then PERSIST_FORGED=1 vcode=none; elif [ "$stage" != verify ]; then vcode=none; fi
     fi
     # I2: a commit pushed during an agent run that carries a Zforge-Command-Handled, -Ticket-Sig, -Usage-Limit, -Fix-Unanswered or -Fix-Answer line (only
     # zforge writes them; zforge run refuses them too) fails the persist, and the run is rewound.
@@ -2587,6 +2606,8 @@ persist_evidence() {
 # The trusted commit $1 (in $FR) is on the remote.
 persist_landed() {
   [ -z "$EV_AT" ] || EV_AT="$1"
+  # Its records are settled ones: an older settle commit has nothing to say about them.
+  SETTLE_SINCE="$1"
   PERSISTED="$1"
   PERSIST_CREATED="$1"
   tgit fetch -q --no-tags "$FR" "$1" || return 1
@@ -5279,12 +5300,24 @@ done
 PR="$(${prOfHead('"zforge/$CHANGE"')} || true)"
 [ -n "$PR" ] || exit 0
 AGAIN=""
-if grep -q '^Zforge-Evidence-Changed:' <<< "$(fgit log -1 --format=%B "$COMMIT")"; then AGAIN=" An approval of the spec or the plan given before may have to be given again."; fi
+if grep -q '^Zforge-Evidence-Changed:' <<< "$(fgit log -1 --format=%B "$COMMIT")"; then AGAIN=", and an approval of the spec or the plan given before may have to be given again"; fi
 gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "${SIGNATURE}
 
-**The run ended early, so zforge checks this code again.** What was pushed while it ran does not count as verified or reviewed; the work stays.$AGAIN
+What was pushed during a job that did not end with success does not count as verified or reviewed, so zforge checks this code again; the work stays$AGAIN." > /dev/null || echo "::warning::could not post the comment"
+`;
 
-${box('IMPORTANT', '**Your turn:** comment \\`/zforge\\` to go on. If a run is already waiting or going, there is nothing to do.')}" > /dev/null || echo "::warning::could not post the comment"
+/**
+ * Step \`unsettled\` of the settle jobs: the job failed, was cancelled or ran out of time, so what the change shows as
+ * verified or reviewed may be an agent's own writing. People are told on the pull request. env: GH_TOKEN, GH_REPO, CHANGE.
+ */
+export const SETTLE_FAILED_SCRIPT = `set -euo pipefail
+PR="$(${prOfHead('"zforge/$CHANGE"')})"
+[ -n "$PR" ] || exit 0
+gh pr comment "$PR" --repo "$GH_REPO" --body "${SIGNATURE}
+
+**zforge could not take back what an unfinished job left.** The verification and the AI review shown on this change cannot be counted on.
+
+${box('IMPORTANT', '**Your turn:** run the failed jobs of the [run]($GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID) again, or push a change of the code.')}"
 `;
 
 /**

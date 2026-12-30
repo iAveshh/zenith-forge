@@ -6,9 +6,10 @@
  * `started_at`: neither can be written by an agent). The `Zforge-Verified-Code` trailer stays only when the old tip
  * already held it for the present code, the trusted records go back to those of the old tip, and spec.md, plan.md and
  * ticket.md stay, named in Zforge-Evidence-Changed when they differ. In doubt (no old tip): not verified, not reviewed,
- * every text named. env: GH_TOKEN.
+ * every text named. A run job's deploy.json goes back too. env: GH_TOKEN.
+ * `zforge settle --held <file> --was <file> --left <file>` is the run job's side of the race: see src/review/settled.ts.
  */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -16,6 +17,7 @@ import { BOT_EMAIL, BOT_NAME } from '../bot.js';
 import { GhCliClient, type CommandRunner } from '../github/client.js';
 import { readAgain } from '../line/step.js';
 import { codeSig, verifiedTrailer, type Git } from '../local/trusted-facts.js';
+import { heldAfterSettle } from '../review/settled.js';
 import { parseChangeId, required, UsageError } from './context.js';
 import { spawnRunner } from './runner.js';
 import { gitDirRunner } from './stamp.js';
@@ -28,16 +30,19 @@ const TEXTS = ['spec.md', 'plan.md', 'ticket.md'];
  */
 const RECORDS = ['ai-review.json', 'ai-review-replies.json', 'ai-review-decisions.json', 'ai-review-posted.json', 'baseline.json', 'network.json', 'checkpoints.json'];
 const CHECKPOINTS = 'checkpoints.json';
+/** As the run job's persist: a larger evidence file is not saved, so none is read. */
+const READ_MAX = 5 * 1024 * 1024;
 const SHA = /^[0-9a-f]{40}$/;
 
-interface Job { name?: unknown; started_at?: unknown; runner_id?: unknown; steps?: unknown }
+interface Job { name?: unknown; started_at?: unknown; runner_id?: unknown; steps?: unknown; conclusion?: unknown }
 
 export async function settleCmd(argv: string[], run: CommandRunner = spawnRunner, _env: NodeJS.ProcessEnv = process.env,
   sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))): Promise<number> {
   const { values } = parseArgs({ args: argv, options: {
     change: { type: 'string' }, job: { type: 'string' }, repo: { type: 'string' }, run: { type: 'string' }, attempt: { type: 'string' },
-    'git-dir': { type: 'string' }, tip: { type: 'string' }, base: { type: 'string' },
+    'git-dir': { type: 'string' }, tip: { type: 'string' }, base: { type: 'string' }, held: { type: 'string' }, was: { type: 'string' }, left: { type: 'string' },
   } });
+  if (values.held !== undefined) return heldCmd(values.held, required(values, 'was'), required(values, 'left'));
   const id = parseChangeId(required(values, 'change'));
   const [job, repo, runId, attempt, dir, tip, base] = ['job', 'repo', 'run', 'attempt', 'git-dir', 'tip', 'base'].map((n) => required(values, n)) as [string, string, string, string, string, string, string];
   if (job !== 'run' && job !== 'deploy') throw new UsageError('--job must be run or deploy');
@@ -52,6 +57,14 @@ export async function settleCmd(argv: string[], run: CommandRunner = spawnRunner
   };
   const read: Git = (args) => out(args);
 
+  /** A rejection in the run's review history. It is of the whole run, so it says something only of a first attempt. */
+  const rejected = async (): Promise<boolean> => {
+    if (attempt !== '1') return false;
+    const r = await run('gh', ['api', `repos/${repo}/actions/runs/${runId}/approvals`]);
+    if (r.exitCode !== 0) throw new Error('gh api failed');
+    return (JSON.parse(r.stdout) as { state?: unknown }[]).some((a) => a.state === 'rejected');
+  };
+
   /** When the job began, in whole seconds; 'never' when no runner took it (no agent ran); undefined: not known. */
   const jobStart = async (): Promise<number | 'never' | undefined> => {
     try {
@@ -59,8 +72,12 @@ export async function settleCmd(argv: string[], run: CommandRunner = spawnRunner
       if (r.exitCode !== 0) throw new Error('gh api failed');
       const found = (JSON.parse(r.stdout) as { jobs: Job[] }).jobs.find((j) => j.name === job);
       if (found === undefined) return undefined;
-      // Cancelled while it waited: its "start" can be long before the runs ahead of it ended.
-      if (!found.runner_id && (!Array.isArray(found.steps) || found.steps.length === 0)) return 'never';
+      // No runner took it. Cancelled while it waited (its "start" can be long before the runs ahead of it ended), or a
+      // person rejected the deploy's environment: no agent ran. Any other such job may have run: doubt.
+      if (!found.runner_id && (!Array.isArray(found.steps) || found.steps.length === 0)) {
+        if (found.conclusion === 'cancelled') return 'never';
+        return job === 'deploy' && found.conclusion === 'failure' && (await rejected()) ? 'never' : undefined;
+      }
       const at = typeof found.started_at === 'string' ? Date.parse(found.started_at) : NaN;
       return Number.isNaN(at) ? undefined : Math.floor(at / 1000);
     } catch (e) {
@@ -75,8 +92,9 @@ export async function settleCmd(argv: string[], run: CommandRunner = spawnRunner
   const tipAt = async (seconds: number): Promise<string | null> => {
     try {
       const gh = new GhCliClient(run, repo);
-      // The log can lag behind a push: read it again while its newest entry is not the tip.
-      const pushes = await readAgain(sleep, () => gh.branchActivity(`zforge/${id}`), (p) => p[0]?.after !== tip);
+      // The log can lag behind a push: read it again while its newest entry is not the tip. One page only: an agent can
+      // push without end, and an old tip that is further back than that is not known.
+      const pushes = await readAgain(sleep, () => gh.branchActivity(`zforge/${id}`, true), (p) => p[0]?.after !== tip);
       // Newest first. Whole seconds: an entry in the job's first second counts as made during it.
       const after = pushes.find((p) => Math.floor(Date.parse(p.at) / 1000) < seconds)?.after;
       if (after === undefined || !SHA.test(after)) return null;
@@ -104,7 +122,7 @@ export async function settleCmd(argv: string[], run: CommandRunner = spawnRunner
   /** The checkpoint records of a commit; none when there is no readable list. */
   const checkpoints = async (commit: string | null): Promise<Record<string, unknown>[]> => {
     const b = commit === null ? undefined : blob(await entry(commit, CHECKPOINTS));
-    if (b === undefined) return [];
+    if (b === undefined || Number(await out(['cat-file', '-s', b.sha])) > READ_MAX) return [];
     try {
       const list = JSON.parse(await out(['cat-file', 'blob', b.sha])) as unknown;
       return Array.isArray(list) ? list.filter((r): r is Record<string, unknown> => r !== null && typeof r === 'object') : [];
@@ -118,7 +136,11 @@ export async function settleCmd(argv: string[], run: CommandRunner = spawnRunner
     // --force-remove asks for a work tree, also in a bare repository; no file of it is read or written.
     const index = [`GIT_INDEX_FILE=${join(tmp, 'index')}`, `GIT_WORK_TREE=${tmp}`];
     await out(['read-tree', tip], index);
-    for (const file of RECORDS) {
+    let empty: string | undefined;
+    // A run job writes no deploy.json (only the deploy job's trusted step does), so what it pushed goes; the deploy job's
+    // own stays. In doubt it is removed too: a true record lost means a deploy is asked for again, behind its approval,
+    // and a forged one kept would mean no deploy at all.
+    for (const file of job === 'run' ? [...RECORDS, 'deploy.json'] : RECORDS) {
       let want = trusted === null ? undefined : blob(await entry(trusted, file));
       if (file === CHECKPOINTS) {
         // A STOP only holds work back: one that the dead job's reviewer gave stays. A person's `/dismiss stop` is read
@@ -135,9 +157,17 @@ export async function settleCmd(argv: string[], run: CommandRunner = spawnRunner
           want = { mode: '100644', sha: (await out(['hash-object', '-w', '--no-filters', join(tmp, file)])).trim() };
         }
       }
-      // Whatever stands there now (a file, a link or a folder) goes.
-      const there = (await out(['ls-tree', '-r', '-z', '--name-only', tip, '--', path(file)])).split('\0').filter((p) => p !== '');
-      for (const p of there) await out(['update-index', '--force-remove', '--', p], index);
+      // Whatever stands there now (a file, a link or a folder) goes, in as many git calls however much is below it: a
+      // file put in a folder's place replaces the whole folder in the index.
+      const there = await entry(tip, file);
+      if (there.startsWith('040000 ')) {
+        if (empty === undefined) {
+          writeFileSync(join(tmp, 'empty'), '');
+          empty = (await out(['hash-object', '-w', '--no-filters', join(tmp, 'empty')])).trim();
+        }
+        await out(['update-index', '--add', '--replace', '--cacheinfo', `100644,${empty},${path(file)}`], index);
+      }
+      if (there !== '') await out(['update-index', '--force-remove', '--', path(file)], index);
       if (want !== undefined) await out(['update-index', '--add', '--replace', '--cacheinfo', `${want.mode},${want.sha},${path(file)}`], index);
     }
     const tree = (await out(['write-tree'], index)).trim();
@@ -167,4 +197,13 @@ export async function settleCmd(argv: string[], run: CommandRunner = spawnRunner
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
+}
+
+/** \`--held <file> --was <file> --left <file>\` (no file at --left: settle left none): see src/review/settled.ts. */
+function heldCmd(held: string, was: string, left: string): number {
+  const text = (f: string): string => readFileSync(f, 'utf8');
+  const next = heldAfterSettle(held, text(held), text(was), existsSync(left) ? text(left) : null);
+  if (next === null) rmSync(held, { force: true });
+  else if (next !== text(held)) writeFileSync(held, next);
+  return 0;
 }

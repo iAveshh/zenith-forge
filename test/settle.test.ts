@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +8,8 @@ import { settleCmd } from '../src/cli/settle.js';
 import { bareGit } from '../src/git/branch-update.js';
 import type { CommandRunner } from '../src/github/client.js';
 import { codeSig, type Git } from '../src/local/trusted-facts.js';
+import { aiReviewFactsOf } from '../src/gates/facts.js';
+import { readReviewRecord } from '../src/review/records.js';
 
 const ID = 'issue-1';
 const EV = `zforge-evidence/${ID}`;
@@ -22,6 +24,10 @@ let pushes: { after: string; before: string; timestamp: string }[];
 let jobs: unknown;
 let activityFails: boolean;
 let jobsFail: boolean;
+/** The run's review history (environment approvals). */
+let approvals: unknown;
+/** The git commands settle started. */
+let gitCalls: string[][];
 
 const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@x', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@x' };
 const git = (...args: string[]): string => execFileSync('git', args, { cwd: work, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
@@ -59,18 +65,23 @@ const sig = (c: string): Promise<string> => {
 const trailer = (v: string, subject = `zforge: evidence for ${ID} (verify)`): string => `${subject}\n\nZforge-Verified-Code: ${v}`;
 
 const run: CommandRunner = async (cmd, args) => {
-  if (cmd !== 'gh') return spawnRunner(cmd, args);
+  if (cmd !== 'gh') {
+    gitCalls.push(args);
+    return spawnRunner(cmd, args);
+  }
   const path = args[1]!;
   if (path.includes('/activity?')) {
     if (activityFails) return { stdout: '', exitCode: 1 };
-    return { stdout: JSON.stringify([pushes.map((p) => ({ ...p, actor: { login: 'x' } }))]), exitCode: 0 };
+    const all = pushes.map((p) => ({ ...p, actor: { login: 'x' } }));
+    return { stdout: JSON.stringify(args.includes('--paginate') ? [all] : all.slice(0, 100)), exitCode: 0 };
   }
-  if (path === 'repos/o/r/actions/runs/7/attempts/2/jobs?per_page=100') return jobsFail ? { stdout: '', exitCode: 1 } : { stdout: JSON.stringify(jobs), exitCode: 0 };
+  if (path === 'repos/o/r/actions/runs/7/approvals') return { stdout: JSON.stringify(approvals), exitCode: 0 };
+  if (/^repos\/o\/r\/actions\/runs\/7\/attempts\/[12]\/jobs\?per_page=100$/.test(path)) return jobsFail ? { stdout: '', exitCode: 1 } : { stdout: JSON.stringify(jobs), exitCode: 0 };
   return { stdout: '', exitCode: 1 };
 };
 
 /** Runs settle on the branch's tip, in a bare repository as the workflow has, and returns what it printed. */
-async function settle(job: 'run' | 'deploy' = 'run'): Promise<string> {
+async function settle(job: 'run' | 'deploy' = 'run', attempt = '2'): Promise<string> {
   let out = '';
   const bare = `${work}.git`;
   rmSync(bare, { recursive: true, force: true });
@@ -78,7 +89,7 @@ async function settle(job: 'run' | 'deploy' = 'run'): Promise<string> {
   const o = vi.spyOn(process.stdout, 'write').mockImplementation((s) => ((out += String(s)), true));
   const e = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
   try {
-    const rc = await settleCmd(['--change', ID, '--job', job, '--repo', 'o/r', '--run', '7', '--attempt', '2',
+    const rc = await settleCmd(['--change', ID, '--job', job, '--repo', 'o/r', '--run', '7', '--attempt', attempt,
       '--git-dir', bare, '--tip', git('rev-parse', 'HEAD'), '--base', base], run, {}, async () => {});
     expect(rc).toBe(0);
   } finally {
@@ -105,6 +116,8 @@ beforeEach(() => {
   pushes = [];
   activityFails = false;
   jobsFail = false;
+  approvals = [];
+  gitCalls = [];
   jobs = { jobs: [{ name: 'gate', runner_id: 1, started_at: at(0), steps: [{}] }, { name: 'run', runner_id: 1, started_at: at(START), steps: [{}] }, { name: 'deploy', runner_id: 1, started_at: at(START), steps: [{}] }] };
 });
 afterEach(() => {
@@ -245,10 +258,191 @@ describe('zforge settle', () => {
   it.each([
     ['nothing was pushed since the job began', async () => {}],
     ['the pushes change nothing that zforge trusts', async () => { commit({ 'src.js': 'two' }); push(150); }],
-    ['the job never ran', async () => { jobs = { jobs: [{ name: 'run', runner_id: 0, started_at: at(START), steps: [] }] }; commit({}, trailer(await sig('HEAD'))); push(150); }],
+    ['the job was cancelled before a runner took it', async () => { jobs = { jobs: [{ name: 'run', runner_id: 0, started_at: at(START), steps: [], conclusion: 'cancelled' }] }; commit({}, trailer(await sig('HEAD'))); push(150); }],
   ])('prints nothing when %s', async (_name, more) => {
     before();
     await more();
     expect(await settle()).toBe('');
+  });
+});
+
+/** A tree of \`n\` files, made without writing them: the agent's cheap way to a huge folder. */
+function folderCommit(path: string, n: number, message = 'f'): void {
+  const blobSha = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: work, env, input: 'x', encoding: 'utf8' }).trim();
+  const list = Array.from({ length: n }, (_, i) => `100644 blob ${blobSha}\tf${i}`).join('\n') + '\n';
+  const tree = execFileSync('git', ['mktree'], { cwd: work, env, input: list, encoding: 'utf8' }).trim();
+  git('rm', '-r', '-q', '--cached', '--ignore-unmatch', path);
+  git('read-tree', `--prefix=${path}/`, tree);
+  git('commit', '-q', '-m', message);
+}
+
+describe('zforge settle: what an agent makes large or hides', () => {
+  it('a record that is a folder of thousands of files takes as many git calls as one of one file', async () => {
+    const calls: number[] = [];
+    for (const n of [1, 3000]) {
+      pushes = [];
+      git('checkout', '-q', '-B', `zforge/${ID}`, 'main');
+      git('clean', '-qfdx');
+      before();
+      folderCommit(`${EV}/baseline.json`, n);
+      push(150);
+      gitCalls = [];
+      const out = await settle();
+      expect(git('ls-tree', '-r', '--name-only', out, '--', `${EV}/baseline.json`)).toBe('');
+      calls.push(gitCalls.length);
+    }
+    expect(calls[1]).toBe(calls[0]);
+    expect(calls[1]).toBeLessThan(60);
+  });
+
+  it('reads one page of the activity log: more pushes than that since the job began is doubt', async () => {
+    before({ [`${EV}/ai-review.json`]: 'green' });
+    commit({ 'src.js': 'two' });
+    for (let i = 0; i <= 100; i++) push(150);
+    const out = await settle();
+    expect(show(out, 'ai-review.json')).toBeNull();
+    expect(message(out)).toContain('Zforge-Evidence-Changed: spec.md plan.md ticket.md\n');
+  });
+
+  it('does not read a checkpoints.json of the tip that is larger than 5 MiB', async () => {
+    const approve = { id: 'pre-design', verdict: 'approve' };
+    before({ [`${EV}/checkpoints.json`]: JSON.stringify([approve]) });
+    commit({ [`${EV}/checkpoints.json`]: JSON.stringify([{ id: 'post-plan', verdict: 'stop', summary: 'x'.repeat(6 * 1024 * 1024) }]) });
+    push(150);
+    expect(JSON.parse(show(await settle(), 'checkpoints.json')!)).toEqual([approve]);
+  });
+
+  it('a run job: a forged deploy.json goes, back to the one before the job', async () => {
+    before({ [`${EV}/deploy.json`]: 'true record' });
+    commit({ [`${EV}/deploy.json`]: '{"success":true}' });
+    push(150);
+    expect(show(await settle(), 'deploy.json')).toBe('true record');
+  });
+
+  it('a run job in doubt: deploy.json is removed, so that a deploy is asked for again', async () => {
+    before({ [`${EV}/deploy.json`]: '{"success":true}' });
+    push(150);
+    jobsFail = true;
+    expect(show(await settle(), 'deploy.json')).toBeNull();
+  });
+
+  it('a deploy job: its deploy.json stays', async () => {
+    before();
+    commit({ [`${EV}/deploy.json`]: 'written by the deploy job', [`${EV}/baseline.json`]: 'f' });
+    push(150);
+    expect(show(await settle('deploy'), 'deploy.json')).toBe('written by the deploy job');
+  });
+
+  const noRunner = (name: string, conclusion: string): void => {
+    jobs = { jobs: [{ name, runner_id: 0, steps: [], conclusion, started_at: at(200) }] };
+  };
+  const forgedBefore = async (): Promise<void> => {
+    before();
+    commit({ 'src.js': 'two' });
+    commit({}, trailer(await sig('HEAD')));
+    push(150);
+  };
+
+  it.each([
+    ['failed', 'run', 'failure', []],
+    ['a deploy job that failed with no rejection', 'deploy', 'failure', []],
+    ['a run job, though an environment was rejected', 'run', 'failure', [{ state: 'rejected' }]],
+  ] as const)('a job with no runner that was not cancelled is doubt (%s)', async (_n, job, conclusion, reviews) => {
+    await forgedBefore();
+    noRunner(job, conclusion);
+    approvals = reviews;
+    expect(message(await settle(job, '1'))).toContain('Zforge-Verified-Code: none');
+  });
+
+  it('a deploy job whose environment a person rejected never ran', async () => {
+    await forgedBefore();
+    noRunner('deploy', 'failure');
+    approvals = [{ state: 'rejected', environments: [{ name: 'sandbox' }] }];
+    expect(await settle('deploy', '1')).toBe('');
+    // The review history is of the whole run: after a re-run a rejection may be an earlier attempt's.
+    expect(message(await settle('deploy', '2'))).toContain('Zforge-Verified-Code: none');
+  });
+});
+
+describe('zforge settle --held: the records a job holds from before a settle commit', () => {
+  /** Runs it on three files; returns what is left of the held one (null: removed). */
+  async function held(name: string, mine: unknown, was: unknown, left: unknown): Promise<unknown> {
+    const dir = mkdtempSync(join(tmpdir(), 'held-'));
+    const text = (v: unknown): string => (typeof v === 'string' ? v : JSON.stringify(v));
+    writeFileSync(join(dir, name), text(mine));
+    writeFileSync(join(dir, 'was'), text(was));
+    if (left !== null) writeFileSync(join(dir, 'left'), text(left));
+    expect(await settleCmd(['--held', join(dir, name), '--was', join(dir, 'was'), '--left', join(dir, 'left')], run, {})).toBe(0);
+    const out = existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : null;
+    rmSync(dir, { recursive: true, force: true });
+    if (out === null) return null;
+    try {
+      return JSON.parse(out) as unknown;
+    } catch {
+      return out;
+    }
+  }
+  const answer = (text: string): unknown => ({ login: 'a', at: at(1), text, fingerprint: 'f' });
+
+  it('takes an entry that stood under the settle commit and that settle did not leave; its own stay; none is added', async () => {
+    const forged = { q1: answer('forged'), q2: answer('same') };
+    expect(await held('ai-review-decisions.json', { ...forged, q3: answer('mine') }, forged, { q2: answer('same'), q4: answer('not mine to add') }))
+      .toEqual({ q2: answer('same'), q3: answer('mine') });
+    expect(await held('ai-review-replies.json', forged, forged, null)).toEqual({});
+  });
+
+  it('a settle commit of the agent\'s own gives it nothing', async () => {
+    const mine = { q1: answer('true') };
+    // It holds what the job holds, and leaves what the agent likes.
+    expect(await held('ai-review-decisions.json', mine, mine, { q1: answer('forged'), q9: answer('forged') })).toEqual({});
+    expect(await held('baseline.json', 'held', 'held', 'forged')).toBeNull();
+    expect(await held('network.json', 'held', 'held', 'held')).toBe('held');
+  });
+
+  it('posts: only ids and hashes go', async () => {
+    const posts = (r: number[]): unknown => ({ reviews: r, comments: [], issueComments: [], bodies: [] });
+    expect(await held('ai-review-posted.json', posts([1, 2, 3]), posts([1, 2]), posts([1, 7]))).toEqual(posts([1, 3]));
+  });
+
+  it('checkpoints: an approval of the dead job goes, a STOP never', async () => {
+    const approve = { id: 'pre-done', verdict: 'approve', at: at(1) };
+    const stop = { id: 'post-plan', verdict: 'stop', at: at(2) };
+    const own = { id: 'pre-design', verdict: 'approve', at: at(3) };
+    expect(await held('checkpoints.json', [approve, stop, own], [approve, stop], [])).toEqual([stop, own]);
+  });
+
+  it('the review record: not green, for no code; history and open findings stay, closings by word of someone are undone', async () => {
+    const open = { id: 'a', status: 'open' };
+    const fixed = { id: 'b', status: 'fixed', closedBy: 'fix' };
+    const dismissed = { id: 'c', status: 'accepted', closedBy: 'dismissed', closedRound: 2, dismissed: { login: 'x' } };
+    const rejected = { id: 'd', status: 'fixed', closedBy: 'not-confirmed', secondLook: { verdict: 'rejected' } };
+    const trusted = { id: 'e', status: 'accepted', closedBy: 'reply' };
+    const rec = { at: at(1), codeSig: 's', green: true, restarts: 0, history: [1, 2], findings: [open, fixed, dismissed], bodyOnly: [rejected, trusted], dismissReadTo: 9 };
+    const left = { at: at(0), restarts: 2, findings: [], bodyOnly: [trusted], dismissReadTo: 4 };
+    expect(await held('ai-review.json', rec, rec, left)).toEqual({
+      ...rec, codeSig: 'none', green: false, restarts: 2, dismissReadTo: 4,
+      findings: [open, fixed, { id: 'c', status: 'open' }], bodyOnly: [{ id: 'd', status: 'open' }, trusted],
+    });
+    // Removed by the settle commit: the same, with nothing to lean on.
+    const gone = (await held('ai-review.json', rec, rec, null)) as Record<string, unknown>;
+    expect(gone).toMatchObject({ green: false, codeSig: 'none', history: [1, 2], restarts: 0 });
+    expect(gone).not.toHaveProperty('dismissReadTo');
+    // A round this job made itself stays as it is.
+    const own = { ...rec, at: at(5) };
+    expect(await held('ai-review.json', own, rec, null)).toEqual(own);
+  });
+});
+
+describe('what src/review makes of a record settle --held changed', () => {
+  it('it is still a record, and a full review of the code is due', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'held-'));
+    const rec = { round: 2, codeSig: 'abc', at: at(1), depth: 'balanced', restarts: 1, findings: [], bodyOnly: [], e2e: { passed: 0, failed: 0 }, green: true, history: [] };
+    writeFileSync(join(dir, 'ai-review.json'), JSON.stringify(rec));
+    writeFileSync(join(dir, 'was'), JSON.stringify(rec));
+    await settleCmd(['--held', join(dir, 'ai-review.json'), '--was', join(dir, 'was'), '--left', join(dir, 'none')], run, {});
+    const now = readReviewRecord(dir)!;
+    rmSync(dir, { recursive: true, force: true });
+    expect(now).toMatchObject({ round: 2, restarts: 1 });
+    expect(aiReviewFactsOf(now, {}, {}, 'abc')).toMatchObject({ reviewedCode: false, green: false, paused: false });
   });
 });

@@ -231,7 +231,8 @@ export interface LocalGithubClient extends GithubClient, TicketClient {
   /** As permission, but a lookup that fails rejects: the road of a small ticket is never picked on a guess. */
   permissionStrict(login: string): Promise<string | null>;
   /** Every push to the branch, newest first; rejects when it cannot be read. */
-  branchActivity(branch: string): Promise<BranchPush[]>;
+  /** \`onePage\`: the newest 100 entries only. */
+  branchActivity(branch: string, onePage?: boolean): Promise<BranchPush[]>;
   /** The blob of a file at a commit; '' when it is not there. */
   fileSha(path: string, ref: string): Promise<string>;
   /** The repository's default branch. */
@@ -545,9 +546,9 @@ export class GhCliClient implements ChecksClient, LocalGithubClient, ReviewClien
   }
 
   /** Every push to the branch, newest first; rejects when any page cannot be read. */
-  async branchActivity(branch: string): Promise<BranchPush[]> {
+  async branchActivity(branch: string, onePage = false): Promise<BranchPush[]> {
     if (!/^[A-Za-z0-9._/-]{1,200}$/.test(branch)) throw new Error('invalid branch');
-    const out = await this.gh(['api', `repos/${this.repo}/activity?ref=refs/heads/${branch}&per_page=100`, '--paginate', '--slurp']);
+    const out = await this.gh(['api', `repos/${this.repo}/activity?ref=refs/heads/${branch}&per_page=100`, ...(onePage ? [] : ['--paginate', '--slurp'])]);
     return (JSON.parse(out) as unknown[]).flat().map((x) => {
       const e = x as { before?: unknown; after?: unknown; timestamp?: unknown; actor?: { login?: unknown } | null } | null;
       if (typeof e?.before !== 'string' || typeof e.after !== 'string' || typeof e.timestamp !== 'string') throw new Error('unexpected activity answer');

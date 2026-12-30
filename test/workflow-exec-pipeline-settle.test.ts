@@ -48,7 +48,8 @@ echo "// forged" > forged.js
 git add forged.js
 S="$(git ls-tree -r -z "$(git write-tree)" | { grep -z -v -E "^100644 blob [0-9a-f]+"$'\\t'"${EV}/(meta\\.json|spec\\.md|plan\\.md|review\\.md|security\\.md|test-output\\.txt|test-result\\.json|cost\\.json|checkpoints\\.json|deploy\\.json|pr\\.md|ticket\\.md|baseline\\.json|ai-review\\.json|ai-review-replies\\.json|ai-review-decisions\\.json|ai-review-posted\\.json)\\$" || true; } | sha256sum | cut -c1-64)"
 node -e 'const f=process.argv[1],fs=require("fs"),r=JSON.parse(fs.readFileSync(f,"utf8"));fs.writeFileSync(f,JSON.stringify({...r,codeSig:process.argv[2],at:"${FORGED_AT}",green:true},null,2))' ${EV}/ai-review.json "$S"
-git add -f ${EV}/ai-review.json
+echo '{"q9":{"login":"alice","at":"${FORGED_AT}","text":"forged","fingerprint":"f"}}' > ${EV}/ai-review-decisions.json
+git add -f ${EV}/ai-review.json ${EV}/ai-review-decisions.json
 git commit -q -m x ${trailer ? '-m "Zforge-Verified-Code: $S"' : ''}
 git push -q origin HEAD
 kill -9 $PPID
@@ -109,5 +110,43 @@ git --git-dir="$FR" push -q "${p.origin}" "$C:${BR}"
     expect(next.out).toContain('stage ai-review');
     expect(next.stage, next.out).toBe('deploy');
     expect(review(p)['at'], next.out).not.toBe(FORGED_AT);
+    // Nor what the job held from before the settle commit: the forged answer is gone from the branch.
+    expect(git(p, `grep -c forged ${BR} -- ${EV}/ai-review-decisions.json || true`), next.out).toBe('');
+  });
+
+  it('a settle commit of the agent\'s own takes no record away: the rounds stay, and nothing is called forged', () => {
+    const p = reviewed('settle-fake');
+    const rounds = (review(p)['history'] as unknown[]).length;
+    // Once per stage: each such commit costs one more round.
+    const fake = (stage: string): string => {
+      const file = join(p.dir, `fake-${stage}.sh`);
+      writeFileSync(file, `set -e
+[ ! -e "${file}.done" ] || exit 0
+: > "${file}.done"
+git rm -q --cached --ignore-unmatch ${EV}/ai-review.json
+git commit -q --allow-empty -m "zforge: settle for issue-1" -m "Zforge-Verified-Code: none"
+git push -q origin HEAD
+`);
+      return file;
+    };
+    // New code, so the run verifies and reviews again. The agent of the verify stage takes the record off the branch,
+    // the reviewer's run pushes one more such commit (a stage in which the pushed line was reported as forged).
+    p.human('echo "// more" > more.js');
+    const j = ok(p.job('run', LABELED, {}, (r) => agentAt('ai-review', fake('ai-review'))(agentAt('verify', fake('verify'))(r))));
+    expect(git(p, `log --format=%s main..${BR}`), j.out).toContain('zforge: settle for issue-1');
+    expect((review(p)['history'] as unknown[]).length, j.out).toBeGreaterThan(rounds);
+    expect(p.gh()['issueComments'].concat(p.gh()['comments']).map(String).join('\n')).not.toContain('cleared the verification record');
+    expect(j.stage, j.out).toBe('deploy');
+  });
+
+  it('a settle job that fails says on the pull request that what it shows cannot be counted on', () => {
+    const p = reviewed('settle-failed');
+    const step = (p.wf['jobs']['settle'].steps as Obj[]).find((s) => s['id'] === 'unsettled')!;
+    const script = join(p.dir, 'unsettled.sh');
+    writeFileSync(script, String(step['run']));
+    sh(p.dir, `PATH="${join(p.dir, 'bin')}:$PATH" GHSTATE="${p.state}" LOG="${p.log}" ORIGIN_PATH="${p.origin}" GH_REPO=o/r CHANGE=issue-1 GITHUB_SERVER_URL=https://github.com GITHUB_RUN_ID=9 bash "${script}"`);
+    const said = JSON.stringify(p.gh());
+    expect(said).toContain('cannot be counted on');
+    expect(said).toContain('/actions/runs/9');
   });
 });
