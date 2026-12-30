@@ -1,6 +1,6 @@
 # Changes that meet
 
-Status: parts 2 and 3 are built (2026-12-28, plan `../plans/2026-12-28-changes-that-meet-repairs.md`), parts 1 and 4 are not. The owner approved it on 2026-12-27, all four parts; building starts after the short road for small tickets and less waiting are merged. It builds on the merge line (`2026-12-24-merge-line-design.md`) and changes one of its rules, with the owner's yes (part 2). Reviewed by an agent other than the author; its findings are worked in.
+Status: parts 2 and 3 are built (2026-12-28, plan `../plans/2026-12-28-changes-that-meet-repairs.md`), and part 4 (2026-12-30, plan `../plans/2026-12-30-changes-that-meet-by-hand.md`). Part 1 is not. The owner approved it on 2026-12-27, all four parts; building starts after the short road for small tickets and less waiting are merged. It builds on the merge line (`2026-12-24-merge-line-design.md`) and changes one of its rules, with the owner's yes (part 2). Reviewed by an agent other than the author; its findings are worked in.
 
 ## Why
 
