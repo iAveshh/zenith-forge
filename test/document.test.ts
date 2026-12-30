@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { checkDocument, hasJiraId, criteriaCount, docOpts, missingCriteria, specTitle, SPEC_HEADINGS, PR_HEADINGS } from '../src/evidence/document.js';
+import { checkDocument, hasJiraId, criteriaCount, docOpts, missingCriteria, specTitle, SPEC_HEADINGS, PR_HEADINGS, openQuestionList, questionFacts, questionFormProblems } from '../src/evidence/document.js';
 import { GOOD_PR, GOOD_SPEC } from './helpers/docs.js';
 
 const build = (title: string, headings: readonly string[], bodies: Record<string, string> = {}): string =>
@@ -176,5 +176,100 @@ describe('hasJiraId (the ticket text, before an agent runs)', () => {
   });
   it('not another project, a placeholder, a part of a word or a number with a leading zero', () => {
     for (const t of ['', 'ABC-5', 'KAN-<number>', 'KAN-', 'KAN-0', 'KAN-05', 'XKAN-5', 'KAN-5x', 'the KAN board, 5']) expect(hasJiraId(t, 'KAN'), t).toBe(false);
+  });
+});
+
+describe('open questions and their two forms (docStandard 3)', () => {
+  const spec = (body: string): string => GOOD_SPEC.replace(/## Open questions\n[\s\S]*$/, `## Open questions\n${body}\n`);
+  const forms = (body: string): string[] => openQuestionList(spec(body)).map((q) => q.form);
+  const DEF = '- Should sick leave count? **If you approve:** no, only holiday counts.';
+  const NEEDS = '- **Needs an answer:** which system gets the orders?';
+
+  it('reads each form, and numbers a mix from 1 in order', () => {
+    expect(forms(DEF)).toEqual(['default']);
+    expect(forms(NEEDS)).toEqual(['needs-answer']);
+    const list = openQuestionList(spec(`${DEF}\n${NEEDS}\n- Which colour?`));
+    expect(list.map((q) => [q.n, q.form])).toEqual([[1, 'default'], [2, 'needs-answer'], [3, 'none']]);
+    expect(list[0]!.text).toBe(DEF);
+    expect(list[2]!.text).toBe('- Which colour?');
+  });
+  it('takes a marker in any case, with the colon inside or outside the bold, and wrapped', () => {
+    expect(forms('- A? **IF YOU APPROVE**: yes')).toEqual(['default']);
+    expect(forms('- A? __if you approve:__ yes')).toEqual(['default']);
+    expect(forms('- A? **If you\n  approve:** yes')).toEqual(['default']);
+    expect(forms('- A? **needs an answer**')).toEqual(['needs-answer']);
+    expect(forms('- A? **If you approve** yes')).toEqual(['none']);
+  });
+  it('takes "Needs an answer" in plain text at the start of an item', () => {
+    expect(forms('- Needs an answer: which one?')).toEqual(['needs-answer']);
+    expect(forms('1. [ ] needs an answer, which one?')).toEqual(['needs-answer']);
+    expect(forms('- Which one? Nobody needs an answer here. **If you approve:** the first')).toEqual(['default']);
+  });
+  it('a nested or later line that needs an answer holds the item with a default', () => {
+    expect(forms(`${DEF}\n  - **Needs an answer:** and who pays?`)).toEqual(['needs-answer']);
+    expect(forms(`${DEF}\n  - Needs an answer: and who pays?`)).toEqual(['needs-answer']);
+    expect(forms(`${DEF}\n\nNeeds an answer: and who pays?`)).toEqual(['needs-answer']);
+  });
+  it('counts no marker inside a code fence or inline code', () => {
+    expect(forms('- A?\n  ```\n  **If you approve:** no\n  ```')).toEqual(['none']);
+    expect(forms('- A? `**If you approve:** no`')).toEqual(['none']);
+    expect(forms('- A? ``**Needs an answer:** ` x``')).toEqual(['none']);
+    expect(forms('- A?\n  ~~~\n  **Needs an answer:** x\n  ~~~')).toEqual(['none']);
+    // An escaped backtick opens no code.
+    expect(forms('- A? \\` **Needs an answer:** `x`')).toEqual(['needs-answer']);
+    expect(forms('- A? **If you approve:** `utf-8`')).toEqual(['default']);
+  });
+  it('a fence that nothing closes hides nothing and settles nothing', () => {
+    expect(forms('- A? **If you approve:** no\n```\n- **Needs an answer:** b')).toEqual(['none', 'needs-answer']);
+    // A fence inside an item ends with its item.
+    expect(forms('- A?\n  ```\n  code\n- **Needs an answer:** b\n  ```\n  c\n  ```')).toEqual(['none', 'needs-answer']);
+    expect(questionFormProblems(spec('- A? **If you approve:** no\n```'))).toEqual(['open question 1: a code fence is not closed']);
+  });
+  it('an empty answer is no default; none, no and nothing are answers', () => {
+    for (const empty of ['', 'TBD', 'tbd.', '-', 'N/A', 'n/a.', '...', '…', '_no response_', '`TBD`']) expect([empty, ...forms(`- A? **If you approve:** ${empty}`)]).toEqual([empty, 'none']);
+    for (const yes of ['none', 'No.', 'nothing', '0']) expect([yes, ...forms(`- A? **If you approve:** ${yes}`)]).toEqual([yes, 'default']);
+    expect(forms('- **If you approve:** no')).toEqual(['none']);
+    expect(forms('- [ ] **If you approve:** no')).toEqual(['none']);
+    expect(forms('- A? **If you approve:** no. **If you approve:** yes')).toEqual(['none']);
+  });
+  it('both forms: needs an answer wins, and write names it', () => {
+    const both = spec('- A? **If you approve:** no. **Needs an answer:** which?');
+    expect(openQuestionList(both)[0]!.form).toBe('needs-answer');
+    expect(questionFormProblems(both)).toEqual(['open question 1 has both forms']);
+  });
+  it('None entries take no number', () => {
+    expect(openQuestionList(spec('None.'))).toEqual([]);
+    expect(openQuestionList(spec('- None'))).toEqual([]);
+    expect(openQuestionList(spec(`- None\n${NEEDS}`)).map((q) => q.n)).toEqual([1]);
+    expect(openQuestionList('# T\n\n## Problem\nx\n')).toEqual([]);
+  });
+  it('a paragraph is one question, and text before the list is its own', () => {
+    expect(forms('Should it be blue?\nOr red? **If you approve:** blue')).toEqual(['default']);
+    expect(questionFormProblems(spec('Should it be blue? **If you approve:** yes'))).toEqual([]);
+    expect(forms(`Which system?\n\n${DEF}`)).toEqual(['none', 'default']);
+    expect(forms(`**Needs an answer:** which system?\n\n${DEF}`)).toEqual(['needs-answer', 'default']);
+    expect(questionFormProblems(spec(`Which system?\n\n${DEF}`))).toEqual(['open questions: text outside the list; put each question in its own list item']);
+  });
+  it('a list indented as a whole is still a list, and a thematic break is no question', () => {
+    expect(forms('  - A? **If you approve:** no\n  - B?')).toEqual(['default', 'none']);
+    expect(forms(`${DEF}\n\n- - -\n\n${NEEDS}`)).toEqual(['default', 'needs-answer']);
+  });
+  it('reads CRLF and a ## line inside a fence', () => {
+    expect(openQuestionList(spec(`${DEF}\n${NEEDS}`).replace(/\n/g, '\r\n')).map((q) => q.form)).toEqual(['default', 'needs-answer']);
+    expect(forms(`${DEF}\n  \`\`\`\n## Not a heading\n  \`\`\`\n${NEEDS}`)).toEqual(['default', 'needs-answer']);
+  });
+  it('questionFormProblems: one line for each question without exactly one form', () => {
+    expect(questionFormProblems(spec(`${DEF}\n${NEEDS}`))).toEqual([]);
+    expect(questionFormProblems(spec('None.'))).toEqual([]);
+    expect(questionFormProblems(spec(`${DEF}\n- B?\n- C? **If you approve:**\n- **If you approve:** x\n- E? **If you approve:** a **If you approve:** b`))).toEqual([
+      'open question 2 needs one of the forms "**If you approve:** <answer>" or "**Needs an answer:** <question>"',
+      'open question 3: nothing after "If you approve"',
+      'open question 4: nothing before "If you approve"',
+      'open question 5 has "If you approve" more than once',
+    ]);
+  });
+  it('questionFacts: the count and the numbers that need an answer, nothing settled', () => {
+    expect(questionFacts(spec(`${DEF}\n${NEEDS}\n- C?`))).toEqual({ count: 3, needsAnswer: [2], settled: [] });
+    expect(questionFacts(spec('None.'))).toEqual({ count: 0, needsAnswer: [], settled: [] });
   });
 });

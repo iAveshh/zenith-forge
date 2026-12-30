@@ -2847,12 +2847,12 @@ describe('docStandard in the local run', () => {
     const wt = mkdtempSync(join(root, 'mark-'));
     const metaOf = () => JSON.parse(readFileSync(join(wt, 'zforge-evidence', ID, 'meta.json'), 'utf8')) as Record<string, unknown>;
     const e1 = prepareEvidence(wt, ID, cfg, 'low');
-    expect(metaOf()['docStandard']).toBe(2);
+    expect(metaOf()['docStandard']).toBe(3);
     const e2 = prepareEvidence(wt, ID, cfg, 'high'); // the raise path rewrites meta.json
-    expect(metaOf()).toMatchObject({ tier: 'high', docStandard: 2 });
+    expect(metaOf()).toMatchObject({ tier: 'high', docStandard: 3 });
     recordRun(e2, { harness: 'claude-code', version: '2.1.319', model: null }, [{ stage: 'build', model: null, costUsd: 0.1 }]);
-    expect(metaOf()).toMatchObject({ tier: 'high', docStandard: 2, localRun: { harness: 'claude-code' } });
-    expect(e1.meta['docStandard']).toBe(2);
+    expect(metaOf()).toMatchObject({ tier: 'high', docStandard: 3, localRun: { harness: 'claude-code' } });
+    expect(e1.meta['docStandard']).toBe(3);
     // An older change (no marker) stays unmarked.
     const old = mkdtempSync(join(root, 'old-'));
     mkdirSync(join(old, 'zforge-evidence', ID), { recursive: true });

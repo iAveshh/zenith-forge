@@ -77,6 +77,169 @@ export function openQuestionCount(text: string): number {
 }
 
 /**
+ * The form of an open question (documentation standard 3): it says what approving the spec answers (`default`), it
+ * cannot be approved without an answer (`needs-answer`), or neither, and then the AI review asks it.
+ */
+export type QuestionForm = 'default' | 'needs-answer' | 'none';
+/** `n` from 1, in order; `text`: the raw lines of the item. */
+export interface OpenQuestion { n: number; form: QuestionForm; text: string }
+
+/** A list item at any indent up to 3; the first one of the section sets which indent starts a question. */
+const ITEM_AT = /^( {0,3})(?:[-*+]|\d+[.)])\s+\S/;
+/** A line that starts a block of its own, where no code span reaches from the line above. */
+const NEW_BLOCK = /^\s*(?:[-*+]|\d+[.)])\s|^\s*$|^\s*(?:`{3,}|~{3,})/;
+/** Stands for a character of code: no marker is read there, and every position stays where it was. */
+const MASKED = '\u0001';
+
+/** `s` with its inline code spans masked (CommonMark: a run of backticks closes with a run of the same length). */
+function maskSpans(s: string): string {
+  const out = [...s.split('')];
+  const run = (at: number): number => {
+    let n = 0;
+    while (s[at + n] === '`') n++;
+    return n;
+  };
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '\\') i++;
+    else if (s[i] === '`') {
+      const n = run(i);
+      let j = i + n;
+      while (j < s.length && run(j) !== n) j += Math.max(1, run(j));
+      if (j < s.length) {
+        for (let k = i; k < j + n; k++) if (out[k] !== '\n') out[k] = MASKED;
+        i = j + n - 1;
+      } else i += n - 1;
+    }
+  }
+  return out.join('');
+}
+
+/**
+ * The lines with all code masked, and the fences that nothing closes. Unlike `parse`, such a fence masks nothing: what
+ * follows it could hide a question that needs an answer. A fence inside a list item ends where its item ends.
+ */
+function maskCode(lines: string[]): { masked: string[]; unclosed: Set<number>; fenced: boolean[] } {
+  const fenced = lines.map(() => false);
+  const unclosed = new Set<number>();
+  let inList = false;
+  for (let i = 0; i < lines.length; i++) {
+    inList ||= ITEM_AT.test(lines[i]!);
+    const f = /^( {0,3})(`{3,}|~{3,})(.*)$/.exec(lines[i]!);
+    if (f === null || (f[2]![0] === '`' && f[3]!.includes('`'))) continue;
+    const indent = inList ? f[1]!.length : 0;
+    let end = -1;
+    for (let j = i + 1; j < lines.length && end < 0; j++) {
+      const c = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(lines[j]!);
+      if (lines[j]!.trim() !== '' && lines[j]!.search(/\S/) < indent) end = j - 1;
+      else if (c !== null && c[1]![0] === f[2]![0] && c[1]!.length >= f[2]!.length) end = j;
+    }
+    if (end < 0) unclosed.add(i);
+    else {
+      fenced.fill(true, i, end + 1);
+      i = end;
+    }
+  }
+  const masked = lines.map((l, i) => (fenced[i] ? MASKED.repeat(l.length) : l));
+  for (let from = 0; from < lines.length;) {
+    let to = from + 1;
+    while (to < lines.length && !fenced[to] && !NEW_BLOCK.test(lines[to]!)) to++;
+    if (!fenced[from]) masked.splice(from, to - from, ...maskSpans(lines.slice(from, to).join('\n')).split('\n'));
+    from = to;
+  }
+  return { masked, unclosed, fenced };
+}
+
+/** `**If you approve:**`, the colon inside or outside the bold. */
+const APPROVE_MARK = /(\*\*|__)\s*if\s+you\s+approve\s*(?::\s*\1|\1\s*:)/gi;
+const NEEDS_BOLD = /(?:\*\*|__)needs\s+an\s+answer\b/i;
+/** "Needs an answer" in plain text where the item starts, after its list marker, checkbox and bold. */
+const NEEDS_FIRST = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:\[[ xX]\]\s*)?(?:\*\*|__)?\s*needs\s+an\s+answer\b/i;
+/** The same at the start of a later line (a nested item, a paragraph); only with its colon, so a wrapped sentence does not hold. */
+const NEEDS_LATER = /\n\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:\[[ xX]\]\s*)?(?:\*\*|__)?\s*needs\s+an\s+answer\s*(?:\*\*|__)?\s*:/i;
+const ITEM_HEAD = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:\[[ xX]\]\s*)?/;
+const WORD = /[\p{L}\p{N}]/u;
+
+interface Read extends OpenQuestion {
+  /** How many "If you approve" markers it has, and whether text stands before and after a single one. */
+  marks: number;
+  before: boolean;
+  after: boolean;
+  /** A code fence that nothing closes starts in it. */
+  unclosed: boolean;
+  /** Text before the first item of a list. */
+  outside: boolean;
+}
+
+/** What stands after a marker is no answer when it is empty or filler; none, no and nothing are answers. */
+const answers = (text: string): boolean => {
+  const t = text.replace(/[*_`~>]/g, '').trim();
+  return WORD.test(t) && !/^(?:tbd|n\/a|na|no response)[.!,;:]*$/i.test(t);
+};
+
+function readQuestions(spec: string): Read[] {
+  const s = parse(spec).sections.find((x) => x.name === 'Open questions');
+  if (s === undefined || isFiller(s.body)) return [];
+  const lines = s.body.split('\n');
+  const { masked, unclosed, fenced } = maskCode(lines);
+  const indents = lines.map((l, i) => (fenced[i] || THEMATIC_BREAK.test(l) ? undefined : ITEM_AT.exec(l)?.[1]!.length));
+  const first = indents.find((n) => n !== undefined);
+  const starts = indents.flatMap((n, i) => (n !== undefined && n <= Math.max(1, first!) ? [i] : []));
+  // No list: the paragraph is one question. Else unfenced text before the first item is one of its own.
+  const preamble = starts.length > 0 && lines.slice(0, starts[0]).some((l, i) => !fenced[i] && l.trim() !== '' && !THEMATIC_BREAK.test(l));
+  const cuts = starts.length === 0 || preamble ? [0, ...starts] : starts;
+  const out: Read[] = [];
+  cuts.forEach((from, c) => {
+    const to = cuts[c + 1] ?? lines.length;
+    let a = from;
+    let b = to;
+    while (a < b && lines[a]!.trim() === '') a++;
+    while (b > a && lines[b - 1]!.trim() === '') b--;
+    const text = lines.slice(a, b).join('\n');
+    if (text === '' || saysNone(text)) return;
+    const mask = masked.slice(a, b).join('\n');
+    const marks = [...mask.matchAll(APPROVE_MARK)];
+    const broken = [...unclosed].some((i) => i >= a && i < b);
+    const needs = NEEDS_BOLD.test(mask) || NEEDS_FIRST.test(mask) || NEEDS_LATER.test(mask);
+    const one = marks.length === 1 ? marks[0]! : undefined;
+    const before = one !== undefined && WORD.test(text.slice(0, one.index).replace(ITEM_HEAD, ''));
+    const after = one !== undefined && answers(text.slice(one.index + one[0].length));
+    out.push({
+      n: out.length + 1, text, marks: marks.length, before, after, unclosed: broken, outside: preamble && from === 0,
+      form: needs ? 'needs-answer' : before && after && !broken ? 'default' : 'none',
+    });
+  });
+  return out;
+}
+
+/**
+ * The open questions of the spec with their forms: the top-level list items of "## Open questions" outside code fences,
+ * without those that say there is none.
+ */
+export function openQuestionList(spec: string): OpenQuestion[] {
+  return readQuestions(spec).map(({ n, form, text }) => ({ n, form, text }));
+}
+
+/** Problems for `evidence write` under standard 3; empty when every question has exactly one form. */
+export function questionFormProblems(spec: string): string[] {
+  return readQuestions(spec).flatMap((q) => {
+    const at = `open question ${q.n}`;
+    if (q.outside) return ['open questions: text outside the list; put each question in its own list item'];
+    if (q.unclosed) return [`${at}: a code fence is not closed`];
+    if (q.form === 'needs-answer') return q.marks > 0 ? [`${at} has both forms`] : [];
+    if (q.marks === 0) return [`${at} needs one of the forms "**If you approve:** <answer>" or "**Needs an answer:** <question>"`];
+    if (q.marks > 1) return [`${at} has "If you approve" more than once`];
+    if (!q.before) return [`${at}: nothing before "If you approve"`];
+    return q.after ? [] : [`${at}: nothing after "If you approve"`];
+  });
+}
+
+/** What the facts say of the spec's questions before any approval is looked at: nothing is settled. */
+export function questionFacts(spec: string): { count: number; needsAnswer: number[]; settled: [] } {
+  const list = openQuestionList(spec);
+  return { count: list.length, needsAnswer: list.filter((q) => q.form === 'needs-answer').map((q) => q.n), settled: [] };
+}
+
+/**
  * An entry that says only None, No open questions or N/A (beside its bullet, case and punctuation; no question mark)
  * asks nothing (W9). Anything more is a question: "None, but the owner must choose the time" asks for a choice.
  */

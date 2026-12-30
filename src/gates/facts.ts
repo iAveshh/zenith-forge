@@ -25,7 +25,7 @@ function nonBlank(path: string): boolean {
 }
 
 /**
- * A non-blank spec.md; for a change opened under the documentation standard (meta.json docStandard: 1 or 2) it must also
+ * A non-blank spec.md; for a change opened under the documentation standard (meta.json docStandard: 1 or later) it must also
  * be well-formed (with the Jira id in its title when the trusted config sets jira.projectKey).
  */
 function specDrafted(folder: EvidenceFolder, jiraKey: string | undefined, tickets = false): boolean {

@@ -249,7 +249,8 @@ describe('documentation standard in verification', () => {
 
   it('docStandardOf reads only the exact marker', () => {
     expect(docStandardOf({ docStandard: 2 })).toBe(2);
-    expect(docStandardOf({ docStandard: 3 })).toBe(0);
+    expect(docStandardOf({ docStandard: 3 })).toBe(3);
+    expect(docStandardOf({ docStandard: 4 })).toBe(0);
     expect(docStandardOf({ docStandard: 0 })).toBe(0);
     expect(docStandardOf({ docStandard: '2' })).toBe(0);
     expect(docStandardOf({ docStandard: 1 })).toBe(1);
@@ -274,6 +275,17 @@ describe('documentation standard in verification', () => {
     expect(verifyEvidence(f, 'low', [])).toEqual({ complete: true, missing: [] });
     writeEvidence(f, 'spec.md', '# Spec');
     expect(verifyEvidence(f, 'low', []).missing).toContain('spec.md (missing section: Problem)');
+  });
+
+  it('standard 3 asks for the AC lines too, and verification does not check the forms of the questions', () => {
+    const f = fill('three', false);
+    writeEvidence(f, 'meta.json', JSON.stringify({ zforgeVersion: '1', harness: null, tier: 'low', gates: [], docStandard: 3 }));
+    const spec = GOOD_SPEC.replace('## Acceptance criteria\nThe thing works.\n', '## Acceptance criteria\n- The thing works.\n').replace(/## Open questions\n[\s\S]*$/, '## Open questions\n- Which colour?\n');
+    writeEvidence(f, 'spec.md', spec);
+    writeEvidence(f, 'pr.md', GOOD_PR);
+    expect(verifyEvidence(f, 'low', []).missing).toEqual(['pr.md (How verified: no line for AC1)']);
+    writeEvidence(f, 'pr.md', GOOD_PR.replace('The tests pass.', '- AC1: manual check - passed'));
+    expect(verifyEvidence(f, 'low', [])).toEqual({ complete: true, missing: [] });
   });
 
   it('standard 2 asks pr.md for a line per acceptance criterion; standard 1 does not', () => {

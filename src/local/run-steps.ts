@@ -60,7 +60,7 @@ export function prepareEvidence(worktree: string, changeId: string, config: Zfor
   const folder: EvidenceFolder = { root, changeId };
   const metaPath = join(root, 'meta.json');
   if (!existsSync(metaPath)) {
-    createEvidenceFolder(base, changeId, { zforgeVersion: ZFORGE_VERSION, ...metaSignIn(config), tier, gates: requiredGates(config, tier), docStandard: 2 });
+    createEvidenceFolder(base, changeId, { zforgeVersion: ZFORGE_VERSION, ...metaSignIn(config), tier, gates: requiredGates(config, tier), docStandard: 3 });
   } else {
     let old: Record<string, unknown> = {};
     try {
