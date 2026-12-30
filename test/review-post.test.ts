@@ -45,6 +45,10 @@ describe('the review of an answer round', () => {
     expect(reviewPayload(record({ ...rec, e2e: { passed: 2, failed: 0 } }), SHA).body).toContain('- End-to-end checks: 2 of 2 passed (from round 1).');
     expect(reviewPayload(record({ ...rec, e2e: { passed: 0, failed: 0 } }), SHA).body).toContain('- End-to-end checks: none ran (from round 1).');
   });
+  it('says from which round the level and the model are', () => {
+    expect(reviewPayload(record({ ...rec, level: 'max', model: 'claude-haiku-5-5' }), SHA).body).toContain('- Review level: max · model `claude-haiku-5-5` (from round 1).');
+    expect(reviewPayload(record({ ...rec, level: 'low' }), SHA).body).toContain('- Review level: low (from round 1).');
+  });
   it('says that only the answers were checked, lists each answer before the verdicts', () => {
     const body = reviewPayload(rec, SHA).body;
     expect(body).toContain('The code is the same as in round 1, so only your answers were checked. The verdicts below are from round 1.');

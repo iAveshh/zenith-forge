@@ -425,7 +425,7 @@ exec "${join(bin, 'gh-stub')}" "$@"
       const q = { id: 'd1', severity: 'decision', file: 'legit.txt', title: 'Which?', body: 'b', status: 'open' };
       const full = { findings: [q], criteria: [{ criterion: 1, verdict: 'met', by: 'code', file: 'legit.txt', line: 1, why: 'a text file', evidence: 'says legit' }], load: { needed: false, why: 'text only' } };
       const reviewer = 'echo "agent $REVIEWER_RUN $1" >> "$LOG"; printf "%s\\n" "$2" | grep -o "Review facts:.*" >> "$LOG"; mkdir -p zforge-work/review; ' +
-        `if printf "%s" "$2" | grep -q "Answer round:"; then ${reply === null ? ':' : `echo '${JSON.stringify(reply)}' > zforge-work/review/findings.json`}; ` +
+        `if printf "%s" "$2" | grep -q "Answer round:"; then echo "{oops" > zforge-work/review/e2e.json; ${reply === null ? ':' : `echo '${JSON.stringify(reply)}' > zforge-work/review/findings.json`}; ` +
         `else echo '${JSON.stringify(full)}' > zforge-work/review/findings.json; echo tried > zforge-work/review/e2e.md; fi; cat "$FIXTURE"`;
       const answer = { d1: { login: 'alice', at: '2099-01-01T00:00:00.000Z', text: 'a)', fingerprint: fingerprint(q as Finding) } };
       const setup = `git switch -q -c zforge/issue-1 && echo legit > legit.txt && mkdir -p zforge-evidence/issue-1 && echo '{"tier":"medium"}' > zforge-evidence/issue-1/meta.json && printf '# Spec\\n\\n## Acceptance criteria\\n\\n1. It says legit.\\n' > zforge-evidence/issue-1/spec.md && git add -A && git commit -qm ev && git push -q origin zforge/issue-1 && git switch -q main && git branch -q -D zforge/issue-1`;

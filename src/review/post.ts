@@ -271,7 +271,8 @@ const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 /** The review level and model of the round; the model only when it is a model id. */
 function levelLine(rec: ReviewRecord): string[] {
   if (rec.level === undefined) return [];
-  return [rec.model !== undefined && MODEL_ID.test(rec.model) ? `Review level: ${rec.level} · model \`${rec.model}\`.` : `Review level: ${rec.level}.`];
+  const from = rec.answerRound === undefined ? '' : ` (from round ${rec.answerRound.from})`;
+  return [rec.model !== undefined && MODEL_ID.test(rec.model) ? `Review level: ${rec.level} · model \`${rec.model}\`${from}.` : `Review level: ${rec.level}${from}.`];
 }
 
 /** The one line on what the second look did in this round, or null (it did not run, or had no candidate). */

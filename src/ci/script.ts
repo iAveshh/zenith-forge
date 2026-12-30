@@ -1803,6 +1803,8 @@ ${ai.secondLook === true ? '    SL_OUT=""\n' : ''}    printf '%s\\n' '{"findings
     echo "::error::the reviewer wrote no zforge-work/review/findings.json"
     return 1
   fi
+  # The end-to-end counts of an answer round come from the earlier round, whatever the reviewer wrote.
+  [ -z "$REVIEW_ANSWERS" ] || rm -f "$RD/e2e.json"
   [ -f "$RD/e2e.json" ] || printf '{"passed":0,"failed":0}\\n' > "$RD/e2e.json"
   # zforge's own findings (the app start, the reviewer's changes outside zforge-work/) are opened and closed by
   # review record from these facts, never from the reviewer's file. A round a member ran carries them in its findings file.
