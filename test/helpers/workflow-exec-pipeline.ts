@@ -252,6 +252,8 @@ if (a[0] === 'api' && /\\/pulls\\/\\d+\\/files\\?/.test(a[1])) out(cp.execFileSy
 // The merge line: the branch's activity (the origin's post-receive hook writes it), the pull request of a branch, the
 // repository's merge methods, the merge itself and the dispatch of a turn.
 const git = (...x) => cp.execFileSync('git', ['--git-dir=' + process.env.ORIGIN_PATH, ...x], { encoding: 'utf8', env: { ...bare(), GIT_AUTHOR_NAME: 'GitHub', GIT_AUTHOR_EMAIL: 'g@h', GIT_COMMITTER_NAME: 'GitHub', GIT_COMMITTER_EMAIL: 'g@h' } }).trim();
+// The jobs of a run (zforge settle).
+if (a[0] === 'api' && /^repos\\/o\\/r\\/actions\\/runs\\/\\d+\\/attempts\\/\\d+\\/jobs\\?/.test(a[1])) out({ jobs: S.jobs || [] });
 if (a[0] === 'api' && /^repos\\/o\\/r\\/git\\/ref\\/heads\\//.test(a[1])) out({ object: { sha: git('rev-parse', 'refs/heads/' + BRANCH) } });
 if (a[0] === 'api' && /^repos\\/o\\/r\\/activity\\?ref=/.test(a[1])) {
   if (process.env.GH_FAIL_ACTIVITY) process.exit(1);
@@ -627,7 +629,7 @@ interface Pipe {
   /** The rendered workflow the jobs run. */
   wf: Obj;
   /** secrets: per step that ran, the secret-holding env entries as GitHub would resolve them for it. */
-  job: (kind: 'run' | 'deploy' | 'line' | 'restart', event: Obj, extra?: NodeJS.ProcessEnv, mutate?: (run: string) => string) => { rc: number; out: string; ws: string; stage: string; secrets: Record<string, Record<string, string>> };
+  job: (kind: 'run' | 'deploy' | 'line' | 'restart' | 'settle', event: Obj, extra?: NodeJS.ProcessEnv, mutate?: (run: string) => string) => { rc: number; out: string; ws: string; stage: string; secrets: Record<string, Record<string, string>> };
   gh: () => Obj; setGh: (f: (s: Obj) => void) => void;
   approve: (gate: 'spec' | 'plan' | 'deploy', login?: string) => void;
   remoteFile: (path: string) => string;

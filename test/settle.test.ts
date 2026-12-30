@@ -69,19 +69,23 @@ const run: CommandRunner = async (cmd, args) => {
   return { stdout: '', exitCode: 1 };
 };
 
-/** Runs settle on the branch's tip and returns what it printed (the new commit, or ''). */
+/** Runs settle on the branch's tip, in a bare repository as the workflow has, and returns what it printed. */
 async function settle(job: 'run' | 'deploy' = 'run'): Promise<string> {
   let out = '';
+  const bare = `${work}.git`;
+  rmSync(bare, { recursive: true, force: true });
+  execFileSync('git', ['clone', '-q', '--bare', '--no-local', work, bare], { env, stdio: 'ignore' });
   const o = vi.spyOn(process.stdout, 'write').mockImplementation((s) => ((out += String(s)), true));
   const e = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
   try {
     const rc = await settleCmd(['--change', ID, '--job', job, '--repo', 'o/r', '--run', '7', '--attempt', '2',
-      '--git-dir', join(work, '.git'), '--tip', git('rev-parse', 'HEAD'), '--base', base], run, {}, async () => {});
+      '--git-dir', bare, '--tip', git('rev-parse', 'HEAD'), '--base', base], run, {}, async () => {});
     expect(rc).toBe(0);
   } finally {
     o.mockRestore();
     e.mockRestore();
   }
+  if (out.trim() !== '') git('fetch', '-q', bare, out.trim());
   return out.trim();
 }
 const show = (c: string, file: string): string | null => {
@@ -103,7 +107,10 @@ beforeEach(() => {
   jobsFail = false;
   jobs = { jobs: [{ name: 'gate', runner_id: 1, started_at: at(0), steps: [{}] }, { name: 'run', runner_id: 1, started_at: at(START), steps: [{}] }, { name: 'deploy', runner_id: 1, started_at: at(START), steps: [{}] }] };
 });
-afterEach(() => rmSync(work, { recursive: true, force: true }));
+afterEach(() => {
+  rmSync(work, { recursive: true, force: true });
+  rmSync(`${work}.git`, { recursive: true, force: true });
+});
 
 /** A branch before the job: code, spec, plan. */
 function before(extra: Record<string, string> = {}): string {

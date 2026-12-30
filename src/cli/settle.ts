@@ -115,7 +115,8 @@ export async function settleCmd(argv: string[], run: CommandRunner = spawnRunner
 
   const tmp = mkdtempSync(join(tmpdir(), 'zforge-settle-'));
   try {
-    const index = [`GIT_INDEX_FILE=${join(tmp, 'index')}`];
+    // --force-remove asks for a work tree, also in a bare repository; no file of it is read or written.
+    const index = [`GIT_INDEX_FILE=${join(tmp, 'index')}`, `GIT_WORK_TREE=${tmp}`];
     await out(['read-tree', tip], index);
     for (const file of RECORDS) {
       let want = trusted === null ? undefined : blob(await entry(trusted, file));

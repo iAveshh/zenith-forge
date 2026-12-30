@@ -1563,6 +1563,17 @@ settled_record() {
     rm -f -- "$f"
   fi
 }
+# True when the only Zforge-Verified-Code lines of $1..$2 are the "none" of settle commits (W128): they take trust away.
+settle_only() {
+  local c b list
+  list="$(fgit rev-list "$1..$2" --not "$BASE_SHA")" || return 1
+  for c in $list; do
+    b="$(fgit log -1 --format=%B "$c")" || return 1
+    grep -q '^Zforge-Verified-Code' <<< "$b" || continue
+    [ "\${b%%$'\\n'*}" = "zforge: settle for $ID" ] || return 1
+    ! grep '^Zforge-Verified-Code' <<< "$b" | grep -q -v -x 'Zforge-Verified-Code: none' || return 1
+  done
+}
 records_restore() {
   local n
   [ -n "$REC_HOLD" ] || return 0
@@ -2471,7 +2482,8 @@ persist_evidence() {
     PERSIST_FORGED=1
     vcode=none
   elif [ "$ref" != "$base" ]; then
-    if ! n="$(fgit log --format=%B "$ref..$base" --not "$BASE_SHA")" || grep -q '^Zforge-Verified-Code' <<< "$n"; then
+    # A settle commit that came during a verify run is no forgery: that run's own tests decide what it records.
+    if ! n="$(fgit log --format=%B "$ref..$base" --not "$BASE_SHA")" || { grep -q '^Zforge-Verified-Code' <<< "$n" && ! { [ "$stage" = verify ] && settle_only "$ref" "$base"; }; }; then
       PERSIST_FORGED=1
       vcode=none
     fi
