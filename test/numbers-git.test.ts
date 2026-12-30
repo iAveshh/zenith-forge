@@ -152,7 +152,7 @@ describe('numberFacts', () => {
     move('migrations/017_b.sql', 'migrations/019_b.sql');
     const f = await facts();
     expect(f.lost).toEqual([expect.objectContaining({ path: 'migrations/017_b.sql', now: 'migrations/017_b.sql' })]);
-    expect(planOf(f, { yes: false })).toEqual({ kind: 'ask', files: [{ path: 'migrations/017_b.sql', to: null }] });
+    expect(planOf(f, { yes: false })).toEqual({ kind: 'ask', files: [{ path: 'migrations/017_b.sql', to: 'migrations/019_b.sql', lost: true }] });
     expect(planOf(f, { yes: true })).toEqual({ kind: 'free' });
   });
 
@@ -288,6 +288,67 @@ describe('otherChanges', () => {
     expect(await read([pull(1, 'zforge/issue-1')], spy.run)).toEqual([]);
     expect(spy.calls).toEqual([]);
     await expect(otherChanges(git, { openPullRequests: async () => { throw new Error('rate limit'); } }, { self: 'issue-1', base: tip('main'), rules })).rejects.toThrow('rate limit');
+  });
+});
+
+describe('a numbered file that main has too, under the same path', () => {
+  /** issue-1 adds 017_b (deployed or not), main gets another 017_b, and main is merged in by hand. */
+  function byHand(keep: 'main' | 'change', deployed: boolean, main = 'theirs\n'): void {
+    on('zforge/issue-1');
+    commit({ 'migrations/017_b.sql': 'mine\n' });
+    if (deployed) began(run(['rev-parse', 'HEAD']));
+    run(['switch', '-q', 'main']);
+    commit({ 'migrations/017_b.sql': main });
+    run(['switch', '-q', 'zforge/issue-1']);
+    try {
+      run(['merge', '-q', '--no-commit', 'main']);
+    } catch {
+      /* both added the path */
+    }
+    commit({ 'migrations/017_b.sql': keep === 'main' ? main : 'mine\n' }, 'merge');
+  }
+
+  it("main's text kept: the deployed file is lost", async () => {
+    byHand('main', true);
+    const f = await facts();
+    expect(f.own).toEqual([]);
+    expect(f.lost.map((d) => d.now)).toEqual(['migrations/017_b.sql']);
+    expect(planOf(f, { yes: false })).toEqual({ kind: 'ask', files: [{ path: 'migrations/017_b.sql', to: null, lost: true }] });
+  });
+
+  it('also after main moved on', async () => {
+    byHand('main', true);
+    run(['switch', '-q', 'main']);
+    commit({ 'migrations/017_b.sql': 'edited\n' });
+    expect((await facts()).lost.map((d) => d.now)).toEqual(['migrations/017_b.sql']);
+  });
+
+  it("main has the same text as the deployed one: nothing is lost", async () => {
+    byHand('change', true, 'mine\n');
+    const f = await facts();
+    expect(f.lost).toEqual([]);
+    expect(planOf(f, { yes: false })).toEqual({ kind: 'free' });
+  });
+
+  it.each([true, false])("the change's text kept (deployed %s): a person is asked, main's file was replaced", async (deployed) => {
+    byHand('change', deployed);
+    const f = await facts();
+    expect(f.replaced).toEqual(['migrations/017_b.sql']);
+    expect(planOf(f, { yes: false })).toMatchObject({ kind: 'problem', why: expect.stringContaining('migrations/017_b.sql') });
+    expect(planOf(f, { yes: true })).toMatchObject({ kind: 'problem' });
+  });
+
+  it("a plain edit of a numbered file of main stays allowed, also with main merged in meanwhile", async () => {
+    on('zforge/issue-1');
+    commit({ 'migrations/016_a.sql': 'a fixed\n' });
+    run(['switch', '-q', 'main']);
+    commit({ 'migrations/018_m.sql': 'm\n' });
+    run(['switch', '-q', 'zforge/issue-1']);
+    run(['merge', '-q', '--no-ff', '-m', 'merge', 'main']);
+    commit({ 'migrations/018_m.sql': 'm fixed\n' });
+    const f = await facts();
+    expect([f.replaced, f.lost]).toEqual([[], []]);
+    expect(planOf(f, { yes: false })).toEqual({ kind: 'free' });
   });
 });
 

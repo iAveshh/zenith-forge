@@ -12,7 +12,7 @@ migrations/017_x.sql is now migrations/019_x.sql
 With it, zforge merged trunk (1 commit) into the branch.
 
 **The change was verified before.** A review or deploy approval given for the earlier code no longer counts: it is given again once the new code is verified. Spec and plan approvals stay.",
-  "<!-- zforge:numbers-ask cccccccccccccccccccccccccccccccccccccccc -->
+  "<!-- zforge:numbers-ask cccccccccccccccccccccccccccccccccccccccc 97f77cffedb2fe67 -->
 **zforge stopped: a numbered file that was deployed to \`staging\` needs a person.**
 
 > [!WARNING]
@@ -29,7 +29,7 @@ These files were deployed, so zforge does not rename them by itself: a database 
 2. Leave it out of the line with \`/zforge merge off\` and sort it out by hand.
 
 The change gives up its turn. The others go on.",
-  "<!-- zforge:numbers-ask cccccccccccccccccccccccccccccccccccccccc -->
+  "<!-- zforge:numbers-ask cccccccccccccccccccccccccccccccccccccccc 97f77cffedb2fe67 -->
 **zforge stopped: a numbered file that was deployed to \`staging\` needs a person.**
 
 > [!WARNING]

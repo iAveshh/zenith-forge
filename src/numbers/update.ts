@@ -7,8 +7,8 @@ import type { ZforgeConfig } from '../config/schema.js';
 import type { RunGit } from '../git/branch-update.js';
 import { APPROVER_ROLES, type GhCliClient } from '../github/client.js';
 import { askedByComment } from '../github/command.js';
-import { askNumbersComment, hintNote, problemNumbersComment, renamedNote, updateNumbersComment, type Renamed } from './comments.js';
-import { numberFacts, otherChanges, planInput, planOf, renamedOf, renumberCommit, type NumberFacts } from './git.js';
+import { ASKED, askNumbersComment, hintNote, problemNumbersComment, renamedNote, shownHash, updateNumbersComment, type Renamed } from './comments.js';
+import { noNumbers, numberFacts, otherChanges, planInput, planOf, presentFiles, renamedOf, renumberCommit, yesChanges, type NumberFacts } from './git.js';
 import { readNumbered, type AskedBy, type NumberPlan, type Numbered } from './names.js';
 
 /** Whether a comment allowed a renaming. Rejects when GitHub cannot say; false without a pull request. */
@@ -21,28 +21,42 @@ export function askedByOf(gh: Pick<GhCliClient, 'issueComments' | 'permissionStr
   return async (id) => (pr === null ? false : askedByComment(await (comments ??= gh.issueComments(pr)), isPerson)(id));
 }
 
+/** The newest question zforge posted before a comment: its hash, and whether no renaming was said after it. */
+export type Asked = (commentId: number) => Promise<{ hash: string; open: boolean } | null>;
+
+type Comment = Awaited<ReturnType<GhCliClient['issueComments']>>[number];
+
+/**
+ * `question`: whether zforge wrote a comment as its question (in CI the job token only); `said`: any other comment of
+ * zforge. Rejects when GitHub cannot say.
+ */
+export function askedOf(
+  gh: Pick<GhCliClient, 'issueComments'>, pr: number | null,
+  question: (c: Comment) => boolean | Promise<boolean>, said: (c: Comment) => boolean | Promise<boolean> = question,
+): Asked {
+  const after = (a: Comment, b: Comment): number => Date.parse(a.at) - Date.parse(b.at) || (a.id ?? 0) - (b.id ?? 0);
+  return async (commentId) => {
+    if (pr === null) return null;
+    const comments = await gh.issueComments(pr);
+    const command = comments.find((c) => c.id === commentId);
+    if (command === undefined) return null;
+    const before = comments.filter((c) => after(c, command) < 0).sort((a, b) => after(b, a));
+    let open = true;
+    for (const c of before) {
+      const hash = ASKED.exec(c.body)?.[1];
+      if (hash !== undefined && (await question(c))) return { hash, open };
+      if (c.body.startsWith('<!-- zforge:renumbered ') && (await said(c))) open = false;
+    }
+    return null;
+  };
+}
+
 /** `from`: where the merge is measured from (the renaming commit, or the tip). */
 export type NumbersStep = { kind: 'go'; from: string; renames: Renamed[] } | { kind: 'stop'; text: string };
 
-/**
- * A lost file is one that was deployed and is no longer there under its name. With a person's yes, the record says
- * where it is now: the file of the change with the same folder, prefix and rest, when there is exactly one.
- */
-function presentFiles(f: NumberFacts): (Renamed & { from: string })[] {
-  const deployed = new Set(f.deployed.map((d) => d.now));
-  const used = new Set<string>();
-  return f.lost.map((d) => {
-    const old = readNumbered(d.now!, f.rules);
-    const same = old === null ? [] : f.own.filter((x) => x.folder === old.folder && x.prefix === old.prefix && x.rest === old.rest && !deployed.has(x.path) && !used.has(x.path));
-    const to = same.length === 1 ? same[0]!.path : null;
-    if (to !== null) used.add(to);
-    return { from: d.now!, to };
-  });
-}
-
 export async function numbersStep(
   d: {
-    git: RunGit; gh: Pick<GhCliClient, 'openPullRequests'>; askedBy: AskedBy;
+    git: RunGit; gh: Pick<GhCliClient, 'openPullRequests'>; askedBy: AskedBy; asked: Asked;
     /** Where the renaming commit is made, when not in `git` (a local run keeps the member's index). */
     commitIn?: RunGit;
   },
@@ -65,12 +79,27 @@ export async function numbersStep(
   if (rules.length === 0) return go;
   const facts = await numberFacts(d.git, { tip: o.tip, base: o.base, changeId: o.changeId, rules, others: [], askedBy: d.askedBy });
   // A change without a numbered file costs no call to GitHub.
-  if (facts.own.length === 0 && facts.deployed.length === 0) return go;
+  if (noNumbers(facts)) return go;
   facts.others = await otherChanges(d.git, d.gh, { self: o.changeId, base: o.base, rules });
   const yes = o.renumber !== undefined && (await d.askedBy(o.renumber));
-  let plan: NumberPlan = planOf(facts, { yes });
   const atDeploy = o.stage === 'await-deploy-approval' || o.stage === 'deploy';
   const command = o.handled === undefined ? {} : { command: o.handled };
+  const question = {
+    changeId: o.changeId, tip: o.tip, defaultBranch: o.defaultBranch, environment: o.config.deploy.environment,
+    inTurn: o.turn === true, mergeLine: o.config.mergeLine.enabled, ...command,
+  };
+  // The yes is for the names zforge showed. Other names, or none shown yet: nothing is renamed, and zforge asks.
+  const changes = yes ? yesChanges(facts) : null;
+  if (changes !== null && !('problem' in changes)) {
+    const shown = await d.asked(o.renumber!);
+    const hash = shownHash(changes.changes);
+    const differs = changes.asks ? shown?.hash !== hash : shown !== null && shown.open && shown.hash !== hash;
+    if (differs) {
+      const again = shown === null ? 'first' : 'changed';
+      return { kind: 'stop', text: askNumbersComment({ ...question, files: changes.asks ? changes.changes : [], again }) };
+    }
+  }
+  let plan: NumberPlan = planOf(facts, { yes });
   const gone = yes ? presentFiles(facts) : [];
   if (plan.kind === 'free' && gone.length === 0) return go;
 
@@ -91,16 +120,16 @@ export async function numbersStep(
     });
     if ('commit' in made) {
       const moved = new Set(gone.map((r) => r.to));
-      return { kind: 'go', from: made.commit, renames: [...renames.filter((r) => !moved.has(r.from)), ...records] };
+      // Deployed files that moved with a yes, whose rule asks: their entries are corrected by hand.
+      const toCorrect = new Set(changes !== null && !('problem' in changes) ? changes.changes.filter((c) => readNumbered(c.from, rules)?.afterDeploy !== 'renumber').map((c) => c.from) : []);
+      const said = (r: Renamed): Renamed => (toCorrect.has(r.from) ? { ...r, entry: o.config.deploy.environment } : r);
+      return { kind: 'go', from: made.commit, renames: [...renames.filter((r) => !moved.has(r.from)), ...records].map(said) };
     }
     plan = { kind: 'problem', why: made.problem };
   }
   if (!(o.turn === true || o.handled !== undefined || o.merging || atDeploy)) return go;
   const text = plan.kind === 'ask'
-    ? askNumbersComment({
-      changeId: o.changeId, tip: o.tip, defaultBranch: o.defaultBranch, files: plan.files.map((f) => ({ from: f.path, to: f.to })),
-      environment: o.config.deploy.environment, inTurn: o.turn === true, mergeLine: o.config.mergeLine.enabled, ...command,
-    })
+    ? askNumbersComment({ ...question, files: plan.files.map(({ path, ...f }) => ({ from: path, ...f })) })
     : problemNumbersComment({ changeId: o.changeId, tip: o.tip, defaultBranch: o.defaultBranch, why: plan.why, ...command });
   return { kind: 'stop', text };
 }

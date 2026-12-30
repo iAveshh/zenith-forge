@@ -83,6 +83,7 @@ A database that ran the file under its old name would run it a second time under
 
 - `/zforge update renumber` is an update that may also rename this change's deployed files. It works at every step, also after a failed deploy. It counts once and only from a person with write access, as the other commands do. It ends an earlier `/zforge merge`, as `/zforge fix` does. The new code is verified and reviewed, and then a new `/zforge merge` is needed.
 - A project whose test database is built anew at each deploy sets `afterDeploy: renumber`. zforge then renames without asking.
+- The question names every deployed file that the yes renames, and its marker holds a hash of that list. `/zforge update renumber` renames nothing when the newest question that zforge wrote before it shows another list, or when there is none: it asks again. After the renaming, the comment lists the entries to correct.
 
 ### 5. The order in the line
 

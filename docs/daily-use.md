@@ -180,6 +180,8 @@ The number is the first run of digits, at the start of the name or after one `V`
 
 A version or date written in parts (`V1.2__x.sql`, `2024_01_15_add.sql`) is not supported. zforge leaves such a file as it is, and `zforge check` warns about it.
 
+Two different files of one change with one number that are no up and down pair stay as they are. zforge does not judge that.
+
 ### A number that is taken
 
 A number is **taken** when the default branch has it, or another open change has it in a file whose deploy has begun. It is **too low** when the default branch has a higher one.
@@ -188,16 +190,22 @@ A number is **taken** when the default branch has it, or another open change has
 2. When a number is still taken or too low, zforge itself, not an agent, renames the change's files in that folder to the next free numbers, in their old order. In the files that the change itself changed, it replaces the old file name by the new one. It changes nothing else.
 3. One comment names the old and the new names. The change is tested, verified and reviewed again. Spec and plan approvals stay.
 
+When a change has put another text in place of a numbered file of the default branch that it had added itself under the same name (main was merged in by hand, and the change's text was kept), zforge renames nothing and asks a person: take the default branch's text again, and add yours under a new number. A change that only edits a numbered file of the default branch is not concerned.
+
 This happens when zforge brings the change up to date with the default branch: before it plans, builds or verifies, on `/zforge update`, and at a turn of the merge line. (With `branchUpdate.auto: false`, only on the last two.) Right before a deploy zforge looks once more. If the number is taken by then, nothing is deployed, and the comment asks you to comment `/zforge update`.
 
 ### When a deployed file needs a new number
 
-A database that ran a file under its old name would run it again under a new one. So zforge does not rename a deployed file by itself. A file counts as deployed once a deploy of it has begun, whether it worked or not. One comment asks you to choose:
+A database that ran a file under its old name would run it again under a new one. So zforge does not rename a deployed file by itself. A file counts as deployed once a deploy of it has begun, whether it worked or not. One comment names every deployed file that would get a new name, and asks you to choose:
 
 1. Rename the entry in the migration table of the deploy environment to the new name, or reset that database. Then comment `/zforge update renumber`. zforge renames the file, and the change is verified and reviewed again. Comment `/zforge merge` again when it is ready.
 2. Leave the change out of the line with `/zforge merge off` and sort it out by hand.
 
-In the meantime the other changes in the line go on. If the database of your deploy environment is built anew at each deploy, set `afterDeploy: renumber`: zforge then renames without asking.
+Your yes counts for the names in that comment. When the names have changed meanwhile, or zforge has not asked yet, `/zforge update renumber` renames nothing: a comment shows the names as they are now, and you comment `/zforge update renumber` again. After the renaming, one comment lists the entries to correct before the next deploy, unless you already did.
+
+With the merge line, a change is deployed before it lands. So with `afterDeploy: ask`, a number that is taken while the change waits in the line always ends in a question.
+
+In the meantime the other changes in the line go on. A project whose test database is built anew at each deploy should set `afterDeploy: renumber`: zforge then renames without asking.
 
 One small limit stays. A change has two numbered files, the second is deployed and the first is not, and the first needs a new number: the first then gets a higher number than the second. Check that the second does not need the first to run before it.
 

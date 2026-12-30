@@ -13,7 +13,7 @@ import { newestCommand, openFixes, parseCommand } from '../github/command.js';
 import { LOGIN_RE } from '../github/ticket.js';
 import type { OpenPull } from '../github/client.js';
 import { askNumbersComment, problemNumbersComment } from '../numbers/comments.js';
-import { numberFacts, otherChanges, planOf, type NumberFacts, type OtherChange } from '../numbers/git.js';
+import { mainNumbers, noNumbers, numberFacts, otherChanges, planOf, type NumberFacts, type OtherChange } from '../numbers/git.js';
 import { goesFirst } from '../numbers/names.js';
 import { askedByOf } from '../numbers/update.js';
 import { earlyComment, failedMergeComment, gaveUpComment, labelComment, lostTurnComment, mergingComment, movedComment, notFinishedComment, outComment, placeComment, refusedMergeComment, reviewComment, roadComment, scopeComment } from './comments.js';
@@ -291,7 +291,7 @@ async function attempt(d: LineDeps, o: StepInput, log: (m: string) => void): Pro
   /** The change's numbered files at `tip`. The others are read only when it has one. */
   const numbersOf = async (change: string, pr: number, tip: string, base: string): Promise<NumberFacts> => {
     const facts = await numberFacts(d.git, { tip, base, changeId: change, rules, others: [], askedBy: askedByOf(d.gh, pr) });
-    if (facts.own.length > 0 || facts.deployed.length > 0) facts.others = (await openChanges(base)).filter((c) => c.change !== change);
+    if (!noNumbers(facts)) facts.others = (await openChanges(base)).filter((c) => c.change !== change);
     return facts;
   };
   /** Of `change` and the changes that wait for a turn: who lands first by the numbers of their files. */
@@ -299,8 +299,10 @@ async function attempt(d: LineDeps, o: StepInput, log: (m: string) => void): Pro
     const waiting = Object.entries(s.entries).filter(([c, e]) => e.state === 'queued' && e.paused === undefined && !skip.has(c)).sort(lineOrder).map(([c]) => c);
     if (waiting.every((c) => c === change)) return change;
     const lowest = new Map<string, Map<string, number>>();
+    const main = await mainNumbers(d.git, base, rules);
     for (const c of new Set([change, ...waiting])) {
-      const found = (await openChanges(base)).find((x) => x.change === c);
+      const open = await openChanges(base);
+      const found = open.find((x) => x.change === c);
       if (found === undefined || found.files.length === 0) continue;
       if (c !== change) {
         // A change that cannot be read, or whose request does not count, holds nobody up.
@@ -308,7 +310,10 @@ async function attempt(d: LineDeps, o: StepInput, log: (m: string) => void): Pro
         if (v === null || v === 'gone' || !v.request.counts) continue;
       }
       const folders = new Map<string, number>();
-      for (const f of found.files) folders.set(f.folder, Math.min(f.number, folders.get(f.folder) ?? f.number));
+      // A number that will be replaced anyway (not above the default branch's, or taken by a deploy) orders nothing.
+      const taken = [...main, ...open.filter((x) => x.change !== c).flatMap((x) => x.deployed.map((y) => y.file))];
+      const replaced = (f: (typeof main)[number]): boolean => taken.some((t) => t.folder === f.folder && t.number === f.number) || main.some((m) => m.folder === f.folder && m.number > f.number);
+      for (const f of found.files.filter((x) => !replaced(x))) folders.set(f.folder, Math.min(f.number, folders.get(f.folder) ?? f.number));
       lowest.set(c, folders);
     }
     return goesFirst(change, waiting, lowest);
@@ -448,7 +453,7 @@ async function attempt(d: LineDeps, o: StepInput, log: (m: string) => void): Pro
         const plan = planOf(facts, { yes: false });
         if (plan.kind === 'ask') {
           return await hold(askNumbersComment({
-            changeId: change, tip: `${r.tip} ${request.id}`, defaultBranch: o.defaultBranch, files: plan.files.map((f) => ({ from: f.path, to: f.to })),
+            changeId: change, tip: `${r.tip} ${request.id}`, defaultBranch: o.defaultBranch, files: plan.files.map(({ path, ...f }) => ({ from: path, ...f })),
             environment: o.config.deploy.environment, inTurn: turnRun, mergeLine: true,
           }));
         }

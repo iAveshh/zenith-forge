@@ -123,6 +123,26 @@ describe('planNumbers', () => {
     expect(moves(plan({ ...o, own: [n('migrations/017_b.sql', renumber)] }))).toEqual(['017_b.sql 019_b.sql']);
   });
 
+  const own = [sql('017_b.sql'), sql('019_c.sql')];
+  it.each([
+    ['a late file behind the offending one', { own, main: [sql('018_m.sql')], deployed: new Set(['migrations/017_b.sql', 'migrations/019_c.sql']) }],
+    ['only the later one deployed', { own, main: [sql('019_m.sql')], deployed: new Set(['migrations/019_c.sql']) }],
+    ['a second folder in order', { own: [sql('017_b.sql'), n('db/005_x.sql')], main: [sql('017_a.sql'), n('db/001_a.sql')], deployed: new Set(['migrations/017_b.sql', 'db/005_x.sql']) }],
+    ['a deployed file before the taken one', { own: [sql('020_b.sql'), sql('021_c.sql')], main: [sql('019_a.sql')], others: [sql('021_o.sql')], deployed: new Set(['migrations/020_b.sql', 'migrations/021_c.sql']) }],
+  ] as const)('the question names every deployed file that the yes renames: %s', (_, o) => {
+    const asked = plan(o);
+    const yes = plan({ ...o, yes: true });
+    expect(asked.kind).toBe('ask');
+    expect(yes.kind).toBe('rename');
+    if (asked.kind !== 'ask' || yes.kind !== 'rename') return;
+    expect(asked.files).toEqual(yes.renames.filter((r) => o.deployed.has(r.from)).map((r) => ({ path: r.from, to: r.to })));
+  });
+
+  it('a yes moves no deployed file of a folder where none is in the way', () => {
+    const o = { own: [sql('020_b.sql'), sql('021_c.sql')], main: [sql('019_a.sql')], others: [sql('021_o.sql')], deployed: new Set(['migrations/020_b.sql']) };
+    expect(moves(plan({ ...o, yes: true }))).toEqual(['021_c.sql 022_c.sql']);
+  });
+
   it('renames nothing in any folder while one file needs a yes', () => {
     const p = plan({ own: [sql('017_b.sql'), n('db/001_b.sql')], main: [sql('017_a.sql'), n('db/001_a.sql')], deployed: new Set(['migrations/017_b.sql']) });
     expect(p).toEqual({ kind: 'ask', files: [{ path: 'migrations/017_b.sql', to: 'migrations/018_b.sql' }] });

@@ -16,8 +16,8 @@ import { ConfigError, parseConfig } from '../config/load.js';
 import { approverWords, capital, OPENCODE_REMOVED, specPlanApprovers, type ZforgeConfig, type Harness, type Tier } from '../config/schema.js';
 import { stackCommandPrefixes } from '../ci/prefixes.js';
 import { requiredGates, type Stage } from '../gates/gates.js';
-import { identityOf, isZforgeAuthorEmail, WORKFLOW_BOT, type Identity } from '../github/identity.js';
-import { approvalsFromEvents, type ChecksClient, type CommandRunner, type LocalGithubClient } from '../github/client.js';
+import { identityOf, isGateRecord, isZforgeAuthorEmail, WORKFLOW_BOT, type Identity } from '../github/identity.js';
+import { APPROVER_ROLES, approvalsFromEvents, isBotLogin, type ChecksClient, type CommandRunner, type LocalGithubClient } from '../github/client.js';
 import { changedComment, changeSummary, deliveredStop, parentUnreadStop, terminalStop, readTicket, recordHasParent, snapshotRecord, TICKET_HEADER, ticketFile, ticketName, type TicketSnapshot } from '../github/ticket.js';
 import { compareVersions, getAdapter, localVersionOk, REVIEWER_HARNESSES } from '../harness/index.js';
 import { modelNeeds } from '../harness/model-needs.js';
@@ -25,7 +25,7 @@ import { limitLine } from '../harness/usage-limit.js';
 import type { HarnessAdapter } from '../harness/types.js';
 import { cleanLine, createProgressWriter, pruneProgress } from './progress.js';
 import { renumberedComment, type Renamed } from '../numbers/comments.js';
-import { askedByOf, numbersNote, numbersStep, type NumbersStep } from '../numbers/update.js';
+import { askedByOf, askedOf, numbersNote, numbersStep, type NumbersStep } from '../numbers/update.js';
 import { pendingSpend } from './spend.js';
 import { projectCommandsText, stagePrompt, type CommandNoteKind } from './prompt.js';
 import { blockingStops, dropCheckpoint, loadCheckpoints, requiredCheckpointsBefore, saveCheckpoints, stopsInForce } from '../checkpoints/checkpoints.js';
@@ -384,10 +384,23 @@ async function localUpdate(o: {
   const answered = async (): Promise<void> => {
     if (o.command !== null) await o.claim(`update ${o.command}`);
   };
+  /** In a local run zforge posts as the member: the workflow's bot, or a person with write access. */
+  const ours = async (c: { login: string; bot?: boolean | undefined }): Promise<boolean> => {
+    if (isGateRecord(c)) return true;
+    if (c.bot === true || isBotLogin(c.login)) return false;
+    const role = await o.gh.permissionStrict(c.login);
+    return role !== null && APPROVER_ROLES.has(role);
+  };
+  /** Once by its first line; an answer to a command once for that command. */
   const say = async (text: string): Promise<void> => {
-    const marker = text.split('\n')[0]!;
+    const [marker = '', second = ''] = text.split('\n');
+    const command = second.startsWith('<!-- zforge:command-handled ') ? second : '';
     try {
-      if (!(await o.gh.issueComments(o.pr)).some((c) => c.body.includes(marker))) await o.gh.comment(o.pr, text);
+      let there = false;
+      for (const c of await o.gh.issueComments(o.pr)) {
+        if (c.body.includes(marker) && c.body.includes(command) && (!marker.startsWith('<!-- zforge:numbers-') || (await ours(c)))) there = true;
+      }
+      if (!there) await o.gh.comment(o.pr, text);
     } catch (e) {
       o.err(`warning: the comment could not be posted on #${o.pr}: ${firstLine(e)}`);
     }
@@ -424,7 +437,7 @@ async function localUpdate(o: {
     let step: NumbersStep;
     const index = mkdtempSync(join(osTmpdir(), 'zforge-numbers-'));
     try {
-      step = await withMemberGit(o.rg, (git) => numbersStep({ git, gh: o.gh, askedBy: askedByOf(o.gh, o.pr), commitIn: o.withIndex(join(index, 'index')) }, {
+      step = await withMemberGit(o.rg, (git) => numbersStep({ git, gh: o.gh, askedBy: askedByOf(o.gh, o.pr), asked: askedOf(o.gh, o.pr, ours), commitIn: o.withIndex(join(index, 'index')) }, {
         tip: o.start, base: o.baseSha, changeId: o.id, stage: o.stage, config: o.config, protectedPaths: PROTECTED_PATHS, merging: reason !== null,
         due: o.command !== null || (o.auto && (o.stage === 'draft-plan' || o.stage === 'build' || o.stage === 'verify')),
         ...(o.command === null ? {} : { handled: o.command, renumber: o.command }), localRun: true, pr: o.pr, defaultBranch: o.defaultBranch,

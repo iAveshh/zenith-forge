@@ -26,7 +26,8 @@
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { GhCliClient, WORKFLOW_BOT, type BranchPush } from '../github/client.js';
-import { voiceFromEnv } from '../github/voice.js';
+import { isGateBody, voiceFromEnv } from '../github/voice.js';
+import { identityOf, isGateRecord, isZforge } from '../github/identity.js';
 import { stopText } from '../github/layout.js';
 import { readAgain } from '../line/step.js';
 import {
@@ -35,7 +36,7 @@ import {
 } from '../git/branch-update.js';
 import { PROTECTED_PATHS } from '../install/install.js';
 import { renumberedComment, type Renamed } from '../numbers/comments.js';
-import { askedByOf, numbersStep, type NumbersStep } from '../numbers/update.js';
+import { askedByOf, askedOf, numbersStep, type NumbersStep } from '../numbers/update.js';
 import { ghGit } from './gh-git.js';
 import { measureChange } from '../road/road.js';
 import { shortRoadNote } from '../road/texts.js';
@@ -72,12 +73,16 @@ function client(repo: string): GhCliClient {
   }
 }
 
-/** Posts `text` on the pull request unless a comment there already carries its first line (its marker). True when posted. */
-async function once(gh: GhCliClient, pr: number | null, text: string): Promise<boolean> {
+/**
+ * Posts `text` on the pull request unless a comment there already carries its first line (its marker); an answer to a
+ * command is posted once for that command. `counts`: whose comment can carry it. True when posted.
+ */
+async function once(gh: GhCliClient, pr: number | null, text: string, counts: (c: { login: string; authorId?: number | undefined }) => boolean = () => true): Promise<boolean> {
   if (pr === null) return false;
   try {
-    const marker = text.split('\n')[0]!;
-    if ((await gh.issueComments(pr)).some((c) => c.body.includes(marker))) return false;
+    const [marker = '', second = ''] = text.split('\n');
+    const command = second.startsWith('<!-- zforge:command-handled ') ? second : '';
+    if ((await gh.issueComments(pr)).some((c) => counts(c) && c.body.includes(marker) && c.body.includes(command))) return false;
     await gh.comment(pr, text);
     return true;
   } catch (e) {
@@ -135,7 +140,8 @@ export async function updatePlan(argv: string[]): Promise<number> {
   if (numbered) {
     let step: NumbersStep;
     try {
-      step = await numbersStep({ git, gh, askedBy: askedByOf(gh, pr) }, {
+      const who = identityOf(cfg);
+      step = await numbersStep({ git, gh, askedBy: askedByOf(gh, pr), asked: askedOf(gh, pr, isGateRecord, (c) => isZforge(c, who)) }, {
         tip, base, changeId: id, stage, config: cfg, protectedPaths, turn, merging: reason !== null, pr, defaultBranch,
         due: cmd !== null || turn || (auto && (stage === 'draft-plan' || stage === 'build' || stage === 'verify')),
         ...(cmd === null ? {} : { handled: cmd, renumber: cmd }),
@@ -162,7 +168,9 @@ export async function updatePlan(argv: string[]): Promise<number> {
       return say('failed');
     }
     if (step.kind === 'stop') {
-      await once(gh, pr, step.text);
+      const who = identityOf(cfg!);
+      // The question is a record that a gate reads: a stranger's comment with its marker hides nothing.
+      await once(gh, pr, step.text, (c) => (isGateBody(step.text) ? isGateRecord(c) : isZforge(c, who)));
       return say('numbers');
     }
   }

@@ -48,8 +48,14 @@ const began = (): void => void commit({}, `zforge: deploy for issue-1\n\nZforge-
 const gh = (name: string, value: unknown): void => writeFileSync(join(dir, name), JSON.stringify(value));
 const said = (): string[] => (existsSync(join(dir, 'comments.json')) ? (JSON.parse(readFileSync(join(dir, 'comments.json'), 'utf8')) as { body: string }[]).map((c) => c.body) : []);
 const calls = (): string => (existsSync(join(dir, 'gh.log')) ? readFileSync(join(dir, 'gh.log'), 'utf8') : '');
-const person = (id: number, body: string, o: { login?: string; edited?: boolean } = {}): void =>
-  gh('comments.json', [{ id, body, user: { login: o.login ?? 'alice' }, created_at: '2026-01-01T00:00:00Z', updated_at: o.edited ? '2026-01-02T00:00:00Z' : '2026-01-01T00:00:00Z' }]);
+/** A person's comment, written after everything that is there (`id` above 2000 sorts it after zforge's). */
+const person = (id: number, body: string, o: { login?: string; edited?: boolean } = {}): void => {
+  const file = join(dir, 'comments.json');
+  const before = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as { id: number }[]).filter((c) => c.id !== id) : [];
+  const at = `2026-01-0${before.length === 0 ? 1 : 4}T00:00:00Z`;
+  gh('comments.json', [...before, { id, body, user: { login: o.login ?? 'alice' }, created_at: at, updated_at: o.edited ? '2026-01-05T00:00:00Z' : at }]);
+};
+const questions = (): string[] => said().filter((b) => b.startsWith('<!-- zforge:numbers-ask '));
 const otherPr = (branch: string): { number: number; head: { ref: string; sha: string; repo: { full_name: string } } } => ({ number: 8, head: { ref: branch, sha: 'a'.repeat(40), repo: { full_name: 'o/r' } } });
 
 const FAKE_GH = `#!/usr/bin/env node
@@ -219,7 +225,7 @@ describe('update plan with numbered files', { timeout: 60_000 }, () => {
     expect((await plan({ stage: 'done', turn: true })).line).toBe('numbers');
     expect((await plan({ stage: 'done', turn: true })).line).toBe('numbers');
     expect(said()).toHaveLength(1);
-    expect(said()[0]).toContain(`<!-- zforge:numbers-ask ${tip()} -->`);
+    expect(said()[0]).toMatch(new RegExp(`^<!-- zforge:numbers-ask ${tip()} [0-9a-f]{16} -->`));
     expect(said()[0]).toContain('migrations/017_b.sql would become migrations/019_b.sql');
     // At another stage without a merge the run goes on.
     expect((await plan({ stage: 'ai-fix' })).line).toBe('none');
@@ -255,8 +261,14 @@ function deployedAndLate(): void {
 }
 
 describe('/zforge update renumber', { timeout: 60_000 }, () => {
+  /** zforge's question, as a turn posts it. */
+  const asked = async (): Promise<void> => {
+    expect((await plan({ stage: 'done', turn: true })).line).toBe('numbers');
+  };
+
   it('renames the deployed file and records who allowed it', async () => {
     deployedAndLate();
+    await asked();
     person(9, '/zforge update renumber');
     const r = await plan({ stage: 'deploy', command: 9 });
     expect(r.words.slice(2)).toEqual(['command', '1']);
@@ -269,6 +281,7 @@ describe('/zforge update renumber', { timeout: 60_000 }, () => {
     deployedAndLate();
     run(['mv', 'migrations/017_b.sql', 'migrations/019_b.sql']);
     commit({}, 'moved');
+    await asked();
     person(9, '/zforge update renumber');
     const r = await plan({ command: 9 });
     const [renaming] = parents(r.words[1]!);
@@ -278,15 +291,21 @@ describe('/zforge update renumber', { timeout: 60_000 }, () => {
     // Present but late: one line from the deployed name to the newest one.
     run(['switch', '-q', 'main']);
     commit({ 'migrations/020_m.sql': 'm\n' });
-    const late = parents((await plan({ command: 9 })).words[1]!)[0]!;
-    expect(message(late)).toContain('Zforge-Renumbered: {"from":"migrations/017_b.sql","to":"migrations/021_b.sql","by":9}');
+    // Other names than the ones asked about: asked again first.
+    person(10, '/zforge update renumber');
+    expect((await plan({ command: 10 })).line).toBe('numbers');
+    person(11, '/zforge update renumber');
+    const late = parents((await plan({ command: 11 })).words[1]!)[0]!;
+    expect(message(late)).toContain('Zforge-Renumbered: {"from":"migrations/017_b.sql","to":"migrations/021_b.sql","by":11}');
     expect(files(late)).toContain('migrations/021_b.sql');
 
     run(['switch', '-q', 'zforge/issue-1']);
     commit({ 'migrations/019_b.sql': null, 'migrations/019_other.sql': 'o\n' });
-    const gone = await plan({ command: 9 });
-    expect(message(parents(gone.words[1]!)[0]!)).toContain('Zforge-Renumbered: {"from":"migrations/017_b.sql","to":null,"by":9}');
-    expect(gone.renamed).toContainEqual({ from: 'migrations/017_b.sql', to: null });
+    await asked();
+    person(12, '/zforge update renumber');
+    const gone = await plan({ command: 12 });
+    expect(message(parents(gone.words[1]!)[0]!)).toContain('Zforge-Renumbered: {"from":"migrations/017_b.sql","to":null,"by":12}');
+    expect(gone.renamed).toContainEqual({ from: 'migrations/017_b.sql', to: null, entry: 'staging' });
   });
 
   it('with nothing to do answers as every update', async () => {
@@ -303,6 +322,90 @@ describe('/zforge update renumber', { timeout: 60_000 }, () => {
     expect((await plan({ command: 9 })).line).toBe('numbers');
     expect(said().at(-1)).toContain('<!-- zforge:command-handled 9 -->');
     expect(said().at(-1)).toContain('would become');
+  });
+});
+
+describe('the yes is bound to the names shown', { timeout: 60_000 }, () => {
+  const turn = async (): Promise<string> => (await plan({ stage: 'done', turn: true })).line;
+
+  it('without a question zforge asks first and renames nothing', async () => {
+    deployedAndLate();
+    person(9, '/zforge update renumber');
+    const r = await plan({ stage: 'deploy', command: 9 });
+    expect(r.line).toBe('numbers');
+    expect(questions()).toHaveLength(1);
+    expect(questions()[0]).toContain('<!-- zforge:command-handled 9 -->');
+    expect(questions()[0]).toContain('migrations/017_b.sql would become migrations/019_b.sql');
+    expect(questions()[0]).toContain('asks before it renames');
+    person(2001, '/zforge update renumber');
+    expect((await plan({ command: 2001 })).words.slice(2)).toEqual(['command', '1']);
+  });
+
+  it('main moved after the question: nothing is renamed, the question names the new number', async () => {
+    deployedAndLate();
+    expect(await turn()).toBe('numbers');
+    run(['switch', '-q', 'main']);
+    commit({ 'migrations/019_n.sql': 'n\n' });
+    run(['switch', '-q', 'zforge/issue-1']);
+    person(2001, '/zforge update renumber');
+    expect((await plan({ command: 2001 })).line).toBe('numbers');
+    expect(questions()).toHaveLength(2);
+    expect(questions()[1]).toContain('migrations/017_b.sql would become migrations/020_b.sql');
+    expect(questions()[1]).toContain('changed since zforge asked');
+    person(2002, '/zforge update renumber');
+    const r = await plan({ command: 2002 });
+    expect(files(r.words[1]!)).toContain('migrations/020_b.sql');
+  });
+
+  it('a question that a stranger wrote does not count', async () => {
+    deployedAndLate();
+    expect(await turn()).toBe('numbers');
+    const real = said()[0]!;
+    rmSync(join(dir, 'comments.json'));
+    gh('comments.json', [{ id: 5, body: real, user: { login: 'mallory' }, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' }]);
+    person(2001, '/zforge update renumber');
+    expect((await plan({ command: 2001 })).line).toBe('numbers');
+  });
+
+  it('nothing needs a new name any more: says so, renames nothing, and the next comment goes on', async () => {
+    on('zforge/issue-2');
+    commit({ 'migrations/017_o.sql': 'o\n' });
+    began();
+    on('zforge/issue-1');
+    commit({ 'migrations/017_b.sql': 'b\n' });
+    began();
+    gh('pulls.json', [otherPr('zforge/issue-2')]);
+    expect(await turn()).toBe('numbers');
+    gh('pulls.json', []);
+    person(2001, '/zforge update renumber');
+    expect((await plan({ command: 2001 })).line).toBe('numbers');
+    expect(questions().at(-1)).toContain('No deployed file needs a new name');
+    person(2002, '/zforge update renumber');
+    expect((await plan({ command: 2002 })).line).toBe('uptodate');
+  });
+
+  it('a plain /zforge update with the question open is answered', async () => {
+    deployedAndLate();
+    expect(await turn()).toBe('numbers');
+    person(2001, '/zforge update');
+    expect((await plan({ command: 2001 })).line).toBe('numbers');
+    expect(questions()).toHaveLength(2);
+    expect(questions()[1]).toContain('<!-- zforge:command-handled 2001 -->');
+    expect((await plan({ command: 2001 })).line).toBe('numbers');
+    expect(questions()).toHaveLength(2);
+  });
+
+  it('the renamed files carry the environment whose entries to correct', async () => {
+    deployedAndLate();
+    expect(await turn()).toBe('numbers');
+    person(2001, '/zforge update renumber');
+    const r = await plan({ command: 2001 });
+    expect(r.renamed).toEqual([{ from: 'migrations/017_b.sql', to: 'migrations/019_b.sql', entry: 'staging' }]);
+    writeFileSync(join(dir, 'r.json'), JSON.stringify(r.renamed));
+    rmSync(join(dir, 'comments.json'));
+    await cli(updateDone, ['--repo', 'o/r', '--pr', '7', '--change', 'issue-1', '--default-branch', 'main', '--commit', 'b'.repeat(40), '--reason', 'command', '--behind', '1', '--verified', 'no', '--renamed', join(dir, 'r.json')]);
+    expect(said()[0]).toContain('Before the next deploy to `staging`');
+    expect(said()[0]).toContain('unless you already did');
   });
 });
 

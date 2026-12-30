@@ -1938,6 +1938,45 @@ describe('lineStep with numbered files', () => {
     expect(dispatched.map((d) => d[0])).toEqual(state === 'queued' ? ['issue-1'] : []);
   });
 
+  it('a queued change whose number will be replaced anyway holds nobody up', async () => {
+    onMain(sql('020', 'm'));
+    change('issue-1', 1, sql('021', 'x'));
+    ask(1);
+    queued('issue-2', 2, sql('017', 'y'));
+    tookMain('issue-1');
+    await step(ended('issue-1'));
+    expect(merged()).toEqual([1]);
+  });
+
+  it('nor one whose number another deploy has taken', async () => {
+    change('issue-1', 1, sql('018', 'x'));
+    ask(1);
+    queued('issue-2', 2, sql('017', 'y'));
+    change('issue-3', 3, sql('017', 'z'));
+    deploy('issue-3');
+    await step(ended('issue-1'));
+    expect(merged()).toEqual([1]);
+  });
+
+  it('another change that renumbered its deployed file during the turn: it stays in the line', async () => {
+    cfg = { ...config, numberedFiles: [{ files: ['migrations/*.sql'], afterDeploy: 'renumber' }] };
+    change('issue-1', 1, sql('018', 'x'));
+    const request = ask(1);
+    change('issue-2', 2, sql('017', 'z'));
+    deploy('issue-2', new Date(clock - 60_000).toISOString());
+    run(['fetch', '-q', 'origin']);
+    run(['switch', '-q', '-C', 'zforge/issue-2', 'origin/zforge/issue-2']);
+    const before = run(['rev-parse', 'HEAD']);
+    run(['mv', 'migrations/017_z.sql', 'migrations/018_z.sql']);
+    execFileSync('git', ['commit', '-q', '-am', 'zforge: renumber for issue-2\n\nZforge-Renumbered: {"from":"migrations/017_z.sql","to":"migrations/018_z.sql"}\nZforge-Verified-Code: none'], { cwd: work, env: { ...env(), GIT_COMMITTER_DATE: new Date(clock + 60_000).toISOString() } });
+    run(['push', '-q', 'origin', 'zforge/issue-2']);
+    hub.moved('zforge/issue-2', before);
+    store.state = { turn: { change: 'issue-1', request, since: new Date(clock).toISOString(), token: TOKEN1, dispatched: true }, entries: { 'issue-1': { request, state: 'queued' } } };
+    await step(ended('issue-1', { token: TOKEN1 }));
+    expect(merged()).toEqual([]);
+    expect(store.state.entries['issue-1']!.state).toBe('queued');
+  });
+
   /** issue-1 was deployed with 017, and main has a higher number by now. */
   function deployedAndLate(): void {
     change('issue-1', 1, sql('017', 'x'));

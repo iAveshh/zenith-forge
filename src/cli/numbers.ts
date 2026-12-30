@@ -10,6 +10,7 @@
  */
 import { GhCliClient } from '../github/client.js';
 import { voiceFromEnv } from '../github/voice.js';
+import { isGateRecord } from '../github/identity.js';
 import { postOnce } from '../github/relations.js';
 import { deployNumbers } from '../numbers/deploy.js';
 import { deployCommit } from '../numbers/git.js';
@@ -64,7 +65,8 @@ export async function numbersDeployCommand(argv: string[]): Promise<number> {
   await out(['fetch', '-q', '--no-tags', 'origin', `+refs/heads/${defaultBranch}:refs/zforge-deploy/base`, `+${branch}:refs/zforge-deploy/tip`]);
   const o = { base: await out(['rev-parse', 'refs/zforge-deploy/base']), changeId, config: cfg, pr, defaultBranch };
   const stop = async (text: string): Promise<number> => {
-    await postOnce(gh, pr, text);
+    // As `deploy-waiting`: a stranger who writes the marker first hides nothing.
+    await postOnce({ issueComments: async (n) => (await gh.issueComments(n)).filter(isGateRecord), comment: (n, b) => gh.comment(n, b) }, pr, text);
     return say('stop');
   };
   const before = await deployNumbers({ git, gh }, { ...o, tip });

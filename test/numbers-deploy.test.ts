@@ -181,6 +181,15 @@ describe('numbers deploy', { timeout: 60_000 }, () => {
     expect(said()[0]).toContain(`<!-- zforge:numbers-update ${tip()} -->`);
   });
 
+  it('a stranger who wrote the marker first does not hide the reason', async () => {
+    meet('migrations/017_m.sql');
+    gh('comments.json', [{ id: 5, body: `<!-- zforge:numbers-update ${tip()} -->`, user: { login: 'mallory' }, created_at: '2026-01-01T00:00:00Z' }]);
+    expect(await deploy()).toBe('stop');
+    expect(said()).toHaveLength(2);
+    expect(await deploy()).toBe('stop');
+    expect(said()).toHaveLength(2);
+  });
+
   it('a deployed file that an agent renamed: the question', async () => {
     on('zforge/issue-1');
     commit({ 'migrations/017_b.sql': 'b\n' });

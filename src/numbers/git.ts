@@ -22,8 +22,10 @@ export interface NumberFacts {
   main: Numbered[];
   others: OtherChange[];
   deployed: DeployedFile[];
-  /** Deployed files that are no longer there under `now`. */
+  /** Deployed files that are no longer there under `now`: gone, or the default branch's other text is in their place. */
   lost: DeployedFile[];
+  /** Numbered files of the default branch that the change had added itself, and has with another text. */
+  replaced: string[];
   taken: string[];
 }
 
@@ -170,7 +172,9 @@ function records(c: Commit, changeId: string): Line[] {
  * counts (another change, of which only caution follows). Else a record counts where the rule renumbers deployed files,
  * or with a person's yes in the oldest commit that carries it.
  */
-async function deployedFiles(git: RunGit, o: { tip: string; base: string; changeId: string; rules: readonly NumberRule[]; askedBy?: AskedBy; unrelated?: boolean }): Promise<DeployedFile[]> {
+async function deployedFiles(
+  git: RunGit, o: { tip: string; base: string; changeId: string; rules: readonly NumberRule[]; askedBy?: AskedBy; unrelated?: boolean },
+): Promise<{ files: DeployedFile[]; blobs: Map<string, string>; renamed: Map<string, string> }> {
   const commits = await history(git, o.tip, o.base);
   const oldest = new Map<number, string>();
   for (const c of commits) {
@@ -185,25 +189,38 @@ async function deployedFiles(git: RunGit, o: { tip: string; base: string; change
     return yes;
   };
   const found = new Map<string, DeployedFile>();
+  /** By the present name: the text that was deployed, and when a renaming that counts gave the name. */
+  const blobs = new Map<string, string>();
+  const renamed = new Map<string, string>();
+  const blobAt = async (commit: string, path: string): Promise<string | undefined> =>
+    /^\d{6} blob ([0-9a-f]{40})\t/.exec(await out(git, ['--literal-pathspecs', 'ls-tree', '-z', commit, '--', path]))?.[1];
   for (const [deployed, at] of await deploys(git, commits, o.tip, o.base, o.changeId)) {
     const after = new Set([deployed]);
     const later = commits.filter((c) => c.parents.some((p) => after.has(p)) && after.add(c.sha) !== undefined);
-    for (const { file } of await added(git, deployed, o.base, o.rules, o.unrelated)) {
+    for (const { entry, file } of await added(git, deployed, o.base, o.rules, o.unrelated)) {
       let now: string | null = file.path;
+      let sha: string | undefined = entry.sha;
+      let since: string | undefined;
       for (const c of later) {
         // One commit renames all its files at once.
         for (const r of records(c, o.changeId)) {
           if (r.from !== now || !(await counts(r, c))) continue;
           now = r.to;
+          if (now !== null) {
+            sha = await blobAt(c.sha, now);
+            since = c.at;
+          }
           break;
         }
       }
+      if (now !== null && sha !== undefined && !blobs.has(now)) blobs.set(now, sha);
+      if (now !== null && since !== undefined && since > (renamed.get(now) ?? '')) renamed.set(now, since);
       const key = now ?? `\0${file.path}`;
       const known = found.get(key);
       if (known === undefined || at < known.at) found.set(key, { path: file.path, now, at });
     }
   }
-  return [...found.values()];
+  return { files: [...found.values()], blobs, renamed };
 }
 
 const BATCH = 50;
@@ -233,14 +250,27 @@ export async function otherChanges(git: RunGit, gh: Pick<GhCliClient, 'openPullR
     for (const change of await fetchChanges(git, ids.slice(i, i + BATCH))) {
       const tip = (await out(git, ['rev-parse', `refs/zforge-numbers/${change}^{commit}`])).trim();
       const files = (await added(git, tip, o.base, o.rules, true)).map((f) => f.file);
-      const deployed = (await deployedFiles(git, { tip, base: o.base, changeId: change, rules: o.rules, unrelated: true })).flatMap((d) => {
+      const found = await deployedFiles(git, { tip, base: o.base, changeId: change, rules: o.rules, unrelated: true });
+      // `at`: when the number became this file's, by its deploy or by a renaming after it.
+      const deployed = found.files.flatMap((d) => {
         const file = d.now === null ? null : readNumbered(d.now, o.rules);
-        return file === null ? [] : [{ file, at: d.at }];
+        const since = d.now === null ? undefined : found.renamed.get(d.now);
+        return file === null ? [] : [{ file, at: since !== undefined && since > d.at ? since : d.at }];
       });
       changes.push({ change, files, deployed });
     }
   }
   return changes;
+}
+
+/**
+ * The numbered paths of `paths` that a commit of the change itself added (a merge adds what the default branch has).
+ */
+async function addedByChange(git: RunGit, tip: string, base: string, paths: readonly string[]): Promise<string[]> {
+  if (paths.length === 0) return [];
+  const log = await out(git, ['--literal-pathspecs', 'log', '--full-history', '--no-merges', '--no-renames', '--diff-filter=A', '--name-only', '-z', '--format=', tip, '--not', base, '--', ...paths]);
+  const added = new Set(log.split('\0').map((p) => p.replace(/^\n+/, '')));
+  return paths.filter((p) => added.has(p));
 }
 
 export async function numberFacts(git: RunGit, o: { tip: string; base: string; changeId: string; rules: readonly NumberRule[]; others: OtherChange[]; askedBy: AskedBy }): Promise<NumberFacts> {
@@ -250,13 +280,70 @@ export async function numberFacts(git: RunGit, o: { tip: string; base: string; c
   const main = new Map(atBase.map((e) => [e.path, `${e.mode} ${e.sha}`]));
   // A file that the default branch has as it is, is its own: there is nothing to renumber.
   const own = (await added(git, o.tip, o.base, o.rules)).filter((f) => main.get(f.entry.path) !== `${f.entry.mode} ${f.entry.sha}`).map((f) => f.file);
-  const deployed = await deployedFiles(git, o);
-  const there = new Set(atTip.map((e) => e.path));
+  const found = await deployedFiles(git, o);
+  const deployed = found.files;
+  const there = new Map(atTip.map((e) => [e.path, e.sha]));
+  const start = await mergeBaseOf(git, o.tip, o.base);
+  // A deployed file in whose place the tip only has what the default branch brought: the file that ran is not there.
+  const atStart = new Map((await tree(git, start)).map((e) => [e.path, e.sha]));
+  const lost = deployed.filter((d) => {
+    if (d.now === null) return false;
+    const sha = there.get(d.now);
+    return sha === undefined || (atStart.get(d.now) === sha && found.blobs.has(d.now) && found.blobs.get(d.now) !== sha);
+  });
+  // A file the change added itself and has changed since the default branch has one there: the default branch's is replaced.
+  const changed = numberedOf((await diff(git, start, o.tip)).filter((e) => e.status === 'M' || e.status === 'T'), o.rules)
+    .filter((f) => main.has(f.entry.path) && main.get(f.entry.path) !== `${f.entry.mode} ${f.entry.sha}`);
+  const replaced = await addedByChange(git, o.tip, o.base, changed.map((f) => f.entry.path));
   return {
     rules: o.rules, tip: o.tip, base: o.base, own, main: numberedOf(atBase, o.rules).map((f) => f.file), others: o.others, deployed,
-    lost: deployed.filter((d) => d.now !== null && !there.has(d.now)),
+    lost, replaced,
     taken: [...new Set([...atTip, ...atBase].map((e) => e.path))],
   };
+}
+
+/** The numbered files of the default branch. */
+export async function mainNumbers(git: RunGit, base: string, rules: readonly NumberRule[]): Promise<Numbered[]> {
+  return numberedOf(await tree(git, base), rules).map((f) => f.file);
+}
+
+/** Whether the change has nothing whose number zforge looks at. */
+export const noNumbers = (f: NumberFacts): boolean => f.own.length === 0 && f.deployed.length === 0 && f.replaced.length === 0;
+
+/**
+ * A lost file is one that was deployed and is no longer there under its name. With a person's yes, the record says
+ * where it is now: the file of the change with the same folder, prefix and rest, when there is exactly one.
+ */
+export function presentFiles(f: NumberFacts): { from: string; to: string | null }[] {
+  const deployed = new Set(f.deployed.map((d) => d.now));
+  const used = new Set<string>();
+  return f.lost.map((d) => {
+    const old = readNumbered(d.now!, f.rules);
+    const same = old === null ? [] : f.own.filter((x) => x.folder === old.folder && x.prefix === old.prefix && x.rest === old.rest && !deployed.has(x.path) && !used.has(x.path));
+    const to = same.length === 1 ? same[0]!.path : null;
+    if (to !== null) used.add(to);
+    return { from: d.now!, to };
+  });
+}
+
+/** A deployed file that a yes changes: renamed, or (`lost`) recorded under its present name or as gone. */
+export interface DeployedChange { from: string; to: string | null; lost?: true }
+
+/** What a person's yes does to the deployed files; `asks`: one of them needs that yes by its rule. */
+export function yesChanges(f: NumberFacts): { changes: DeployedChange[]; asks: boolean } | { problem: string } {
+  const plan = planOf(f, { yes: true });
+  if (plan.kind === 'problem') return { problem: plan.why };
+  const renames = plan.kind === 'rename' ? plan.renames : [];
+  const next = new Map(renames.map((r) => [r.from, r.to]));
+  const present = presentFiles(f);
+  // The present file of a lost one may get a new name too: one line from the deployed name to the newest one.
+  const moved = new Set(present.map((r) => r.to));
+  const deployed = planInput(f, true).deployed;
+  const changes: DeployedChange[] = [
+    ...present.map((r) => ({ from: r.from, to: r.to === null ? null : (next.get(r.to) ?? r.to), lost: true as const })),
+    ...renames.filter((r) => deployed.has(r.from) && !moved.has(r.from)),
+  ];
+  return { changes, asks: changes.some((c) => readNumbered(c.from, f.rules)?.afterDeploy !== 'renumber') };
 }
 
 /** What planNumbers and highestStart take, from the facts. */
@@ -267,12 +354,19 @@ export function planInput(f: NumberFacts, yes: boolean): Parameters<typeof planN
   };
 }
 
-/** planNumbers on facts; `lost` files give `ask` unless `yes` or their rule says renumber. */
+/**
+ * planNumbers on facts. A replaced file of the default branch is a problem. Without a yes, a lost file whose rule asks
+ * gives `ask`; `ask` names all that the yes changes (yesChanges).
+ */
 export function planOf(f: NumberFacts, o: { yes: boolean; starts?: Record<string, number> }): NumberPlan {
+  if (f.replaced.length > 0) {
+    return { kind: 'problem', why: `the branch replaced a numbered file of the default branch with another text: ${f.replaced.join(', ')}. Give it the default branch's text again, and add yours under a new number` };
+  }
   const plan = planNumbers({ ...planInput(f, o.yes), ...(o.starts === undefined ? {} : { starts: o.starts }) });
   const gone = o.yes ? [] : f.lost.filter((d) => readNumbered(d.now!, f.rules)?.afterDeploy !== 'renumber');
-  if (gone.length > 0) {
-    return { kind: 'ask', files: [...gone.map((d) => ({ path: d.now!, to: null })), ...(plan.kind === 'ask' ? plan.files : [])] };
+  if (gone.length > 0 || plan.kind === 'ask') {
+    const yes = yesChanges(f);
+    return 'problem' in yes ? { kind: 'problem', why: yes.problem } : { kind: 'ask', files: yes.changes.map(({ from, ...c }) => ({ path: from, ...c })) };
   }
   if (plan.kind !== 'rename') return plan;
   // A file that no rule reads any more would not be seen by any later check.

@@ -1764,6 +1764,30 @@ git push -q origin ${BR} && git switch -q main`);
     expect(gh.bodies.filter((b) => b.startsWith('<!-- zforge:numbers-ask '))).toHaveLength(1);
   }, 90_000);
 
+  it('numbered files: /zforge update renumber before zforge asked renames nothing and asks, with a question that counts next time', async () => {
+    const s = scenario('numbers-renumber', BUILD_BODY, NUMBERED);
+    planned(s, `${ADD('017_b')} && git commit -q --allow-empty -m 'zforge: deploy for issue-1' -m "Zforge-Deploy-Began: $(git rev-parse HEAD)"`);
+    sh(s.work, `${ADD('018_m')} && git push -q origin main`);
+    const before = s.remoteTip(BR);
+    const gh = fakeGh({ pr: 7, events: approved, prComments: [{ id: 801, login: 'alice', at: '2099-01-01T00:00:00Z', updatedAt: '2099-01-01T00:00:00Z', body: '/zforge update renumber' }] });
+    const r = await run(s, {}, gh);
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toContain('Nothing was run (await-numbers)');
+    expect(s.remoteFile(BR, 'migrations/017_b.sql')).toBe('x');
+    const asked = gh.bodies.filter((b) => b.startsWith('<!-- zforge:numbers-ask '));
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContain('asks before it renames');
+    // The member's zforge wrote the question: the next comment is the yes.
+    const next = fakeGh({ pr: 7, events: approved, prComments: [
+      { id: 802, login: 'alice', at: '2099-01-02T00:00:00Z', body: asked[0]! },
+      { id: 803, login: 'alice', at: '2099-01-03T00:00:00Z', updatedAt: '2099-01-03T00:00:00Z', body: '/zforge update renumber' },
+    ] });
+    const again = await run(s, {}, next);
+    expect(again.code, again.err).toBe(0);
+    expect(s.remoteTip(BR)).not.toBe(before);
+    expect(s.remoteFile(BR, 'migrations/019_b.sql')).toBe('x');
+  }, 90_000);
+
   it('I1: after an update merge another change\'s evidence stays when the agent commits with git add -A', async () => {
     const s = scenario('update-evidence', 'echo more >> code.txt && git add -A && git commit -qm all');
     planned(s, '');

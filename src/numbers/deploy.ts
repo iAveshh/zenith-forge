@@ -8,7 +8,7 @@ import type { ZforgeConfig } from '../config/schema.js';
 import type { RunGit } from '../git/branch-update.js';
 import type { GhCliClient } from '../github/client.js';
 import { askNumbersComment, problemNumbersComment, updateNumbersComment } from './comments.js';
-import { numberFacts, otherChanges, planOf } from './git.js';
+import { noNumbers, numberFacts, otherChanges, planOf } from './git.js';
 import { askedByOf } from './update.js';
 
 /** `none`: the change added no numbered file. `stop`: nothing may be deployed, and `text` says why. */
@@ -22,7 +22,7 @@ export async function deployNumbers(
   if (rules.length === 0) return { kind: 'none' };
   const facts = await numberFacts(d.git, { tip: o.tip, base: o.base, changeId: o.changeId, rules, others: [], askedBy: askedByOf(d.gh, o.pr) });
   // A change without a numbered file costs no call to GitHub.
-  if (facts.own.length === 0 && facts.deployed.length === 0) return { kind: 'none' };
+  if (noNumbers(facts)) return { kind: 'none' };
   facts.others = await otherChanges(d.git, d.gh, { self: o.changeId, base: o.base, rules });
   const plan = planOf(facts, { yes: false });
   if (plan.kind === 'free') return { kind: 'free' };
@@ -30,7 +30,7 @@ export async function deployNumbers(
   const text = plan.kind === 'rename'
     ? updateNumbersComment({ ...said, files: plan.renames.map((r) => r.from) })
     : plan.kind === 'ask'
-      ? askNumbersComment({ ...said, files: plan.files.map((f) => ({ from: f.path, to: f.to })), environment: o.config.deploy.environment, inTurn: false, mergeLine: o.config.mergeLine.enabled })
+      ? askNumbersComment({ ...said, files: plan.files.map(({ path, ...f }) => ({ from: path, ...f })), environment: o.config.deploy.environment, inTurn: false, mergeLine: o.config.mergeLine.enabled })
       : problemNumbersComment({ ...said, why: plan.why });
   return { kind: 'stop', text };
 }

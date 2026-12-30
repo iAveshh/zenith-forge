@@ -62,8 +62,11 @@ export type AskedBy = (commentId: number) => Promise<boolean>;
 export type NumberPlan =
   | { kind: 'free' }
   | { kind: 'rename'; renames: Rename[]; starts: Record<string, number> }
-  /** Deployed, and taken or late, and nobody said yes. `to` null: the deployed file is gone. */
-  | { kind: 'ask'; files: { path: string; to: string | null }[] }
+  /**
+   * Deployed, and taken or late, and nobody said yes: every deployed file that a yes changes. `lost`: it is no longer
+   * there under its name; `to` is then where the yes records it, null: nowhere.
+   */
+  | { kind: 'ask'; files: { path: string; to: string | null; lost?: true }[] }
   /** A person has to rename. */
   | { kind: 'problem'; why: string };
 
@@ -148,7 +151,7 @@ export function planNumbers(o: PlanInput & {
 }): NumberPlan {
   const renames: Rename[] = [];
   const starts: [string, number][] = [];
-  const ask: { path: string; to: string }[] = [];
+  let asks = false;
   let tooLong = false;
   for (const folder of [...new Set(o.own.map((f) => f.folder))].sort(order)) {
     const own = o.own.filter((f) => f.folder === folder);
@@ -158,22 +161,27 @@ export function planNumbers(o: PlanInput & {
     const offending = own.filter((f) => used.has(f.number) || f.number < top);
     const told = o.starts !== undefined && Object.hasOwn(o.starts, folder) ? o.starts[folder] : undefined;
     if (offending.length === 0 && told === undefined) continue;
-    const blocked = offending.filter((f) => !mayMove(o, f));
-    if (blocked.length > 0) {
-      // The name each would get after a person's yes.
-      const yes = { ...o, yes: true };
-      const would = new Map(renumber(yes, own, highestStart(yes, folder)).renames.map((r) => [r.from, r.to]));
-      ask.push(...blocked.sort((a, b) => a.number - b.number || order(a.path, b.path)).map((f) => ({ path: f.path, to: would.get(f.path) ?? f.path })));
+    // A yes moves deployed files only where one of them is in the way.
+    const blocked = offending.some((f) => !mayMove({ ...o, yes: false }, f));
+    if (blocked && !o.yes) {
+      asks = true;
       continue;
     }
-    const start = told ?? highestStart(o, folder);
-    const moved = renumber(o, own, start);
+    const here = blocked ? o : { ...o, yes: false };
+    const start = told ?? highestStart(here, folder);
+    const moved = renumber(here, own, start);
     tooLong ||= moved.tooLong;
     if (moved.renames.length === 0) continue;
     renames.push(...moved.renames);
     starts.push([folder, start]);
   }
-  if (ask.length > 0) return { kind: 'ask', files: ask };
+  if (asks) {
+    // The question names every deployed file that the yes would rename.
+    const yes = planNumbers({ ...o, yes: true });
+    return yes.kind === 'rename'
+      ? { kind: 'ask', files: yes.renames.filter((r) => o.deployed.has(r.from)).map((r) => ({ path: r.from, to: r.to })) }
+      : yes;
+  }
   if (tooLong) return { kind: 'problem', why: `the next free number has more than ${MAX_DIGITS} digits` };
   if (renames.length === 0) return { kind: 'free' };
   const met = clash(renames, o.taken);
