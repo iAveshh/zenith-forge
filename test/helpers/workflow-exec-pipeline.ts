@@ -40,7 +40,8 @@ export function usePipelineBundle(): void {
     if (r.status !== 0) throw new Error(`bundle failed: ${r.stderr}`);
   }, 120_000);
   afterAll(() => {
-    spawnSync('chmod', ['-R', 'u+w', root]);
+    // A killed job leaves a folder that nobody may read: read and search too, not only write.
+    spawnSync('chmod', ['-R', 'u+rwX', root]);
     rmSync(root, { recursive: true, force: true });
   }, 120_000); // every job's workspace, runner temp and system temp live under root
 }
