@@ -128,10 +128,10 @@ C="$(node "$RUNNER_TEMP/zforge-trusted.mjs" settle --change issue-1 --job run --
 test -n "$C"
 git --git-dir="$FR" push -q "${p.origin}" "$C:${BR}"
 git fetch -q "${p.origin}" "${BR}"
-git reset -q --hard FETCH_HEAD
-# A line only zforge writes fails the persist: the run puts the branch back to what it began on.
-git commit -q --allow-empty -m y -m "Zforge-Road: full"
-git push -q origin HEAD
+# A line only zforge writes fails the persist: the run puts the branch back to what it began on. No file is written here:
+# some of them are read-only for the agent.
+Y="$(git commit-tree "FETCH_HEAD^{tree}" -p FETCH_HEAD -m y -m "Zforge-Road: full")"
+git push -q origin "$Y:${BR}"
 `);
     sh(p.dir, 'sleep 1.1');
     const began = new Date().toISOString();

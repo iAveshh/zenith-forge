@@ -629,7 +629,7 @@ if [ "$LOCAL" = 0 ] && [ -n "$PR" ] && labelled_local pr "$PR"; then LOCAL=1; fi
   echo "ZFORGE_BRANCH=$BR"
   echo "ZFORGE_LOCAL=$LOCAL"
   # The commit this job's records come from: only a settle commit that came after it takes anything out of them (W128).
-  echo "ZFORGE_START_TIP=$(git rev-parse HEAD)"
+  echo "ZFORGE_CHANGE_START_TIP=$(git rev-parse HEAD)"
 } >> "$GITHUB_ENV"
 echo "local=$LOCAL" >> "$GITHUB_OUTPUT"
 `;
@@ -1557,7 +1557,7 @@ records_save() {
 # The held copies are compared with the records at the commit they came from (SETTLE_SINCE), never with a parent the
 # pusher chose. $1: the branch's tip. That commit not known, or more settle commits than a queue can give: the held
 # records are treated as removed.
-SETTLE_SINCE="\${ZFORGE_START_TIP:-}"
+SETTLE_SINCE="\${ZFORGE_CHANGE_START_TIP:-}"
 settled_record() {
   local s list n f was left
   [ -z "$SETTLE_SINCE" ] || fgit cat-file -e "$SETTLE_SINCE^{commit}" 2> /dev/null || SETTLE_SINCE=""

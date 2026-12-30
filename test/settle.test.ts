@@ -482,7 +482,7 @@ tcli() { local was="" left=""; while [ $# -gt 0 ]; do case "$1" in --was) was="$
   printf '%s|%s\\n' "$(cat "$was")" "$(cat "$left" 2> /dev/null || echo -)" >> "${dir}/log"; }
 ${more}
 mkdir -p "${EV}" && printf held > "${EV}/ai-review.json" && EV="${EV}"
-settled_record HEAD || exit 1`, { ZFORGE_START_TIP: since });
+settled_record HEAD || exit 1`, { ZFORGE_CHANGE_START_TIP: since });
     const log = existsSync(join(dir, 'log')) ? readFileSync(join(dir, 'log'), 'utf8').split('\n').filter(Boolean) : [];
     rmSync(dir, { recursive: true, force: true });
     return { status: r.status, given: log };
