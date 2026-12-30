@@ -618,7 +618,13 @@ describe('peopleFor after an approved spec (documentation standard 3)', () => {
     expect(text).toContain('count sick leave');
     expect(text).not.toContain('left out or cut');
     const long = { ...gh, issueComments: async () => [say('amy', 5, 'x'.repeat(5000))] };
-    expect(await peopleFor(long, { pr: 7, stage: 'ai-review', specWindow })).toContain('(Words before the approval of the spec are left out or cut.)');
+    expect(await peopleFor(long, { pr: 7, stage: 'ai-review', specWindow })).toContain('(Words written before the code was built are left out or cut.)');
+  });
+  it('passes over only zforge\'s own comments: a person\'s is read though it starts like a marker', async () => {
+    const marked = { ...gh, issueComments: async () => [say('amy', 5, '<!-- zforge:note -->\ncount sick leave'), say('github-actions[bot]', 5, 'from zforge', { bot: true })] };
+    const text = (await peopleFor(marked, { pr: 7, stage: 'ai-review', specWindow }))!;
+    expect(text).toContain('count sick leave');
+    expect(text).not.toContain('from zforge');
   });
   it('writes no file when a permission lookup fails: words would be missing from it', async () => {
     const down = { ...gh, permission: async (): Promise<string> => { throw new Error('down'); } };

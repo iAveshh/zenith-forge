@@ -51,7 +51,11 @@ export interface SpecQuestions {
   count: number;
   needsAnswer: number[];
   /** The approval that counts for this text (only where the spec gate is required). */
-  approved?: { by: string; at: string; since: string; words: boolean };
+  /**
+   * `since`: when the spec was written. `until`: what people wrote up to then is read with the approval, since they may
+   * write after it and before the work starts (the plan approval; without a plan the first verified code); never before `at`.
+   */
+  approved?: { by: string; at: string; since: string; until: string; words: boolean };
   /** The numbers of the defaults that approval settled. */
   settled: number[];
 }

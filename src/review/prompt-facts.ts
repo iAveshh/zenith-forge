@@ -83,7 +83,7 @@ const listed = (n: readonly number[]): string => (n.length < 2 ? n.join('') : `$
 
 /**
  * What the reviewer is told of the open questions: numbers, the login and the time of the approval, never a word of the
- * spec. With words of people before the approval the default settles nothing by itself: they come first.
+ * spec. With words of people before the work started the default settles nothing by itself: they come first.
  */
 function questionsSentence(n: number, q: SpecQuestions | undefined): string {
   const head = `The spec lists ${n} open question${n === 1 ? '' : 's'}`;
@@ -93,8 +93,9 @@ function questionsSentence(n: number, q: SpecQuestions | undefined): string {
   if (a === undefined || settled.length === 0 || !LOGIN_RE.test(a.by) || !ISO_TIME.test(a.at)) return `${head}; each is a decision unless answered in ai-review-decisions.json.`;
   const rest = all.filter((i) => !settled.includes(i));
   return [
-    `${head}. ${a.by} approved the spec at ${a.at}, which answers question${settled.length === 1 ? '' : 's'} ${listed(settled)} as written after If you approve: raise no decision that asks ${settled.length === 1 ? 'it' : 'one of them'} again.`,
-    ...(a.words ? ['People also wrote comments before that approval: read zforge-work/people.md first. Where their words speak about one of these questions, follow the words, and raise a decision only when they leave it open. When that file is missing, or says that words before the approval are left out or cut, each question is a decision.'] : []),
+    `${head}. ${a.by} approved the spec at ${a.at}, which answers question${settled.length === 1 ? '' : 's'} ${listed(settled)} as written after If you approve: raise no decision that asks ${settled.length === 1 ? 'it' : 'one of them'} again, except for a question about personal data or security whose own text does not say what is stored or opened, where, for how long and who can read it.`,
+    'Count the questions from the top of the list, whatever numbers they carry: skip an entry that says None, and count text before the list as one question.',
+    ...(a.words ? ['People also wrote comments before the code was built: read zforge-work/people.md first. Where their words speak about one of these questions, follow the words, and raise a decision only when they leave it open. When that file is missing, or says that words written before the code was built are left out or cut, each question is a decision.'] : []),
     ...(rest.length === 0 ? [] : [`Question${rest.length === 1 ? ` ${listed(rest)} is a decision` : `s ${listed(rest)} are decisions`} unless answered in ai-review-decisions.json.`]),
   ].join(' ');
 }

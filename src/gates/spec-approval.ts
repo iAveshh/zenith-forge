@@ -35,29 +35,36 @@ export async function settleQuestions(o: {
 }): Promise<SpecQuestions> {
   const { gh, pr, specAt, specWrittenAt } = o;
   const none = o.questions;
-  if (!requiredGates(o.config, o.tier).includes('spec') || none.needsAnswer.length > 0 || specAt === undefined || specWrittenAt === undefined) return none;
+  const gates = requiredGates(o.config, o.tier);
+  // Once deployed nothing is left that an approval could answer, so nothing is read for it.
+  if (o.facts.deployed || !gates.includes('spec') || none.needsAnswer.length > 0 || specAt === undefined || specWrittenAt === undefined) return none;
   const warn = o.warn ?? ((m: string): void => void process.stderr.write(`::warning::${m}\n`));
   const failed = (e: unknown): void => warn(`what the approval of the spec settles could not be read (${(e as Error).message.split('\n', 1)[0]}); nothing counts as settled`);
   const permission = (login: string): Promise<string | null> => (gh.permissionStrict === undefined ? gh.permission(login) : gh.permissionStrict(login));
   let approved: NonNullable<SpecQuestions['approved']>;
   try {
-    const counting = countingApprovals('spec', approvalsFromEvents(await gh.labelEvents(pr)), [WORKFLOW_BOT], o.facts);
-    const a = (await authorisedOrThrow(counting, permission, specPlanApprovers(o.config)))[0];
+    const events = approvalsFromEvents(await gh.labelEvents(pr));
+    const counting = async (gate: 'spec' | 'plan') =>
+      (await authorisedOrThrow(countingApprovals(gate, events, [WORKFLOW_BOT], o.facts), permission, specPlanApprovers(o.config)))[0];
+    const a = await counting('spec');
     if (a?.at === undefined || !LOGIN_RE.test(a.actor)) return none;
+    // Where the words end: the plan approval (where none is asked, the plan), without a plan the first verified code.
+    const end = !o.facts.planDrafted ? o.facts.deployUpdatedAt : gates.includes('plan') ? (await counting('plan'))?.at : o.facts.planWrittenAt;
+    const until = Math.max(Date.parse(a.at), end === undefined ? Date.now() : Date.parse(end));
     // `words` stays true until the texts were read.
-    approved = { by: a.actor, at: new Date(a.at).toISOString(), since: new Date(specWrittenAt).toISOString(), words: true };
+    approved = { by: a.actor, at: new Date(a.at).toISOString(), since: new Date(specWrittenAt).toISOString(), until: new Date(until).toISOString(), words: true };
   } catch (e) {
     failed(e);
     return none;
   }
   const unread: SpecQuestions = { ...none, approved, settled: [] };
+  const who = identityOf(o.config);
   // The comment scrubs secrets, so a question that holds one was not shown as it is written.
   const secrets = secretValuesFrom();
   const defaults = shownQuestions(o.spec).filter((q) => q.form === 'default' && scrubSecrets(q.text, secrets) === q.text).map((q) => q.n);
   if (defaults.length === 0) return unread;
   try {
     const comments = await gh.issueComments(pr);
-    const who = identityOf(o.config);
     // The comment of this very text, posted after the text was there and before the approval.
     const shown = comments.some((c) => {
       const marked = isZforge(c, who) ? READY.exec(c.body)?.[1] : undefined;
@@ -67,7 +74,7 @@ export async function settleQuestions(o: {
     const words = await saidInWindow({
       comments, issueComments: o.issue === undefined ? [] : await gh.issueComments(o.issue),
       reviewComments: await gh.listReviewComments(pr), reviews: await gh.reviewBodies(pr),
-    }, { since: approved.since, until: approved.at }, permission);
+    }, { since: approved.since, until: approved.until }, permission, who);
     return { ...none, approved: { ...approved, words }, settled: defaults };
   } catch (e) {
     failed(e);

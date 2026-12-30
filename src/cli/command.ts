@@ -142,7 +142,7 @@ export async function commandPeople(argv: string[], run = spawnRunner): Promise<
   if (stage === 'build' || stage === 'verify') await planMovedSay(run, gh, repo, pr);
   const a = facts.specQuestions?.approved;
   const issue = issueNumberOf(process.env['ZFORGE_CHANGE_ID'] ?? '') ?? undefined;
-  const text = await peopleFor(gh, { pr, stage, planAt: facts.planWrittenAt, issue, ...(a === undefined ? {} : { specWindow: { since: a.since, until: a.at } }) });
+  const text = await peopleFor(gh, { pr, stage, planAt: facts.planWrittenAt, issue, ...(a === undefined ? {} : { specWindow: { since: a.since, until: a.until }, who: identityFrom(trusted({})) }) });
   if (text !== null) writeFileSync(out, text, { mode: 0o600 });
   return 0;
 }

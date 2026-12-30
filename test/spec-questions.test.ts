@@ -1,3 +1,4 @@
+import { answerByHand, questionFacts } from '../src/evidence/document.js';
 /** A question that needs an answer holds the change (documentation standard 3). */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -77,7 +78,7 @@ describe('the facts', () => {
 
 describe('--facts', () => {
   const read = (specQuestions: unknown): RunFacts => parseFacts(JSON.stringify({ ...facts(), specQuestions }));
-  const approved = { by: 'alice', at: at(2), since: '2026-01-01T10:00:00+05:30', words: false };
+  const approved = { by: 'alice', at: at(2), since: '2026-01-01T10:00:00+05:30', until: at(3), words: false };
   it('takes numbers, a login, times and booleans', () => {
     expect(read(asks()).specQuestions).toEqual(asks());
     expect(read({ count: 2, needsAnswer: [], settled: [1, 2], approved }).specQuestions).toEqual({ count: 2, needsAnswer: [], settled: [1, 2], approved });
@@ -88,7 +89,8 @@ describe('--facts', () => {
       null, [], 'x', {}, { ...ok, count: -1 }, { ...ok, count: 1.5 }, { ...ok, count: '2' }, { ...ok, needsAnswer: ['1'] }, { ...ok, needsAnswer: [0] }, { ...ok, needsAnswer: [3] },
       { ...ok, needsAnswer: 2 }, { ...ok, settled: undefined }, { ...ok, settled: [1.5] }, { ...ok, settled: [3] }, { ...ok, note: 'settled by the owner' },
       { ...ok, approved: null }, { ...ok, approved: { ...approved, by: 'a b' } }, { ...ok, approved: { ...approved, by: 'x[bot]' } }, { ...ok, approved: { ...approved, at: 'alice 2026' } },
-      { ...ok, approved: { ...approved, since: '' } }, { ...ok, approved: { ...approved, words: 'no' } }, { ...ok, approved: { ...approved, text: 'x' } }, { ...ok, approved: { by: 'alice', at: at(2) } },
+      { ...ok, approved: { ...approved, since: '' } }, { ...ok, approved: { ...approved, words: 'no' } }, { ...ok, approved: { ...approved, until: 'soon' } }, { ...ok, approved: { ...approved, until: undefined } },
+      { ...ok, approved: { ...approved, text: 'x' } }, { ...ok, approved: { by: 'alice', at: at(2) } },
     ]) expect(() => read(bad), JSON.stringify(bad)).toThrow(/--facts\.specQuestions/);
   });
 });
@@ -97,7 +99,7 @@ describe('commands at await-spec-answer', () => {
   const cmd = (o: Partial<CommandComment> = {}): CommandComment => ({ id: 900, login: 'alice', at: at(1), kind: 'revise', text: '', edited: false, ...o });
   const o = { changeId: 'issue-1', revisions: { spec: 0, plan: 0 }, verifiedOnce: false, stage: 'await-spec-answer' as const };
   const text = (v: ReturnType<typeof decide>): string => (v.action === 'refuse' ? v.text : '');
-  const byHand = 'Edit `zforge-evidence/issue-1/spec.md` on the branch, answer the question there, then comment `/zforge`.';
+  const byHand = answerByHand('`zforge-evidence/issue-1/spec.md`');
 
   it('revise writes the spec again while no plan exists', () => {
     expect(decide(cmd(), { ...o, facts: facts({ specQuestions: asks() }) })).toMatchObject({ action: 'revise', doc: 'spec' });
@@ -120,6 +122,15 @@ describe('commands at await-spec-answer', () => {
   });
 });
 
+describe('a spec answered by hand as the comments say', () => {
+  it('ends the wait', () => {
+    const edited = GOOD_SPEC.replace(/## Assumptions\n[\s\S]*$/, '## Assumptions\n- The orders go to the ERP.\n\n## Open questions\nNone.\n');
+    expect(questionFacts(edited)).toEqual({ count: 0, needsAnswer: [], settled: [] });
+    expect(nextStage(['spec'], [], [], facts({ specQuestions: questionFacts(edited) }), 'low')).toBe('await-spec-approval');
+    expect(answerByHand('the spec')).toBe('Edit the spec on the branch: delete the question under "Open questions" and write your answer under "Assumptions". When no question is left, write `None.` under "Open questions". Then comment `/zforge`.');
+  });
+});
+
 describe('a local run that waits there', () => {
   it('says to answer with /zforge revise, and asks for no label', () => {
     expect(waitsOn('await-spec-answer', base)).toContain('/zforge revise');
@@ -138,9 +149,12 @@ describe('what an approval settles', () => {
   const config = { ...base, reviewers: ['alice'], gates: { ...base.gates, low: ['spec'] as 'spec'[] } };
   const c = (login: string, at: string, body: string, over: Partial<IssueComment> = {}): IssueComment => ({ login, at, updatedAt: at, body, ...over });
   const ready = (at = clock(2), marked = WRITTEN): IssueComment => c('github-actions[bot]', at, `<!-- zforge:spec-ready ${marked} -->\n### Spec ready`, { bot: true });
-  interface Gh { pr?: IssueComment[]; ticket?: IssueComment[]; threads?: ReviewComment[]; reviews?: ReviewBody[]; approved?: string | null; by?: string; role?: (l: string) => Promise<string | null>; revoked?: string[] }
+  interface Gh { plan?: string; pr?: IssueComment[]; ticket?: IssueComment[]; threads?: ReviewComment[]; reviews?: ReviewBody[]; approved?: string | null; by?: string; role?: (l: string) => Promise<string | null>; revoked?: string[] }
   const client = (g: Gh): GithubClient & SpecApprovalClient => ({
-    labelEvents: async () => (g.approved === null ? [] : [{ label: 'zforge:spec-approved', actor: g.by ?? 'alice', action: 'labeled' as const, createdAt: g.approved ?? clock(5) }]),
+    labelEvents: async () => (g.approved === null ? [] : [
+      { label: 'zforge:spec-approved', actor: g.by ?? 'alice', action: 'labeled' as const, createdAt: g.approved ?? clock(5) },
+      ...(g.plan === undefined ? [] : [{ label: 'zforge:plan-approved', actor: 'alice', action: 'labeled' as const, createdAt: g.plan }]),
+    ]),
     permission: g.role ?? (async (l) => (l === 'eve' ? 'read' : 'write')),
     issueComments: async (n: number) => (n === 7 ? (g.pr ?? [ready()]) : (g.ticket ?? [])),
     listReviewComments: async () => g.threads ?? [],
@@ -148,17 +162,23 @@ describe('what an approval settles', () => {
     reviews: async () => [],
     revocations: async () => g.revoked ?? [],
   }) as unknown as GithubClient & SpecApprovalClient;
-  const settle = async (g: Gh, o: { text?: string; sent?: string; config?: typeof config; warn?: string[] } = {}): Promise<SpecQuestions> => {
+  // By default no plan, and the code was first verified when the spec was approved: the words end there.
+  const settle = async (g: Gh, o: { text?: string; sent?: string; config?: typeof config | typeof base; warn?: string[]; plan?: string; verified?: string | null; deployed?: boolean } = {}): Promise<SpecQuestions> => {
+    rmSync(join(root, 'plan.md'), { force: true });
+    rmSync(join(root, 'deploy.json'), { force: true });
+    if (o.plan !== undefined) writeFileSync(join(root, 'plan.md'), '# Plan\n');
+    if (o.deployed === true) writeFileSync(join(root, 'deploy.json'), JSON.stringify({ success: true }));
     writeFileSync(join(root, 'meta.json'), JSON.stringify({ tier: 'low', docStandard: 3 }));
     writeFileSync(join(root, 'spec.md'), o.text ?? spec);
     const f = await deriveFacts({
       folder: { root, changeId: 'issue-1' }, tier: 'low', config: o.config ?? config, codeVerified: false, specUpdatedAt: o.sent ?? WRITTEN, specWrittenAt: WRITTEN,
+      ...(o.plan === undefined ? {} : { planUpdatedAt: o.plan }), ...(o.verified === null ? {} : { codeVerifiedAt: o.verified ?? clock(5) }),
       review: { gh: client(g), pr: 7, currentCommits: new Set() },
       branch: { git: async () => ({ code: 1, stdout: '' }), tip: 'x', warn: (m) => void o.warn?.push(m) },
     });
     return parseFacts(JSON.stringify(f)).specQuestions!;
   };
-  const approved = { by: 'alice', at: '2026-01-02T05:00:00.000Z', since: '2026-01-02T01:00:00.000Z', words: false };
+  const approved = { by: 'alice', at: '2026-01-02T05:00:00.000Z', since: '2026-01-02T01:00:00.000Z', until: '2026-01-02T05:00:00.000Z', words: false };
 
   it('a question whose text the comment hid as a secret is not settled', async () => {
     const text = spec.replace('**If you approve:**', '(header `Authorization: Bearer abcdefghijklmnop1234567890`) **If you approve:**');
@@ -225,6 +245,25 @@ describe('what an approval settles', () => {
         c('github-actions[bot]', at, 'progress', { bot: true }), c('eve', at, 'count it'), c('bob', clock(0), 'too early'), c('bob', clock(6), 'too late')],
     });
     expect(q.approved?.words).toBe(false);
+  });
+  it('words: up to the plan approval, the plan where no approval is needed, the first verified code, or now', async () => {
+    const said = { pr: [ready(), c('bob', clock(6), 'count it')] };
+    const gated = { ...config, gates: { ...base.gates, low: ['spec', 'plan'] as ('spec' | 'plan')[] } };
+    const of = async (g: Gh, o: Parameters<typeof settle>[1]) => (await settle(g, o)).approved!;
+    expect(await of({ ...said, plan: clock(8) }, { config: gated, plan: clock(4) })).toMatchObject({ until: '2026-01-02T08:00:00.000Z', words: true });
+    expect((await of(said, { config: gated, plan: clock(4) })).words).toBe(true);
+    expect(Date.parse((await of(said, { config: gated, plan: clock(4) })).until)).toBeGreaterThan(Date.parse(clock(23)));
+    expect((await of(said, { plan: clock(7) })).until).toBe('2026-01-02T07:00:00.000Z');
+    expect(await of(said, { verified: clock(7) })).toMatchObject({ until: '2026-01-02T07:00:00.000Z', words: true });
+    expect((await of(said, { verified: null })).words).toBe(true);
+    // Never earlier than the approval itself.
+    expect((await of(said, { verified: clock(3) })).until).toBe('2026-01-02T05:00:00.000Z');
+  });
+  it('a comment of a person counts even when it starts like a marker of zforge', async () => {
+    expect((await settle({ pr: [ready(), c('bob', clock(3), '<!-- zforge:note -->\ncount it')] })).approved?.words).toBe(true);
+  });
+  it('is not read once the change is deployed', async () => {
+    expect(await settle({}, { deployed: true })).toEqual({ count: 3, needsAnswer: [], settled: [] });
   });
   it('more authors than are looked up count as words', async () => {
     const pr = [ready(), ...Array.from({ length: 11 }, (_, i) => c(`reader-${i}`, clock(3), 'hm'))];

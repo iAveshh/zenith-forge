@@ -55,7 +55,7 @@ export interface ReportState {
 export interface Notice { first: string; body: string; perRun?: boolean }
 
 /** zforge's gate markers the report turns into notices. The value is checked per kind (as gateInputProblems does). */
-const MARKER_RE = /^<!-- zforge:(spec-ready|spec-question|plan-ready|review-ready|await-review|await-deploy-approval|ticket-changed|road-stop|road-accepted)(?: ([^ ]{1,80}))?(?: ([a-z-]{1,20}))? -->$/;
+const MARKER_RE = /^<!-- zforge:(spec-ready|spec-question|spec-asks|plan-ready|review-ready|await-review|await-deploy-approval|ticket-changed|road-stop|road-accepted)(?: ([^ ]{1,80}))?(?: ([a-z-]{1,20}))? -->$/;
 const ISO_AT = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,15}Z$/;
 /** A marker's value is one the trusted gate could have written: an ISO time, a CODE SIG or a ticket signature, or none. */
 function markerValueOk(kind: string, value: string | undefined, why: string | undefined): boolean {
@@ -63,7 +63,8 @@ function markerValueOk(kind: string, value: string | undefined, why: string | un
   if (why !== undefined && kind !== 'road-stop') return false;
   switch (kind) {
     case 'road-stop':
-    case 'road-accepted': return value !== undefined && /^[0-9a-f]{64}$/.test(value);
+    case 'road-accepted':
+    case 'spec-asks': return value !== undefined && /^[0-9a-f]{64}$/.test(value);
     case 'spec-ready':
     case 'spec-question':
     case 'plan-ready': return value === 'unknown' || (value !== undefined && ISO_AT.test(value) && !Number.isNaN(Date.parse(value)));
@@ -133,11 +134,13 @@ export function noticesFor(s: ReportState): Notice[] {
     if (!out.some((n) => n.first === first)) out.push({ first, ...(perRun ? { perRun } : {}), body: [first, '', ...lines, ...(prUrl === null ? [] : [`Pull request: ${prUrl}`]), `Run: ${runUrl}`].join('\n') });
   };
   if (s.delivered) addRun(`Zforge: ticket ${s.key} was already delivered; the dispatch did not run it again.`, 'For more work, create a new ticket.');
-  for (const m of s.markers) {
+  /** Said where a spec asks something: an answer on the ticket would not be read as one. */
+  const onlyThere = 'Answers count only on the pull request, not here.';
+  for (const [i, m] of s.markers.entries()) {
     const [, kind, value, why] = MARKER_RE.exec(m)!;
     switch (kind) {
-      case 'spec-ready': add(`Zforge: spec ready for approval${on} (${value ?? 'unknown'}).`, `${capital(approverWords(s.approvers))} reviews it on GitHub and adds the label zforge:spec-approved.`); break;
-      case 'spec-question': add(`Zforge: the spec has a question that needs an answer${on} (${value ?? 'unknown'}).`, 'A person with write access answers it on the pull request on GitHub; the zforge comment there says how. No label is needed.'); break;
+      case 'spec-ready': add(`Zforge: spec ready for approval${on} (${value ?? 'unknown'}).`, `${capital(approverWords(s.approvers))} reviews it on GitHub and adds the label zforge:spec-approved.`, ...(s.markers[i + 1]?.startsWith('<!-- zforge:spec-asks ') === true ? [onlyThere] : [])); break;
+      case 'spec-question': add(`Zforge: the spec has a question that needs an answer${on} (${value ?? 'unknown'}).`, 'A person with write access answers it on the pull request on GitHub; the zforge comment there says how. No label is needed.', onlyThere); break;
       case 'plan-ready': add(`Zforge: plan ready for approval${on} (${value ?? 'unknown'}).`, `${capital(approverWords(s.approvers))} reviews it on GitHub and adds the label zforge:plan-approved.`); break;
       case 'review-ready': add(`Zforge: change verified and ready for review${on} (${(value ?? 'unknown').slice(0, 12)}).`, 'The code is built and its checks passed; the review happens on GitHub.'); break;
       case 'await-review': add(`Zforge: waiting for a reviewer's approval${on}.`, 'A configured reviewer approves the pull request on GitHub.'); break;

@@ -17,6 +17,7 @@ import { identityOf } from '../src/github/identity.js';
 import { signed } from '../src/github/signature.js';
 import { changeText } from '../src/status-app/text.js';
 import { limitComment } from '../src/harness/usage-limit.js';
+import { answerByHand } from '../src/evidence/document.js';
 
 const DOC = '## Goals\n- One thing.\n\n## Open questions\n- Which unit? **If you approve:** days.\n- Count sick leave?\n';
 
@@ -75,6 +76,8 @@ const spec = (...items: string[]): string => `## Goals\n- One thing.\n\n## Open 
 const of = (count: number, needsAnswer: number[] = []) => ({ specQuestions: { count, needsAnswer } });
 /** A question of exactly `n` characters. */
 const long = (n: number): string => { const head = '- Why? **If you approve:** '; return head + 'x'.repeat(n - head.length); };
+/** The same as a comment shows it: broken at its last space, the answer being one word. */
+const wrapped = (n: number): string => long(n).replace('** x', '**\n  x');
 
 describe('the spec-ready comment under standard 3', () => {
   const HEAD = [
@@ -107,22 +110,22 @@ describe('the spec-ready comment under standard 3', () => {
 
   it('shows a question that ends at 2,000 characters and leaves out one that ends at 2,001', async () => {
     const fits = await post({ doc: spec(long(1000), long(999)), ...of(2) });
-    expect(fits).toContain(`${long(1000)}\n${long(999)}\n`);
+    expect(fits).toContain(`${wrapped(1000)}\n${wrapped(999)}\n`);
     expect(fits).not.toContain('Not shown here');
     const over = await post({ doc: spec(long(1000), long(1000)), ...of(2) });
     expect(over).toContain('Approving the spec answers each question shown here as it says after "If you approve".');
-    expect(over).toContain(`\`\`\`text\n${long(1000)}\n\`\`\`\n\nNot shown here: question 2. Read it in the spec. Approving does not settle it, and the AI review asks it.`);
+    expect(over).toContain(`\`\`\`text\n${wrapped(1000)}\n\`\`\`\n\nNot shown here: question 2, counted from the top. Read it in the spec. Approving does not settle it, and the AI review asks it.`);
   });
 
   it('shows none when the first is too long, and says so', async () => {
     const text = await post({ doc: spec(long(2001), '- B? **If you approve:** no'), ...of(2) });
-    expect(text).toContain('**Open questions.** They are too long to show here. To answer them now, comment `/zforge revise` and say it.\n\nNot shown here: questions 1 and 2. Read them in the spec. Approving does not settle them, and the AI review asks them.');
+    expect(text).toContain('**Open questions.** They are too long to show here. To answer them now, comment `/zforge revise` and say it.\n\nNot shown here: questions 1 and 2, counted from the top. Read them in the spec. Approving does not settle them, and the AI review asks them.');
     expect(text).not.toContain('```');
   });
 
   it('claims no AI review where it is off', async () => {
     const text = await post({ doc: spec('- A?', long(2000), long(100), long(100)), ...of(4), aiReview: false });
-    expect(text).toContain('Not shown here: questions 2, 3 and 4. Read them in the spec. Approving does not settle them.');
+    expect(text).toContain('Not shown here: questions 2, 3 and 4, counted from the top. Read them in the spec. Approving does not settle them.');
     expect(text).toContain('Question 1 has no answer to approve.');
     expect(text).not.toContain('AI review asks');
   });
@@ -131,6 +134,12 @@ describe('the spec-ready comment under standard 3', () => {
     const text = await post({ doc: DOC, ...of(2), planned: true });
     expect(text).toContain('For another answer edit the spec on the branch.');
     expect(text).not.toContain('/zforge revise');
+  });
+
+  it('marks a comment that asks something, so that Jira says where answers count', async () => {
+    expect(await post({ doc: DOC, ...of(2) })).toMatch(/<!-- zforge:spec-asks [0-9a-f]{64} -->/);
+    expect(await post({ doc: spec('None.'), ...of(0) })).not.toContain('spec-asks');
+    expect(await post({ doc: DOC })).not.toContain('spec-asks');
   });
 
   it('says none', async () => {
@@ -163,13 +172,33 @@ describe('the spec-question comment', () => {
       '> [!IMPORTANT]\n> **Your turn: answer it.** zforge cannot go on without it.\n> Comment `/zforge revise` and write your answer.',
       '**Open question.** ([read the full spec](https://github.com/o/r/blob/zforge/issue-3/spec.md))',
       '```text\n- **Needs an answer:** which system gets the orders?\n```',
-      'After three redrafts `/zforge revise` is used up. Then edit the spec on the branch and comment `/zforge`.',
+      `After three redrafts \`/zforge revise\` is used up. Then answer in the file. ${answerByHand('`zforge-evidence/issue-3/spec.md`')}`,
+      `<!-- zforge:spec-asks ${/spec-asks ([0-9a-f]{64})/.exec(f.posted[0]!)?.[1]} -->`,
       'cc @amy',
     ].join('\n\n')]);
   });
 
   it('is posted once for a text of the spec', async () => {
     expect(await ask({}, [`<!-- zforge:spec-question ${AT} -->\n...`])).toBe('');
+  });
+
+  it('is not posted again for an edit that leaves the same questions open, and is when they or the way to answer change', async () => {
+    const first = await ask();
+    const at = '2026-02-02T00:00:00Z';
+    expect(await ask({ at }, [first])).toBe('');
+    expect(await ask({ at, doc: spec('- Which unit? **If you approve:** weeks.', '- **Needs an answer:** which system gets the orders?') }, [first])).toBe('');
+    expect(await ask({ at, doc: spec('- **Needs an answer:** which file format?'), ...of(1, [1]) }, [first])).toContain('which file format?');
+    expect(await ask({ at, planned: true }, [first])).toContain('A plan exists already');
+    // Another spec comment came in between: the question is asked again.
+    expect(await ask({ at }, [first, '<!-- zforge:spec-ready 2026-01-15T00:00:00Z -->\n...'])).toContain('which system gets the orders?');
+  });
+
+  it('wraps a long question at spaces', async () => {
+    const text = await ask({ doc: spec(`- **Needs an answer:** ${'which system '.repeat(30)}?`), ...of(1, [1]) });
+    const quote = /```text\n([^]*?)\n```/.exec(text)![1]!.split('\n');
+    expect(quote.length).toBeGreaterThan(3);
+    for (const l of quote) expect(l.length).toBeLessThanOrEqual(100);
+    expect(quote.join(' ').replace(/ +/g, ' ')).toBe(`- **Needs an answer:** ${'which system '.repeat(30)}?`);
   });
 
   it('counts several', async () => {
@@ -182,7 +211,7 @@ describe('the spec-question comment', () => {
   it('asks for the edit on the branch when a plan or code exists', async () => {
     for (const [over, what] of [[{ planned: true }, 'A plan exists already'], [{ built: true, planned: true }, 'The code is built already']] as const) {
       const text = await ask(over);
-      expect(text).toContain(`> ${what}, so the spec is not written again. Edit \`zforge-evidence/issue-3/spec.md\` on the branch, answer there, then comment \`/zforge\`.`);
+      expect(text).toContain(`> ${what}, so the spec is not written again. ${answerByHand('`zforge-evidence/issue-3/spec.md`')}`);
       expect(text).not.toMatch(/zforge revise|three redrafts/);
     }
   });
@@ -217,7 +246,7 @@ describe('the other texts at this stage', () => {
     const box = stateBox({ stage: 'await-spec-answer', failed: false }, config, facts);
     expect(box).toContain("**Your turn: answer the spec's question.** zforge cannot go on without it.\n> Comment `/zforge revise` and write your answer.");
     expect(box).not.toContain('spec-approved');
-    expect(stateBox({ stage: 'await-spec-answer', failed: false }, config, { ...facts, planned: true })).toContain('> Edit [the spec](https://x/spec.md) on the branch, answer there, then comment `/zforge`.');
+    expect(stateBox({ stage: 'await-spec-answer', failed: false }, config, { ...facts, planned: true })).toContain(`> ${answerByHand('[the spec](https://x/spec.md)')}`);
     expect(stateBox({ stage: 'await-spec-answer', failed: false, local: true }, config, facts)).toContain('`node .zforge/zforge.mjs run issue-3`');
   });
 
@@ -230,11 +259,16 @@ describe('the other texts at this stage', () => {
     expect(n!.first).toBe(`Zforge: the spec has a question that needs an answer on pull request #5 (${AT}).`);
     expect(n!.body).toContain('No label is needed.');
     expect(n!.body).not.toContain('spec-approved');
+    const only = 'Answers count only on the pull request, not here.';
+    expect(n!.body).toContain(only);
+    const ready = `<!-- zforge:spec-ready ${AT} -->`;
+    expect(noticesFor({ ...state, markers: [ready] })[0]!.body).not.toContain(only);
+    expect(noticesFor({ ...state, markers: [ready, `<!-- zforge:spec-asks ${'a'.repeat(64)} -->`] })[0]!.body).toContain(only);
   });
 
   it('the terminal of a local run', () => {
     expect(waitsOn('await-spec-answer', config)).toBe('It waits for an answer to a question of the spec: a person with write access comments /zforge revise <answer> on the pull request; then run this command again. No label is needed.');
-    expect(waitsOn('await-spec-answer', config, true)).toContain('answers it in spec.md of this change on the branch');
+    expect(waitsOn('await-spec-answer', config, true)).toContain(answerByHand('spec.md of this change').replace(/`/g, ''));
     expect(nextStep('draft-spec', config, 'low', true)).toBe('an answer to a question of the spec (a person with write access comments /zforge revise <answer> on the pull request; no label is needed)');
     expect(nextStep('draft-spec', config, 'low')).toContain('zforge:spec-approved');
   });
@@ -270,7 +304,7 @@ describe('the other texts at this stage', () => {
       expect(text).not.toMatch(/add it again|approves? the spec|approve again/);
     }
     expect(changedComment(live, 'its title changed', false, undefined, undefined, true)).toContain('Comment `/zforge revise` with your answer');
-    expect(changedComment(live, 'its title changed', true, undefined, undefined, true)).toContain('answer the question there');
+    expect(changedComment(live, 'its title changed', true, undefined, undefined, true)).toContain(answerByHand('`spec.md` (under `zforge-evidence/`)'));
     expect(changedComment(live, 'its title changed', false)).toContain('add it again');
   });
 });

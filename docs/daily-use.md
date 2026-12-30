@@ -56,7 +56,7 @@ The text after "If you approve" says what the spec does now. **Approving the spe
 - A question about personal data or security counts as answered only when its text says what is stored or opened, where, for how long and who can read it.
 - The answer closes only that question. A bug, an unmet acceptance criterion or a security fault is still a finding.
 
-**Your own words win.** A comment that you write before the approval, on the pull request or the ticket, goes to the later steps: plan, build, verify and AI review. A plain comment counts too. You need write access. Where your words differ from the spec's answer, your words win.
+**Your own words win.** A comment that you write before the build starts (up to the plan approval), on the pull request or the ticket, goes to the later steps: plan, build, verify and AI review. A plain comment counts too. You need write access. Where your words differ from the spec's answer, your words win.
 
 If your project has no spec approval (`gates`), nothing is answered this way, and the AI review asks each question.
 
@@ -67,7 +67,7 @@ This means that nobody can sensibly go on. **The change waits until a person ans
 1. Comment `/zforge revise <answer>`. zforge writes the spec again with your answer.
 2. Approve the new spec as usual.
 
-`/zforge revise` works three times for a spec, and not when a plan or code exists. Then edit `zforge-evidence/<id>/spec.md` on the branch: write your answer under Assumptions, remove the question, and comment `/zforge`.
+`/zforge revise` works three times for a spec, and not when a plan or code exists. Then edit `zforge-evidence/<id>/spec.md` on the branch: delete the question under "Open questions" and write your answer under "Assumptions". When no question is left, write `None.` under "Open questions". Then comment `/zforge`.
 
 A change that was already running when your project got these two forms keeps the old rules. Approving does not answer its questions.
 

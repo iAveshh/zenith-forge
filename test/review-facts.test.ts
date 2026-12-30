@@ -204,7 +204,7 @@ describe('zforge review facts', () => {
     expect(out).toContain('The spec lists 2 open questions; each is a decision unless answered in ai-review-decisions.json.');
     expect(out).not.toContain('SECRET QUESTION TEXT');
     // --facts: what an approval settled, from the trusted facts.
-    const specQuestions = { count: 2, needsAnswer: [], settled: [1], approved: { by: 'alice', at: '2026-12-30T10:00:00Z', since: '2026-12-30T09:00:00Z', words: false } };
+    const specQuestions = { count: 2, needsAnswer: [], settled: [1], approved: { by: 'alice', at: '2026-12-30T10:00:00Z', since: '2026-12-30T09:00:00Z', until: '2026-12-30T11:00:00.000Z', words: false } };
     out = '';
     expect(await facts(['--app-started', 'yes', '--facts', JSON.stringify({ specDrafted: true, planDrafted: true, built: true, verified: true, deployed: false, specQuestions })])).toBe(0);
     expect(out).toContain('alice approved the spec at 2026-12-30T10:00:00Z, which answers question 1');
@@ -277,18 +277,18 @@ describe('acceptance criteria in the facts', () => {
 });
 
 describe('settled questions in the facts (documentation standard 3)', () => {
-  const approved = { by: 'alice', at: '2026-12-30T10:00:00.000Z', since: '2026-12-30T09:00:00.000Z', words: false };
+  const approved = { by: 'alice', at: '2026-12-30T10:00:00.000Z', since: '2026-12-30T09:00:00.000Z', until: '2026-12-30T11:00:00.000Z', words: false };
   const t = (questions: SpecQuestions): string => reviewFactsText({ e2e: undefined, appStarted: true, previous: null, spec: SPEC('- A?\n- B?\n'), questions });
-  const LISTS = 'Review facts: The spec lists 3 open questions. alice approved the spec at 2026-12-30T10:00:00.000Z, which answers questions 1 and 2 as written after If you approve: raise no decision that asks one of them again.';
+  const LISTS = 'Review facts: The spec lists 3 open questions. alice approved the spec at 2026-12-30T10:00:00.000Z, which answers questions 1 and 2 as written after If you approve: raise no decision that asks one of them again, except for a question about personal data or security whose own text does not say what is stored or opened, where, for how long and who can read it. Count the questions from the top of the list, whatever numbers they carry: skip an entry that says None, and count text before the list as one question.';
   const PLAIN = 'Review facts: The spec lists 3 open questions; each is a decision unless answered in ai-review-decisions.json.';
 
   it('names who approved and the settled numbers; the others stay decisions', () => {
     expect(t({ count: 3, needsAnswer: [], settled: [1, 2], approved })).toBe(`${LISTS} Question 3 is a decision unless answered in ai-review-decisions.json.`);
-    expect(t({ count: 4, needsAnswer: [], settled: [2], approved })).toContain('which answers question 2 as written after If you approve: raise no decision that asks it again. Questions 1, 3 and 4 are decisions unless answered in ai-review-decisions.json.');
+    expect(t({ count: 4, needsAnswer: [], settled: [2], approved })).toContain('which answers question 2 as written after If you approve: raise no decision that asks it again, except for a question about personal data or security whose own text does not say what is stored or opened, where, for how long and who can read it. Count the questions from the top of the list, whatever numbers they carry: skip an entry that says None, and count text before the list as one question. Questions 1, 3 and 4 are decisions unless answered in ai-review-decisions.json.');
     expect(t({ count: 2, needsAnswer: [], settled: [1, 2], approved })).toBe(LISTS.replace('lists 3', 'lists 2'));
   });
   it('with words of people the reviewer reads them first, and a missing or partial file settles nothing', () => {
-    expect(t({ count: 3, needsAnswer: [], settled: [1, 2], approved: { ...approved, words: true } })).toBe(`${LISTS} People also wrote comments before that approval: read zforge-work/people.md first. Where their words speak about one of these questions, follow the words, and raise a decision only when they leave it open. When that file is missing, or says that words before the approval are left out or cut, each question is a decision. Question 3 is a decision unless answered in ai-review-decisions.json.`);
+    expect(t({ count: 3, needsAnswer: [], settled: [1, 2], approved: { ...approved, words: true } })).toBe(`${LISTS} People also wrote comments before the code was built: read zforge-work/people.md first. Where their words speak about one of these questions, follow the words, and raise a decision only when they leave it open. When that file is missing, or says that words written before the code was built are left out or cut, each question is a decision. Question 3 is a decision unless answered in ai-review-decisions.json.`);
   });
   it('nothing settled, no approval, a login that is none, a bad time or a number out of range: each is a decision', () => {
     for (const q of [

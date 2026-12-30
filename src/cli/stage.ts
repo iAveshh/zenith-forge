@@ -493,8 +493,8 @@ function parseSpecQuestions(x: unknown): void {
   const a = q['approved'];
   if (a === undefined) return;
   const time = (v: unknown): boolean => typeof v === 'string' && ISO_TIME.test(v) && !Number.isNaN(Date.parse(v));
-  if (!object(a, ['by', 'at', 'since', 'words']) || typeof a['by'] !== 'string' || !LOGIN_RE.test(a['by']) || !time(a['at']) || !time(a['since']) || typeof a['words'] !== 'boolean') {
-    bad('.approved must be {by: login, at: ISO time, since: ISO time, words: boolean}');
+  if (!object(a, ['by', 'at', 'since', 'until', 'words']) || typeof a['by'] !== 'string' || !LOGIN_RE.test(a['by']) || !time(a['at']) || !time(a['since']) || !time(a['until']) || typeof a['words'] !== 'boolean') {
+    bad('.approved must be {by: login, at: ISO time, since: ISO time, until: ISO time, words: boolean}');
   }
 }
 

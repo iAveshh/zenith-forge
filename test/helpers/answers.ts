@@ -24,7 +24,7 @@ export const specReady = (p: Pipe): string[] => marked(p, '<!-- zforge:spec-read
 export const asked = (p: Pipe): string[] => marked(p, '<!-- zforge:spec-question ');
 /** The sentence that tells the reviewer what alice's approval settled. */
 export const settledSentence = (n: number, which: string, it: string): RegExp =>
-  new RegExp(`The spec lists ${n} open questions\\. alice approved the spec at \\d{4}-\\d\\d-\\d\\dT[0-9:.]+Z, which answers ${which} as written after If you approve: raise no decision that asks ${it} again\\.`);
+  new RegExp(`The spec lists ${n} open questions\\. alice approved the spec at \\d{4}-\\d\\d-\\d\\dT[0-9:.]+Z, which answers ${which} as written after If you approve: raise no decision that asks ${it} again, except for a question about personal data or security whose own text does not say what is stored or opened, where, for how long and who can read it\\.`);
 
 /** A pipeline with the AI review on, its spec drafted with these open questions. */
 export function drafted(name: string, questions: string, opts: Obj = {}, extra: NodeJS.ProcessEnv = {}, mutate?: (run: string) => string): Pipe {

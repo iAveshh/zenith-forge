@@ -1,4 +1,5 @@
 import { appendFileSync, closeSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import type { SpecQuestions } from '../gates/gates.js';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { parseArgs } from 'node:util';
@@ -629,7 +630,13 @@ export async function reviewIntegrity(argv: string[]): Promise<number> {
 export async function reviewFacts(argv: string[]): Promise<number> {
   const v = parse(argv, { ...COMMON_OPTS, 'app-started': { type: 'string' }, integrity: { type: 'string' }, tier: { type: 'string' }, 'answer-round': { type: 'string' }, facts: { type: 'string' } });
   const folder = folderFor(v);
-  const questions = typeof v['facts'] === 'string' ? parseFacts(v['facts']).specQuestions : undefined;
+  // Facts that cannot be read settle nothing (fail closed): the reviewer asks every question, and the review still runs.
+  let questions: SpecQuestions | undefined;
+  try {
+    if (typeof v['facts'] === 'string') questions = parseFacts(v['facts']).specQuestions;
+  } catch (e) {
+    process.stderr.write(`::warning::what the approval of the spec settled could not be read (${(e as Error).message.split('\n', 1)[0]})\n`);
+  }
   const answerIds = typeof v['answer-round'] === 'string' ? v['answer-round'].split(' ').filter((id) => id !== '') : [];
   const started = required(v, 'app-started');
   if (started !== 'yes' && started !== 'no') throw new UsageError('--app-started must be yes or no');

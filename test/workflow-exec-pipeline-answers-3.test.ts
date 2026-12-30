@@ -1,14 +1,14 @@
 // What a person wrote before approving the spec, executed: the plan, build, verify and review agents find it in
 // zforge-work/people.md, and the reviewer is told that it comes before the default.
 import { describe, expect, it } from 'vitest';
-import { usePipelineBundle } from './helpers/workflow-exec-pipeline.js';
+import { LABELED, usePipelineBundle } from './helpers/workflow-exec-pipeline.js';
 import { say, tick, write } from './helpers/merge-line.js';
-import { BOTH, drafted, people, prompt, toReview } from './helpers/answers.js';
+import { BOTH, drafted, ok, people, prompt, toReview } from './helpers/answers.js';
 
 usePipelineBundle();
 
 const STAGES = ['draft-plan', 'build', 'verify', 'ai-review'];
-const FOLLOW = 'People also wrote comments before that approval: read zforge-work/people.md first.';
+const FOLLOW = 'People also wrote comments before the code was built: read zforge-work/people.md first.';
 const SAID = 'Count sick leave after the third day.';
 
 describe('words of a person before the approval', { timeout: 600_000 }, () => {
@@ -24,6 +24,20 @@ describe('words of a person before the approval', { timeout: 600_000 }, () => {
     expect(told).toContain('which answers questions 1 and 2');
     expect(told).toContain(FOLLOW);
     expect(told).not.toContain(SAID);
+  });
+
+  it('a plain comment after the approval and before the plan approval counts too', () => {
+    const p = drafted('answers-after', BOTH);
+    p.approve('spec');
+    expect(ok(p.job('run', LABELED)).out).toContain('stage await-plan-approval');
+    tick();
+    say(p, 1, SAID);
+    tick();
+    p.approve('plan');
+    const j = ok(p.job('run', LABELED));
+    expect(j.stage, j.out).toBe('deploy');
+    for (const stage of ['build', 'verify', 'ai-review']) expect(people(p, stage), stage).toContain(SAID);
+    expect(prompt(p, 'ai-review')).toContain(FOLLOW);
   });
 
   it('a comment on the ticket and the text of a review count the same', () => {

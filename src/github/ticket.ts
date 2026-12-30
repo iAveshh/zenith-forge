@@ -8,6 +8,7 @@
  * under TICKET_HEADER, capped. zforge's own comments built here carry no ticket text, only numbers, dates and
  * logins returned by the API and matched against LOGIN_RE.
  */
+import { answerByHand } from '../evidence/document.js';
 import { approverWords, capital } from '../config/schema.js';
 import { createHash } from 'node:crypto';
 import { approverCheck, isBotLogin, type IssueComment, type IssueInfo, type LabelEvent, type TicketClient } from './client.js';
@@ -221,7 +222,7 @@ export function changedComment(live: TicketSnapshot, summary: string, planned: b
     // the spec needs an answer no approval counts and fix is refused, so neither is offered.
     (asks
       ? [planned
-        ? '- A plan or code exists already, so no command redrafts the spec: edit `spec.md` on this branch (under `zforge-evidence/`), answer the question there, take in what is new, then comment `/zforge`.'
+        ? `- A plan or code exists already, so no command redrafts the spec. When you edit it, take in what is new too. ${answerByHand('`spec.md` (under `zforge-evidence/`)')}`
         : '- Comment `/zforge revise` with your answer, and with anything that is new. zforge redrafts the spec.']
       : planned
       ? [

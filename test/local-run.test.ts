@@ -523,6 +523,27 @@ echo forged > zforge-evidence/${ID}/ticket.md`);
     expect(await stage([{ ...approved[0]!, createdAt: new Date(Date.now() + 3600_000).toISOString() }])).toBe('draft-plan');
   }, 60_000);
 
+  it('a changed ticket with a question open: code without a plan counts like a plan, so no redraft is offered', async () => {
+    const s = scenario('ticket-asks', DRAFT_SPEC);
+    expect((await run(s)).code).toBe(0);
+    // Built on the short road: code and no plan; the spec was then edited to ask.
+    sh(s.work, `git fetch -q origin ${BR} && git checkout -q origin/${BR}`);
+    const spec = join(s.work, 'zforge-evidence', ID, 'spec.md');
+    writeFileSync(spec, readFileSync(spec, 'utf8').replace(/## Open questions\n[\s\S]*$/, '## Open questions\n- **Needs an answer:** which system?\n'));
+    writeFileSync(join(s.work, 'zforge-evidence', ID, 'test-output.txt'), 'ok\n');
+    sh(s.work, `git add zforge-evidence && git commit -qm by-hand && git push -q origin HEAD:${BR}`);
+    const gh = fakeGh({ pr: 7, body: 'Please add it, and more.' });
+    const comments: string[] = [];
+    gh.comment = async (_n, b) => void comments.push(b);
+    const r = await run(s, {}, gh);
+    expect(r.code, r.err).toBe(0);
+    expect(comments).toHaveLength(1);
+    expect(comments[0]).toContain('no command redrafts the spec');
+    expect(comments[0]).not.toContain('/zforge revise');
+    expect(r.out).toContain('delete the question under "Open questions"');
+    expect(r.out).not.toContain('/zforge revise');
+  }, 60_000);
+
   it('N2: pendingLocalRun skips the ticket records, so a member\'s run under one still waits for CI', async () => {
     const { pendingLocalRun } = await import('../src/local/run.js');
     const d = mkdtempSync(join(root, 'plr-'));

@@ -7,12 +7,13 @@
  * per document, code or ticket; the CI agent posts as the same bot and could pre-post a marker: that silences a notice
  * only, never a gate (docs/workflow.md, limits).
  */
+import { createHash } from 'node:crypto';
 import { APPROVER_ROLES, approvalsFromEvents, isBotLogin, latestDecisive, limitApprovals, type IssueComment, type LabelEvent, type Review } from './client.js';
 import { approverWords, capital } from '../config/schema.js';
 import { DOCS } from '../docs-url.js';
 import { LOGIN_RE, PEOPLE_MAX } from './ticket.js';
 import { STAGES } from '../gates/gates.js';
-import { openQuestionCount, openQuestionList, QUESTIONS_CAP, sectionOf, shownQuestions } from '../evidence/document.js';
+import { answerByHand, openQuestionCount, openQuestionList, QUESTIONS_CAP, sectionOf, shownQuestions } from '../evidence/document.js';
 import { box, fold, stopText, tameFences } from './layout.js';
 import { defang, sliceSafe, unmention } from '../cli/pr-body.js';
 import { scrubSecrets } from '../evidence/scrub.js';
@@ -127,11 +128,43 @@ const fenced = (text: string): string => {
   const fence = '`'.repeat(Math.max(3, Math.max(0, ...[...text.matchAll(/`+/g)].map((m) => m[0].length)) + 1));
   return `${fence}text\n${text}\n${fence}`;
 };
-/** A long quote cut at QUESTIONS_CAP, fenced, and said so. */
-function cutQuote(raw: string, kind: 'spec' | 'plan', secrets: string[]): string {
-  const text = sliceSafe(quotable(raw, secrets), QUESTIONS_CAP);
-  return `${fenced(text)}${text.length < raw.length ? `\n(cut at ${QUESTIONS_CAP} characters; the full list is in the ${kind})` : ''}`;
+/** GitHub does not wrap a fenced block, so a long line is broken at spaces, at about this width. */
+const WRAP_AT = 100;
+function wrapped(text: string): string {
+  return text.split('\n').flatMap((line) => {
+    const pad = ' '.repeat(Math.min(line.length - line.trimStart().length + 2, 10));
+    const out: string[] = [];
+    let rest = line;
+    while (rest.length > WRAP_AT) {
+      const start = rest.length - rest.trimStart().length;
+      let at = rest.lastIndexOf(' ', WRAP_AT);
+      // A word longer than a line stays whole.
+      if (at <= start) at = rest.indexOf(' ', Math.max(WRAP_AT, start));
+      if (at < 0) break;
+      out.push(rest.slice(0, at).trimEnd());
+      rest = pad + rest.slice(at + 1).trimStart();
+    }
+    return [...out, rest];
+  }).join('\n');
 }
+
+/** A long quote cut at QUESTIONS_CAP, fenced, and said so. `wrap`: documentation standard 3 (older comments stay as they are). */
+function cutQuote(raw: string, kind: 'spec' | 'plan', secrets: string[], wrap = false): string {
+  const text = sliceSafe(quotable(raw, secrets), QUESTIONS_CAP);
+  return `${fenced(wrap ? wrapped(text) : text)}${text.length < raw.length ? `\n(cut at ${QUESTIONS_CAP} characters; the full list is in the ${kind})` : ''}`;
+}
+
+/**
+ * A hidden line that says what a comment of documentation standard 3 asked: its texts and how they are answered, as a
+ * hash. It keeps an edit that leaves the same questions open from being announced again, and tells the Jira report that
+ * the comment asks something.
+ */
+const asksMarker = (parts: unknown[]): string => `<!-- zforge:spec-asks ${createHash('sha256').update(JSON.stringify(parts)).digest('hex')} -->`;
+/** The questions that hold the change. */
+const holding = (doc: string | undefined): string[] => (doc === undefined ? [] : openQuestionList(doc).filter((q) => q.form === 'needs-answer').map((q) => q.text));
+/** A plan under this spec, or code, exists already: the spec is not written again. */
+const specKept = (g: GateInput): boolean => g.planned === true || g.built === true;
+const questionAsks = (g: GateInput): string => asksMarker([holding(g.doc), specKept(g), g.local === true]);
 
 /**
  * Item 4 (S2): the document's "Open questions" section for the spec- and plan-ready comments, as zforge-built text: the
@@ -171,8 +204,8 @@ function answeredByApproval(doc: string, secrets: string[], rewrite: boolean, ai
   const them = (n: number[]): string => (n.length === 1 ? 'it' : 'them');
   return [
     `**Open question${one ? '' : 's'}.** ${intro}`,
-    ...(shown.length === 0 ? [] : [fenced(quotable(shown.map((q) => q.text).join('\n').trimEnd(), secrets))]),
-    ...(left.length === 0 ? [] : [`Not shown here: ${numbered(left)}. Read ${them(left)} in the spec. Approving does not settle ${them(left)}${aiReview ? `, and the AI review asks ${them(left)}` : ''}.`]),
+    ...(shown.length === 0 ? [] : [fenced(wrapped(quotable(shown.map((q) => q.text).join('\n').trimEnd(), secrets)))]),
+    ...(left.length === 0 ? [] : [`Not shown here: ${numbered(left)}, counted from the top. Read ${them(left)} in the spec. Approving does not settle ${them(left)}${aiReview ? `, and the AI review asks ${them(left)}` : ''}.`]),
     ...(formless.length === 0 ? [] : [`${capital(numbered(formless))} ${formless.length === 1 ? 'has' : 'have'} no answer to approve${aiReview ? `, so the AI review asks ${them(formless)}` : ''}.`]),
   ].join('\n\n');
 }
@@ -182,15 +215,15 @@ function answeredByApproval(doc: string, secrets: string[], rewrite: boolean, ai
  * no approval label (except to say that one which is on does not count).
  */
 function questionText(g: GateInput): string {
-  const open = g.doc === undefined ? [] : openQuestionList(g.doc).filter((q) => q.form === 'needs-answer');
+  const open = holding(g.doc);
   const n = g.specQuestions?.needsAnswer.length ?? open.length;
   const one = n === 1;
   const id = g.id !== undefined && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(g.id) ? g.id : undefined;
   // A plan under this spec, or code, exists already: the spec is not written again, and `/zforge revise` is refused.
-  const kept = g.planned === true || g.built === true;
+  const kept = specKept(g);
   const where = id === undefined ? 'the spec' : `\`zforge-evidence/${id}/spec.md\``;
   const how = kept
-    ? `${g.built === true ? 'The code is built' : 'A plan exists'} already, so the spec is not written again. Edit ${where} on the branch, answer there, then comment \`/zforge\`.`
+    ? `${g.built === true ? 'The code is built' : 'A plan exists'} already, so the spec is not written again. ${answerByHand(where)}`
     : `Comment \`/zforge revise\` and write your answer${one ? '' : 's'}.`;
   return [
     `### Spec: ${n} question${one ? ' needs' : 's need'} your answer`,
@@ -200,9 +233,10 @@ function questionText(g: GateInput): string {
       ...(g.local === true ? [`Then the person who runs this change runs \`node .zforge/zforge.mjs run ${id ?? '<id>'}\`.`] : []),
     ].join('\n')),
     `**Open question${one ? '' : 's'}.**${g.docUrl === undefined ? '' : ` ([read the full spec](${g.docUrl}))`}`,
-    ...(open.length === 0 ? [] : [cutQuote(open.map((q) => q.text).join('\n').trimEnd(), 'spec', g.secrets ?? [])]),
-    ...(kept ? [] : [`After three redrafts \`/zforge revise\` is used up. Then edit the spec on the branch and comment \`/zforge\`.`]),
+    ...(open.length === 0 ? [] : [cutQuote(open.join('\n').trimEnd(), 'spec', g.secrets ?? [], true)]),
+    ...(kept ? [] : [`After three redrafts \`/zforge revise\` is used up. Then answer in the file. ${answerByHand(where)}`]),
     ...(g.labelOn === true ? [LABEL_HELD] : []),
+    questionAsks(g),
   ].join('\n\n');
 }
 const LABEL_HELD = 'The label `zforge:spec-approved` does not count while a question needs an answer.';
@@ -303,6 +337,8 @@ function readyText(g: GateInput, doc: 'spec' | 'plan'): string {
     ...(q === '' ? [] : [q]),
     tameFences(what),
     fold('I approved, and nothing happens', `Only the label counts. GitHub's own "Approve" review does not start the next step. The label must be added by ${approverWords(g.approvers)}. If the label is already there, it is too old: remove it and add it again.`),
+    // Only where the spec asks something (documentation standard 3).
+    ...(asked !== undefined && asked.count > 0 ? [asksMarker([shownQuestions(g.doc ?? '').map((x) => x.text)])] : []),
   ].join('\n\n');
 }
 
@@ -413,9 +449,13 @@ export async function postGate(gh: GateClient, g: GateInput, warn: (m: string) =
   switch (g.kind) {
     case 'spec-question': {
       const key = `<!-- zforge:spec-question ${g.at ?? 'unknown'} -->`;
+      // Once per set of open questions too: an edit that leaves them open moves the text's time and asks nothing new.
+      // Only zforge's newest word on the spec counts, so a question that comes back is asked again.
+      const newest = own().filter((b) => /^<!-- zforge:spec-(?:ready|question) /.test(b)).pop();
+      const same = holding(g.doc).length > 0 && newest !== undefined && newest.startsWith('<!-- zforge:spec-question ') && newest.includes(questionAsks(g));
       // A label added after the comment is said once per label event, as an approval that does not count is.
       const held = g.labelOn === true ? `<!-- zforge:approval-held spec ${g.labelAt ?? 'unknown'} -->` : '';
-      if (has(key)) {
+      if (has(key) || same) {
         if (held === '' || has(held)) return 'skipped';
         await gh.comment(g.pr, [`${held}\n**That approval does not count.**`, box('IMPORTANT', '**Your turn: answer the question first.** The zforge comment above says how.'), LABEL_HELD].join('\n\n'));
         return 'posted';

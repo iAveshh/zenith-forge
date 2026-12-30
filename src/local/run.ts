@@ -70,7 +70,7 @@ import { removeRunFolder } from './remove-run-folder.js';
 import { appendReviewLog, installDeps, COMMAND_OUT, E2E_DIR, REVIEW_LOG_ENV, runCheck, startApp, stopApp } from '../review/e2e.js';
 import { isJiraChange, issueNumberOf } from '../change-id.js';
 import { jiraClient, JiraError, type JiraClient, type JiraClientOptions } from '../jira/client.js';
-import { hasJiraId, questionFacts } from '../evidence/document.js';
+import { answerByHand, hasJiraId, questionFacts } from '../evidence/document.js';
 import { jiraNumber, readJiraTicket } from '../jira/ticket.js';
 import { jiraRelationsClient } from '../jira/relations.js';
 
@@ -145,6 +145,9 @@ function localEnvNames(config: ZforgeConfig, dir: string): string[] {
 const REVIEW_READ_ONLY = ['.zforge', 'zforge.yaml'];
 
 const CI_WAIT = "It waits for your own CI's required checks. CI reads them: push an empty commit or comment /zforge on the pull request when they have finished.";
+/** answerByHand for the terminal, which draws no Markdown. */
+const inFile = (spec: string): string => answerByHand(spec).replace(/`/g, '');
+
 /** What each waiting stage waits on, as `zforge run` prints it. */
 export const WAITS_ON: Readonly<Record<string, string>> = {
   'await-spec-approval': 'It waits for a person with write access to add the label zforge:spec-approved.',
@@ -168,7 +171,7 @@ export const WAITS_ON: Readonly<Record<string, string>> = {
  * exists, so a question of the spec is answered in the file, not by a redraft.
  */
 export function waitsOn(stage: string, config: ZforgeConfig, kept = false): string | undefined {
-  if (stage === 'await-spec-answer' && kept) return 'It waits for an answer to a question of the spec: a person with write access answers it in spec.md of this change on the branch and comments /zforge on the pull request; then run this command again. No label is needed.';
+  if (stage === 'await-spec-answer' && kept) return `It waits for an answer to a question of the spec. A person with write access answers it in the file. ${inFile('spec.md of this change')} After that, run this command again. No label is needed.`;
   const approvers = specPlanApprovers(config);
   const doc = /^await-(spec|plan)-approval$/.exec(stage)?.[1];
   return approvers === undefined || doc === undefined ? WAITS_ON[stage] : `It waits for ${approverWords(approvers)} to add the label zforge:${doc}-approved.`;
@@ -681,6 +684,15 @@ const waitingAfter = (stage: Stage, config: ZforgeConfig, tier: Tier, asks: bool
   return gate !== null && requiredGates(config, tier).includes(gate) ? `await-${gate}-approval` : undefined;
 };
 
+/** The `built` fact of this checkout: the build left its test output. */
+function codeBuilt(path: string, id: string): boolean {
+  try {
+    return readFileSync(join(path, 'zforge-evidence', id, 'test-output.txt'), 'utf8').trim() !== '';
+  } catch {
+    return false;
+  }
+}
+
 /** A question of the spec in this checkout needs an answer (documentation standard 3): nothing asks for the label then. */
 function asksAnswer(path: string, id: string): boolean {
   const root = join(path, 'zforge-evidence', id);
@@ -1047,14 +1059,15 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
       } catch (e) {
         throw new Stop(`the ticket changed, and its record could not be pushed: ${firstLine(e)}`);
       }
-      const planned = (await wt(['ls-tree', '--name-only', start, '--', `zforge-evidence/${id}/plan.md`])).trim() !== '';
-      const recorded = `${serverUrl(env)}/${o.repo}/commit/${(await wt(['rev-parse', 'HEAD'])).trim()}`;
       const asks = asksAnswer(path, id);
+      // While a question is open, code without a plan (the short road) rules out a redraft as a plan does (cli/ticket.ts).
+      const planned = (await wt(['ls-tree', '--name-only', start, '--', `zforge-evidence/${id}/plan.md`])).trim() !== '' || (asks && codeBuilt(path, id));
+      const recorded = `${serverUrl(env)}/${o.repo}/commit/${(await wt(['rev-parse', 'HEAD'])).trim()}`;
       const text = changedComment(snapshot, changeSummary(old?.startsWith(TICKET_HEADER) ? old : null, snapshot), planned, specPlanApprovers(config), recorded, asks);
       if (pr !== null) await d.gh.comment(pr, text).catch((e: unknown) => err(`warning: the notice could not be posted: ${firstLine(e)}`));
       throw new Stop(`The ticket ${ticketName(snapshot)} changed after the spec was drafted; zforge recorded it. ${asks
-        ? `A question of the spec needs an answer: ${planned ? 'answer it in spec.md on the branch' : 'comment /zforge revise <answer> on the pull request'}`
-        : `${capital(approverWords(specPlanApprovers(config)))} approves the spec again (remove zforge:spec-approved and add it again)`}, then run again.`, 0, true);
+        ? `A question of the spec needs an answer. ${planned ? inFile('spec.md') : 'Comment /zforge revise <answer> on the pull request.'} Then run again.`
+        : `${capital(approverWords(specPlanApprovers(config)))} approves the spec again (remove zforge:spec-approved and add it again), then run again.`}`, 0, true);
     }
     let st!: Awaited<ReturnType<typeof localStage>>;
     let stage!: Stage;
@@ -1274,7 +1287,7 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
     if (pr !== null) {
       try {
         const a = st.facts.specQuestions?.approved;
-        const people = await peopleFor(d.gh, { pr, stage, planAt: st.facts.planWrittenAt, issue: issueNumberOf(id) ?? undefined, ...(a === undefined ? {} : { specWindow: { since: a.since, until: a.at } }) });
+        const people = await peopleFor(d.gh, { pr, stage, planAt: st.facts.planWrittenAt, issue: issueNumberOf(id) ?? undefined, ...(a === undefined ? {} : { specWindow: { since: a.since, until: a.until }, who: identityOf(config) }) });
         if (people !== null) writeFileSync(join(path, 'zforge-work', 'people.md'), people);
       } catch (e) {
         err(`warning: what people wrote on the pull request could not be read (${firstLine(e)}); the agent runs without it`);

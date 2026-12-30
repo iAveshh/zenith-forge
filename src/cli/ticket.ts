@@ -379,7 +379,8 @@ export async function gateCmd(argv: string[]): Promise<number> {
     // With ci.enabled zforge has waited for the checks on this code. null: none, or the rules cannot be read.
     if (g.stage === 'done' && !cfg.ci.enabled && (await gh.requiredChecks(cfg.codeHost.defaultBranch).catch(() => null)) !== null) g.checksOn = cfg.codeHost.defaultBranch;
   }
-  if (kind === 'road-stop' || kind === 'road-ignored') g.who = identityFrom(v);
+  // Who zforge is, where a comment looks at what zforge said before.
+  if (kind === 'road-stop' || kind === 'road-ignored' || (kind === 'spec-question' && str('config') !== undefined)) g.who = identityFrom(v);
   if (kind === 'spec-ready' || kind === 'review-ready' || kind === 'road-stop' || kind === 'road-ignored') {
     try {
       // The facts of zforge itself (compute_facts).
