@@ -1579,10 +1579,12 @@ describe('AI review in the workflow', () => {
     // prelude's sha256 changed in these renders (diff checked).
     // Re-pinned 2026-12-28 (road line in the pull request text: pr_text passes the facts): only the prelude's sha256 changed
     // (diff checked).
+    // Re-pinned 2026-12-30 (numbered files): persist_evidence also refuses the Zforge-Deploy-Began and Zforge-Renumbered
+    // trailers, and leaves what is under a marker merge out of that scan.
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', 'b031312df1ae4009a4aafd38efd478a0fa26a4de37022e68c12b2c7e08ee9dda'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '3843ada4ad65ba4de8e67b11261d80f34ef6d43a91591b5aa51c15978e724ab5'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '81cc2e50e788a1092daefa0dc8403f353fe300df5fd3034710dbae97a0f45443'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '45cac5d10d181031f99e4a7f06ee160d51e2313eda2770961d585c29d2f49dba'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', 'a07eab2433879b2ec5ebd0e69e88726bbac7ef61242bd9687e9790851e3e6d98'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', 'fa039f4f79789931df7bdcde16aba1800185952cf2d6a16472fc7ec35e6e72c0'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -1746,10 +1748,12 @@ describe('AI review in the workflow', () => {
     // prelude's sha256 changed in these renders (diff checked).
     // Re-pinned 2026-12-28 (road line in the pull request text: pr_text passes the facts): only the prelude's sha256 changed
     // (diff checked).
+    // Re-pinned 2026-12-30 (numbered files): persist_evidence also refuses the Zforge-Deploy-Began and Zforge-Renumbered
+    // trailers, and leaves what is under a marker merge out of that scan.
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', 'd3526cab9d63437abe1efb3df762fa032ec15135dcd7b4c54303b3b245d7c2ee'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '82da4c37333cf437a81e072bb1906e04d77444990e453d2a290372772bef6ff1'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '2319096369b39bfd70c5664f454cec1c0def41a25f4b5b25151d506646964f66'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', 'cd36b1057b4824999c69cf74ea089943cb513a138fdd2f85527086c8abc3eadc'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', 'f517911a064bf9fdeff9dfc7203e16bcb36b87fc8edd8b5e97753740e3b944a6'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '51b60d80072c167ecd8134e8539732b505044cde35bfbfad13789c104eaae35e'],
     ];
     for (const [c, h, want] of cases) {
       const a = getAdapter(h as never);

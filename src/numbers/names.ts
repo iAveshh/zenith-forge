@@ -62,12 +62,12 @@ export type AskedBy = (commentId: number) => Promise<boolean>;
 export type NumberPlan =
   | { kind: 'free' }
   | { kind: 'rename'; renames: Rename[]; starts: Record<string, number> }
-  /** Deployed, and taken or late, and nobody said yes. */
-  | { kind: 'ask'; files: { path: string; to: string }[] }
+  /** Deployed, and taken or late, and nobody said yes. `to` null: the deployed file is gone. */
+  | { kind: 'ask'; files: { path: string; to: string | null }[] }
   /** A person has to rename. */
   | { kind: 'problem'; why: string };
 
-export interface NumberFacts {
+export interface PlanInput {
   /** Added by this change, now. */
   own: readonly Numbered[];
   main: readonly Numbered[];
@@ -79,7 +79,7 @@ export interface NumberFacts {
   yes: boolean;
 }
 
-const mayMove = (o: Pick<NumberFacts, 'deployed' | 'yes'>, f: Numbered): boolean => o.yes || f.afterDeploy === 'renumber' || !o.deployed.has(f.path);
+const mayMove = (o: Pick<PlanInput, 'deployed' | 'yes'>, f: Numbered): boolean => o.yes || f.afterDeploy === 'renumber' || !o.deployed.has(f.path);
 const order = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const highest = (files: readonly Numbered[]): number => files.reduce((n, f) => Math.max(n, f.number), 0);
 
@@ -95,14 +95,14 @@ function groups(files: readonly Numbered[]): Numbered[][] {
 }
 
 /** The highest start that is allowed: highest of main, others and own kept deployed files, plus one. */
-export function highestStart(o: NumberFacts, folder: string): number {
+export function highestStart(o: PlanInput, folder: string): number {
   const inFolder = (files: readonly Numbered[]): Numbered[] => files.filter((f) => f.folder === folder);
   const kept = groups(inFolder(o.own)).filter((g) => !g.every((f) => mayMove(o, f))).flat();
   return highest([...inFolder(o.main), ...inFolder(o.others), ...kept]) + 1;
 }
 
 /** The new names of a folder's files that may move, from `start` on. */
-function renumber(o: NumberFacts, own: readonly Numbered[], start: number): { renames: Rename[]; tooLong: boolean } {
+function renumber(o: PlanInput, own: readonly Numbered[], start: number): { renames: Rename[]; tooLong: boolean } {
   const renames: Rename[] = [];
   let next = start;
   let tooLong = false;
@@ -140,7 +140,7 @@ function clash(renames: readonly Rename[], taken: readonly string[]): string | n
   return null;
 }
 
-export function planNumbers(o: NumberFacts & {
+export function planNumbers(o: PlanInput & {
   /** All paths of the tip and of main, for the name check. */
   taken: readonly string[];
   /** Only for the check of a renaming: rename the folder from this number, whether it is due or not. */

@@ -1,0 +1,409 @@
+/**
+ * The git side of numbered files (part 1 of docs/superpowers/specs/2026-12-27-changes-that-meet-design.md): what a
+ * change added, what of it was deployed, zforge's renaming commit and its records. An agent can write the branches that
+ * are read here. A record of a deploy is only ever used for caution; a record of a renaming allows something only with a
+ * person's yes. Paths are read with -z; a failed read rejects.
+ */
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { RunGit } from '../git/branch-update.js';
+import type { GhCliClient } from '../github/client.js';
+import { planNumbers, readNumbered, replaceNames, type AskedBy, type NumberPlan, type NumberRule, type Numbered, type Rename } from './names.js';
+
+/** `now`: its name after the recorded renamings; null: recorded as gone. */
+export interface DeployedFile { path: string; now: string | null; at: string }
+export interface OtherChange { change: string; files: Numbered[]; deployed: { file: Numbered; at: string }[] }
+export interface NumberFacts {
+  rules: readonly NumberRule[];
+  tip: string;
+  base: string;
+  own: Numbered[];
+  main: Numbered[];
+  others: OtherChange[];
+  deployed: DeployedFile[];
+  /** Deployed files that are no longer there under `now`. */
+  lost: DeployedFile[];
+  taken: string[];
+}
+
+const SHA = /^[0-9a-f]{40}$/;
+const CHANGE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const BLOB_MODES = new Set(['100644', '100755', '120000']);
+const TEXT_MODES = new Set(['100644', '100755']);
+const DEPLOY_BEGAN = /^Zforge-Deploy-Began: [0-9a-f]{40}$/;
+const RENUMBERED = 'Zforge-Renumbered: ';
+const VERIFIED = /^Zforge-Verified-Code: [0-9a-f]{64}$/;
+const evidence = (path: string): boolean => path === 'zforge-evidence' || path.startsWith('zforge-evidence/');
+
+const out = async (git: RunGit, args: string[]): Promise<string> => {
+  const r = await git(args);
+  if (r.code !== 0) throw new Error(`git ${args.find((a) => !a.startsWith('-')) ?? ''} failed (exit ${r.code})`);
+  return r.stdout;
+};
+
+const mergeBaseOf = async (git: RunGit, one: string, two: string): Promise<string> => {
+  const b = (await out(git, ['merge-base', one, two])).trim();
+  if (!SHA.test(b)) throw new Error('no merge base');
+  return b;
+};
+
+interface Entry { mode: string; sha: string; path: string }
+
+async function tree(git: RunGit, commit: string): Promise<Entry[]> {
+  return (await out(git, ['ls-tree', '-r', '-z', commit])).split('\0').filter(Boolean).map((e) => {
+    const [mode = '', , sha = ''] = e.slice(0, e.indexOf('\t')).split(' ');
+    return { mode, sha, path: e.slice(e.indexOf('\t') + 1) };
+  });
+}
+
+/** What differs between two commits, with no renames: each path with its new mode and blob and git's letter. */
+async function diff(git: RunGit, from: string, to: string, paths: readonly string[] = []): Promise<(Entry & { status: string })[]> {
+  const fields = (await out(git, ['diff-tree', '-r', '-z', '--no-renames', '--ignore-submodules=none', from, to, ...(paths.length === 0 ? [] : ['--', ...paths])])).split('\0');
+  const found: (Entry & { status: string })[] = [];
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const raw = /^:\d{6} (\d{6}) [0-9a-f]+ ([0-9a-f]+) ([A-Z])/.exec(fields[i]!);
+    if (raw === null) throw new Error('the diff could not be read');
+    found.push({ mode: raw[1]!, sha: raw[2]!, status: raw[3]!, path: fields[i + 1]! });
+  }
+  return found;
+}
+
+const numberedOf = (entries: readonly Entry[], rules: readonly NumberRule[]): { entry: Entry; file: Numbered }[] =>
+  entries.flatMap((entry) => {
+    const file = BLOB_MODES.has(entry.mode) && !evidence(entry.path) ? readNumbered(entry.path, rules) : null;
+    return file === null ? [] : [{ entry, file }];
+  });
+
+const PAIR = /^(.*)\.(up|down)\./s;
+
+/** The numbered files that `commit` added since its common start with `base`; not the other half of a pair from there. */
+async function added(git: RunGit, commit: string, base: string, rules: readonly NumberRule[]): Promise<{ entry: Entry; file: Numbered }[]> {
+  const start = await mergeBaseOf(git, commit, base);
+  const found = numberedOf((await diff(git, start, commit)).filter((e) => e.status === 'A'), rules);
+  const folders = new Map<string, string[]>();
+  const inStart = async (folder: string): Promise<string[]> => {
+    let names = folders.get(folder);
+    if (names === undefined) {
+      names = (await out(git, ['--literal-pathspecs', 'ls-tree', '-z', '--name-only', start, ...(folder === '' ? [] : ['--', `${folder}/`])])).split('\0').filter(Boolean);
+      folders.set(folder, names);
+    }
+    return names;
+  };
+  const kept: { entry: Entry; file: Numbered }[] = [];
+  for (const f of found) {
+    const half = PAIR.exec(f.file.rest);
+    const completes = half !== null && (await inStart(f.file.folder)).some((path) => {
+      const other = readNumbered(path, rules);
+      const theirs = other === null ? null : PAIR.exec(other.rest);
+      return theirs !== null && other!.prefix === f.file.prefix && other!.number === f.file.number && theirs[1] === half[1] && theirs[2] !== half[2];
+    });
+    if (!completes) kept.push(f);
+  }
+  return kept;
+}
+
+interface Commit { sha: string; parents: string[]; at: string; subject: string; lines: string[] }
+
+/** The commits of `tip` that `base` does not have, oldest first. */
+async function history(git: RunGit, tip: string, base: string): Promise<Commit[]> {
+  const fields = (await out(git, ['log', '--topo-order', '--reverse', '-z', '--format=%H%x00%P%x00%ct%x00%B', tip, '--not', base])).split('\0');
+  const commits: Commit[] = [];
+  for (let i = 0; i + 3 < fields.length; i += 4) {
+    const lines = fields[i + 3]!.split('\n');
+    commits.push({ sha: fields[i]!, parents: fields[i + 1]!.split(' ').filter(Boolean), at: new Date(Number(fields[i + 2]) * 1000).toISOString(), subject: lines[0]!, lines });
+  }
+  return commits;
+}
+
+/** The commits whose deploy began, each with the time of the oldest record of it. */
+async function deploys(git: RunGit, commits: readonly Commit[], tip: string, base: string, changeId: string): Promise<Map<string, string>> {
+  const record = `zforge-evidence/${changeId}/deploy.json`;
+  // An older zforge wrote no record of the beginning: each commit that changed deploy.json counts.
+  const old = new Set((await out(git, ['--literal-pathspecs', 'log', '--full-history', '--format=%H', tip, '--not', base, '--', record])).split('\n').filter(Boolean));
+  const found = new Map<string, string>();
+  for (const c of commits) {
+    const parent = c.parents[0];
+    if (parent === undefined) continue;
+    const add = (commit: string): void => {
+      if (!found.has(commit)) found.set(commit, c.at);
+    };
+    // The commit the record speaks of is its real parent, whatever it names.
+    if (c.lines.some((l) => DEPLOY_BEGAN.test(l))) add(parent);
+    if (!old.has(c.sha)) continue;
+    let named: unknown;
+    const file = await git(['cat-file', 'blob', `${c.sha}:${record}`]);
+    try {
+      named = file.code === 0 ? (JSON.parse(file.stdout) as { commit?: unknown } | null)?.commit : undefined;
+    } catch {
+      named = undefined;
+    }
+    const ancestor = typeof named === 'string' && SHA.test(named) && (await git(['merge-base', '--is-ancestor', named, c.sha])).code === 0;
+    add(ancestor ? (named as string) : parent);
+  }
+  return found;
+}
+
+interface Line { from: string; to: string | null; by?: number }
+
+/** The renaming records of one of zforge's renaming commits. */
+function records(c: Commit, changeId: string): Line[] {
+  if (c.subject !== `zforge: renumber for ${changeId}`) return [];
+  return c.lines.flatMap((l): Line[] => {
+    if (!l.startsWith(RENUMBERED)) return [];
+    let r: { from?: unknown; to?: unknown; by?: unknown } | null;
+    try {
+      r = JSON.parse(l.slice(RENUMBERED.length)) as typeof r;
+    } catch {
+      return [];
+    }
+    if (r === null || typeof r.from !== 'string' || !(typeof r.to === 'string' || r.to === null)) return [];
+    const by = Number.isSafeInteger(r.by) && (r.by as number) > 0 ? (r.by as number) : undefined;
+    return [{ from: r.from, to: r.to, ...(by === undefined ? {} : { by }) }];
+  });
+}
+
+/**
+ * The files whose deploy began, followed through the renamings recorded after it. `askedBy` undefined: every record
+ * counts (another change, of which only caution follows). Else a record counts where the rule renumbers deployed files,
+ * or with a person's yes in the oldest commit that carries it.
+ */
+async function deployedFiles(git: RunGit, o: { tip: string; base: string; changeId: string; rules: readonly NumberRule[]; askedBy?: AskedBy }): Promise<DeployedFile[]> {
+  const commits = await history(git, o.tip, o.base);
+  const oldest = new Map<number, string>();
+  for (const c of commits) {
+    for (const r of records(c, o.changeId)) if (r.by !== undefined && !oldest.has(r.by)) oldest.set(r.by, c.sha);
+  }
+  const asked = new Map<number, boolean>();
+  const counts = async (r: Line, c: Commit): Promise<boolean> => {
+    if (o.askedBy === undefined || readNumbered(r.from, o.rules)?.afterDeploy === 'renumber') return true;
+    if (r.by === undefined || oldest.get(r.by) !== c.sha) return false;
+    let yes = asked.get(r.by);
+    if (yes === undefined) asked.set(r.by, (yes = await o.askedBy(r.by)));
+    return yes;
+  };
+  const found = new Map<string, DeployedFile>();
+  for (const [deployed, at] of await deploys(git, commits, o.tip, o.base, o.changeId)) {
+    const after = new Set([deployed]);
+    const later = commits.filter((c) => c.parents.some((p) => after.has(p)) && after.add(c.sha) !== undefined);
+    for (const { file } of await added(git, deployed, o.base, o.rules)) {
+      let now: string | null = file.path;
+      for (const c of later) {
+        // One commit renames all its files at once.
+        for (const r of records(c, o.changeId)) {
+          if (r.from !== now || !(await counts(r, c))) continue;
+          now = r.to;
+          break;
+        }
+      }
+      const key = now ?? `\0${file.path}`;
+      const known = found.get(key);
+      if (known === undefined || at < known.at) found.set(key, { path: file.path, now, at });
+    }
+  }
+  return [...found.values()];
+}
+
+const BATCH = 50;
+const PREFIX = 'refs/heads/zforge/';
+
+/** The branches of `ids`, fetched into refs/zforge-numbers/; resolves to those that are there. */
+async function fetchChanges(git: RunGit, ids: readonly string[]): Promise<readonly string[]> {
+  const fetch = async (some: readonly string[]): Promise<boolean> =>
+    some.length === 0 || (await git(['fetch', '-q', '--no-tags', 'origin', ...some.map((id) => `+${PREFIX}${id}:refs/zforge-numbers/${id}`)])).code === 0;
+  if (await fetch(ids)) return ids;
+  // A branch that is gone refuses the whole fetch.
+  const there = new Set((await out(git, ['ls-remote', 'origin', ...ids.map((id) => `${PREFIX}${id}`)])).split('\n').map((l) => l.split('\t')[1]));
+  const present = ids.filter((id) => there.has(`${PREFIX}${id}`));
+  if (present.length === ids.length || !(await fetch(present))) throw new Error('the branches of the other changes could not be fetched');
+  return present;
+}
+
+/** Reads the other open changes. Rejects when one of them cannot be read. */
+export async function otherChanges(git: RunGit, gh: Pick<GhCliClient, 'openPullRequests'>, o: { self: string; base: string; rules: readonly NumberRule[] }): Promise<OtherChange[]> {
+  // A fork never counts.
+  const ids = [...new Set((await gh.openPullRequests()).flatMap((p) => {
+    const id = p.here && p.branch.startsWith('zforge/') ? p.branch.slice('zforge/'.length) : '';
+    return CHANGE_ID.test(id) && id !== o.self ? [id] : [];
+  }))];
+  const changes: OtherChange[] = [];
+  for (let i = 0; i < ids.length; i += BATCH) {
+    for (const change of await fetchChanges(git, ids.slice(i, i + BATCH))) {
+      const tip = (await out(git, ['rev-parse', `refs/zforge-numbers/${change}^{commit}`])).trim();
+      const files = (await added(git, tip, o.base, o.rules)).map((f) => f.file);
+      const deployed = (await deployedFiles(git, { tip, base: o.base, changeId: change, rules: o.rules })).flatMap((d) => {
+        const file = d.now === null ? null : readNumbered(d.now, o.rules);
+        return file === null ? [] : [{ file, at: d.at }];
+      });
+      changes.push({ change, files, deployed });
+    }
+  }
+  return changes;
+}
+
+export async function numberFacts(git: RunGit, o: { tip: string; base: string; changeId: string; rules: readonly NumberRule[]; others: OtherChange[]; askedBy: AskedBy }): Promise<NumberFacts> {
+  if (!SHA.test(o.tip) || !SHA.test(o.base)) throw new Error('tip and base must be full commit ids');
+  const atTip = await tree(git, o.tip);
+  const atBase = await tree(git, o.base);
+  const main = new Map(atBase.map((e) => [e.path, `${e.mode} ${e.sha}`]));
+  // A file that the default branch has as it is, is its own: there is nothing to renumber.
+  const own = (await added(git, o.tip, o.base, o.rules)).filter((f) => main.get(f.entry.path) !== `${f.entry.mode} ${f.entry.sha}`).map((f) => f.file);
+  const deployed = await deployedFiles(git, o);
+  const there = new Set(atTip.map((e) => e.path));
+  return {
+    rules: o.rules, tip: o.tip, base: o.base, own, main: numberedOf(atBase, o.rules).map((f) => f.file), others: o.others, deployed,
+    lost: deployed.filter((d) => d.now !== null && !there.has(d.now)),
+    taken: [...new Set([...atTip, ...atBase].map((e) => e.path))],
+  };
+}
+
+/** What planNumbers and highestStart take, from the facts. */
+export function planInput(f: NumberFacts, yes: boolean): Parameters<typeof planNumbers>[0] {
+  return {
+    own: f.own, main: f.main, others: f.others.flatMap((c) => c.deployed.map((d) => d.file)),
+    deployed: new Set(f.deployed.flatMap((d) => (d.now === null ? [] : [d.now]))), yes, taken: f.taken,
+  };
+}
+
+/** planNumbers on facts; `lost` files give `ask` unless `yes` or their rule says renumber. */
+export function planOf(f: NumberFacts, o: { yes: boolean; starts?: Record<string, number> }): NumberPlan {
+  const plan = planNumbers({ ...planInput(f, o.yes), ...(o.starts === undefined ? {} : { starts: o.starts }) });
+  const gone = o.yes ? [] : f.lost.filter((d) => readNumbered(d.now!, f.rules)?.afterDeploy !== 'renumber');
+  if (gone.length > 0) {
+    return { kind: 'ask', files: [...gone.map((d) => ({ path: d.now!, to: null })), ...(plan.kind === 'ask' ? plan.files : [])] };
+  }
+  if (plan.kind !== 'rename') return plan;
+  // A file that no rule reads any more would not be seen by any later check.
+  const unseen = plan.renames.find((r) => readNumbered(r.to, f.rules) === null);
+  return unseen === undefined ? plan : { kind: 'problem', why: `the new name ${unseen.to} would not be read as a numbered file (numberedFiles in zforge.yaml)` };
+}
+
+/** Text files above these limits keep the old names; the tests show it. */
+const MAX_TEXT = 1024 * 1024;
+const MAX_TEXTS = 500;
+const MAX_ALL_TEXTS = 20 * 1024 * 1024;
+
+async function writeBlob(git: RunGit, content: string): Promise<string> {
+  const dir = mkdtempSync(join(tmpdir(), 'zforge-numbers-'));
+  try {
+    writeFileSync(join(dir, 'blob'), content);
+    return (await out(git, ['hash-object', '-w', '--no-filters', join(dir, 'blob')])).trim();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Takes paths out of the index. git wants a work tree for this also in a bare repository; an empty one is enough. */
+async function remove(git: RunGit, paths: readonly string[]): Promise<void> {
+  const dir = mkdtempSync(join(tmpdir(), 'zforge-numbers-'));
+  try {
+    await out(git, [`--work-tree=${dir}`, 'update-index', '--force-remove', '--', ...paths]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** The new blob of each text file of the change that names a renamed file; by its present path. */
+async function replaced(git: RunGit, changed: readonly (Entry & { status: string })[], guarded: ReadonlySet<string>, renames: readonly Rename[]): Promise<Map<string, string>> {
+  const found = new Map<string, string>();
+  if (renames.length === 0) return found;
+  let files = 0;
+  let bytes = 0;
+  for (const e of changed) {
+    if ((e.status !== 'A' && e.status !== 'M') || !TEXT_MODES.has(e.mode) || guarded.has(e.path) || evidence(e.path)) continue;
+    const size = Number((await out(git, ['cat-file', '-s', e.sha])).trim());
+    if (!(size <= MAX_TEXT) || files >= MAX_TEXTS || bytes + size > MAX_ALL_TEXTS) continue;
+    files++;
+    bytes += size;
+    const text = await out(git, ['cat-file', 'blob', e.sha]);
+    // Binary, or not UTF-8: writing it again would change bytes that name nothing.
+    if (text.includes('\0') || text.includes('\uFFFD') || Buffer.byteLength(text, 'utf8') !== size) continue;
+    const next = replaceNames(text, renames);
+    if (next !== text) found.set(e.path, await writeBlob(git, next));
+  }
+  return found;
+}
+
+/**
+ * zforge's renaming commit on top of `tip`. `records`: renamings that happened already (a deployed file that a person
+ * moved, or that is gone); `by`: the comment that allowed it, written on the lines of deployed files only.
+ */
+export async function renumberCommit(git: RunGit, o: {
+  tip: string; base: string; changeId: string; renames: Rename[]; records?: { from: string; to: string | null }[]; by?: number;
+  deployed: ReadonlySet<string>; handled?: number; localRun?: boolean; protectedPaths: readonly string[];
+}): Promise<{ commit: string } | { problem: string }> {
+  if (!SHA.test(o.tip) || !SHA.test(o.base)) throw new Error('tip and base must be full commit ids');
+  if (!CHANGE_ID.test(o.changeId)) throw new Error('not a change id');
+  const start = await mergeBaseOf(git, o.tip, o.base);
+  const changed = await diff(git, start, o.tip);
+  const guarded = new Set(o.protectedPaths.length === 0 ? [] : (await diff(git, start, o.tip, o.protectedPaths)).map((e) => e.path));
+
+  const froms = new Set(o.renames.map((r) => r.from));
+  const moving: (Entry & { to: string })[] = [];
+  const at = async (path: string): Promise<string> => out(git, ['--literal-pathspecs', 'ls-tree', '-z', o.tip, '--', path]);
+  for (const r of o.renames) {
+    if (`${r.from}${r.to}`.includes('\uFFFD')) return { problem: 'a file name is not UTF-8' };
+    if (evidence(r.from) || evidence(r.to)) return { problem: "a renaming would touch zforge's records" };
+    const e = /^(\d{6}) blob ([0-9a-f]{40})\t([^\0]*)\0$/.exec(await at(r.from));
+    if (e === null || e[3] !== r.from || !BLOB_MODES.has(e[1]!)) return { problem: `the file ${r.from} is not in the branch` };
+    if (!froms.has(r.to) && (await at(r.to)) !== '') return { problem: `there is already a file ${r.to}` };
+    moving.push({ path: r.from, mode: e[1]!, sha: e[2]!, to: r.to });
+  }
+
+  const texts = await replaced(git, changed, guarded, o.renames);
+  await out(git, ['read-tree', o.tip]);
+  // All old names first: one file may take the old name of another.
+  if (moving.length > 0) await remove(git, moving.map((f) => f.path));
+  for (const f of moving) {
+    await out(git, ['update-index', '--add', '--cacheinfo', `${f.mode},${texts.get(f.path) ?? f.sha},${f.to}`]);
+  }
+  for (const e of changed) {
+    const sha = froms.has(e.path) ? undefined : texts.get(e.path);
+    if (sha !== undefined) await out(git, ['update-index', '--add', '--cacheinfo', `${e.mode},${sha},${e.path}`]);
+  }
+  const written = (await out(git, ['write-tree'])).trim();
+  if (o.protectedPaths.length > 0 && (await diff(git, o.tip, written, o.protectedPaths)).length > 0) return { problem: 'a renaming would change a protected file' };
+
+  const line = (from: string, to: string | null, deployed: boolean): string =>
+    `${RENUMBERED}${JSON.stringify({ from, to, ...(deployed && o.by !== undefined ? { by: o.by } : {}) })}`;
+  const message = [
+    `zforge: renumber for ${o.changeId}`,
+    '',
+    'Numbered files get free numbers. The code is verified again before it can deploy.',
+    '',
+    ...o.renames.map((r) => line(r.from, r.to, o.deployed.has(r.from))),
+    ...(o.records ?? []).map((r) => line(r.from, r.to, true)),
+    'Zforge-Verified-Code: none',
+    ...(o.handled === undefined ? [] : [`Zforge-Command-Handled: update ${o.handled}`]),
+    ...(o.localRun ? ['Zforge-Local-Run: zforge run'] : []),
+  ];
+  const commit = (await out(git, ['commit-tree', written, '-p', o.tip, '-m', message.join('\n')])).trim();
+  if (!SHA.test(commit)) throw new Error('commit-tree gave no commit');
+  return { commit };
+}
+
+/** What zforge renamed since the change's last verification (for the notes to verify and review). */
+export async function renamedSince(git: RunGit, o: { tip: string; base: string; changeId: string }): Promise<Rename[]> {
+  const commits = await history(git, o.tip, o.base);
+  const since = commits.map((c) => c.lines.some((l) => VERIFIED.test(l))).lastIndexOf(true);
+  /** By the present name: the name at the last verification. */
+  let names = new Map<string, string>();
+  for (const c of commits.slice(since + 1)) {
+    const moved = records(c, o.changeId);
+    const next = new Map(names);
+    for (const r of moved) next.delete(r.from);
+    for (const r of moved) if (r.to !== null) next.set(r.to, names.get(r.from) ?? r.from);
+    names = next;
+  }
+  return [...names].flatMap(([to, from]) => (from === to ? [] : [{ from, to }])).sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
+}
+
+/** The record that a deploy of `tip` begins: the same code, and no word about its verification. */
+export async function deployCommit(git: RunGit, o: { tip: string; changeId: string }): Promise<string> {
+  if (!SHA.test(o.tip)) throw new Error('tip must be a full commit id');
+  if (!CHANGE_ID.test(o.changeId)) throw new Error('not a change id');
+  const message = `zforge: deploy for ${o.changeId}\n\nA deploy of ${o.tip} begins.\n\nZforge-Deploy-Began: ${o.tip}`;
+  const commit = (await out(git, ['commit-tree', `${o.tip}^{tree}`, '-p', o.tip, '-m', message])).trim();
+  if (!SHA.test(commit)) throw new Error('commit-tree gave no commit');
+  return commit;
+}

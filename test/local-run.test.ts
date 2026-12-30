@@ -1229,6 +1229,18 @@ git commit -q --allow-empty -m 'note' -m 'Zforge-Road: full'`);
     expect(s.remoteTip(BR)).toBeNull();
   }, 60_000);
 
+  it.each([
+    ['Zforge-Deploy-Began', `Zforge-Deploy-Began: ${'a'.repeat(40)}`],
+    ['Zforge-Renumbered', 'Zforge-Renumbered: {"from":"a","to":"b"}'],
+  ])('an agent commit with a %s line is refused', async (name, line) => {
+    const s = scenario(`u-${name.slice(7, 13).toLowerCase()}-forged`, `${DRAFT_SPEC}
+git commit -q --allow-empty -m 'note' -m '${line}'`);
+    const r = await run(s);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain(name);
+    expect(s.remoteTip(BR)).toBeNull();
+  }, 60_000);
+
   it('B1: zforge run claims the command before the agent; a run that then fails says once to comment it again', async () => {
     const s = scenario('revise-fails', 'exit 3');
     sh(s.work, `git switch -q -c ${BR} && mkdir -p zforge-evidence/${ID} && echo '{"zforgeVersion":"0","harness":null,"auth":null,"tier":"medium","gates":["spec","plan","deploy"]}' > zforge-evidence/${ID}/meta.json && echo '# Spec' > zforge-evidence/${ID}/spec.md && git add -A && git commit -qm spec && git push -q origin ${BR} && git switch -q main && git branch -q -D ${BR}`);

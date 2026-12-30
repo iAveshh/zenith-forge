@@ -1352,7 +1352,7 @@ const ROAD_FUNCTIONS = `ROAD_ARGS=()
 ROAD_STOP=""
 ROAD_DIFF=""
 ROAD_FORMAT=""
-HANDLED_WHY="a commit pushed during the run carries a line that only zforge's own commits may carry (Zforge-Command-Handled, Zforge-Ticket-Sig, Zforge-Usage-Limit, Zforge-Fix-Unanswered, Zforge-Fix-Answer or Zforge-Road)"
+HANDLED_WHY="a commit pushed during the run carries a line that only zforge's own commits may carry (Zforge-Command-Handled, Zforge-Ticket-Sig, Zforge-Usage-Limit, Zforge-Fix-Unanswered, Zforge-Fix-Answer, Zforge-Road, Zforge-Deploy-Began or Zforge-Renumbered)"
 # The newest commit of zforge at $1 or before it with a line that matches $2 (format $3).
 road_commit_with() {
   fgit log -E --all-match --topo-order -1 --format="$3" --grep="$(own_re)" --grep="$2" "$1" --not "$BASE_SHA"
@@ -2441,14 +2441,17 @@ persist_evidence() {
     PERSIST_FORGED=1
     vcode=none
   elif [ "$ref" != "$base" ]; then
-    if ! n="$(fgit log --format=%B "$ref..$base" --not "$BASE_SHA")" || grep -q '^Zforge-Verified-Code' <<< "$n"; then
+    # While conflicts are solved, the commits under the marker merge are zforge's own (a renaming among them). Without
+    # the marker the range cannot be read.
+    [ -z "\${RESOLVING:-}" ] || resolve_marker || true
+    if ! n="$(fgit log --format=%B "$ref..$base" --not "$BASE_SHA" \${RESOLVING:+"$RESOLVE_AT"})" || grep -q '^Zforge-Verified-Code' <<< "$n"; then
       PERSIST_FORGED=1
       vcode=none
     fi
     # I2: a commit pushed during an agent run that carries a Zforge-Command-Handled, -Ticket-Sig, -Usage-Limit, -Fix-Unanswered or -Fix-Answer line (only
     # zforge writes them; zforge run refuses them too) fails the persist, and the run is rewound.
-    if [ -z "\${LOCAL_MODE:-}" ] && grep -Eq '^Zforge-(Command-Handled|Ticket-Sig|Usage-Limit|Fix-Unanswered|Fix-Answer|Road):' <<< "\${n:-}"; then
-      echo "::error::a commit pushed during the run carries a Zforge-Command-Handled, Zforge-Ticket-Sig, Zforge-Usage-Limit, Zforge-Fix-Unanswered, Zforge-Fix-Answer or Zforge-Road line"
+    if [ -z "\${LOCAL_MODE:-}" ] && grep -Eq '^Zforge-(Command-Handled|Ticket-Sig|Usage-Limit|Fix-Unanswered|Fix-Answer|Road|Deploy-Began|Renumbered):' <<< "\${n:-}"; then
+      echo "::error::a commit pushed during the run carries a Zforge-Command-Handled, Zforge-Ticket-Sig, Zforge-Usage-Limit, Zforge-Fix-Unanswered, Zforge-Fix-Answer, Zforge-Road, Zforge-Deploy-Began or Zforge-Renumbered line"
       PERSIST_HANDLED=1
       return 1
     fi
