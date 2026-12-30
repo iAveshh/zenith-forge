@@ -3284,6 +3284,19 @@ describe('the merge line in the workflow', () => {
     }
   });
 
+  it('on: the line job gets the closed pull request as variables only; merged only for the close itself', () => {
+    expect(stepOf(on, 'line', 'line')['env']).toMatchObject({
+      CLOSED_PR: '${{ github.event.pull_request.number }}', CLOSED_REF: '${{ github.event.pull_request.head.ref }}',
+      CLOSED_BASE: '${{ github.event.pull_request.base.ref }}',
+      CLOSED_HEAD: '${{ github.event.pull_request.head.sha }}', CLOSED_MERGE: '${{ github.event.pull_request.merge_commit_sha }}',
+      CLOSED_MERGED: "${{ github.event.action == 'closed' && github.event.pull_request.merged }}",
+    });
+    const script = stepOf(on, 'line', 'line')['run'] as string;
+    expect(script).not.toContain('github.event');
+    // As one word with its option: a value that begins with a dash is never taken as an option.
+    for (const [o, v] of [['pr', 'PR'], ['ref', 'REF'], ['base', 'BASE'], ['head', 'HEAD'], ['merge', 'MERGE']]) expect(script).toContain(`--closed-${o}="$CLOSED_${v}"`);
+  });
+
   it('on: only the line job gets actions: write besides restart; it checks out the default branch and holds no secret', () => {
     for (const o of [on, onAi]) {
       const writers = Object.entries(o['jobs'] as Obj).filter(([, j]) => j['permissions']?.['actions'] === 'write').map(([n]) => n).sort();
@@ -3366,8 +3379,9 @@ esac
     // Re-pinned 2026-12-28 (short road trial faults): run_harness sets and clears AGENT_UNSEEN, and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-28 (changes that meet, part 2): line_verified says when this run's own AI review was green, and a restart hands that on.
     // Re-pinned 2026-12-28 (changes that meet, part 2): the resolve note lets the builder adapt files that one of the two changes had changed.
+    // Re-pinned 2026-12-30 (a word after a merge by hand): the job line hands the closed pull request to its step; the prelude is unchanged.
     const text = renderWorkflow(zforgeConfigSchema.parse({ client: 'c', harness: 'claude-code', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' } }), adapter);
-    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('c706da1ab2c35b352b87d19d15d426685b3a8b6230cc069638e99b3a6181b495');
+    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('bcd3f2483c36c31e6ff8fb58ee85fbd30d072bcec7d2bcebbcee5829da964ec8');
   });
 
   it('a small repair lands only after this job\'s own full review: a round that checked only answers is not one', () => {

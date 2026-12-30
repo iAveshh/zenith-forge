@@ -102,7 +102,7 @@ async function revParse(git: RunGit, what: string): Promise<string> {
 }
 
 /** The present tip of a branch, fetched with its history. */
-async function fetchTip(git: RunGit, branch: string): Promise<string> {
+export async function fetchTip(git: RunGit, branch: string): Promise<string> {
   const ref = `refs/zforge-line/${branch}`;
   const r = await git(['fetch', '-q', '--no-tags', 'origin', `+refs/heads/${branch}:${ref}`]);
   if (r.code !== 0) throw new Error(`could not fetch ${branch}`);
@@ -110,7 +110,7 @@ async function fetchTip(git: RunGit, branch: string): Promise<string> {
 }
 
 /** Fetches a commit that no fetched branch brought (a force push left it behind). */
-async function ensure(git: RunGit, sha: string): Promise<void> {
+export async function ensure(git: RunGit, sha: string): Promise<void> {
   if (!SHA.test(sha)) throw new Error('not a commit id');
   if ((await git(['cat-file', '-e', `${sha}^{commit}`])).code === 0) return;
   if ((await git(['fetch', '-q', '--no-tags', 'origin', sha])).code !== 0) throw new Error('a commit could not be fetched');

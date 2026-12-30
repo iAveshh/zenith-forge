@@ -167,3 +167,10 @@ export function movedComment(o: { merge: string; defaultBranch: string; base: st
   return say(marker('moved', o.merge), `**This pull request was merged, but something else was merged into ${o.defaultBranch} in the same moment.**`, `check ${o.defaultBranch}.**`,
     `The merge (commit ${short(o.merge)}) was not tested with that other change. It was tested with ${o.defaultBranch} at ${short(o.base)}.`);
 }
+
+export function byHandComment(o: { merge: string; defaultBranch: string; commits: string[] }): string {
+  const more = o.commits.length - 20;
+  return say(marker('by-hand', o.merge), `**This change was merged without a test together with the newest ${o.defaultBranch}.**`, `run the tests of ${o.defaultBranch} now.**`,
+    `It was not tested with these commits of ${o.defaultBranch}: ${o.commits.slice(0, 20).map(short).join(', ')}${more > 0 ? ` and ${more} more` : ''}.`,
+    '`/zforge merge` would have tested them together before the merge.');
+}
