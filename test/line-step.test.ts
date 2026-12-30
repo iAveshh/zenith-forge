@@ -611,6 +611,7 @@ describe('lineStep', () => {
   it('a turn held at the pause of the AI review says that /zforge merge comes after the label', () => {
     const text = (stage: string): string => gaveUpComment({ token: TOKEN1, changeId: 'issue-1', outcome: 'success', stage, defaultBranch: 'main' });
     expect(text('await-ai-review-help')).toContain('after you add the label, comment `/zforge merge` again');
+    expect(text('await-ai-review-help')).toContain('the label `zforge:ai-review-override` (it does not count on the short road)');
     expect(text('await-decision')).not.toContain('add the label');
   });
 
@@ -1275,6 +1276,24 @@ describe('lineStep: the override label was taken off after the run ended', () =>
     asked(files);
     await step(ended('issue-1'));
     expect(hub.merges).toHaveLength(1);
+  });
+
+  it.each([['a bot', 'zforge[bot]'], ['a person without write access', 'mallory'], ['nobody', '']])('the label was put on by %s: held', async (_, actor) => {
+    asked();
+    hub.overrides = [{ ...added, actor }];
+    await step(ended('issue-1'));
+    expect(hub.merges).toEqual([]);
+    expect(store.state.entries['issue-1']!.state).toBe('held');
+    expect(held()).toHaveLength(1);
+  });
+
+  it('the role of who put the label on cannot be read: held like the other failed reads', async () => {
+    asked();
+    hub.overrides = [{ ...added, actor: 'rev1' }];
+    hub.lookupFails.add('rev1');
+    await step(ended('issue-1'));
+    expect(hub.merges).toEqual([]);
+    expect(hub.told(1).filter((b) => b.startsWith('<!-- zforge:line-error '))).toHaveLength(1);
   });
 
   it('the label events cannot be read: tried again, then held like the other failed reads', async () => {

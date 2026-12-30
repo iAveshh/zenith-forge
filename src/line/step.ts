@@ -542,12 +542,16 @@ async function attempt(d: LineDeps, o: StepInput, log: (m: string) => void): Pro
     }
   }
 
-  /** The AI review of `tip` is not green and the label that let it go on is not on: taken off after the run ended. */
+  /** The AI review of `tip` is not green and no label that counts lets it go on: for example taken off after the run ended. */
   async function labelGone(change: string, tip: string, pr: number): Promise<boolean> {
     const rec = await recordOf(change, tip);
     if (rec === null || rec.green) return false;
     const events = await readAgain(d.sleep, () => d.gh.labelEvents(pr), () => false);
-    return newestOverride(events)?.action !== 'labeled';
+    // As at the gate: only a label that a person with write access put on counts.
+    const last = newestOverride(events);
+    if (last?.action !== 'labeled' || !LOGIN_RE.test(last.actor) || isBotLogin(last.actor)) return true;
+    const role = await readAgain(d.sleep, () => d.gh.permissionStrict(last.actor), () => false);
+    return role === null || !APPROVER_ROLES.has(role);
   }
 
   /** The criteria the tip's review did not check and that go on because a person had accepted them. */

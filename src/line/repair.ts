@@ -17,7 +17,9 @@ export interface Repaired { file: string; lines: number }
 
 const CHARS_PER_LINE = 100;
 /** Files that steer the agents or zforge, in any folder. */
-const STEERING: readonly string[] = [...STEERING_PATTERNS, '**/.gitattributes', '**/.github/**', '**/.mcp.json'];
+const STEERING: readonly string[] = [...STEERING_PATTERNS, '**/.gitattributes', '**/.github/**', '**/.mcp.json', '**/CLAUDE.local.md'];
+/** A source file that holds tests inside it: Rust's test attributes, vitest's in-source tests. */
+const TESTS_INSIDE = /#\[(?:tokio::)?test(?=[\](])|#\[cfg\(test\)|import\.meta\.vitest/;
 
 const out = async (git: RunGit, args: string[]): Promise<string> => {
   const r = await git(args);
@@ -31,14 +33,14 @@ interface Hunks {
   added: number[];
   /** The characters of all those lines. */
   chars: number;
-  /** The test starts that the added lines hold, less those of the removed lines. */
-  starts: number;
+  /** The text of those lines. */
+  text: { removed: string[]; added: string[] };
   patch: string;
 }
 
 async function hunks(git: RunGit, from: string, to: string, file: string): Promise<Hunks> {
   const patch = await out(git, ['--literal-pathspecs', '-c', 'core.quotePath=false', ROAD_DIFF_ARGS[0]!, 'diff', '-U0', '--no-color', '--no-renames', '--no-ext-diff', '--no-textconv', '--ignore-submodules=none', from, to, '--', file]);
-  const h: Hunks = { removed: [], added: [], chars: 0, starts: 0, patch };
+  const h: Hunks = { removed: [], added: [], chars: 0, text: { removed: [], added: [] }, patch };
   let inHunk = false;
   let before = 0;
   let after = 0;
@@ -52,8 +54,8 @@ async function hunks(git: RunGit, from: string, to: string, file: string): Promi
     else if (inHunk && (l.startsWith('-') || l.startsWith('+'))) {
       if (l.startsWith('-')) h.removed.push(before++);
       else h.added.push(after++);
+      h.text[l.startsWith('-') ? 'removed' : 'added'].push(l.slice(1));
       h.chars += l.length - 1;
-      h.starts += (l.startsWith('-') ? -1 : 1) * (l.slice(1).match(TEST_START)?.length ?? 0);
     }
   }
   return h;
@@ -126,16 +128,23 @@ export async function smallRepair(git: RunGit, o: {
     return no('it changes a migration or a high-risk file of a change that was deployed');
   }
 
-  let chars = 0;
+  const repairs: [string, Hunks][] = [];
   for (const file of o.files) {
     const repair = await hunks(git, o.tree, o.tip, file);
-    chars += repair.chars;
     if (repair.patch.includes('\uFFFD')) return no('it changes a file that is not text in UTF-8');
-    const tests = testIntegrity(repair.patch);
-    if (tests === null || tests.skips.length > 0 || tests.binary.length > 0) return no('it skips or focuses a test');
-    if (isTestPath(file) && !(await keepsTests(git, o, file, repair))) return no('it changes or removes a line of a test that came from the default branch');
-    if (isTestPath(file) && repair.starts < 0) return no('it removes a test');
+    repairs.push([file, repair]);
   }
+  // Before any line is looked into: what is read below is bounded by this.
+  const chars = repairs.reduce((n, [, r]) => n + r.chars, 0);
   if (chars > max * CHARS_PER_LINE) return no(`it changes ${chars} characters, and at most ${max * CHARS_PER_LINE} are allowed (100 for each line of mergeLine.repairLines)`);
+  const starts = (lines: string[]): number => lines.filter((l) => TEST_START.test(l)).length;
+  for (const [file, repair] of repairs) {
+    const inside = async (commit: string): Promise<boolean> => TESTS_INSIDE.test(await out(git, ['cat-file', 'blob', `${commit}:${file}`]));
+    const isTest = isTestPath(file) || (await inside(o.tree)) || (await inside(o.tip));
+    const tests = testIntegrity(repair.patch, () => isTest);
+    if (tests === null || tests.skips.length > 0 || tests.binary.length > 0) return no('it skips or focuses a test');
+    if (isTest && !(await keepsTests(git, o, file, repair))) return no('it changes or removes a line of a test that came from the default branch');
+    if (isTest && starts(repair.text.added) < starts(repair.text.removed)) return no('it removes a test');
+  }
   return { ok: true, files };
 }

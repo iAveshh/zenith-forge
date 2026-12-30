@@ -87,7 +87,7 @@ export function gaveUpComment(o: { token: string; changeId: string; outcome: str
   const review = o.outcome === 'success' && stage === 'await-review';
   return say(mark, `${head} ${why}.`, review ? `${nextStep(stage)}.**` : null,
     ...(review ? [`The code as it is now has no approval of a named reviewer: merging ${o.defaultBranch} or a push changes the code.`] : []),
-    ...(stage === 'await-ai-review-help' ? [`If you accept the AI review with the label \`${AI_REVIEW_OVERRIDE}\`: after you add the label, comment \`/zforge merge\` again. For criteria that the reviewer could not check, the label then also counts for code that zforge makes at later turns.`] : []),
+    ...(stage === 'await-ai-review-help' ? [`If you accept the AI review with the label \`${AI_REVIEW_OVERRIDE}\` (it does not count on the short road): after you add the label, comment \`/zforge merge\` again. For criteria that the reviewer could not check, the label then also counts for code that zforge makes at later turns.`] : []),
     `The other changes go on. When it is finished again it goes back to its place by itself. After a push by a person, or a \`/zforge fix\` or \`/zforge revise\`, it does not: ${AGAIN} then.`);
 }
 

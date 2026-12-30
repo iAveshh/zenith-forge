@@ -7,6 +7,7 @@ import { loadConfig } from '../src/config/load.js';
 import type { ZforgeConfig } from '../src/config/schema.js';
 import { bareGit } from '../src/git/branch-update.js';
 import { PROTECTED_PATHS } from '../src/install/install.js';
+import { TEST_START } from '../src/evidence/test-integrity.js';
 import { smallRepair, touchedByEither } from '../src/line/repair.js';
 
 const config = loadConfig('test/fixtures/zforge.valid.yaml');
@@ -185,10 +186,75 @@ describe('smallRepair', () => {
     'it(', 'test(', 'describe(', 'context(', 'specify(', 'it.each([1])(', 'it.each`', 'test.only(', 'it.concurrent(', 'test.describe(', 'scenario(',
     'def test_a(self):', 'async def test_a():', 'func TestA(t *testing.T) {', '@Test', '@ParameterizedTest', '[Fact]', '[Theory]', '[Test]', '[TestMethod]',
     '#[test]', '#[tokio::test]', 'fn test_a() {', 'it "adds" do', "it 'adds' do", 'test "adds" do',
+    'it.each<T>([1])(', 'test<T>(', 'it.for([1])(', 'test.sequential(', 'it.runIf(x)(', 'suite(', "Deno.test('a', f)", 't.Run("a", f)',
+    'def testAdds(self):', 'public function testAdds()', 'func testAdds() {', '@RepeatedTest(3)', '@org.junit.jupiter.api.Test', '[TestCase(1)]',
+    '#[Test]', '@Override @Test', 'export async function testAdds() {', 'pub async fn test_a() {', 'RSpec.describe "x" do',
   ])('counts %s as the start of a test', async (start) => {
     usual({ 'test/mine.test.ts': `x\n  ${start}\ny\n` });
     commit({ 'test/mine.test.ts': 'x\ny\n' });
     await refused(/^it removes a test$/);
+  });
+
+  it.each([
+    ["it('b', f);", "// it('b', f);"],
+    ["it('b', f);", " * it('b', f);"],
+    ["it('b', f);", "/* it('b', f); */"],
+    ["it('b', f);", "const n = 'it(';"],
+    ['def test_a():', '# def test_a():'],
+    ['func TestA(t *testing.T) {', '// func TestA(t *testing.T) {'],
+    ['@Test', '// @Test'],
+    ['#[test]', '// #[test]'],
+  ])('%s turned into %s counts as removed', async (from, to) => {
+    usual({ 'test/mine.test.ts': `x\n${from}\ny\n` });
+    commit({ 'test/mine.test.ts': `x\n${to}\ny\n` });
+    await refused(/^it removes a test$/);
+  });
+
+  it.each(['it "', 'it(', "it '", '@a', '@a.', '@a(', 'export ', ' ', 'it.each', 'describe "do', '#[', '@Test(', 'func '])('judges a 100,000 character line of %j within a second', (part) => {
+    const line = part.repeat(Math.ceil(100_000 / part.length));
+    const from = Date.now();
+    for (const text of [line, `it "${line}`, `${line}x`]) TEST_START.test(text);
+    expect(Date.now() - from).toBeLessThan(1000);
+  });
+
+  it('refuses a hostile line by its length, within a second', async () => {
+    usual({ 'test/mine.test.ts': 'x\n' });
+    commit({ 'test/mine.test.ts': `${'it "'.repeat(25_000)}\n` });
+    const from = Date.now();
+    await refused(/^it changes 100001 characters/);
+    expect(Date.now() - from).toBeLessThan(1000);
+  });
+
+  describe.each([
+    ['src/lib.rs', '#[cfg(test)]', '#[test]\nfn adds() {}', '#[ignore]\n#[test]\nfn adds() {}'],
+    ['src/lib.rs', '#[tokio::test]', '#[test]\nfn adds() {}', '#[test] #[ignore]\nfn adds() {}'],
+    ['src/sum.ts', 'if (import.meta.vitest) {', "it('a', f);", "it.skip('a', f);"],
+  ])('%s with tests inside (%s)', (file, mark, test, skipped) => {
+    const src = (body: string, first = 'one'): string => `${first}\n${mark}\n${body}\n`;
+
+    it('refuses a skipped test', async () => {
+      usual({ [file]: src(test) });
+      commit({ [file]: src(skipped) });
+      await refused(/skips or focuses/);
+    });
+
+    it('refuses a removed test, also when the mark goes with it', async () => {
+      usual({ [file]: src(test) });
+      commit({ [file]: 'one\n' });
+      await refused(/^it removes a test$/);
+    });
+
+    it('keeps the lines that main has', async () => {
+      usual({}, { [file]: src(test, 'theirs') }, { [file]: src(test) });
+      commit({ [file]: src(test, 'weaker') });
+      await refused(/line of a test/);
+    });
+  });
+
+  it('a source file without such a mark is not a test file', async () => {
+    usual({ 'src/lib.rs': 'fn test_a() {}\n' });
+    commit({ 'src/lib.rs': 'fn a() {}\n' });
+    expect(await judge()).toMatchObject({ ok: true });
   });
 
   it('a call that only ends in test( is not a test', async () => {
@@ -197,7 +263,7 @@ describe('smallRepair', () => {
     expect(await judge()).toMatchObject({ ok: true });
   });
 
-  it.each(['pkg/CLAUDE.md', 'pkg/AGENTS.md', 'pkg/.claude/settings.json', 'sub/zforge.yaml', 'src/.gitattributes', 'sub/.github/x', 'sub/.mcp.json'])('refuses %s, which steers the agents or zforge', async (file) => {
+  it.each(['pkg/CLAUDE.md', 'pkg/AGENTS.md', 'pkg/.claude/settings.json', 'sub/zforge.yaml', 'src/.gitattributes', 'sub/.github/x', 'sub/.mcp.json', 'CLAUDE.local.md', 'pkg/CLAUDE.local.md'])('refuses %s, which steers the agents or zforge', async (file) => {
     usual({}, { [file]: 'a\n' });
     commit({ [file]: 'b\n' });
     await refused(/steers the agents or zforge/);
