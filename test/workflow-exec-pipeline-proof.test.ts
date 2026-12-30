@@ -34,8 +34,9 @@ function asked(p: Pipe, o: { edit?: string | false; env?: NodeJS.ProcessEnv; sta
 }
 
 /** A person's `/decide d1` on change 2, the run it starts, and the job `line` when GitHub would run it. */
-function decide(p: Pipe, extra: NodeJS.ProcessEnv = {}): { out: string; line: string } {
+function decide(p: Pipe, extra: NodeJS.ProcessEnv = {}, then: () => void = () => {}): { out: string; line: string } {
   const event = { EVENT_NAME: 'issue_comment', ISSUE_NUMBER: String(prOf(2)), COMMENT_ID: String(say(p, 2, '/decide d1 yes')), ZFORGE_ANSWER_RUN: 'true' };
+  then();
   const run = ok(p.job('run', event, { ...KEPT, AGENT_FILE: 'src/unused.js', AGENT_SETTLE: 'd1', ...extra }));
   return { out: run.out, line: p.runOut['line'] === '' ? '' : ok(p.job('line', event)).out };
 }
@@ -55,7 +56,7 @@ describe('the merge line in the workflow: the run makes the missing proof of a s
   it('after an answered question it verifies and reviews again, and the change lands with one note of the repair', () => {
     const p = turnOfTwo('proof-answer');
     asked(p);
-    expect(bodies(p, 2, 'zforge tests and reviews them once more after your answer').filter((b) => b.includes('src/two.js (1 line)'))).toHaveLength(1);
+    expect(bodies(p, 2, 'After your answer zforge tests and reviews them once more before it merges').filter((b) => b.includes('src/two.js (1 line)'))).toHaveLength(1);
     const before = runs(p);
     const r = decide(p);
     expect(r.out).toContain(PROOF);
@@ -65,6 +66,28 @@ describe('the merge line in the workflow: the run makes the missing proof of a s
     expect(onMain(p, 'src/two.js')).toBe(true);
     expect(r.out).not.toContain('the check of the answers gave no usable result');
     expect(bodies(p, 2, 'src/two.js (1 line)').filter((b) => b.includes('zforge is merging')), r.line).toHaveLength(1);
+  });
+
+  it('a `/zforge merge` right after the answer skips the proof, and the change lands', () => {
+    const p = turnOfTwo('proof-skipped');
+    asked(p);
+    const before = runs(p);
+    const r = decide(p, {}, () => void say(p, 2, '/zforge merge'));
+    expect(r.out).not.toContain(PROOF);
+    expect(r.line, r.out.slice(-4000)).toContain('issue-2: merged');
+    expect(runs(p)).toEqual(more(before, 0, 1));
+    expect(onMain(p, 'src/two.js')).toBe(true);
+  });
+
+  it('a proof whose tests fail ends the run red, and nothing lands', () => {
+    const p = turnOfTwo('proof-red');
+    asked(p);
+    const was = main(p);
+    const event = { EVENT_NAME: 'issue_comment', ISSUE_NUMBER: String(prOf(2)), COMMENT_ID: String(say(p, 2, '/decide d1 yes')), ZFORGE_ANSWER_RUN: 'true' };
+    const run = p.job('run', event, { ...KEPT, AGENT_FILE: 'src/unused.js', AGENT_SETTLE: 'd1', AGENT_BREAK_TESTS: '1' });
+    expect(run.out).toContain(PROOF);
+    expect(run.rc, run.out.slice(-4000)).not.toBe(0);
+    expect(main(p)).toBe(was);
   });
 
   it('a turn that verifies the same code again reviews it again, and it lands', () => {
@@ -79,6 +102,33 @@ describe('the merge line in the workflow: the run makes the missing proof of a s
     expect(runs(p)).toEqual(more(before, 1, 1));
     expect(t.line, t.run.out.slice(-4000)).toContain('issue-2: merged');
     expect(p.runOut['line_verified']).toMatch(/^[0-9a-f]{64}\+green$/);
+    expect(onMain(p, 'src/two.js')).toBe(true);
+  });
+
+  it('a slow run leaves the missing review to a restarted run, which lands the change', () => {
+    const p = turnOfTwo('proof-slow');
+    const d = dispatched(p).at(-1)!;
+    const event = { EVENT_NAME: 'workflow_dispatch', GITHUB_EVENT_NAME: 'workflow_dispatch', DISPATCH_CHANGE: d.change, INPUT_TURN: d.turn };
+    ok(p.job('run', event, { AGENT_FILE: 'src/unused.js', AGENT_VERIFY_EDIT: 'src/two.js' }));
+    const before = runs(p);
+    // The time is used up when the run gets to the proof: it verifies, and the review is all that is missing.
+    let slowed = false;
+    const slow = ok(p.job('run', event, { AGENT_FILE: 'src/unused.js' }, (run) => {
+      const out = run.replace('  PROOF_DONE=1\n', '  PROOF_DONE=1\n  SECONDS=100000\n');
+      slowed ||= out !== run;
+      return out;
+    }));
+    expect(slowed).toBe(true);
+    expect(p.runOut['ai_stage'], slow.out).toBe('ai-review');
+    expect(p.runOut['out_of_time']).toBe('yes');
+    expect(p.runOut['line_verified']).toMatch(/^[0-9a-f]{64}$/);
+    ok(p.job('restart', event));
+    expect(p.restarted).toBe('yes');
+    ok(p.job('line', event));
+    const next = turn(p);
+    ok(next.run);
+    expect(next.line, next.run.out.slice(-4000)).toContain('issue-2: merged');
+    expect(runs(p)).toEqual(more(before, 1, 1));
     expect(onMain(p, 'src/two.js')).toBe(true);
   });
 

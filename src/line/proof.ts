@@ -6,7 +6,7 @@
 import type { Tier, ZforgeConfig } from '../config/schema.js';
 import type { RunGit } from '../git/branch-update.js';
 import { otherChanges, planOf } from '../numbers/git.js';
-import { changeNumbers, comparedFrom, judgeRepair } from './judge.js';
+import { changeNumbers, comparedFrom, judgeRepair, testCodeOnly } from './judge.js';
 import type { Repaired } from './repair.js';
 import { patient, readAgain, readRequest, type LineClient } from './step.js';
 
@@ -23,6 +23,8 @@ export interface ProofInput {
   config: ZforgeConfig;
   /** The repository's page, for the link. */
   url: string;
+  /** The review is not green, only accepted by a person. */
+  accepted?: boolean;
 }
 
 /** Null: no proof to make. Rejects when something cannot be read. */
@@ -61,6 +63,8 @@ export async function proofNeeded(d: { gh: LineClient; git: RunGit; sleep: (ms: 
     codeAt, base, tip, changeId: change, protectedPaths: o.protectedPaths, config, log: warn, ...(numbers === undefined ? {} : { numbers }),
   });
   if (judged.kind !== 'small') return null;
+  // The merge would ask anyway.
+  if (o.accepted === true && !testCodeOnly(judged.files)) return null;
   const from = await comparedFrom(git, { codeAt, tree: judged.scope.tree, tip, repaired: judged.files });
   return { files: judged.files, compare: `${o.url}/compare/${from}...${tip}` };
 }

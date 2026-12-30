@@ -2083,7 +2083,7 @@ describe('the comment that says the change waits for a decision (T8)', () => {
       '',
       '[Compare the code](https://github.com/o/r/compare/a...b)',
       '',
-      'zforge tests and reviews them once more after your answer. If you have read them and do not want to wait, comment `/zforge merge` when zforge says that the change is ready.',
+      'After your answer zforge tests and reviews them once more before it merges. If you have read them, comment `/zforge merge` right after your answer to skip that.',
       '',
       WAITING_MARKER,
     ].join('\n'));

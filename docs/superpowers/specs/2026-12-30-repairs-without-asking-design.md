@@ -30,7 +30,8 @@ A run verifies the code and has the whole change reviewed, once, right before it
 - this job has not itself verified, or not itself fully reviewed, exactly this code. Only the missing half is made;
 - the branch holds the newest main. If main has moved, a turn follows anyway, with new code that is verified and reviewed;
 - the change is not high-risk. There part 2 promises one more `/zforge merge`, and that stays;
-- the present review is green, or accepted by the rules of part 3. When a person adds the label after the review, zforge asks as today: a new review would be newer than the label and would lose it.
+- the job still has time and a round for a missing verification, else a person is asked; a missing review alone is left to a restarted run;
+- the present review is green, or accepted by the rules of part 3 and the repair is test code (rule 2). When a person adds the label after the review, zforge asks as today: a new review would be newer than the label and would lose it.
 
 What counts is that this job reviewed the code, not that the review is green, so the step cannot repeat itself. If the new review finds something or asks something, the change waits for a person, as today.
 
@@ -42,11 +43,11 @@ Part 3 keeps an accepted criterion accepted at a turn. New: such a review also c
 
 - This job verified the code, and its own full review found nothing open but criteria that it could not check. The job hands that on as a new value of the output that says "green" today. A record on the branch does not count.
 - The acceptance holds by every rule of part 3. The job that merges checks all of these rules itself, right before the merge. Today it reads only the label there, and the run checks the rest.
-- The repair touches only test files, told by their path. Product code or a document could change the very thing that the person had looked at, so there zforge asks as today.
+- The repair touches only test files, told by their path, in a known programming language. Product code or a document could change the very thing that the person had looked at, so there zforge asks as today.
 
 ## Rule 3: a person who is there anyway can save the time
 
-When zforge stops with a question and the code holds a small repair, the comment also lists the repaired files with a link and says: "zforge tests and reviews them once more after your answer. If you have read them and do not want to wait, comment `/zforge merge` when zforge says that the change is ready." Such a comment already lands the change at once when main has not moved. Only the sentence is new.
+When zforge stops with a question and the code holds a small repair, the comment also lists the repaired files with a link and says: "After your answer zforge tests and reviews them once more before it merges. If you have read them, comment `/zforge merge` right after your answer to skip that." Such a comment already lands the change at once when main has not moved: the code it asks for is the present one, so no proof is made. Only the sentence is new.
 
 ## What it costs
 

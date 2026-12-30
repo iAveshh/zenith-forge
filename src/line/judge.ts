@@ -3,10 +3,12 @@
  * that asks whether to make the missing proof (line/proof.ts).
  */
 import type { ZforgeConfig } from '../config/schema.js';
+import { isTestPath } from '../evidence/test-integrity.js';
 import type { RunGit } from '../git/branch-update.js';
 import type { GhCliClient } from '../github/client.js';
 import { noNumbers, numberFacts, type NumberFacts, type OtherChange } from '../numbers/git.js';
 import { askedByOf } from '../numbers/update.js';
+import { isCodeFile } from '../review/test-name.js';
 import { smallRepair, type Repaired } from './repair.js';
 import { turnScope, type ScopeNumbers } from './scope.js';
 
@@ -21,6 +23,12 @@ export async function changeNumbers(
   if (!noNumbers(facts)) facts.others = (await d.others()).filter((c) => c.change !== o.change);
   return facts;
 }
+
+/**
+ * What a repair may touch beside an accepted criterion: only source files that are tests by their path. A page, a
+ * document or a config file in a test folder could change what the person looked at.
+ */
+export const testCodeOnly = (files: readonly Repaired[]): boolean => files.every((f) => isTestPath(f.file) && isCodeFile(f.file));
 
 type Scope = Awaited<ReturnType<typeof turnScope>>;
 

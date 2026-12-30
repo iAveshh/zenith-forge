@@ -1195,7 +1195,7 @@ export function waitingComment(rec: ReviewRecord, decisions: Decisions, local = 
     '', box('IMPORTANT', `**To answer:** ${todo}`), ''];
   const held = repair === undefined ? [] : ['', 'This change also holds these small repairs, which came after your `/zforge merge` comment:', '',
     fenced(repair.files.map((f) => `${f.file} (${f.lines} line${f.lines === 1 ? '' : 's'})`)), '', `[Compare the code](${repair.compare})`, '',
-    'zforge tests and reviews them once more after your answer. If you have read them and do not want to wait, comment `/zforge merge` when zforge says that the change is ready.'];
+    'After your answer zforge tests and reviews them once more before it merges. If you have read them, comment `/zforge merge` right after your answer to skip that.'];
   const tail = [...held, '', WAITING_MARKER, ...open.map(waitingKeyMarker)];
   return capped(head, entries, tail, '\n');
 }

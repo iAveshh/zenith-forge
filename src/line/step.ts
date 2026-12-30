@@ -21,15 +21,12 @@ import { issueNumberOf } from '../change-id.js';
 import type { ZforgeConfig } from '../config/schema.js';
 import { objection, type ReviewClientOfLine } from './reviews.js';
 import { requestOf, type RequestState } from './request.js';
-import { changeNumbers, comparedFrom, judgeRepair } from './judge.js';
+import { changeNumbers, comparedFrom, judgeRepair, testCodeOnly } from './judge.js';
 import { sameCode } from './scope.js';
-import { isTestPath } from '../evidence/test-integrity.js';
 import { lineOrder, nextInLine, turnLost, type LineState } from './state.js';
 import { acceptedCriteria, acceptedOnGitHub, newestOverride } from '../review/accepted.js';
 import { answeredIds, DECISIONS_RECORD, parseDecisions, parseReviewRecord, REVIEW_RECORD, type ReviewRecord } from '../review/records.js';
 import type { LineStore } from './store.js';
-
-const DOCUMENT = /\.(md|mdx|txt|rst|adoc)$/i;
 
 /** The run this step follows. `token`: the turn it was dispatched with (''), `command`: the merge comment that started it. */
 export interface RunEnd {
@@ -483,10 +480,9 @@ async function attempt(d: LineDeps, o: StepInput, log: (m: string) => void): Pro
       let refused = judged.kind === 'ask' ? judged.why : undefined;
       // An accepted criterion was looked at by a person: only tests may differ from what that person saw.
       if (repaired !== null && !r.green) {
-        // isTestPath counts whatever lies under a test folder, so documents are left out here.
         // Asked first: without a person's acceptance the reason must not claim one.
-        if (!(await stillHolds(change, r, v.pull.number))) refused = 'this run did not test and review this code itself';
-        else if (!repaired.every((f) => isTestPath(f.file) && !DOCUMENT.test(f.file))) refused = 'a person had accepted a criterion, and the repair touches more than tests';
+        if (!(await stillHolds(change, r, v.pull.number))) refused = 'its AI review left criteria open that no person\'s label covers';
+        else if (!testCodeOnly(repaired)) refused = 'a person had accepted a criterion, and the repair touches more than tests';
         if (refused !== undefined) repaired = null;
       }
       if (!scope.ok && repaired === null) return await hold(scopeComment({ ...key, files: scope.extra, ...(scope.marked === undefined ? {} : { marked: scope.marked }), ...(scope.guarded === undefined ? {} : { guarded: scope.guarded }), ...(refused === undefined ? {} : { why: refused }), ...(scope.renumbered === undefined ? {} : { renumbered: scope.renumbered }), defaultBranch: o.defaultBranch }));

@@ -24,6 +24,9 @@ const FAMILIES: Record<string, Family> = {
   scala: 'java', groovy: 'java', cs: 'csharp', swift: 'swift', php: 'php', rb: 'ruby', ex: 'elixir', exs: 'elixir',
 };
 
+/** A source file of a language this reader knows. */
+export const isCodeFile = (path: string): boolean => Object.hasOwn(FAMILIES, path.slice(path.lastIndexOf('.') + 1).toLowerCase());
+
 export const tooShort = (name: string): string | null => {
   const n = squash(name);
   if (n.length < NAME_MIN) return `the test name is too short to find (at least ${NAME_MIN} characters)`;

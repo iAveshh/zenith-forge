@@ -4309,7 +4309,7 @@ ai_wait() {
     posts="$(ai_post_sig)"
 ${line ? `    # A small repair the change holds is named in that comment.
     local PROOF_OUT=""
-    [ -n "$LOCAL_MODE" ] || line_proof --files
+    [ -n "$LOCAL_MODE" ] || line_proof --files \$(! only_accepted || echo --accepted)
 ` : ''}    tcli review waiting --change "$ID" --pr "$PR" --repo "$GITHUB_REPOSITORY" \${REQUESTERS:+--mention "$REQUESTERS"} \${LOCAL_MODE:+--local}${line ? ' ${PROOF_OUT:+--repair "$PROOF_OUT"}' : ''} --config "$ZFORGE_CONFIG" || rc=$?
     ai_persist_posts "$posts" || return 1
     [ "$rc" -eq 0 ] || return 1
@@ -5137,19 +5137,29 @@ line_proof() {
     && PROOF_OUT="$(tcli line proof --repo "$GITHUB_REPOSITORY" --pr "$PR" --change "$ID" --tier "$TIER" --git-dir "$d/git" --tip "$RTIP" --base "$BASE_SHA" --protected-file "$d/protected" --config "$ZFORGE_CONFIG" "$@")" \\
     || PROOF_OUT=""
 }
+# Whether the review in FACTS is not green, only accepted by a person.
+only_accepted() {
+  node -e 'const a = JSON.parse(process.argv[1]).aiReview || {}; process.exit(a.green !== true && a.accepted ? 0 : 1)' "$FACTS"
+}
 # A finished change with a small repair lands only when this job verified and reviewed its code. Before stage done, once per
-# job, what is missing is made (line proof), while the job has time and rounds for it. Nothing here fails the run.
+# job, what is missing is made (line proof). Asking the question cannot fail the run; what the proof finds counts as ever.
 proof_wanted() {
   [ -z "$PROOF_DONE$MERGE_RUN$LOCAL_MODE" ] && [ -n "$PR" ] || return 1
   [ "$TIP_CODE" != "$OWN_VERIFIED" ] || [ "$TIP_CODE" != "$OWN_REVIEWED" ] || return 1
-  [ "$SECONDS" -lt "$AI_TIME_BUDGET" ] && [ "$i" -lt ${MAX_ITERATIONS} ] || return 1
+  # A verification is started only while the job has time and a round for it, else a person is asked. A review alone is
+  # always started: without time the restarted run makes it.
+  [ "$TIP_CODE" = "$OWN_VERIFIED" ] || { [ "$SECONDS" -lt "$AI_TIME_BUDGET" ] && [ "$i" -lt ${MAX_ITERATIONS} ]; } || return 1
   # Green, or accepted by a person before this review: a label given after it would be lost to a new one.
   node -e 'const a = JSON.parse(process.argv[1]).aiReview || {}; process.exit(a.green === true || a.accepted ? 0 : 1)' "$FACTS" || return 1
   PROOF_DONE=1
-  line_proof
+  local only=""
+  ! only_accepted || only=1
+  line_proof \${only:+--accepted}
   [ "$PROOF_OUT" = proof ] || return 1
   [ "$TIP_CODE" = "$OWN_VERIFIED" ] || NEEDS_VERIFY=1
   [ "$TIP_CODE" = "$OWN_REVIEWED" ] || NEEDS_REVIEW=1
+  # The proof pushes a new commit, whose checks may still run: they are waited for again (ci.enabled).
+  CI_WAITED=no
   echo "::notice::the change holds a small repair: this run tests and reviews it before it finishes"
 }
 own_verified() {

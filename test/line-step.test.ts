@@ -1667,7 +1667,7 @@ describe('lineStep: a repair beside an accepted criterion', () => {
    * and reviewed again.
    */
   async function accepted(files: Record<string, string> = { 'test/x.test.ts': 'x2\n' }, o: { numbers?: number[]; inside?: string; person?: boolean } = {}): Promise<void> {
-    change('issue-1', 1, { 'src/x.ts': o.inside ?? 'x\n', 'test/x.test.ts': 'x\n', 'README.md': 'r\n', 'test/notes.md': 'n\n', [`${EV}/spec.md`]: 'spec\n' });
+    change('issue-1', 1, { 'src/x.ts': o.inside ?? 'x\n', 'test/x.test.ts': 'x\n', 'README.md': 'r\n', 'test/notes.md': 'n\n', 'test/manual.html': 'm0\n', 'tests/README': 'r0\n', 'e2e/prod.yaml': 'a: 0\n', [`${EV}/spec.md`]: 'spec\n' });
     const built = tipOf('zforge/issue-1');
     onChange('issue-1', { [`${EV}/ai-review.json`]: await record(built, stamp()) });
     hub.overrides = [label('labeled', stamp())];
@@ -1704,6 +1704,9 @@ describe('lineStep: a repair beside an accepted criterion', () => {
     ['product code', { 'src/x.ts': 'x2\n' }, undefined],
     ['a Markdown file', { 'README.md': 'r2\n' }, undefined],
     ['a document under a test folder', { 'test/notes.md': 'n2\n' }, undefined],
+    ['a page for a manual test', { 'test/manual.html': 'm\n' }, undefined],
+    ['a README without extension under tests', { 'tests/README': 'r\n' }, undefined],
+    ['a config file under e2e', { 'e2e/prod.yaml': 'a: 1\n' }, undefined],
     ['a source file with tests inside', { 'src/x.ts': 'x\nimport.meta.vitest\ny\n' }, 'x\nimport.meta.vitest\n'],
     ['a test and product code', { 'test/x.test.ts': 'x2\n', 'src/x.ts': 'x2\n' }, undefined],
   ] as const)('holds a repair of %s', async (_n, files, inside) => {
@@ -1713,7 +1716,7 @@ describe('lineStep: a repair beside an accepted criterion', () => {
 
   it('holds when the run job found other criteria than the branch records', async () => {
     await accepted();
-    expect(await reason(own({ accepted: [2] }))).toContain(unproven);
+    expect(await reason(own({ accepted: [2] }))).toContain('zforge did not land this by itself: its AI review left criteria open that no person\'s label covers.');
   });
 
   it('holds a forged accepted record without the output of the run', async () => {
@@ -1762,11 +1765,21 @@ describe('proofNeeded: whether a run should make the missing proof', () => {
     ask(1);
     onChange('issue-1', files);
   }
-  const ask_ = (o: { tier?: Tier; tip?: string; base?: string } = {}) =>
+  const ask_ = (o: { tier?: Tier; tip?: string; base?: string; accepted?: boolean } = {}) =>
     proofNeeded(
       { gh: hub, git: flaky(bareGit(fresh, { name: 'zforge', email: 'zforge@zforge.invalid' })), sleep: async () => {} },
-      { change: 'issue-1', pr: 1, tier: o.tier ?? 'low', tip: o.tip ?? tipOf('zforge/issue-1'), base: o.base ?? tipOf('main'), protectedPaths: PROTECTED_PATHS, config: cfg, url: 'https://github.com/o/r' },
+      { change: 'issue-1', pr: 1, tier: o.tier ?? 'low', tip: o.tip ?? tipOf('zforge/issue-1'), base: o.base ?? tipOf('main'), protectedPaths: PROTECTED_PATHS, config: cfg, url: 'https://github.com/o/r', ...(o.accepted === undefined ? {} : { accepted: o.accepted }) },
     );
+
+  it('with a review that is only accepted: no for a repair of product code', async () => {
+    repaired();
+    expect(await ask_({ accepted: true })).toBeNull();
+  });
+
+  it('with a review that is only accepted: yes for a repair of test code', async () => {
+    repaired({ 'test/x.test.ts': 'x2\n' }, 'test/x.test.ts');
+    expect((await ask_({ accepted: true }))?.files).toEqual([{ file: 'test/x.test.ts', lines: 2 }]);
+  });
 
   it('yes for a small repair, with its files and the link', async () => {
     repaired();

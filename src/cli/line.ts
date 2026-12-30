@@ -10,7 +10,7 @@
  *   has the turn; with ` verify` after it when the code is no longer that of the request), `queue <request id>` (the
  *   request counts) or `no <why>`.
  * - `proof --repo R --pr n --change <id> --tier <low|medium|high> --git-dir <dir> --tip <sha> --base <sha>
- *   [--protected-file <file>] [--config C] [--files]`: prints `proof` when this run should verify and review a small
+ *   [--protected-file <file>] [--config C] [--files] [--accepted]`: prints `proof` when this run should verify and review a small
  *   repair before it finishes (line/proof.ts), with `--files` instead one line of JSON
  *   `{"files":[{"file","lines"}],"compare":<link>}`; else nothing, also when something cannot be read.
  * `--git-dir`: a bare repository of zforge's own, made here when missing, with the repository as `origin`.
@@ -160,7 +160,7 @@ export async function lineWantedCmd(argv: string[], exec: CommandRunner = spawnR
 export async function lineProofCmd(argv: string[], exec: CommandRunner = spawnRunner, write: (s: string) => void = print, sleep = pause): Promise<number> {
   const v = parse(argv, {
     repo: { type: 'string' }, pr: { type: 'string' }, change: { type: 'string' }, tier: { type: 'string' }, 'git-dir': { type: 'string' },
-    tip: { type: 'string' }, base: { type: 'string' }, 'protected-file': { type: 'string' }, files: { type: 'boolean' },
+    tip: { type: 'string' }, base: { type: 'string' }, 'protected-file': { type: 'string' }, files: { type: 'boolean' }, accepted: { type: 'boolean' },
   });
   const repo = required(v, 'repo');
   const gh = client(exec, repo);
@@ -172,7 +172,7 @@ export async function lineProofCmd(argv: string[], exec: CommandRunner = spawnRu
   const dir = required(v, 'git-dir');
   try {
     const git = await ghGit(dir, repo, commitIdentityFrom(v));
-    const found = await proofNeeded({ gh, git, sleep, warn }, { change, pr, tier, tip, base, protectedPaths, config: cfg, url: repoUrl(repo) });
+    const found = await proofNeeded({ gh, git, sleep, warn }, { change, pr, tier, tip, base, protectedPaths, config: cfg, url: repoUrl(repo), accepted: v['accepted'] === true });
     if (found !== null) write(v['files'] === true ? `${JSON.stringify(found)}\n` : 'proof\n');
   } catch (e) {
     warn(`whether the repair needs a proof could not be told: ${(e as Error).message.split('\n')[0]}`);

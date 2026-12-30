@@ -3453,7 +3453,7 @@ esac
     // Re-pinned 2026-12-30 (a word after a merge by hand): the job line hands the closed pull request to its step; the prelude is unchanged.
     // Re-pinned 2026-12-30 (numbered files before a deploy): numbers_begin in the deploy step, --config for deploy-check, the loop looks again at await-deploy-approval, and the prelude's sha256 (render diff checked: only those lines).
     const text = renderWorkflow(zforgeConfigSchema.parse({ client: 'c', harness: 'claude-code', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' } }), adapter);
-    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('a1907fe59738a1927b85ec18108161d8347a8f24c98c49257c2fc0c3e8ae597e');
+    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('d662a48ab8072c5539273ef723b837f56ba35faef60e0af60911a9f40951b8e1');
   });
 
   /** A shell function of the merge line as the run step carries it. */
@@ -3492,27 +3492,46 @@ printf '%s|%s|%s' "$OWN_VERIFIED" "$OWN_REVIEWED" "$OWN_REVIEW"`, { TIP_CODE: SI
 
   describe('the proof of a small repair before stage done', () => {
     const green = JSON.stringify({ aiReview: { green: true } });
-    const ask = (o: NodeJS.ProcessEnv = {}): { out: string; asked: boolean } => {
+    const ask = (o: NodeJS.ProcessEnv = {}): { out: string; asked: boolean; said: string; waited: string } => {
       const dir = mkdtempSync(join(tmpdir(), 'zf-proof-'));
-      const out = bash(`${lineFn('line_proof')}
+      const out = bash(`${lineFn('only_accepted')}
+${lineFn('line_proof')}
 ${lineFn('proof_wanted')}
 tcli() { echo "$*" > "$RUNNER_TEMP/asked"; echo "$SAYS"; return "$RC"; }
 fetch_tip() { RTIP=tip; return "$FETCH"; }
 base_full() { BASE_SHA=base; }
 PROTECTED=(a b) i="$I" PROOF_DONE="$DONE_BEFORE" NEEDS_VERIFY="" NEEDS_REVIEW="" GITHUB_REPOSITORY=o/r ID=issue-1 TIER=low ZFORGE_CONFIG=c
 rc=0; proof_wanted > /dev/null || rc=$?
+printf '%s' "\${CI_WAITED:-}" > "$RUNNER_TEMP/waited"
 printf '%s|%s|%s|%s' "$rc" "$NEEDS_VERIFY" "$NEEDS_REVIEW" "$PROOF_DONE"`, {
         RUNNER_TEMP: dir, SAYS: 'proof', RC: '0', FETCH: '0', I: '2', DONE_BEFORE: '', PR: '7', MERGE_RUN: '', LOCAL_MODE: '', TIP_CODE: SIG,
         OWN_VERIFIED: '', OWN_REVIEWED: '', AI_TIME_BUDGET: '1800', FACTS: green, ...o,
       });
-      return { out, asked: existsSync(join(dir, 'asked')) };
+      const asked = existsSync(join(dir, 'asked'));
+      return { out, asked, said: asked ? readFileSync(join(dir, 'asked'), 'utf8') : '', waited: readFileSync(join(dir, 'waited'), 'utf8') };
     };
 
     it('makes what this job lacks, and only that', () => {
-      expect(ask()).toEqual({ out: '0|1|1|1', asked: true });
+      expect(ask()).toMatchObject({ out: '0|1|1|1', asked: true });
       expect(ask({ OWN_VERIFIED: SIG }).out).toBe('0||1|1');
       expect(ask({ OWN_REVIEWED: SIG }).out).toBe('0|1||1');
       expect(ask({ FACTS: JSON.stringify({ aiReview: { accepted: { criteria: [2] } } }) }).out).toBe('0|1|1|1');
+    });
+
+    it('says --accepted to line proof when the review is only accepted', () => {
+      const said = (aiReview: Obj): string => ask({ FACTS: JSON.stringify({ aiReview }) }).said;
+      expect(said({ accepted: { criteria: [2] } })).toMatch(/ --accepted\n$/);
+      expect(said({ green: true, accepted: { criteria: [2] } })).not.toContain('--accepted');
+    });
+
+    it('leaves a missing review alone to a restarted run when no time or round is left', () => {
+      expect(ask({ OWN_VERIFIED: SIG, AI_TIME_BUDGET: '0' }).out).toBe('0||1|1');
+      expect(ask({ OWN_VERIFIED: SIG, I: '6' }).out).toBe('0||1|1');
+    });
+
+    it('lets the CI be waited for again after the proof', () => {
+      expect(ask({ CI_WAITED: 'yes' }).waited).toBe('no');
+      expect(ask({ CI_WAITED: 'yes', SAYS: '' }).waited).toBe('yes');
     });
 
     it.each([
