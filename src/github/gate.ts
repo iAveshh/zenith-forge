@@ -13,7 +13,7 @@ import { approverWords, capital } from '../config/schema.js';
 import { DOCS } from '../docs-url.js';
 import { LOGIN_RE, PEOPLE_MAX } from './ticket.js';
 import { STAGES } from '../gates/gates.js';
-import { answerByHand, openQuestionCount, openQuestionList, QUESTIONS_CAP, sectionOf, shownQuestions } from '../evidence/document.js';
+import { answerByHand, answeredLines, openQuestionCount, openQuestionList, QUESTIONS_CAP, sectionOf, shownQuestions } from '../evidence/document.js';
 import { box, fold, stopText, tameFences } from './layout.js';
 import { defang, sliceSafe, unmention } from '../cli/pr-body.js';
 import { scrubSecrets } from '../evidence/scrub.js';
@@ -210,6 +210,37 @@ function answeredByApproval(doc: string, secrets: string[], rewrite: boolean, ai
   ].join('\n\n');
 }
 
+/** Of the lines the agent answered itself, a comment shows at most this many, in at most this many characters. */
+const ANSWERED_MAX = 5;
+const ANSWERED_CAP = 1200;
+/** One line is cut here, so that one long answer does not hide the others. */
+const ANSWERED_LINE = 400;
+
+/**
+ * The spec's "Answered" lines for the spec-ready comment, so that the person who approves can say that one is wrong:
+ * cleaned as the open questions are, and fenced. '' when there are none.
+ */
+function answeredText(doc: string, secrets: string[]): string {
+  const all = answeredLines(doc);
+  const shown: string[] = [];
+  let used = 0;
+  for (const line of all.slice(0, ANSWERED_MAX)) {
+    const clean = quotable(line.replace(/\s+/g, ' '), secrets);
+    const cut = sliceSafe(clean, ANSWERED_LINE);
+    const bullet = wrapped(`- ${cut}${cut.length < clean.length ? '…' : ''}`);
+    used += bullet.length + 1;
+    if (used > ANSWERED_CAP) break;
+    shown.push(bullet);
+  }
+  if (shown.length === 0) return '';
+  const more = all.length - shown.length;
+  return [
+    '**Answered from the project\'s own texts.** Say so if one is wrong:',
+    fenced(shown.join('\n')),
+    ...(more === 0 ? [] : [`and ${more} more in the spec`]),
+  ].join('\n\n');
+}
+
 /** How to answer: in the comment while the spec can be written again, else (or after the redrafts) in the file. */
 const whereSpec = (id: string | undefined): string => (id !== undefined && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(id) ? `\`zforge-evidence/${id}/spec.md\`` : 'the spec');
 
@@ -343,6 +374,7 @@ function readyText(g: GateInput, doc: 'spec' | 'plan'): string {
   const list = g.doc === undefined ? [] : points(g.doc, doc, g.secrets ?? []);
   const what = list.length === 0 ? `**What you approve:** the ${doc} ${where}` : `**What you approve** ${where}\n\n${list.map((p) => `- ${p}`).join('\n')}`;
   const q = g.doc === undefined ? '' : asked === undefined ? openQuestions(g.doc, doc, g.secrets, !kept) : answeredByApproval(g.doc, g.secrets ?? [], !kept, g.aiReview !== false);
+  const answered = doc === 'spec' && g.doc !== undefined ? answeredText(g.doc, g.secrets ?? []) : '';
   const road = doc === 'spec' ? roadLine(g.road) : { text: '', once: false };
   return [
     ...(road.once ? [ROAD_IGNORED] : []),
@@ -356,6 +388,7 @@ function readyText(g: GateInput, doc: 'spec' | 'plan'): string {
     ].join('\n')),
     ...(road.text === '' ? [] : [road.text]),
     ...(q === '' ? [] : [q]),
+    ...(answered === '' ? [] : [answered]),
     tameFences(what),
     fold('I approved, and nothing happens', `Only the label counts. GitHub's own "Approve" review does not start the next step. The label must be added by ${approverWords(g.approvers)}. If the label is already there, it is too old: remove it and add it again.`),
     // Only where the spec asks something (documentation standard 3).

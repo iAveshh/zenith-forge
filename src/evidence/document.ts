@@ -418,6 +418,33 @@ export function criteriaTexts(spec: string): string[] {
   return out;
 }
 
+/** `**Answered:**` at the start of a bullet, the colon inside or outside the bold. */
+const ANSWERED = /^ ?(?:[-*+]|\d+[.)])\s+\*\*Answered(?::\*\*|\*\*:)\s*/i;
+
+/**
+ * What the agent answered itself: the text after `**Answered:**` of each top-level bullet of "## Assumptions", outside
+ * code fences, in order, one line each with the bullet's wrapped lines (not its nested list).
+ */
+export function answeredLines(spec: string): string[] {
+  const s = parse(spec).sections.find((x) => x.name === 'Assumptions');
+  const out: string[] = [];
+  let open = false;
+  let blank = false;
+  for (const l of s === undefined ? [] : unfenced(s.body)) {
+    if (l.trim() === '') {
+      blank = true;
+      continue;
+    }
+    if (ANSWERED.test(l)) {
+      out.push(l.replace(ANSWERED, '').trim());
+      open = true;
+    } else if (/^\s*(?:[-*+]|\d+[.)])\s/.test(l) || THEMATIC_BREAK.test(l) || (blank && !/^\s/.test(l))) open = false;
+    else if (open) out[out.length - 1] += ` ${l.trim()}`;
+    blank = false;
+  }
+  return out.map((x) => x.trim()).filter((x) => x !== '');
+}
+
 export interface VerifiedPoint { how: string; result: 'Passed' | 'Failed' | 'Not verified' }
 
 /**
