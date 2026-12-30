@@ -169,7 +169,7 @@ numberedFiles:
     afterDeploy: ask       # or renumber
 ```
 
-`zforge setup` asks about it when it finds such a folder. In a project that has zforge already, an update prints it as a suggestion.
+`zforge setup` asks about it when it finds such a folder. In a project that has zforge already, the pull request of `zforge update` suggests it.
 
 The number is the first run of digits, at the start of the name or after one `V`: `017_add_tax.sql`, `V17__add_tax.sql`. `017_x.up.sql` and `017_x.down.sql` share one number. Each folder counts on its own.
 

@@ -463,6 +463,32 @@ describe('zforge update, in the version of this program', () => {
     expect(r.code, r.err).toBe(0);
     expect(r.out).toContain('## Files in this pull request');
     expect(r.out).toContain('--dry-run: nothing was pushed, and no pull request was opened\n');
+    expect(r.out).not.toContain('Settings your project suggests');
+    expect(s.branches()).toEqual(['main']);
+  });
+
+  const migration: Edit = (d) => {
+    mkdirSync(join(d, 'migrations'));
+    writeFileSync(join(d, 'migrations', '001_a.sql'), 'a\n');
+  };
+
+  it('the pull request and --dry-run carry the settings the project suggests', async () => {
+    const s = scene(older('1.1.0'), migration);
+    const dry = await update(s, ['--dry-run']);
+    expect(dry.code, dry.err).toBe(0);
+    expect(dry.out).toContain('## Settings your project suggests\n\n- ');
+    expect(dry.out).toContain('- `numberedFiles`: migrations/*.sql hold files');
+    const r = await update(s);
+    expect(r.code, r.err).toBe(0);
+    // Line for line, so that it can be copied into zforge.yaml.
+    expect(s.posted().body).toContain('\n  ```yaml\n  numberedFiles:\n    - files:\n');
+  });
+
+  it('a suggestion alone makes no pull request', async () => {
+    const s = scene(migration);
+    const r = await update(s);
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toContain('there is nothing to update');
     expect(s.branches()).toEqual(['main']);
   });
 

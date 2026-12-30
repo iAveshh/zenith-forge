@@ -10,6 +10,7 @@ import { validateConfigProblems } from '../cli/stage.js';
 import { ConfigError, parseConfig } from '../config/load.js';
 import type { ZforgeConfig } from '../config/schema.js';
 import { GhCliClient, type OpenPull } from '../github/client.js';
+import type { Suggestion } from '../install/github-files.js';
 import { installZforge, type InstallResult } from '../install/install.js';
 import { parse as parseYaml } from 'yaml';
 import { CLI_PATH, MANIFEST, manifestOf, ownCli, WORKFLOW } from './check.js';
@@ -103,6 +104,8 @@ export interface Rendered {
   all: string[];
   /** What a rewrite takes away from the workflow, and the files that were left alone. */
   warnings: string[];
+  /** Settings the project's files suggest and its zforge.yaml does not have. */
+  suggestions: Suggestion[];
 }
 
 export interface RenderOptions {
@@ -199,7 +202,7 @@ export async function render(c: Clone, replaced: string[], d: RenderDeps, now: D
   const skipped = first.skipped.filter((f) => !own.includes(f));
   const dropped = Object.keys(last?.files ?? {}).filter((f) => existsSync(join(c.dir, f)) && !written.has(real(f)));
   const warnings = first.warnings.filter((w) => w.startsWith(`${WORKFLOW}: `) || skipped.some((f) => w.startsWith(`${f}: `)));
-  return { files: first.written, skipped, own, dropped, all: [...first.warnings, ...gone.map((f) => `${f}: zforge no longer writes this file, so --replace does nothing for it`)], warnings: [...warnings.map(forThisCommand), ...own.map((f) => `${f}: your own file; zforge has one of this name, so it was left alone`)] };
+  return { files: first.written, skipped, own, dropped, suggestions: first.suggestions, all: [...first.warnings, ...gone.map((f) => `${f}: zforge no longer writes this file, so --replace does nothing for it`)], warnings: [...warnings.map(forThisCommand), ...own.map((f) => `${f}: your own file; zforge has one of this name, so it was left alone`)] };
 }
 
 // ---------- text of a pull request ----------
@@ -218,6 +221,14 @@ export function fenced(s: string, language = ''): string[] {
   const fence = fenceFor(s, 3);
   return [`${fence}${language}`, s, fence];
 }
+
+/** The lines of the section that lists the installer's suggestions. */
+export const suggestionLines = (suggestions: Suggestion[]): string[] =>
+  suggestions.flatMap((s) => {
+    // Line by line: shownProblem would join the YAML into one.
+    const yaml = s.yaml?.replace(/\n$/, '').split('\n').map((l) => shownProblem(l)).join('\n');
+    return [`- ${code(s.setting)}: ${shownProblem(s.why)}`, ...(yaml === undefined ? [] : fenced(yaml, 'yaml').join('\n').split('\n').map((l) => `  ${l}`))];
+  });
 
 export const say = (line: string): boolean => process.stdout.write(`${line}\n`);
 

@@ -18,7 +18,7 @@ import { checkExpected, checkPreviewOptions, previewDigest, previewLine, treeOf 
 import { findProject, ProjectError, validRepo, WrongUse, type Project } from './project.js';
 import { cloneDefault, needWorkflowScope, openPull, propose, type Clone } from './propose.js';
 import { ZFORGE_REPO, newestRelease, NoRelease, releasesBetween, runRelease, VERSION, type Release } from './release.js';
-import { checkReplace, code, fenced, installedZforge, judge, openPulls, render, say, yamlOf, type Rendered } from './rewrite.js';
+import { checkReplace, code, fenced, installedZforge, judge, openPulls, render, say, suggestionLines, yamlOf, type Rendered } from './rewrite.js';
 
 export const UPDATE_USAGE = 'usage: zforge update [--version <v>] [--yes] [--replace <file>] [--owner <@owner>] [--allow-older] [--dry-run] [--repo <owner>/<name>] | --open-changes [--yes] [--repo <owner>/<name>]';
 
@@ -212,6 +212,8 @@ function pullText(t: Text): string {
   if (own.length > 0) section('Your own files', 'zforge now has files of these names. Yours are left alone:', '', ...listed(own));
   if (dropped.length > 0) section('Files zforge no longer writes', 'They are still in your project. Delete them if you do not need them:', '', ...listed(dropped));
   if (t.warnings.length > 0) section('Warnings', ...block(t.warnings.join('\n')));
+  const { suggestions } = t.rendered;
+  if (suggestions.length > 0) section('Settings your project suggests', ...suggestionLines(suggestions));
   const after = t.open === 0 ? [] : [`- Run \`zforge update --open-changes\`: ${openText(t.open)}${t.open === undefined ? '' : ', and each needs the new files on its branch'}.`];
   section('After the merge', ...after, '- Run `zforge check`: it lists anything that is still missing.');
   return lines.join('\n');
