@@ -63,6 +63,14 @@ export interface ReviewRecord {
   prSha?: string | undefined;
   /** What the second look did in this round; written only when aiReview.secondLook is on. */
   secondLook?: SecondLookSummary | undefined;
+  /** sha256 of the spec.md this round reviewed (set by trusted code). */
+  specSha?: string | undefined;
+  /** The answers to questions that were recorded when this round was made (finding id -> the answer's time). */
+  answersSeen?: Record<string, string> | undefined;
+  /** An answer round: only the answers were checked; the verdicts are carried from round `from`. */
+  answerRound?: { answers: { id: string; verdict: 'settled' | 'change'; reason: string }[]; from: number } | undefined;
+  /** An answer round on this code gave no usable result: the next round is a full one. A new round drops it. */
+  answersFailed?: { codeSig: string; at: string } | undefined;
 }
 
 export type Replies = Record<string, { text: string; at: string }>;
@@ -129,6 +137,13 @@ const recordSchema = z.object({
     checked: z.number().int().nonnegative(), confirmed: z.number().int().nonnegative(), rejected: z.number().int().nonnegative(),
     model: modelId.optional(),
   }).optional(),
+  specSha: z.string().optional(),
+  answersSeen: z.record(z.string(), z.string()).optional(),
+  answerRound: z.object({
+    answers: z.array(z.object({ id: z.string(), verdict: z.enum(['settled', 'change']), reason: z.string() })),
+    from: z.number().int().positive(),
+  }).optional(),
+  answersFailed: z.object({ codeSig: z.string(), at: z.string() }).optional(),
 });
 
 function readJson(path: string): unknown {
@@ -259,8 +274,17 @@ export const REVIEWER_OWED_IDS: readonly string[] = [DROPPED_ID, CRITERIA_UNVERI
 
 /** sha256 of the pull request description (pr.md) in the evidence folder `root`; undefined when there is none. */
 export function prSha(root: string): string | undefined {
+  return fileSha(join(root, 'pr.md'));
+}
+
+/** sha256 of the spec (spec.md) in the evidence folder `root`; undefined when there is none. */
+export function specSha(root: string): string | undefined {
+  return fileSha(join(root, 'spec.md'));
+}
+
+function fileSha(path: string): string | undefined {
   try {
-    return createHash('sha256').update(readFileSync(join(root, 'pr.md'))).digest('hex');
+    return createHash('sha256').update(readFileSync(path)).digest('hex');
   } catch {
     return undefined;
   }
@@ -347,6 +371,7 @@ export function nextRecord(prev: ReviewRecord | null, input: {
   current: { changedFiles: string[]; hunks: Record<string, [number, number][]> };
   e2e: { passed: number; failed: number }; answered: ReadonlySet<string>;
   dropped?: number | undefined; criteria?: CriterionVerdict[] | undefined; load?: LoadSaid | undefined; secondLook?: SecondLookSummary | undefined; prSha?: string | undefined;
+  specSha?: string | undefined; answersSeen?: Record<string, string> | undefined; answerRound?: ReviewRecord['answerRound'];
 }): ReviewRecord {
   const round = (prev?.round ?? 0) + 1;
   const rf = roundFindings(prev, input.validated, input.current);
@@ -408,5 +433,8 @@ export function nextRecord(prev: ReviewRecord | null, input: {
     ...(prev?.decideReadTo !== undefined ? { decideReadTo: prev.decideReadTo } : {}),
     ...(input.secondLook !== undefined ? { secondLook: input.secondLook } : {}),
     ...(input.prSha !== undefined ? { prSha: input.prSha } : {}),
+    ...(input.specSha !== undefined ? { specSha: input.specSha } : {}),
+    ...(input.answersSeen !== undefined && Object.keys(input.answersSeen).length > 0 ? { answersSeen: input.answersSeen } : {}),
+    ...(input.answerRound !== undefined ? { answerRound: input.answerRound } : {}),
   };
 }
