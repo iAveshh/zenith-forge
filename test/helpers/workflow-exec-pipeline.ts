@@ -467,6 +467,14 @@ case "$ZFORGE_STAGE" in
     echo '{"findings":[],"load":{"needed":false,"why":"stand-in review"},"criteria":[{"criterion":1,"verdict":"met","by":"code","file":"test.js","line":1,"why":"stand-in review","evidence":"test.js"},{"criterion":2,"verdict":"met","by":"code","file":"test.js","line":1,"why":"stand-in review","evidence":"test.js"}]}' > zforge-work/review/findings.json
     # AGENT_UNVERIFIED: the reviewer cannot check criterion 2.
     if [ -n "\${AGENT_UNVERIFIED:-}" ]; then sed -i 's/"criterion":2,"verdict":"met"/"criterion":2,"verdict":"unverified"/' zforge-work/review/findings.json; fi
+    # AGENT_SETTLE: in an answer round, the reviewer accepts the answer to this question. AGENT_ASK: in a full round,
+    # it asks a question with this id.
+    case "$*" in
+      *"Review facts: Answer round:"*)
+        if [ -n "\${AGENT_SETTLE:-}" ]; then printf '{"answers":[{"id":"%s","verdict":"settled","reason":"stand-in"}]}' "$AGENT_SETTLE" > zforge-work/review/answers.json; fi ;;
+      *)
+        if [ -n "\${AGENT_ASK:-}" ]; then sed -i 's/"findings":\\[\\]/"findings":[{"id":"'"$AGENT_ASK"'","severity":"decision","file":"test.js","title":"Which way is meant by '"$AGENT_ASK"'?","body":"stand-in question","status":"open"}]/' zforge-work/review/findings.json; fi ;;
+    esac
     ;;
   draft-spec)
     git status | head -1 | grep -q "zforge/$ID"

@@ -1667,7 +1667,7 @@ describe('lineStep: a repair beside an accepted criterion', () => {
    * and reviewed again.
    */
   async function accepted(files: Record<string, string> = { 'test/x.test.ts': 'x2\n' }, o: { numbers?: number[]; inside?: string; person?: boolean } = {}): Promise<void> {
-    change('issue-1', 1, { 'src/x.ts': o.inside ?? 'x\n', 'test/x.test.ts': 'x\n', 'README.md': 'r\n', [`${EV}/spec.md`]: 'spec\n' });
+    change('issue-1', 1, { 'src/x.ts': o.inside ?? 'x\n', 'test/x.test.ts': 'x\n', 'README.md': 'r\n', 'test/notes.md': 'n\n', [`${EV}/spec.md`]: 'spec\n' });
     const built = tipOf('zforge/issue-1');
     onChange('issue-1', { [`${EV}/ai-review.json`]: await record(built, stamp()) });
     hub.overrides = [label('labeled', stamp())];
@@ -1703,6 +1703,7 @@ describe('lineStep: a repair beside an accepted criterion', () => {
   it.each([
     ['product code', { 'src/x.ts': 'x2\n' }, undefined],
     ['a Markdown file', { 'README.md': 'r2\n' }, undefined],
+    ['a document under a test folder', { 'test/notes.md': 'n2\n' }, undefined],
     ['a source file with tests inside', { 'src/x.ts': 'x\nimport.meta.vitest\ny\n' }, 'x\nimport.meta.vitest\n'],
     ['a test and product code', { 'test/x.test.ts': 'x2\n', 'src/x.ts': 'x2\n' }, undefined],
   ] as const)('holds a repair of %s', async (_n, files, inside) => {

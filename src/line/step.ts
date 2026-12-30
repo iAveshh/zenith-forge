@@ -29,6 +29,8 @@ import { acceptedCriteria, acceptedOnGitHub, newestOverride } from '../review/ac
 import { answeredIds, DECISIONS_RECORD, parseDecisions, parseReviewRecord, REVIEW_RECORD, type ReviewRecord } from '../review/records.js';
 import type { LineStore } from './store.js';
 
+const DOCUMENT = /\.(md|mdx|txt|rst|adoc)$/i;
+
 /** The run this step follows. `token`: the turn it was dispatched with (''), `command`: the merge comment that started it. */
 export interface RunEnd {
   change: string;
@@ -481,7 +483,8 @@ async function attempt(d: LineDeps, o: StepInput, log: (m: string) => void): Pro
       let refused = judged.kind === 'ask' ? judged.why : undefined;
       // An accepted criterion was looked at by a person: only tests may differ from what that person saw.
       if (repaired !== null && !r.green) {
-        if (!repaired.every((f) => isTestPath(f.file))) refused = 'a person had accepted a criterion, and the repair touches more than tests';
+        // isTestPath counts whatever lies under a test folder, so documents are left out here.
+        if (!repaired.every((f) => isTestPath(f.file) && !DOCUMENT.test(f.file))) refused = 'a person had accepted a criterion, and the repair touches more than tests';
         else if (!(await stillHolds(change, r, v.pull.number))) refused = 'this run did not test and review this code itself';
         if (refused !== undefined) repaired = null;
       }
