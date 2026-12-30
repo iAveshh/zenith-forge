@@ -9,6 +9,8 @@ import { join } from 'node:path';
 import picomatch from 'picomatch';
 import { Lexer, parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { ZFORGE_JOB_NAMES, ZFORGE_WORKFLOW_FILES } from '../ci/workflow.js';
+import { shownProblem } from '../evidence/shown.js';
+import { code } from '../github/safe-text.js';
 import { MIGRATION_PATTERNS, type ZforgeConfig } from '../config/schema.js';
 import { readNumbered, unsupported } from '../numbers/names.js';
 
@@ -39,6 +41,11 @@ const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u20
 const clean = (s: string, max = 100): string => s.replace(CONTROL, ' ').slice(0, max);
 const isMap = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v.slice(0, ITEMS_MAX) : []);
+/** A name from the project inside a sentence: cleaned before it is put in code, so that its span holds. */
+const named = (s: string): string => {
+  const shown = shownProblem(s);
+  return shown === '' ? '(no name)' : code(shown);
+};
 /** "a, b, c and 4 more". */
 const some = (names: readonly string[], max = NAMES_MAX): string =>
   `${names.slice(0, max).join(', ')}${names.length > max ? ` and ${names.length - max} more` : ''}`;
@@ -278,7 +285,7 @@ function lastMatch(patterns: readonly (string | null)[], branch: string): boolea
  * Why the workflow's `pull_request` trigger may not report on a zforge pull request, or null when it does. `undecided`:
  * zforge cannot judge the filter, so it may well report.
  */
-function mayNotReport(w: ClientWorkflow, branch: string): { reason: string; undecided?: true } | null {
+function mayNotReport(w: ClientWorkflow, branch: string, show: (s: string) => string = clean): { reason: string; undecided?: true } | null {
   if (w.pathFiltered) return { reason: 'path filter' };
   const { types, branches, branchesIgnore } = w.limits ?? {};
   if (types !== undefined && !types.includes('synchronize')) return { reason: 'types without synchronize' };
@@ -287,7 +294,7 @@ function mayNotReport(w: ClientWorkflow, branch: string): { reason: string; unde
     if (patterns === undefined) continue;
     const hit = lastMatch(patterns, branch);
     if (hit === null) return { reason: `${key} has a pattern zforge cannot judge`, undecided: true };
-    if (hit !== wanted) return { reason: `${key} leaves out ${clean(branch)}` };
+    if (hit !== wanted) return { reason: `${key} leaves out ${show(branch)}` };
   }
   return null;
 }
@@ -354,7 +361,7 @@ function ciSuggestion(g: GithubFiles, config: ZforgeConfig): Suggestion[] {
     left.set(reason, (left.get(reason) ?? new Set()).add(name));
   };
   for (const w of g.workflows.filter((x) => x.pullRequest)) {
-    const silent = mayNotReport(w, config.codeHost.defaultBranch);
+    const silent = mayNotReport(w, config.codeHost.defaultBranch, named);
     for (const j of w.jobs) {
       const name = j.checkName;
       if (name === null) leave('check name cannot be known', j.id);
@@ -371,11 +378,11 @@ function ciSuggestion(g: GithubFiles, config: ZforgeConfig): Suggestion[] {
   for (const name of [...checks].slice(SUGGEST_MAX)) leave(`over the limit of ${SUGGEST_MAX}`, name);
   const skipped = [...left].flatMap(([reason, set]) => {
     const only = [...set].filter((n) => !checks.has(n) || reason.startsWith('over'));
-    return only.length === 0 ? [] : [`${reason} (${only.length}: ${some(only, REASON_NAMES_MAX)})`];
+    return only.length === 0 ? [] : [`${reason} (${only.length}: ${some(only.map(named), REASON_NAMES_MAX)})`];
   });
   return [{
     setting: 'ci',
-    why: `your pull requests run these checks; zforge can wait for them.${skipped.length > 0 ? ` Left out: ${skipped.join('; ')}.` : ''}${g.unreadable.length > 0 ? ` Not read: ${some(g.unreadable)}.` : ''}`,
+    why: `your pull requests run these checks; zforge can wait for them.${skipped.length > 0 ? ` Left out: ${skipped.join('; ')}.` : ''}${g.unreadable.length > 0 ? ` Not read: ${some(g.unreadable.map(named))}.` : ''}`,
     yaml: toYaml({ ci: { enabled: true, requiredChecks: [...checks].slice(0, SUGGEST_MAX) } }),
   }];
 }
@@ -389,7 +396,7 @@ function titleSuggestion(g: GithubFiles, config: ZforgeConfig): Suggestion[] {
     inputs.some((i) => (k === 'requireScope' ? String(i[k]) === 'true' : isSet(i[k]))));
   return [{
     setting: 'pullRequest.titleStyle',
-    why: `${w.file} asks for Conventional Commits titles.${more.length > 0 ? ` It also sets ${more.join(', ')}: zforge's fallback title (\`chore: ...\`) has no scope.` : ''}`,
+    why: `${named(w.file)} asks for Conventional Commits titles.${more.length > 0 ? ` It also sets ${more.join(', ')}: zforge's fallback title (\`chore: ...\`) has no scope.` : ''}`,
     yaml: toYaml({ pullRequest: { titleStyle: 'conventional' } }),
   }];
 }
@@ -459,7 +466,7 @@ function tierSuggestion(config: ZforgeConfig, trackedFiles: readonly string[]): 
   // The general globs first, so the cap cuts the folder-by-folder ones.
   const general = (glob: string): number => (glob.startsWith('**/') ? 0 : 1);
   const listed = open.sort((a, b) => general(a.glob) - general(b.glob)).slice(0, TIER_PATHS_MAX);
-  const kinds = [...new Set(listed.map((o) => o.kind))].map((k) => `${k} (${clean(listed.find((o) => o.kind === k)!.file, 80)})`);
+  const kinds = [...new Set(listed.map((o) => o.kind))].map((k) => `${k} (${named(clean(listed.find((o) => o.kind === k)!.file, 80))})`);
   const more = open.length - listed.length;
   return [{
     setting: 'tiers.rules',
@@ -526,7 +533,7 @@ function numberedFilesSuggestion(config: ZforgeConfig, trackedFiles: readonly st
   if (files.length === 0) return [];
   return [{
     setting: 'numberedFiles',
-    why: `${clean(files.join(', '), 300)} hold files that begin with a number. With this, zforge gives a change a free number before its deploy. A file that was already deployed is renamed only after a person comments \`/zforge update renumber\`. Leave it out when a tool links these files to each other (${DOCS}/daily-use.md#numbered-files).`,
+    why: `${some(files.map((f) => named(clean(f))))} hold files that begin with a number. With this, zforge gives a change a free number before its deploy. A file that was already deployed is renamed only after a person comments \`/zforge update renumber\`. Leave it out when a tool links these files to each other (${DOCS}/daily-use.md#numbered-files).`,
     yaml: toYaml({ numberedFiles: [{ files, afterDeploy: 'ask' }] }),
   }];
 }

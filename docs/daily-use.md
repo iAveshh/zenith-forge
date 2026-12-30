@@ -202,7 +202,7 @@ numberedFiles:
     afterDeploy: ask       # or renumber
 ```
 
-`zforge setup` asks about it when it finds such a folder. In a project that has zforge already, an update prints it as a suggestion.
+`zforge setup` asks about it when it finds such a folder. In a project that has zforge already, the pull request of `zforge update` suggests it.
 
 The number is the first run of digits, at the start of the name or after one `V`: `017_add_tax.sql`, `V17__add_tax.sql`. `017_x.up.sql` and `017_x.down.sql` share one number. Each folder counts on its own.
 
@@ -213,13 +213,13 @@ The number is the first run of digits, at the start of the name or after one `V`
 
 A version or date written in parts (`V1.2__x.sql`, `2024_01_15_add.sql`) is not supported. zforge leaves such a file as it is, and `zforge check` warns about it.
 
-Two different files of one change with one number that are no up and down pair stay as they are. zforge does not judge that.
+Two different files of one change with one number that are no up and down pair stay as they are. zforge does not judge that; the AI review still reports them as a finding.
 
 ### A number that is taken
 
 A number is **taken** when the default branch has it, or another open change has it in a file whose deploy has begun. It is **too low** when the default branch has a higher one.
 
-1. zforge tells the agents the next free number before they plan, build and verify.
+1. zforge tells the agents the next free number for a new file before they plan and build; before they verify and review, it tells them that zforge itself looks after the numbers of the change's files.
 2. When a number is still taken or too low, zforge itself, not an agent, renames the change's files in that folder to the next free numbers, in their old order. In the files that the change itself changed, it replaces the old file name by the new one. It changes nothing else.
 3. One comment names the old and the new names. The change is tested, verified and reviewed again. Spec and plan approvals stay.
 

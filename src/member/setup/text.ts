@@ -3,7 +3,7 @@ import { shownProblem } from '../../cli/settings.js';
 import { agentSecretName, hasCiAgent, type ZforgeConfig } from '../../config/schema.js';
 import type { InstallResult } from '../../install/install.js';
 import type { Change, Look } from '../github-setup.js';
-import { code, fenced, say } from '../rewrite.js';
+import { code, fenced, say, suggestionLines } from '../rewrite.js';
 import type { Done } from './apply.js';
 import type { Answers, Context, Runs } from './context.js';
 
@@ -91,7 +91,7 @@ export function pullText(t: Text): string {
   // With answered commands the installer says nothing of the project itself.
   if (t.warning !== undefined && !warnings.some((w) => w.includes(t.warning!))) warnings.push(t.warning);
   section('Warnings', warnings.length === 0 ? [] : fenced(warnings.map(shownProblem).join('\n'), 'text'));
-  section('Settings your project suggests', t.installed.suggestions.flatMap((s) => [`- ${code(s.setting)}: ${shownProblem(s.why)}`, ...(s.yaml === undefined ? [] : fenced(shownProblem(s.yaml), 'yaml').map((l) => `  ${l}`))]));
+  section('Settings your project suggests', suggestionLines(t.installed.suggestions));
   section('After the merge', ['- Press "Delete branch" below: zforge does not need this branch any more.', `- ${t.admin ? 'Run `zforge setup` again' : 'An admin runs `zforge setup`'}: it adds what is still missing, such as the rule that protects the branch.`, '- Run `zforge check` at any time: it lists what is missing or wrong.', `- ${scheduled(cfg)}`]);
   return lines.join('\n');
 }

@@ -8,6 +8,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { zforgeConfigSchema, type ZforgeConfig } from '../src/config/schema.js';
 import { githubRunWarnings, githubSuggestions, numberedSuggestion, githubWarnings, readGithubFiles, type Suggestion } from '../src/install/github-files.js';
 import { installZforge } from '../src/install/install.js';
+import { suggestionLines } from '../src/member/rewrite.js';
+import { pullText } from '../src/member/setup/text.js';
 import { freshRegistry } from './helpers/fresh-fixture.js';
 
 let tmp: string;
@@ -285,7 +287,7 @@ describe('githubSuggestions', () => {
     });
     const s = by(githubSuggestions(g, mk(), []), 'ci')!;
     expect(parse(s.yaml!)).toEqual({ ci: { enabled: true, requiredChecks: ['test', 'Lint code'] } });
-    for (const k of ['named like a zforge job (1: gate)', 'does not check out the code (1: nocheckout)', 'has an if (1: sometimes)', 'check name cannot be known (1: matrix)', 'path filter (1: docs)', 'holds credentials (1: e2e)', 'bad.yml']) {
+    for (const k of ['named like a zforge job (1: `gate`)', 'does not check out the code (1: `nocheckout`)', 'has an if (1: `sometimes`)', 'check name cannot be known (1: `matrix`)', 'path filter (1: `docs`)', 'holds credentials (1: `e2e`)', '`bad.yml`']) {
       expect(s.why, k).toContain(k);
     }
     expect(s.why).not.toContain('publish');
@@ -298,8 +300,8 @@ describe('githubSuggestions', () => {
     const jobs = Array.from({ length: 300 }, (_, i) => `  j${i}:\n    steps: [{ uses: actions/checkout@v4 }]\n  k${i}: {}\n`).join('');
     const s = by(githubSuggestions(read(wf('ci.yml', `on: pull_request\njobs:\n${jobs}`)), mk(), []), 'ci')!;
     expect((parse(s.yaml!) as { ci: { requiredChecks: string[] } }).ci.requiredChecks).toHaveLength(20);
-    expect(s.why).toContain('does not check out the code (250: k0, k1, k2 and 247 more)');
-    expect(s.why).toContain('over the limit of 20 (230: j20, j21, j22 and 227 more)');
+    expect(s.why).toContain('does not check out the code (250: `k0`, `k1`, `k2` and 247 more)');
+    expect(s.why).toContain('over the limit of 20 (230: `j20`, `j21`, `j22` and 227 more)');
     expect(s.why.length).toBeLessThan(600);
   });
 
@@ -313,7 +315,7 @@ jobs:
 `));
     const s = by(githubSuggestions(g, mk(), []), 'ci')!;
     expect((parse(s.yaml!) as { ci: { requiredChecks: string[] } }).ci.requiredChecks).toEqual(['a', 'c']);
-    expect(s.why).toContain('continue-on-error (2: b, d)');
+    expect(s.why).toContain('continue-on-error (2: `b`, `d`)');
   });
 
   const limited = (trigger: string, branch = 'main') => {
@@ -384,7 +386,7 @@ jobs:
   it('pullRequest.titleStyle names what else the title check asks for', () => {
     const why = (w: string) => by(githubSuggestions(read(wf('t.yml', `on: pull_request\njobs:\n  t:\n    steps:\n      - uses: amannn/action-semantic-pull-request@v5\n${w}`)), mk(), []), 'pullRequest.titleStyle')!.why;
     for (const w of ['', '        with: { requireScope: false }\n', '        with: { types: feat, requireScope: "false", scopes: "" }\n']) {
-      expect(why(w), w).toBe('t.yml asks for Conventional Commits titles.');
+      expect(why(w), w).toBe('`t.yml` asks for Conventional Commits titles.');
     }
     expect(why('        with: { requireScope: true }\n')).toContain('It also sets requireScope');
     expect(why('        with: { scopes: "api\\nweb", subjectPattern: "^[a-z].*" }\n')).toContain('It also sets scopes, subjectPattern');
@@ -438,13 +440,61 @@ jobs:
     const { paths } = (parse(s.yaml!) as { tiers: { rules: { paths: string[] }[] } }).tiers.rules[0]!;
     expect(paths.slice(0, 2)).toEqual(['**/*.tf', '**/*.proto']);
     expect(paths).toHaveLength(10);
-    expect(s.why).toContain('Terraform (z/main.tf)');
+    expect(s.why).toContain('Terraform (`z/main.tf`)');
     expect(s.why).not.toContain('dbt models');
     expect(s.why).toContain('5 more paths are not listed');
     const skipped = ['test', 'tests', 'testdata', 'fixtures', 'examples', '__tests__']
       .flatMap((d) => [`${d}/migrations/1.sql`, `a/${d}/main.tf`, `${d}/chart/Chart.yaml`, `${d}/chart/templates/x.yaml`]);
     expect(githubSuggestions(g, mk(), skipped)).toEqual([]);
     expect(by(githubSuggestions(g, mk(), ['latest/migrations/1.sql']), 'tiers.rules')).toBeDefined();
+  });
+
+  it('names from the project stay inside code in the pull request text', () => {
+    const odd = 'db @octocat <!-- x';
+    const files = ['a/migrations/001_a.sql', 'b/migrations/001_a.sql', `${odd}/migrations/001_a.sql`];
+    const lines = suggestionLines(githubSuggestions(read({}), mk(), files));
+    const why = lines.filter((l) => l.startsWith('- '));
+    expect(why.join('\n')).toContain('`a/migrations/*.sql`, `b/migrations/*.sql`');
+    // Without the code spans, nothing of the folder's name is left.
+    const outside = why.join('\n').replace(/`[^`]*`/g, '');
+    for (const part of ['@', '<!--', '*', 'migrations/']) expect(outside, part).not.toContain(part);
+  });
+
+  it.each([
+    ['a job name', () => githubSuggestions(read(wf('ci.yml', `on: pull_request
+jobs:
+  ok:
+    steps: [{ uses: actions/checkout@v4 }]
+  one: { name: a password=x }
+  two: { name: '@octocat' }
+  three: { name: "a\`\u200B\` @octocat" }
+  "": {}
+`)), mk({ codeHost: { kind: 'github', defaultBranch: 'main' } }), []), ['`a password=***`, `@octocat`, ```a`` @octocat```', '(1: (no name))']],
+    ['a folder name', () => githubSuggestions(read({}), mk(), ['a/password=x/migrations/001_a.sql', 'b/@octocat/migrations/001_a.sql']), ['`a/password=***`, `b/\\@octocat/migrations/*.sql` hold', '(`a/password=***`)']],
+    ['a branch name', () => githubSuggestions(read({
+      ...wf('ci.yml', CI),
+      ...wf('dev.yml', 'on:\n  pull_request:\n    branches: [develop]\njobs:\n  d:\n    steps: [{ uses: actions/checkout@v4 }]\n'),
+    }), mk({ codeHost: { kind: 'github', defaultBranch: 'x/@octocat' } }), []), ['branches leaves out `x/@octocat` (1: `d`)']],
+  ])('%s cannot leave its code span in the pull request text', (_what, suggest, said) => {
+    const body = pullText({
+      answers: { runs: 'key', deploy: null, highRisk: [], reviewers: [] }, warning: undefined, cfg: mk(), owner: '@o', paths: [], missing: [], unread: false, admin: true,
+      installed: { skipped: [], warnings: [], suggestions: suggest() },
+      found: { changes: [], unknown: [], differs: [] }, done: { made: [], refused: [], left: [], unreadSecret: [] },
+    } as unknown as Parameters<typeof pullText>[0]);
+    const why = body.split('## Settings your project suggests')[1]!.split('## ')[0]!.split('\n').filter((l) => l.startsWith('- ')).join('\n');
+    for (const part of said) expect(why).toContain(part);
+    // A code span ends at a run of backticks as long as the one that opened it.
+    const outside = why.replace(/(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/g, '');
+    for (const part of ['@', '`', 'password']) expect(outside, part).not.toContain(part);
+  });
+
+  it("setup's pull request text keeps the suggested YAML on several lines", () => {
+    const body = pullText({
+      answers: { runs: 'key', deploy: null, highRisk: [], reviewers: [] }, warning: undefined, cfg: mk(), owner: '@o', paths: [], missing: [], unread: false, admin: true,
+      installed: { skipped: [], warnings: [], suggestions: githubSuggestions(read({}), mk(), ['db/migrations/001_a.sql']) },
+      found: { changes: [], unknown: [], differs: [] }, done: { made: [], refused: [], left: [], unreadSecret: [] },
+    } as unknown as Parameters<typeof pullText>[0]);
+    expect(body).toContain('\n  ```yaml\n  numberedFiles:\n    - files:\n');
   });
 
   it('dependabot: exclude the zforge workflow', () => {

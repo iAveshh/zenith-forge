@@ -51,6 +51,8 @@ numberedFiles:
 
 The prompts of plan, build and verify get one sentence from zforge: the next free number, counted from main and from the file names on the branches of other open changes. The sentence says that it goes before a number in the spec or the plan. Today an agent can take a number that main already has, and only the approver sees it.
 
+Note (2026-12-30): this sentence now goes to plan and build only. Verify and the AI review get no number: they are told that zforge itself looks after the numbers of the change's files, that another, missing or different number is no finding, and that two different files of the change with one number are still a finding. They also hear which files zforge renamed.
+
 This is a hint and decides nothing else. A strange number on another branch can at worst give a strange hint.
 
 ### 2. Renumber before the deploy

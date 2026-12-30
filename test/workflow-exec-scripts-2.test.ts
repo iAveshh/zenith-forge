@@ -276,14 +276,15 @@ describe('executed workflow scripts', { timeout: 120_000 }, () => {
   const NUMBERED = { yaml: (fresh: string) => `${fresh}numberedFiles:\n  - files: ['migrations/*.sql']\n` };
   const PROMPTS = 'printf \'%s\\n\' "$*" >> "$LOG"; cat "$FIXTURE"';
   const ADD = (n: string) => `mkdir -p migrations && echo x > migrations/${n}.sql`;
-  it('(numbers-1) numbered files: renamed before the merge, the builder told the free number, and verify looks again without merging', () => {
+  it('(numbers-1) numbered files: renamed before the merge, and verify looks again without merging, told no number', () => {
     const s = scenario('wgc-numbers', 'fake', PROMPTS, { STUB_PR: '42', STAGES: 'build,verify,await-review', REAL_CLI: bundle, ZFORGE_TICKET_SIG: '' }, { ...NUMBERED, setup: BEHIND({ branch: `&& ${ADD('017_b')}`, main: ADD('017_m') }) });
     expect(s.run('run'), s.out()).toBe(0);
     const log = logOf(s);
     const git = (cmd: string): string => sh(s.work, `git --git-dir="${s.origin}" ${cmd}`);
     expect(git('ls-tree --name-only zforge/issue-1 -- migrations/').split('\n')).toEqual(['migrations/017_m.sql', 'migrations/018_b.sql']);
     expect(git("log --first-parent --format=%s -3 zforge/issue-1")).toContain('zforge: renumber for issue-1');
-    expect(log).toContain('The next free number in `migrations` is 019. It goes before a number in the spec or the plan.');
+    expect(log).not.toContain('The next free number');
+    expect(log).toContain("zforge itself looks after the numbers of this change's numbered files.");
     expect(log).toContain('zforge renamed numbered files of this change: `migrations/017_b.sql` is now `migrations/018_b.sql`.');
     expect(log).toMatch(/cli update plan [^\n]*--numbers-only/);
     expect(log).toMatch(/cli update done [^\n]*--reason behind --behind 1 [^\n]*--renamed /);

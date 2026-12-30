@@ -10,8 +10,10 @@ import { validateConfigProblems } from '../cli/stage.js';
 import { ConfigError, parseConfig } from '../config/load.js';
 import type { ZforgeConfig } from '../config/schema.js';
 import { GhCliClient, type OpenPull } from '../github/client.js';
+import type { Suggestion } from '../install/github-files.js';
 import { installZforge, type InstallResult } from '../install/install.js';
 import { parse as parseYaml } from 'yaml';
+import { code, fenceFor } from '../github/safe-text.js';
 import { CLI_PATH, MANIFEST, manifestOf, ownCli, WORKFLOW } from './check.js';
 import { api, ProjectError, trustedFile, WrongUse, type Project } from './project.js';
 import { git, signIn, type Clone } from './propose.js';
@@ -103,6 +105,8 @@ export interface Rendered {
   all: string[];
   /** What a rewrite takes away from the workflow, and the files that were left alone. */
   warnings: string[];
+  /** Settings the project's files suggest and its zforge.yaml does not have. */
+  suggestions: Suggestion[];
 }
 
 export interface RenderOptions {
@@ -199,25 +203,27 @@ export async function render(c: Clone, replaced: string[], d: RenderDeps, now: D
   const skipped = first.skipped.filter((f) => !own.includes(f));
   const dropped = Object.keys(last?.files ?? {}).filter((f) => existsSync(join(c.dir, f)) && !written.has(real(f)));
   const warnings = first.warnings.filter((w) => w.startsWith(`${WORKFLOW}: `) || skipped.some((f) => w.startsWith(`${f}: `)));
-  return { files: first.written, skipped, own, dropped, all: [...first.warnings, ...gone.map((f) => `${f}: zforge no longer writes this file, so --replace does nothing for it`)], warnings: [...warnings.map(forThisCommand), ...own.map((f) => `${f}: your own file; zforge has one of this name, so it was left alone`)] };
+  return { files: first.written, skipped, own, dropped, suggestions: first.suggestions, all: [...first.warnings, ...gone.map((f) => `${f}: zforge no longer writes this file, so --replace does nothing for it`)], warnings: [...warnings.map(forThisCommand), ...own.map((f) => `${f}: your own file; zforge has one of this name, so it was left alone`)] };
 }
 
 // ---------- text of a pull request ----------
 
-const fenceFor = (s: string, least: number): string => '`'.repeat(Math.max(least, ...[...s.matchAll(/`+/g)].map((m) => m[0].length + 1)));
-
-/** A code span that `s`, one line, cannot leave. */
-export function code(s: string): string {
-  const fence = fenceFor(s, 1);
-  const pad = s.startsWith('`') || s.endsWith('`') ? ' ' : '';
-  return `${fence}${pad}${s}${pad}${fence}`;
-}
+export { code };
 
 /** The lines of a code block that `s` cannot leave. */
 export function fenced(s: string, language = ''): string[] {
   const fence = fenceFor(s, 3);
   return [`${fence}${language}`, s, fence];
 }
+
+/** The lines of the section that lists the installer's suggestions. */
+export const suggestionLines = (suggestions: Suggestion[]): string[] =>
+  suggestions.flatMap((s) => {
+    // `why` is safe as it is: its names were cleaned before they were put in code.
+    // Line by line: shownProblem would join the YAML into one.
+    const yaml = s.yaml?.replace(/\n$/, '').split('\n').map((l) => shownProblem(l)).join('\n');
+    return [`- ${code(s.setting)}: ${s.why}`, ...(yaml === undefined ? [] : fenced(yaml, 'yaml').join('\n').split('\n').map((l) => `  ${l}`))];
+  });
 
 export const say = (line: string): boolean => process.stdout.write(`${line}\n`);
 
