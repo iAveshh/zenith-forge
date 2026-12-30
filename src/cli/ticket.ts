@@ -353,7 +353,7 @@ export async function gateCmd(argv: string[]): Promise<number> {
   const g: GateInput = { kind, pr, requesters: (str('requesters') ?? '').split(' ').filter(Boolean) };
   for (const k of ['at', 'tier', 'code', 'stage', 'id', 'deployed'] as const) if (str(k) !== undefined) g[k] = str(k);
   // A change run on a member's computer (the job's ZFORGE_LOCAL), or an install with no CI agent: a label starts nothing.
-  if (process.env['ZFORGE_LOCAL'] === '1' || ((kind === 'spec-ready' || kind === 'plan-ready') && str('config') !== undefined && !hasCiAgent(config(v)))) g.local = true;
+  if (process.env['ZFORGE_LOCAL'] === '1' || ((kind === 'spec-ready' || kind === 'spec-question' || kind === 'plan-ready') && str('config') !== undefined && !hasCiAgent(config(v)))) g.local = true;
   if (kind === 'await-review') {
     const cfg = config(v);
     g.reviewers = cfg.reviewers;
@@ -379,7 +379,8 @@ export async function gateCmd(argv: string[]): Promise<number> {
     // With ci.enabled zforge has waited for the checks on this code. null: none, or the rules cannot be read.
     if (g.stage === 'done' && !cfg.ci.enabled && (await gh.requiredChecks(cfg.codeHost.defaultBranch).catch(() => null)) !== null) g.checksOn = cfg.codeHost.defaultBranch;
   }
-  if (kind === 'road-stop' || kind === 'road-ignored') g.who = identityFrom(v);
+  // Who zforge is, where a comment looks at what zforge said before.
+  if (kind === 'road-stop' || kind === 'road-ignored' || (kind === 'spec-question' && str('config') !== undefined)) g.who = identityFrom(v);
   if (kind === 'spec-ready' || kind === 'review-ready' || kind === 'road-stop' || kind === 'road-ignored') {
     try {
       // The facts of zforge itself (compute_facts).
@@ -429,12 +430,29 @@ export async function gateCmd(argv: string[]): Promise<number> {
       /* no time: the comment says so */
     }
   }
+  // The questions of a spec (documentation standard 3): what the spec's comments say, and what the changed ticket's offers.
+  let asks = false;
+  let built = false;
+  if (kind === 'spec-ready' || kind === 'spec-question' || kind === 'ticket-changed') {
+    try {
+      const f = JSON.parse(str('facts') ?? '{}') as { built?: unknown; specQuestions?: { count?: unknown; needsAnswer?: unknown } };
+      built = f.built === true;
+      const { count, needsAnswer } = f.specQuestions ?? {};
+      if (Number.isInteger(count) && Array.isArray(needsAnswer) && needsAnswer.every((n) => Number.isInteger(n))) {
+        if (kind !== 'ticket-changed') g.specQuestions = { count: count as number, needsAnswer: needsAnswer as number[] };
+        asks = needsAnswer.length > 0;
+      }
+    } catch {
+      warn('the facts could not be read');
+    }
+    if (kind === 'spec-ready' && str('config') !== undefined) g.aiReview = config(v).aiReview.enabled;
+  }
   // A plan or code that exists already: nothing is written again, so the comment does not offer it.
-  if (kind === 'spec-ready' || kind === 'plan-ready') {
+  if (kind === 'spec-ready' || kind === 'spec-question' || kind === 'plan-ready') {
     try {
       const f = JSON.parse(str('facts') ?? '') as { planDrafted?: unknown; built?: unknown; specUpdatedAt?: unknown; planUpdatedAt?: unknown } | null;
       // What an approval must be later than; --at is the commit date, the marker of the comment.
-      const since = kind === 'spec-ready' ? f?.specUpdatedAt : f?.planUpdatedAt;
+      const since = kind === 'plan-ready' ? f?.planUpdatedAt : f?.specUpdatedAt;
       if (typeof since === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,15}(Z|[+-][0-9]{2}:[0-9]{2})$/.test(since)) g.since = since;
       if (f?.planDrafted === true) g.planned = true;
       if (f?.built === true) g.built = true;
@@ -462,10 +480,12 @@ export async function gateCmd(argv: string[]): Promise<number> {
         warn(`the commit of the ticket's record could not be read: ${(e as Error).message.split('\n', 1)[0]}`);
       }
     }
-    g.text = changedComment(s, changeSummary(record?.startsWith(TICKET_HEADER) ? record : null, s), v['planned'] === true, approversOf(v), at);
+    // While a question is open, code without a plan (the short road) rules out a redraft as a plan does.
+    const planned = v['planned'] === true || (asks && built);
+    g.text = changedComment(s, changeSummary(record?.startsWith(TICKET_HEADER) ? record : null, s), planned, approversOf(v), at, asks);
   }
-  // --doc (spec-ready, plan-ready): the document, for its open questions (a missing or unreadable file: no quote).
-  if ((kind === 'spec-ready' || kind === 'plan-ready') && str('doc') !== undefined) {
+  // --doc (spec-ready, spec-question, plan-ready): the document, for its open questions (a missing or unreadable file: no quote).
+  if ((kind === 'spec-ready' || kind === 'spec-question' || kind === 'plan-ready') && str('doc') !== undefined) {
     try {
       g.doc = readFileSync(str('doc')!, 'utf8').slice(0, 1 << 20);
       g.secrets = secretValuesFrom();
@@ -492,11 +512,23 @@ export async function gateCmd(argv: string[]): Promise<number> {
       warn(`the label events could not be read: ${(e as Error).message.split('\n')[0]}`);
     }
   }
+  if (kind === 'spec-question') {
+    // No approval counts while a question is open: only whether the label is on, so the comment can say that.
+    try {
+      const on = approvalsFromEvents(await gh.labelEvents(pr)).find((a) => a.gate === 'spec');
+      if (on !== undefined) {
+        g.labelOn = true;
+        if (on.at !== undefined) g.labelAt = on.at;
+      }
+    } catch (e) {
+      warn(`the label events could not be read: ${(e as Error).message.split('\n')[0]}`);
+    }
+  }
   const bad = gateInputProblems(g);
   // The document on the change's branch, for the reader of the spec-ready or plan-ready comment.
   const server = process.env['GITHUB_SERVER_URL'] ?? 'https://github.com';
-  if ((kind === 'spec-ready' || kind === 'plan-ready') && bad.length === 0 && g.id !== undefined && /^https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?$/.test(server)) {
-    g.docUrl = `${server}/${required(v, 'repo')}/blob/zforge/${g.id}/zforge-evidence/${g.id}/${kind === 'spec-ready' ? 'spec' : 'plan'}.md`;
+  if ((kind === 'spec-ready' || kind === 'spec-question' || kind === 'plan-ready') && bad.length === 0 && g.id !== undefined && /^https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?$/.test(server)) {
+    g.docUrl = `${server}/${required(v, 'repo')}/blob/zforge/${g.id}/zforge-evidence/${g.id}/${kind === 'plan-ready' ? 'plan' : 'spec'}.md`;
   }
   if (bad.length > 0) throw new UsageError(bad.join('; '));
   try {

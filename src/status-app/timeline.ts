@@ -59,6 +59,7 @@ export const GRACE = 2 * 60_000;
 export const ROW_OF_STAGE: Record<ViewStage, Row | null> = {
   'draft-spec': 'spec',
   'await-spec-approval': 'spec',
+  'await-spec-answer': 'spec',
   'draft-plan': 'plan',
   'await-plan-approval': 'plan',
   build: 'build',

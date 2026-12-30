@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { specPlanApprovers, type ZforgeConfig, type Tier } from '../config/schema.js';
-import { checkDocument, docOpts } from '../evidence/document.js';
+import { checkDocument, docOpts, questionFacts } from '../evidence/document.js';
 import { folderDocStandard, type EvidenceFolder } from '../evidence/folder.js';
 import { verifyEvidence } from '../evidence/verify.js';
 import { readCi } from '../checks/read.js';
@@ -14,6 +14,8 @@ import { answeredIds, descriptionRepaired, readDecisions, readReplies, readRevie
 import { fingerprint, noProgress } from '../review/findings.js';
 import { acceptedAsBuilt, authorisedOrThrow, decideRoad, measureChange, smallLabel, type RoadFacts, type SmallLabel } from '../road/road.js';
 import { countingApprovals, requiredGates, type AiReviewFacts, type Approval, type CiFacts, type RunFacts } from './gates.js';
+import { settleQuestions, type SpecApprovalClient } from './spec-approval.js';
+import { issueNumberOf } from '../change-id.js';
 
 function nonBlank(path: string): boolean {
   try {
@@ -24,7 +26,7 @@ function nonBlank(path: string): boolean {
 }
 
 /**
- * A non-blank spec.md; for a change opened under the documentation standard (meta.json docStandard: 1 or 2) it must also
+ * A non-blank spec.md; for a change opened under the documentation standard (meta.json docStandard: 1 or later) it must also
  * be well-formed (with the Jira id in its title when the trusted config sets jira.projectKey).
  */
 function specDrafted(folder: EvidenceFolder, jiraKey: string | undefined, tickets = false): boolean {
@@ -36,6 +38,12 @@ function specDrafted(folder: EvidenceFolder, jiraKey: string | undefined, ticket
   } catch {
     return false;
   }
+}
+
+/** The spec whose open questions count: under documentation standard 3 only. */
+function askingSpec(folder: EvidenceFolder): string | undefined {
+  const path = join(folder.root, 'spec.md');
+  return folderDocStandard(folder) >= 3 && nonBlank(path) ? readFileSync(path, 'utf8') : undefined;
 }
 
 export function later(a: string | undefined, b: string | undefined): string | undefined {
@@ -284,6 +292,9 @@ export async function deriveFacts(o: FactsInput): Promise<RunFacts> {
     verified: false,
     deployed,
   };
+  // Before the road is read: an approval of a spec with a question that needs an answer counts for nothing there too.
+  const spec = askingSpec(o.folder);
+  if (spec !== undefined) facts.specQuestions = questionFacts(spec);
   if (o.specUpdatedAt !== undefined) facts.specUpdatedAt = o.specUpdatedAt;
   if (o.planUpdatedAt !== undefined) facts.planUpdatedAt = o.planUpdatedAt;
   const specWritten = o.specWrittenAt ?? o.specUpdatedAt;
@@ -351,6 +362,13 @@ export async function deriveFacts(o: FactsInput): Promise<RunFacts> {
       // Only raise an existing verification time: a revocation alone must not make a deploy approvable.
       if (facts.deployUpdatedAt !== undefined) facts.deployUpdatedAt = later(facts.deployUpdatedAt, newest);
     }
+  }
+  // After the revocations: an approval older than one settles nothing.
+  if (spec !== undefined && o.review !== undefined) {
+    facts.specQuestions = await settleQuestions({
+      spec, questions: facts.specQuestions!, facts, config: o.config, tier: o.tier, gh: o.review.gh as unknown as SpecApprovalClient, pr: o.review.pr,
+      issue: issueNumberOf(o.folder.changeId) ?? undefined, specAt: o.specUpdatedAt, specWrittenAt: specWritten, warn: o.branch?.warn,
+    });
   }
   if (o.road !== undefined) {
     facts.road = await roadFacts(o, o.road, facts);

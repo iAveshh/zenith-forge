@@ -2,6 +2,7 @@
  * The top of the pull request's description: what the reader must do now, from the stage the run ended with. It claims
  * only what the facts hold, and whatever was checked is named with its commit, so a later push is not covered.
  */
+import { answerByHand } from '../evidence/document.js';
 import { approverWords, specPlanApprovers, type ZforgeConfig } from '../config/schema.js';
 import { box, stopText } from '../github/layout.js';
 import { requiredChecksNote } from '../github/required-checks-note.js';
@@ -76,6 +77,16 @@ export function stateBox(state: PrState, config: ZforgeConfig, facts: StateFacts
         (doc === 'spec' ? facts.planned === true || facts.built === true : facts.built === true)
           ? `To change it, edit the ${doc} on the branch. ${NEWEST} has the details.`
           : `To have it written again, comment \`/zforge revise\` and say what to change. ${NEWEST} has the details.`,
+      ].join('\n'));
+    }
+    case 'await-spec-answer': {
+      const url = facts.link('spec.md');
+      return you([
+        "**Your turn: answer the spec's question.** zforge cannot go on without it.",
+        `${facts.planned === true || facts.built === true
+          ? answerByHand(url === null ? 'the spec' : `[the spec](${url})`)
+          : 'Comment `/zforge revise` and write your answer.'} ${NEWEST} shows the question.`,
+        ...(state.local === true ? [`Then run \`node .zforge/zforge.mjs run ${facts.id}\` where this change runs.`] : []),
       ].join('\n'));
     }
     case 'await-road':

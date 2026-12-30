@@ -8,6 +8,8 @@ import { specPlanApprovers, type ZforgeConfig, type Tier } from '../config/schem
 import { AI_REVIEW_OVERRIDE, aiReviewFactsOf } from '../gates/facts.js';
 import { acceptable, mergeAsked } from '../review/accepted.js';
 import { nextStage, requiredGates, type AiReviewFacts } from '../gates/gates.js';
+import { questionFacts } from '../evidence/document.js';
+import { docStandardOf } from '../evidence/folder.js';
 import {
   approvalsFromEvents, limitApprovals,
   isBotLogin,
@@ -157,19 +159,29 @@ export type { Login, RawComment, RawRun } from './timeline.js';
 /** Runs looked at to find the latest one a person started (each zforge bot push adds an empty run). */
 const RUNS_PAGE = 20;
 
-const WAITING_STAGES: ReadonlySet<string> = new Set(['await-spec-approval', 'await-plan-approval', 'await-decision', 'await-ai-review-help', 'await-review', 'await-deploy-approval', 'ci', 'await-ci']);
+const WAITING_STAGES: ReadonlySet<string> = new Set(['await-spec-approval', 'await-spec-answer', 'await-plan-approval', 'await-decision', 'await-ai-review-help', 'await-review', 'await-deploy-approval', 'ci', 'await-ci']);
 const TIERS: readonly string[] = ['low', 'medium', 'high'];
 
-/** A JSON evidence file at `ref`: undefined when it is missing (404) or not valid JSON. */
-export async function evidence(c: ReadClient, repo: string, id: string, name: string, ref: string): Promise<unknown> {
+/** An evidence file at `ref` as text: undefined when it is missing (404). */
+async function evidenceText(c: ReadClient, repo: string, id: string, name: string, ref: string): Promise<string | undefined> {
   try {
     const { data } = await c.get<{ content?: string; encoding?: string }>(
       `/repos/${repo}/contents/zforge-evidence/${encodeURIComponent(id)}/${name}?ref=${encodeURIComponent(ref)}`,
     );
     if (typeof data?.content !== 'string' || data.encoding !== 'base64') return undefined;
-    return JSON.parse(Buffer.from(data.content, 'base64').toString('utf8'));
+    return Buffer.from(data.content, 'base64').toString('utf8');
   } catch (e) {
     if (e instanceof GithubReadError && e.status === 404) return undefined;
+    throw e;
+  }
+}
+
+/** A JSON evidence file at `ref`: undefined when it is missing (404) or not valid JSON. */
+export async function evidence(c: ReadClient, repo: string, id: string, name: string, ref: string): Promise<unknown> {
+  const text = await evidenceText(c, repo, id, name, ref);
+  try {
+    return text === undefined ? undefined : JSON.parse(text);
+  } catch (e) {
     if (e instanceof SyntaxError) return undefined;
     throw e;
   }
@@ -308,7 +320,7 @@ const RUN_FAILED = [
 /** The fallback text of a second stop at a usage limit, which has no marker (src/ci/script.ts). */
 const PAUSED_UNMARKED = ['Zforge paused at stage', '**zforge stopped: the usage limit was reached.**'];
 /** The workflow's comments that show a run got as far as a gate (src/github/gate.ts), or to a merge conflict. */
-const MOVED_ON = [...Object.values(MARKERS), '<!-- zforge:spec-ready', '<!-- zforge:plan-ready', '<!-- zforge:conflict-help'];
+const MOVED_ON = [...Object.values(MARKERS), '<!-- zforge:spec-ready', '<!-- zforge:spec-question', '<!-- zforge:spec-still-open', '<!-- zforge:plan-ready', '<!-- zforge:conflict-help'];
 /** Who the workflow starts a run for (src/ci/workflow.ts). */
 const MAY_RUN: ReadonlySet<string> = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 /** A command with nothing to show for it counts no longer than the longest run job, plus a little for its start. */
@@ -435,6 +447,9 @@ export async function readChangeAndText(c: ReadClient, repo: string, pr: PullSum
   const tier: Tier = typeof metaTier === 'string' && TIERS.includes(metaTier) ? (metaTier as Tier) : cfg.tiers.default;
   const commits = parseCommits(rawCommits);
   const facts = factsFromCommits(commits, deploy);
+  // As src/gates/facts.ts: under documentation standard 3 a question that needs an answer holds the change.
+  const spec = docStandardOf(meta) === 3 ? await evidenceText(c, repo, id, 'spec.md', pr.head.sha) : undefined;
+  if (spec !== undefined && spec.trim() !== '') facts.specQuestions = questionFacts(spec);
   const labelEvents = labelEventsFromRest(rawEvents);
   const seen = reviewsFromRest(rawReviews, rawEvents);
   let reviews = seen;
@@ -512,7 +527,7 @@ export async function readChangeAndText(c: ReadClient, repo: string, pr: PullSum
 
   // Only a change waiting on a person has a waiting time; a pending deployment keeps the run's.
   if (status !== 'waiting') waitingSince = null;
-  else if (stage === 'await-spec-approval') waitingSince = facts.specUpdatedAt ?? null;
+  else if (stage === 'await-spec-approval' || stage === 'await-spec-answer') waitingSince = facts.specUpdatedAt ?? null;
   else if (stage === 'await-plan-approval') waitingSince = road?.state === 'stopped' ? (onRoad!.stoppedAt ?? null) : (facts.planUpdatedAt ?? null);
   else if (stage === 'await-review' || stage === 'await-deploy-approval' || stage === 'await-ci') waitingSince = newestMarked(comments, MARKERS[stage]!);
   else if (stage === 'await-decision' || stage === 'await-ai-review-help') waitingSince = ai?.rec?.at ?? null;

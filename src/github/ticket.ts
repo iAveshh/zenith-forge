@@ -8,6 +8,7 @@
  * under TICKET_HEADER, capped. zforge's own comments built here carry no ticket text, only numbers, dates and
  * logins returned by the API and matched against LOGIN_RE.
  */
+import { answerByHand } from '../evidence/document.js';
 import { approverWords, capital } from '../config/schema.js';
 import { createHash } from 'node:crypto';
 import { approverCheck, isBotLogin, type IssueComment, type IssueInfo, type LabelEvent, type TicketClient } from './client.js';
@@ -210,15 +211,20 @@ export const recordHasParent = (record: string | null): boolean => {
 };
 
 /** `at`: the commit that recorded the new ticket (its diff shows the change; no ticket text is quoted). */
-export function changedComment(live: TicketSnapshot, summary: string, planned: boolean, approvers?: readonly string[], at?: string): string {
+export function changedComment(live: TicketSnapshot, summary: string, planned: boolean, approvers?: readonly string[], at?: string, asks = false): string {
   const again = `remove the label \`zforge:spec-approved\` and add it again (or edit the spec first). ${capital(approverWords(approvers))} approves the spec again.`;
   return [
     `<!-- zforge:ticket-changed ${live.sig} -->\n**The ticket ${ticketName(live)} changed after the spec was drafted.**`,
     box('IMPORTANT', '**Your turn: read the change, then choose below.**'),
     `The change: ${summary} (${live.key === undefined ? 'issue' : 'ticket'} updated ${live.updatedAt}). zforge saved the new ticket in \`ticket.md\`.${at === undefined ? '' : ` [What changed](${at})`}`,
-    'Any spec approval given before this comment no longer counts. Choose:',
-    // Each command only where it runs: revise needs a change without a plan, fix a verified change.
-    (planned
+    `Any spec approval given before this comment no longer counts.${asks ? ' A question of the spec needs an answer first.' : ''} ${asks ? 'Do this:' : 'Choose:'}`,
+    // Each command only where it runs: revise needs a change without a plan, fix a verified change. While a question of
+    // the spec needs an answer no approval counts and fix is refused, so neither is offered.
+    (asks
+      ? [planned
+        ? `- A plan or code exists already, so no command redrafts the spec. When you edit it, take in what is new too. ${answerByHand('`spec.md` (under `zforge-evidence/`)')}`
+        : '- Comment `/zforge revise` with your answer, and with anything that is new. zforge redrafts the spec.']
+      : planned
       ? [
         `- The spec, the plan and the code built so far still fit the edited ticket: ${again} zforge does not redo them.`,
         '- Something is new and the change was verified before: approve again, then comment `/zforge fix <what is new>`.',

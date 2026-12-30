@@ -6,6 +6,7 @@ import { inFlightOrder } from './waiting.js';
 
 const WAITING_ON: Record<string, string> = {
   'await-spec-approval': 'waiting on spec approval',
+  'await-spec-answer': 'waiting on an answer to the spec',
   'await-plan-approval': 'waiting on plan approval',
   'await-decision': 'waiting on a decision the AI review asked for',
   'await-ai-review-help': 'waiting on a person: the AI review is paused',
@@ -15,6 +16,9 @@ const WAITING_ON: Record<string, string> = {
   'await-ci': 'waiting on your CI',
   'pending-deployment': 'waiting on deploy approval',
 };
+
+/** At await-spec-answer: how the question is answered; the approval label plays no part. */
+const ANSWER_TODO = 'comment `/zforge revise <answer>` on the pull request (with a plan or code there already: answer in spec.md on the branch, then comment `/zforge`). The label approves nothing until then.';
 
 /** A duration as `12m`, `3h` or `1d 2h`. */
 export function ageText(ms: number): string {
@@ -56,7 +60,8 @@ function lines(v: ChangeView, now: number, mine: boolean): string {
   // Without a run, a cost of 0 is no figure (dollarsOf).
   const usd = dollarsOf(v);
   const cost = v.spend ? costText(v.spend) : usd === null ? 'cost not reported' : `$${usd.toFixed(3)}`;
-  const todo = v.road?.state === 'stopped' && v.road.todo !== undefined ? `\nWhat you can do: ${v.road.todo}` : '';
+  const todo = v.status === 'waiting' && v.stage === 'await-spec-answer' ? `\nWhat you can do: ${ANSWER_TODO}`
+    : v.road?.state === 'stopped' && v.road.todo !== undefined ? `\nWhat you can do: ${v.road.todo}` : '';
   return `#${v.pr} ${v.title}${mine ? ' (yours)' : ''} — ${stateText(v, now)}${roadText(v)}\ntests ${v.tests} · review ${v.verdict}${aiReviewText(v)} · ${cost} · ${v.url}${v.ticket ? ` · Jira ${v.ticket.key}${v.ticket.url === null ? '' : ` ${v.ticket.url}`}` : ''}${todo}`;
 }
 

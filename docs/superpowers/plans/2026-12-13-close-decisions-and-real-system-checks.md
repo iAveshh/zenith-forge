@@ -143,6 +143,31 @@ Recommended when the work starts: B for public repositories with spend, findings
 
 **Questions for the owner when the work starts:** who the page is for (the team, a manager, a client), which of the options, what happens where the repository already has a Pages site, and whether one page should show several repositories (the card shows one).
 
+## To do later: lint and type checks (owner, 2026-12-30: "Not now")
+
+Nothing is built, and nothing waits for it.
+
+**Today (read from the code on 2026-12-30):**
+
+- zforge has no lint or type check setting. A project can put such a check into its test or build command, and a failure then stops the change. The pastebin trial's build command runs ESLint and the type check.
+- Setup does not propose ruff, mypy, ESLint or similar tools, and does not say that they are missing. The installer looks for an ESLint config only to warn that it must skip zforge's own folder.
+- In a mixed repository setup writes the commands of one language. It names the others it found and asks for one command that runs everything.
+- Setup accepts `true` as the test command. Every change then counts as tested, and setup and its pull request say so.
+
+**Idea:** a lint command of its own that blocks a change when it fails, proposed by setup.
+
+## To do later: frontend checks (owner, 2026-12-30: "Not now")
+
+Nothing is built, and nothing waits for it.
+
+**Today (read from the code and the acceptance records on 2026-12-30):**
+
+- There is no record of a project's own click-through browser tests running in zforge. zforge runs whatever the test command says.
+- The AI reviewer's browser opens a page and takes a screenshot of it, at the browser's default width. It cannot click, fill in a form or sign in (team trial T13). The reviewer can also send plain requests to the app.
+- zforge has no built-in check for phone width, visual changes, accessibility, page speed, or the fit between a frontend and a backend in two repositories.
+
+**Idea:** a small browser test suite in the orders trial that blocks a change when it fails, and one ticket about the user interface run through it.
+
 ## Any project by configuration alone (2026-12-22)
 
 | Item | State |
@@ -622,7 +647,8 @@ Repeated mistakes (the owner picked changes that meet on a card on 2026-12-27; i
 
 - [x] Why specs and plans were sent back, counted from all 67 comments of the stress test (W20, W23, W32, W78, W88).
 - [x] The owner approved the design `superpowers/specs/2026-12-27-repeated-mistakes-design.md` on 2026-12-27, all three parts. No agent writes lessons; the branch `lessons` stays parked.
-- [ ] Then two pull requests, after the short road, less waiting and changes that meet: an approval answers the questions; checks and project notes, with a trial the owner is asked about.
+- [ ] Part 1, an approval answers the questions (plan `2026-12-30-approving-is-an-answer.md`): built (pull request open, not merged), shown by tests, not seen on real GitHub yet.
+- [ ] Parts 2 and 3, checks and project notes: after the trial, which the owner is asked about. A second pull request.
 
 Less waiting (owner, 2026-12-27: design now, build after release 2.2.0):
 

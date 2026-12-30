@@ -309,6 +309,19 @@ describe('localStage', () => {
     expect((await localStage({ git, gh: stale, tip, base: b, changeId: ID, pr: 7, config: c, evidenceDir: join(dir, 'zforge-evidence') })).stage).toBe('await-spec-approval');
   });
 
+  it('localStage: a question that needs an answer holds the change, whoever approves; under standard 2 it goes on', async () => {
+    const b = base();
+    const spec = '# T\n\n## Problem\nx\n\n## Goals\nx\n\n## Non-goals\nx\n\n## Design\nx\n\n## Alternatives\nx\n\n## Acceptance criteria\nx\n\n## Risks and rollback\nx\n\n## Assumptions\nNone\n\n## Open questions\n- **Needs an answer:** which system?\n';
+    const tip = commit('spec', { [`${EV}/spec.md`]: spec, [`${EV}/meta.json`]: '{"tier":"low","docStandard":3}' });
+    const at = new Date((clock + 50) * 1000).toISOString();
+    const gh = fakeGh({ events: [{ label: 'zforge:spec-approved', actor: 'alice', action: 'labeled', createdAt: at }] });
+    const c = { ...cfg(), tiers: { ...cfg().tiers, default: 'low' as const }, reviewers: ['alice'], approvals: { ...cfg().approvals, reviewersOnly: true } };
+    const o = { git, gh, base: b, changeId: ID, pr: 7, config: c, evidenceDir: join(dir, 'zforge-evidence') };
+    expect((await localStage({ ...o, tip })).stage).toBe('await-spec-answer');
+    const old = commit('older standard', { [`${EV}/meta.json`]: '{"tier":"low","docStandard":2}' });
+    expect((await localStage({ ...o, tip: old })).stage).toBe('draft-plan');
+  });
+
   it('localStage: with approvals.reviewersOnly a writer outside reviewers approves nothing, a listed one does', async () => {
     const b = base();
     const tip = commit('spec', { [`${EV}/spec.md`]: 'spec\n', [`${EV}/meta.json`]: '{"tier":"low"}' });

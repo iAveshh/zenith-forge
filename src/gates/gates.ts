@@ -42,6 +42,22 @@ export interface RunFacts {
   ci?: CiFacts;
   /** The road of a small ticket (trusted, decideRoad); absent: the normal road. */
   road?: RoadFacts;
+  /** The spec's open questions (trusted: numbers, never their words); absent under standards 0 to 2 and without a spec. */
+  specQuestions?: SpecQuestions;
+}
+
+export interface SpecQuestions {
+  /** How many open questions, and the numbers of those that need an answer first. */
+  count: number;
+  needsAnswer: number[];
+  /** The approval that counts for this text (only where the spec gate is required). */
+  /**
+   * `since`: when the spec was written. `until`: what people wrote up to then is read with the approval, since they may
+   * write after it and before the work starts (the plan approval; without a plan the verification of the current code); never before `at`.
+   */
+  approved?: { by: string; at: string; since: string; until: string; words: boolean };
+  /** The numbers of the defaults that approval settled. */
+  settled: number[];
 }
 
 export interface CiFacts {
@@ -104,6 +120,8 @@ export interface AiReviewFacts {
 export const STAGES = [
   'draft-spec',
   'await-spec-approval',
+  // A question of the spec needs an answer: no approval counts, and a person answers it (also without the spec gate).
+  'await-spec-answer',
   'draft-plan',
   'await-plan-approval',
   'build',
@@ -132,8 +150,13 @@ export function humanReviewerRequired(tier: Tier): boolean {
   return tier === 'high';
 }
 
+/** The numbers of the spec's questions that hold the change until a person answers them. */
+export const unanswered = (facts: Pick<RunFacts, 'specQuestions'>): number[] => facts.specQuestions?.needsAnswer ?? [];
+
 /** The approvals of `gate` that count now: by a person, and later than what they approve. */
 export function countingApprovals(gate: Gate, approvals: Approval[], botActors: string[], facts: RunFacts): Approval[] {
+  // Nobody can approve a spec past a question that needs an answer, whatever label is on.
+  if (gate === 'spec' && unanswered(facts).length > 0) return [];
   const bots = new Set(botActors.map((b) => b.toLowerCase()));
   const ai = facts.aiReview?.enabled === true ? facts.aiReview : undefined;
   const updatedAt = { spec: laterOf(facts.specUpdatedAt, facts.ticketChangedAt), plan: facts.planUpdatedAt, deploy: deployAfter(facts.deployUpdatedAt, ai) }[gate];
@@ -166,6 +189,8 @@ export function nextStage(
   const approved = (gate: Gate): boolean => countingApprovals(gate, approvals, botActors, { ...facts, ...(ai === undefined ? {} : { aiReview: ai }) }).length > 0;
 
   if (!facts.specDrafted) return 'draft-spec';
+  // With or without the spec gate, on every road, and whatever was built for the text before.
+  if (unanswered(facts).length > 0) return 'await-spec-answer';
   if (required.includes('spec') && !approved('spec')) return 'await-spec-approval';
   // Too large for the short road: a person accepts the change (the plan approval) before anything goes on.
   if (road === 'over') return 'await-plan-approval';
