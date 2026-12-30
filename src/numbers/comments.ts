@@ -135,7 +135,7 @@ export function hintNote(o: { next: Record<string, string> }): string {
 }
 
 /** For verify and the AI review: told a next number, an agent took the change's own file for wrong. */
-export const OWN_NOTE = " zforge itself looks after the numbers of this change's numbered files. A number that another open change has too, or that leaves a gap, is no finding: do not rename such a file and do not stop for it.";
+export const OWN_NOTE = " zforge itself looks after the numbers of this change's numbered files. A number that another open change has too, that leaves a gap or that is not the one in the spec or the plan is no finding: do not rename such a file and do not stop for it.";
 
 export function renamedNote(renames: readonly Renamed[]): string {
   const said = renames.flatMap((r) => (r.to !== null && plainPath(r.from) && plainPath(r.to) ? [`\`${r.from}\` is now \`${r.to}\``] : []));

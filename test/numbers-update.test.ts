@@ -529,7 +529,7 @@ describe('resolve-check from a renaming', { timeout: 60_000 }, () => {
 
 describe('numbers note', { timeout: 60_000 }, () => {
   const OWN =
-    " zforge itself looks after the numbers of this change's numbered files. A number that another open change has too, or that leaves a gap, is no finding: do not rename such a file and do not stop for it.";
+    " zforge itself looks after the numbers of this change's numbered files. A number that another open change has too, that leaves a gap or that is not the one in the spec or the plan is no finding: do not rename such a file and do not stop for it.";
   const note = async (stage: string, rules = RULE): Promise<string> => {
     sync();
     let out = '';
