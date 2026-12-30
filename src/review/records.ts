@@ -9,7 +9,7 @@ import { sliceSafe } from '../github/safe-text.js';
 import { CAPS, clean, counts, DROPPED_ID, fingerprint, isGreen, oneLine, PR_DESCRIPTION, type Finding, type validateFindings } from './findings.js';
 import { CHANGED_FILES_ID, START_IDS } from './zforge-findings.js';
 import { TRUSTED_FINDING_IDS } from './prompt-facts.js';
-import { modelId } from '../config/schema.js';
+import { modelId, type ZforgeConfig } from '../config/schema.js';
 import type { ReviewLevel } from './level.js';
 import type { SecondLookSummary } from './second-look.js';
 
@@ -63,6 +63,14 @@ export interface ReviewRecord {
   prSha?: string | undefined;
   /** What the second look did in this round; written only when aiReview.secondLook is on. */
   secondLook?: SecondLookSummary | undefined;
+  /** sha256 over the other inputs of this round: spec.md, plan.md and the reviewer's configuration (inputsSha). */
+  inputsSha?: string | undefined;
+  /** The answers to questions that were recorded when this round was made (finding id -> the answer's time). */
+  answersSeen?: Record<string, string> | undefined;
+  /** An answer round: only the answers were checked; the verdicts are carried from round `from`. */
+  answerRound?: { answers: { id: string; verdict: 'settled' | 'change'; reason: string }[]; from: number } | undefined;
+  /** An answer round on this code gave no usable result: the next round is a full one. A new round drops it. */
+  answersFailed?: { codeSig: string; at: string } | undefined;
 }
 
 export type Replies = Record<string, { text: string; at: string }>;
@@ -129,6 +137,13 @@ const recordSchema = z.object({
     checked: z.number().int().nonnegative(), confirmed: z.number().int().nonnegative(), rejected: z.number().int().nonnegative(),
     model: modelId.optional(),
   }).optional(),
+  inputsSha: z.string().optional(),
+  answersSeen: z.record(z.string(), z.string()).optional(),
+  answerRound: z.object({
+    answers: z.array(z.object({ id: z.string(), verdict: z.enum(['settled', 'change']), reason: z.string() })),
+    from: z.number().int().positive(),
+  }).optional(),
+  answersFailed: z.object({ codeSig: z.string(), at: z.string() }).optional(),
 });
 
 function readJson(path: string): unknown {
@@ -259,8 +274,35 @@ export const REVIEWER_OWED_IDS: readonly string[] = [DROPPED_ID, CRITERIA_UNVERI
 
 /** sha256 of the pull request description (pr.md) in the evidence folder `root`; undefined when there is none. */
 export function prSha(root: string): string | undefined {
+  return fileSha(join(root, 'pr.md'));
+}
+
+/**
+ * One sha256 over what a review reads besides the code and pr.md: spec.md, plan.md, and of zforge.yaml the `aiReview`
+ * part and the reviewer's agent entry (names only, never a secret's value). The parts are a JSON list, so no two sets of
+ * parts give the same text; an absent file is null. Undefined when a file is there but cannot be read.
+ */
+export function inputsSha(root: string, cfg: Pick<ZforgeConfig, 'aiReview' | 'agents'>): string | undefined {
+  const files: (string | null)[] = [];
+  for (const name of ['spec.md', 'plan.md']) {
+    const path = join(root, name);
+    const sha = fileSha(path);
+    if (sha === undefined && existsSync(path)) return undefined;
+    files.push(sha ?? null);
+  }
+  const config = sortedJson({ aiReview: cfg.aiReview, agent: cfg.agents?.[0] ?? null });
+  return createHash('sha256').update(JSON.stringify([...files, config])).digest('hex');
+}
+
+/** JSON with the keys of every object sorted, so that the order in zforge.yaml does not count. */
+function sortedJson(value: unknown): string {
+  return JSON.stringify(value, (_k, v: unknown) => (v !== null && typeof v === 'object' && !Array.isArray(v)
+    ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
+}
+
+function fileSha(path: string): string | undefined {
   try {
-    return createHash('sha256').update(readFileSync(join(root, 'pr.md'))).digest('hex');
+    return createHash('sha256').update(readFileSync(path)).digest('hex');
   } catch {
     return undefined;
   }
@@ -347,6 +389,7 @@ export function nextRecord(prev: ReviewRecord | null, input: {
   current: { changedFiles: string[]; hunks: Record<string, [number, number][]> };
   e2e: { passed: number; failed: number }; answered: ReadonlySet<string>;
   dropped?: number | undefined; criteria?: CriterionVerdict[] | undefined; load?: LoadSaid | undefined; secondLook?: SecondLookSummary | undefined; prSha?: string | undefined;
+  inputsSha?: string | undefined; answersSeen?: Record<string, string> | undefined; answerRound?: ReviewRecord['answerRound'];
 }): ReviewRecord {
   const round = (prev?.round ?? 0) + 1;
   const rf = roundFindings(prev, input.validated, input.current);
@@ -408,5 +451,8 @@ export function nextRecord(prev: ReviewRecord | null, input: {
     ...(prev?.decideReadTo !== undefined ? { decideReadTo: prev.decideReadTo } : {}),
     ...(input.secondLook !== undefined ? { secondLook: input.secondLook } : {}),
     ...(input.prSha !== undefined ? { prSha: input.prSha } : {}),
+    ...(input.inputsSha !== undefined ? { inputsSha: input.inputsSha } : {}),
+    ...(input.answersSeen !== undefined && Object.keys(input.answersSeen).length > 0 ? { answersSeen: input.answersSeen } : {}),
+    ...(input.answerRound !== undefined ? { answerRound: input.answerRound } : {}),
   };
 }

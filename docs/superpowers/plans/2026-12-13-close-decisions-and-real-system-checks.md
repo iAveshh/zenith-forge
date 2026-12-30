@@ -608,8 +608,8 @@ After release 2.2.0 (owner, 2026-12-27: "Cheaper small tickets" first, and a sma
 - [ ] An older weakness found in its review (W128): after a run that was killed, zforge's own lines on the branch are not checked again. The AI review and the tests before the deploy still run. Repair to be planned with the owner.
 - [x] A trial with six small tickets on real GitHub, two of them with a planted trap (2026-12-28, `acceptance/small-tickets.md`): about 40 percent cheaper than one similar ticket on the normal road, both traps found.
 - [x] Four small faults the trial showed (SR1 to SR4): repaired and merged with PR 112 (main f8a3463).
-- [x] May an agent delete a file (W129, SR5)? The owner said yes on 2026-12-28. A plain `git rm <file>` is built and not yet seen on real GitHub.
-- [ ] The cheaper round after an answer (W112), a pull request of its own.
+- [x] May an agent delete a file (W129, SR5)? The owner said yes on 2026-12-28. A plain `git rm <file>` is merged (PR 113) and not yet seen on real GitHub.
+- [x] The cheaper round after an answer (W112), a pull request of its own: built, only tests show it. A real run on GitHub is still to be made.
 - [x] The owner approved the design for changes that meet (W5, W43, W58, W59, W61, W67) on 2026-12-27, all four parts: `superpowers/specs/2026-12-27-changes-that-meet-design.md`.
 - [ ] Changes that meet, pull request 1: small repairs at a turn and accepted criteria (plan `2026-12-28-changes-that-meet-repairs.md`); built, waits for the owner's yes to the merge.
 - [ ] Changes that meet, pull request 2: numbered files.
