@@ -11,7 +11,8 @@
  *   <dir>/threads.json. A refused command gets its comment here and prints none. `--log`: this change's own commit
  *   messages (the trusted shell reads them, scoped to the change, M1).
  * - `done --repo R --pr n --kind <kind> --comment <id> (--commit <sha> --changed yes|no|lost | --changed failed)
- *   [--threads <file>]`: after the run, the replies in the threads passed on (fix) or the "unchanged" comment (revise);
+ *   [--threads <file>] [--facts <json>]`: after the run, the replies in the threads passed on (fix) or the "unchanged"
+ *   comment (revise; with --facts it asks for no approval while a question of the spec needs an answer);
  *   `--credited "<ids>"` (with earlier): the comments whose points that earlier try may answer "fixed";
  *   `failed`: the one "comment it again" comment of a claimed command whose run failed (B1).
  * - `pending ... --local [--mention "a b"]`: a zforge:local change; only the one note that the member's run answers it.
@@ -140,7 +141,9 @@ export async function commandPeople(argv: string[], run = spawnRunner): Promise<
   const pr = parsePr(required(v, 'pr'));
   const gh = client(repo, run);
   if (stage === 'build' || stage === 'verify') await planMovedSay(run, gh, repo, pr);
-  const text = await peopleFor(gh, { pr, stage, planAt: facts.planWrittenAt });
+  const a = facts.specQuestions?.approved;
+  const issue = issueNumberOf(process.env['ZFORGE_CHANGE_ID'] ?? '') ?? undefined;
+  const text = await peopleFor(gh, { pr, stage, planAt: facts.planWrittenAt, issue, ...(a === undefined ? {} : { specWindow: { since: a.since, until: a.until }, who: identityFrom(trusted({})) }) });
   if (text !== null) writeFileSync(out, text, { mode: 0o600 });
   return 0;
 }
@@ -148,7 +151,7 @@ export async function commandPeople(argv: string[], run = spawnRunner): Promise<
 export async function commandDoneCmd(argv: string[]): Promise<number> {
   const v = parse(argv, {
     repo: { type: 'string' }, pr: { type: 'string' }, kind: { type: 'string' }, comment: { type: 'string' }, commit: { type: 'string' }, changed: { type: 'string' },
-    threads: { type: 'string' }, findings: { type: 'string' }, answers: { type: 'string' }, 'given-back': { type: 'string' }, credited: { type: 'string' },
+    threads: { type: 'string' }, findings: { type: 'string' }, answers: { type: 'string' }, 'given-back': { type: 'string' }, credited: { type: 'string' }, facts: { type: 'string' },
   });
   const gh = client(required(v, 'repo'));
   const kind = required(v, 'kind');
@@ -176,7 +179,7 @@ export async function commandDoneCmd(argv: string[]): Promise<number> {
     // After the verdict: what the workflow's commit that gives the command back records.
     process.stdout.write(`${[judged.verdict, ...(judged.verdict === 'retry' ? answerLines(commentId(required(v, 'comment')), judged) : [])].join('\n')}\n`);
   }
-  const n = await commandDone(gh, { pr: parsePr(required(v, 'pr')), kind, id: commentId(required(v, 'comment')), commit, changed: changed === 'yes' || changed === 'earlier', earlier: changed === 'earlier', lost: changed === 'lost', threads, failed: changed === 'failed', ...(judged === undefined ? {} : { judged }) });
+  const n = await commandDone(gh, { pr: parsePr(required(v, 'pr')), kind, id: commentId(required(v, 'comment')), commit, changed: changed === 'yes' || changed === 'earlier', earlier: changed === 'earlier', lost: changed === 'lost', threads, failed: changed === 'failed', ...(typeof v['facts'] === 'string' && (parseFacts(v['facts']).specQuestions?.needsAnswer.length ?? 0) > 0 ? { needsAnswer: true } : {}), ...(judged === undefined ? {} : { judged }) });
   process.stdout.write(`${kind}: ${n} posted\n`);
   return 0;
 }

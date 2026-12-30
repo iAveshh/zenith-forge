@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { criteriaCount, openQuestionCount } from '../evidence/document.js';
 import type { ReviewRecord } from './records.js';
+import type { SpecQuestions } from '../gates/gates.js';
+import { LOGIN_RE } from '../github/ticket.js';
 import type { IntegrityCounts } from '../evidence/test-integrity.js';
 import type { ReviewLevel } from './level.js';
 
@@ -25,6 +27,8 @@ export function reviewFactsText(o: {
   level?: ReviewLevel | undefined;
   /** An answer round: the ids of the newly answered questions (trusted code, see answerRound). */
   answers?: readonly string[] | undefined;
+  /** The `specQuestions` fact (documentation standard 3): the count, and what the approval of the spec settled. */
+  questions?: SpecQuestions | undefined;
 }): string {
   const answerIds = (o.answers ?? []).filter((id) => /^[A-Za-z0-9_.-]{1,64}$/.test(id));
   if (answerIds.length > 0) {
@@ -57,7 +61,7 @@ export function reviewFactsText(o: {
     }
     parts.push(...repliedSentence(o.previous));
   }
-  const n = o.spec === undefined ? 0 : openQuestionCount(o.spec);
+  const n = o.questions?.count ?? (o.spec === undefined ? 0 : openQuestionCount(o.spec));
   const t = o.integrity;
   if (t === null) {
     parts.push('Trusted check: the test-integrity check could not be made for this change; check the test files yourself for removed or skipped tests.');
@@ -70,8 +74,30 @@ export function reviewFactsText(o: {
     parts.push('Each met needs by (live, test or code) with proof zforge checks; a criterion a passing test really exercises is met by test, also when you could not try it live.');
     parts.push('findings.json also needs a load object saying whether the change can fail under many requests at once and how that was checked (review burst, or reading the code with why).');
   }
-  if (n > 0) parts.push(`The spec lists ${n} open question${n === 1 ? '' : 's'}; each is a decision unless answered in ai-review-decisions.json.`);
+  if (n > 0) parts.push(questionsSentence(n, o.questions));
   return parts.length === 0 ? '' : `Review facts: ${parts.join(' ')}`;
+}
+
+const ISO_TIME = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,15}(Z|[+-][0-9]{2}:[0-9]{2})$/;
+const listed = (n: readonly number[]): string => (n.length < 2 ? n.join('') : `${n.slice(0, -1).join(', ')} and ${n.at(-1)}`);
+
+/**
+ * What the reviewer is told of the open questions: numbers, the login and the time of the approval, never a word of the
+ * spec. With words of people that go with it the default settles nothing by itself: they come first.
+ */
+function questionsSentence(n: number, q: SpecQuestions | undefined): string {
+  const head = `The spec lists ${n} open question${n === 1 ? '' : 's'}`;
+  const a = q?.approved;
+  const all = Array.from({ length: n }, (_, i) => i + 1);
+  const settled = all.filter((i) => q?.settled.includes(i));
+  if (a === undefined || settled.length === 0 || !LOGIN_RE.test(a.by) || !ISO_TIME.test(a.at)) return `${head}; each is a decision unless answered in ai-review-decisions.json.`;
+  const rest = all.filter((i) => !settled.includes(i));
+  return [
+    `${head}. ${a.by} approved the spec at ${a.at}, which answers question${settled.length === 1 ? '' : 's'} ${listed(settled)} as written after If you approve: raise no decision that asks ${settled.length === 1 ? 'it' : 'one of them'} again, except for a question about personal data or security whose own text does not say what is stored or opened, where, for how long and who can read it.`,
+    'Count the questions from the top of the list, whatever numbers they carry: skip an entry that says None, and count text before the list as one question.',
+    ...(a.words ? ['People also wrote comments that go with that approval: read zforge-work/people.md first. Where their words speak about one of these questions, follow the words, and raise a decision only when they leave it open. When that file is missing, or says that some of those words are left out or cut, each question is a decision.'] : []),
+    ...(rest.length === 0 ? [] : [`Question${rest.length === 1 ? ` ${listed(rest)} is a decision` : `s ${listed(rest)} are decisions`} unless answered in ai-review-decisions.json.`]),
+  ].join(' ');
 }
 
 /** The sentence on findings a person dismissed; none when there are none. */

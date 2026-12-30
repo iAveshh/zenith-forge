@@ -1717,7 +1717,7 @@ review_open() {
 # by review_open from zforge's own diff, before the app started.
 review_prompt() {
   local facts argv
-  facts="$(tcli review facts --change "$ID" --app-started "$REVIEW_APP_STARTED" --config "$ZFORGE_CONFIG"${tier} --integrity "$REVIEW_INTEGRITY" \${REVIEW_ANSWERS:+--answer-round="$REVIEW_ANSWERS"})" || return 1
+  facts="$(tcli review facts --change "$ID" --app-started "$REVIEW_APP_STARTED" --config "$ZFORGE_CONFIG"${tier} --integrity "$REVIEW_INTEGRITY" \${REVIEW_ANSWERS:+--answer-round="$REVIEW_ANSWERS"} \${FACTS:+--facts "$FACTS"})" || return 1
   [ -n "$facts" ] || return 0
   argv="$(mktemp "$RUNNER_TEMP/argv.XXXXXX")" || return 1
   printf '%s' "$REVIEW_HARNESS" | ZFORGE_PROMPT="$ZFORGE_PROMPT $facts" node -e '${REVIEW_ARGV}' > "$argv" || { rm -f -- "$argv"; echo "::error::harness-args gave no usable reviewer command"; return 1; }
@@ -3503,7 +3503,7 @@ ${line ? '  if [ "$stage" = resolve ]; then cp -- "$CONFLICTS" zforge-work/confl
   # What people with write access said (W24, W36), for the agents that would otherwise ask it again or undo it. At build
   # and verify the command also prints PNOTE, the sentence about files changed since the plan was drafted (W70).
   case "$stage" in
-    build | verify | ai-review | ai-fix)
+    draft-plan | build | verify | ai-review | ai-fix)
       if [ -n "$PR" ]; then
         rm -f -- "$RUNS/people-$ITER.md"
         PNOTE="$(tcli command people --repo "$GITHUB_REPOSITORY" --pr "$PR" --stage "$stage" --facts "$FACTS" --out "$RUNS/people-$ITER.md")" || echo "::warning::what people wrote could not be read"
@@ -4399,7 +4399,7 @@ ticket_record() {
     PERSIST_SENT="\${PERSIST_SENT:--}"
     if own="$(own_sha)" && persist_evidence "ticket\${1:+-changed}" "$own"; then
       PERSIST_SENT=""
-      [ -z "$1" ] || gate ticket-changed --from "$RUNNER_TEMP/ticket-snapshot.json" --sig "$ZFORGE_TICKET_SIG" --record "$t/old" \${PLAN_AT:+--planned}
+      [ -z "$1" ] || gate ticket-changed --from "$RUNNER_TEMP/ticket-snapshot.json" --sig "$ZFORGE_TICKET_SIG" --record "$t/old" --facts "\${FACTS:-}" \${PLAN_AT:+--planned}
       return 0
     fi
     [ -n "$PERSIST_LEASE_FAIL\${PERSIST_NET_FAIL:-}" ] || { PERSIST_SENT=""; return 1; }
@@ -4612,7 +4612,7 @@ cmd_done() {
   if [ "$HUMAN_FIX" = 1 ]; then
     fix_done "$at" "$changed" "$credited" || ok=1
   elif [[ "$PERSISTED" =~ ^[0-9a-f]{40}$ ]]; then
-    tcli command done --repo "$GITHUB_REPOSITORY" --pr "$PR" --kind "\${CMD%% *}" --comment "\${CMD#* }" --commit "$at" --changed "$changed" --threads "$CMD_IN/threads.json" || echo "::warning::the answer to the /zforge command could not be posted"
+    tcli command done --repo "$GITHUB_REPOSITORY" --pr "$PR" --kind "\${CMD%% *}" --comment "\${CMD#* }" --commit "$at" --changed "$changed" --threads "$CMD_IN/threads.json" --facts "$FACTS" || echo "::warning::the answer to the /zforge command could not be posted"
   fi
   CMD=""
   CMD_IN=""
@@ -4818,7 +4818,7 @@ ${ai === null && !ci ? '' : `  # One pass past the cap: a stage that runs no age
   # Item 1 (I1): at any stage after the spec, a ticket that differs from its snapshot is recorded again and announced (an
   # approval must then be later than that record); a drafted spec with no snapshot gets one while it waits (m10).
   if [ "$STAGE" != draft-spec ] && [ -n "$SPEC_AT" ] && [[ "\${ZFORGE_TICKET_SIG:-}" =~ ^[0-9a-f]{64}$ ]] \\
-    && { [ -n "$TICKET_DIFF" ] || { [ -z "$TICKET_SNAP" ] && [ "$STAGE" = await-spec-approval ]; }; }; then
+    && { [ -n "$TICKET_DIFF" ] || { [ -z "$TICKET_SNAP" ] && [[ "$STAGE" = @(await-spec-approval|await-spec-answer) ]]; }; }; then
     if ! ticket_record "$TICKET_DIFF"; then
       ${stopCall('the ticket #$ISSUE changed or has no record yet, and it could not be recorded', TRY, 'The agent was not run.')}
       FAILED=1
@@ -4831,9 +4831,9 @@ ${ai === null && !ci ? '' : `  # One pass past the cap: a stage that runs no age
   fi
   # n2: the notice of the latest ticket change, posted again (once per signature: its marker) while the spec waits, when
   # an earlier post failed.
-  if [ "$STAGE" = await-spec-approval ] && [ -n "$TICKET_SNAP" ] && [ "$TICKET_SNAP" = "\${ZFORGE_TICKET_SIG:-}" ] \\
+  if [[ "$STAGE" = @(await-spec-approval|await-spec-answer) ]] && [ -n "$TICKET_SNAP" ] && [ "$TICKET_SNAP" = "\${ZFORGE_TICKET_SIG:-}" ] \\
     && [ "$(fgit log -1 --format=%s refs/remotes/tip --not "$BASE_SHA" -- "$EV/ticket.md" 2> /dev/null || true)" = "zforge: evidence for $ID (ticket-changed)" ]; then
-    gate ticket-changed --from "$RUNNER_TEMP/ticket-snapshot.json" --sig "$ZFORGE_TICKET_SIG" --record /dev/null \${PLAN_AT:+--planned}
+    gate ticket-changed --from "$RUNNER_TEMP/ticket-snapshot.json" --sig "$ZFORGE_TICKET_SIG" --record /dev/null --facts "$FACTS" \${PLAN_AT:+--planned}
   fi
   # Items 4 and 6: a person's pending /zforge revise or /zforge fix runs in place of the stage (cmd_pending).
   if [ -n "$PR" ] && [ -z "$LOCAL_MODE" ]; then cmd_pending; fi
@@ -4901,11 +4901,12 @@ ${ai === null ? '' : `    ai-review) SKILL=zforge-review ;;
       DONE=1
       break
       ;;
-    await-spec-approval | await-plan-approval | done)
+    await-spec-approval | await-spec-answer | await-plan-approval | done)
       # A run that failed after saving the spec leaves the branch without a pull request to approve it on.
-      if [ "$STAGE" = await-spec-approval ] && [ -z "$PR" ]; then open_pr || { echo "::error::could not open the pull request"; FAILED=1; break; }; fi
+      if [[ "$STAGE" = @(await-spec-approval|await-spec-answer) ]] && [ -z "$PR" ]; then open_pr || { echo "::error::could not open the pull request"; FAILED=1; break; }; fi
       # The document's open questions are quoted (item 4), from its blob on the authenticated remote tip.
       if [ "$STAGE" = await-spec-approval ]; then gate spec-ready --at "\${SPEC_AT:-unknown}" --facts "$FACTS" --doc "$(doc_of spec.md)"; fi
+      if [ "$STAGE" = await-spec-answer ]; then gate spec-question --at "\${SPEC_AT:-unknown}" --facts "$FACTS" --doc "$(doc_of spec.md)" \${ZFORGE_ASKED:+--asked}; fi
       if [ "$STAGE" = await-plan-approval ]; then gate plan-ready --at "\${PLAN_AT:-unknown}" --facts "$FACTS" --doc "$(doc_of plan.md)"; fi
       if [ "$STAGE" = done ]; then review_gate review-ready; fi
       DONE=1

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { answerByHand } from '../src/evidence/document.js';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -398,6 +399,16 @@ describe('commandDone', () => {
     expect(await commandDone(gh, { pr: 7, kind: 'revise-plan', id: 14, commit: 'd'.repeat(40), changed: true, threads: [] })).toBe(0);
     expect(await commandDone(gh, { pr: 7, kind: 'revise-plan', id: 14, commit: 'd'.repeat(40), changed: false, threads: [] })).toBe(1);
     expect(gh.posted[0]).toContain('**The plan did not change.**');
+    expect(gh.posted[0]).toContain('approve the plan as it is, or edit it on the branch');
+  });
+  it('a redraft that left a spec with a question that needs an answer says how to answer, not to approve', async () => {
+    const gh = client();
+    expect(await commandDone(gh, { pr: 7, kind: 'revise-spec', id: 14, commit: 'd'.repeat(40), changed: false, threads: [], needsAnswer: true })).toBe(1);
+    expect(gh.posted[0]).toContain('**The spec did not change.**');
+    expect(gh.posted[0]).toContain('**Your turn: answer the question of the spec.**');
+    expect(gh.posted[0]).toContain('`/zforge revise <answer>`');
+    expect(gh.posted[0]).toContain(answerByHand('`spec.md` (under `zforge-evidence/`)'));
+    expect(gh.posted[0]).not.toMatch(/approve/i);
   });
 });
 
@@ -587,6 +598,49 @@ describe('peopleFor: which comments each stage gets (R6, W36)', () => {
     expect(build).toContain('between draft and approval');
     expect(build).not.toContain('later remark');
     for (const stage of ['ai-review', 'verify', 'ai-fix'] as const) expect(await peopleFor(gh, { pr: 7, stage, planAt: at(4) }), stage).toBeNull();
+  });
+});
+
+describe('peopleFor after an approved spec (documentation standard 3)', () => {
+  const at = (h: number): string => `2026-12-20T${String(h).padStart(2, '0')}:00:00Z`;
+  const say = (login: string, h: number, body: string, over = {}) => ({ id: h, login, at: at(h), updatedAt: at(h), body, bot: false, ...over });
+  const gh = {
+    issueComments: async (n: number) => (n === 3 ? [say('amy', 4, 'on the ticket')] : [say('amy', 5, 'count sick leave'), say('amy', 9, 'after the approval'), say('bob', 6, 'fixed a typo here', { updatedAt: at(7) })]),
+    listReviewComments: async () => [],
+    reviewBodies: async () => [{ id: 1, login: 'amy', at: at(6), body: 'in a review' }],
+    permission: async () => 'write',
+    labelEvents: async () => [],
+  };
+  const specWindow = { since: at(3), until: at(8) };
+
+  it('every later stage gets the plain comments before the approval, from the pull request, the ticket and review bodies', async () => {
+    for (const stage of ['draft-plan', 'build', 'verify', 'ai-review', 'ai-fix'] as const) {
+      const text = (await peopleFor(gh, { pr: 7, stage, issue: 3, specWindow }))!;
+      for (const want of ['count sick leave', 'on the ticket', 'in a review', 'fixed a typo here', '(edited after it was written)']) expect(text, `${stage}: ${want}`).toContain(want);
+      expect(text).not.toContain('left out or cut');
+      if (stage !== 'build') expect(text).not.toContain('after the approval');
+    }
+    expect(await peopleFor(gh, { pr: 7, stage: 'draft-plan', issue: 3 })).toBeNull();
+  });
+  it('keeps the words before the approval ahead of later ones, and says when one is left out or cut', async () => {
+    const later = Array.from({ length: 25 }, (_, i) => say('amy', 10, `/decide d${i} yes`));
+    const many = { ...gh, issueComments: async () => [say('amy', 5, 'count sick leave'), ...later] };
+    const text = (await peopleFor(many, { pr: 7, stage: 'ai-review', specWindow }))!;
+    expect(text).toContain('count sick leave');
+    expect(text).not.toContain('left out or cut');
+    const long = { ...gh, issueComments: async () => [say('amy', 5, 'x'.repeat(5000))] };
+    expect(await peopleFor(long, { pr: 7, stage: 'ai-review', specWindow })).toContain('(Some words that go with the approval of the spec are left out or cut.)');
+  });
+  it('passes over only zforge\'s own comments: a person\'s is read though it starts like a marker', async () => {
+    const marked = { ...gh, issueComments: async () => [say('amy', 5, '<!-- zforge:note -->\ncount sick leave'), say('github-actions[bot]', 5, 'from zforge', { bot: true })] };
+    const text = (await peopleFor(marked, { pr: 7, stage: 'ai-review', specWindow }))!;
+    expect(text).toContain('count sick leave');
+    expect(text).not.toContain('from zforge');
+    expect(text).toContain('### amy, pull request comment that begins as a zforge notice (posted by a local run, or pasted), 2026-12-20T05:00:00Z');
+  });
+  it('writes no file when a permission lookup fails: words would be missing from it', async () => {
+    const down = { ...gh, permission: async (): Promise<string> => { throw new Error('down'); } };
+    await expect(peopleFor(down, { pr: 7, stage: 'ai-review', specWindow })).rejects.toThrow('down');
   });
 });
 

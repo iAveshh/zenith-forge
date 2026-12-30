@@ -19,6 +19,7 @@ export const stagesFor = (ai: boolean): readonly Row[] => (ai ? ROWS : ROWS_OFF)
 export const ROW_OF_STAGE: Record<ChangeView['stage'], Row | null> = {
   'draft-spec': 'spec',
   'await-spec-approval': 'spec',
+  'await-spec-answer': 'spec',
   'draft-plan': 'plan',
   'await-plan-approval': 'plan',
   build: 'build',
@@ -51,6 +52,7 @@ const DEFAULT_MEDIAN_MS = 180_000;
 
 const WAITING_ON: Partial<Record<ChangeView['stage'], string>> = {
   'await-spec-approval': 'waiting on spec approval',
+  'await-spec-answer': 'waiting on an answer',
   'await-plan-approval': 'waiting on plan approval',
   'await-decision': 'waiting on a decision',
   'await-ai-review-help': 'AI review paused · waiting on a person',

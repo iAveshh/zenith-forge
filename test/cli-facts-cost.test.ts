@@ -43,9 +43,25 @@ const facts = (id: string) => {
 
 describe('documentation standard', () => {
   const meta = (id: string) => JSON.parse(readFileSync(ev(id, 'meta.json'), 'utf8')) as Record<string, unknown>;
-  it('evidence init marks new changes docStandard 2', () => {
+  it('evidence init marks new changes docStandard 3', () => {
     init('m');
-    expect(meta('m')['docStandard']).toBe(2);
+    expect(meta('m')['docStandard']).toBe(3);
+  });
+  it('evidence write refuses a question without a form under standard 3 only', () => {
+    init('q');
+    const open = GOOD_SPEC.replace(/## Open questions\n[\s\S]*$/, '## Open questions\n- Which colour?\n- Which size? **If you approve:**\n');
+    const r = run(['evidence', 'write', '--change', 'q', '--name', 'spec.md'], open);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('spec.md: open question 1 needs one of the forms');
+    expect(r.err).toContain('spec.md: open question 2: nothing after "If you approve"');
+    expect(existsSync(ev('q', 'spec.md'))).toBe(false);
+    writeFileSync(ev('q', 'meta.json'), JSON.stringify({ ...meta('q'), docStandard: 2 }));
+    wr('q', 'spec.md', open);
+  });
+  it('a hand-edited spec with a formless question stays drafted', () => {
+    gitInit(); init('h');
+    writeFileSync(ev('h', 'spec.md'), GOOD_SPEC.replace(/## Open questions\n[\s\S]*$/, '## Open questions\n- Which colour?\n'));
+    expect(facts('h')['specDrafted']).toBe(true);
   });
   it('evidence write takes a pr.md without AC lines; evidence verify names the missing ones (standard 2 only)', () => {
     init('ac');
@@ -100,7 +116,7 @@ describe('documentation standard', () => {
   it('raise-tier keeps docStandard', () => {
     init('r');
     expect(run(['evidence', 'raise-tier', '--change', 'r', '--tier', 'high']).code).toBe(0);
-    expect(meta('r')).toMatchObject({ tier: 'high', docStandard: 2 });
+    expect(meta('r')).toMatchObject({ tier: 'high', docStandard: 3 });
     init('r1');
     writeFileSync(ev('r1', 'meta.json'), JSON.stringify({ ...meta('r1'), docStandard: 1 }));
     expect(run(['evidence', 'raise-tier', '--change', 'r1', '--tier', 'high']).code).toBe(0);
@@ -111,6 +127,9 @@ describe('documentation standard', () => {
     expect('docStandard' in meta('r0')).toBe(false);
   });
 });
+
+/** A spec that differs by version in its design; text after "None" under Open questions would be a question. */
+const VERSIONED = (v: string): string => GOOD_SPEC.replace('A small change.', `A small change, ${v}.`);
 
 describe('facts', () => {
   it('fresh folder: all false, no timestamps', () => {
@@ -132,7 +151,7 @@ describe('facts', () => {
   });
   it('uses the committer date for committed files and flips approvals stale when changed after', () => {
     git('init', '-q'); git('config', 'user.email', 't@t'); git('config', 'user.name', 't');
-    init('d'); wr('d', 'spec.md', GOOD_SPEC + 'v1\n');
+    init('d'); wr('d', 'spec.md', VERSIONED('v1'));
     git('add', '.'); git('commit', '-q', '-m', 'spec', '--date=2020-01-01T00:00:00Z');
     const f1 = facts('d');
     expect(f1['specUpdatedAt']).toBe(git('log', '-1', '--format=%cI', '--', 'zforge-evidence/d/spec.md'));
@@ -141,7 +160,7 @@ describe('facts', () => {
     expect(ns(f1, approval).out.trim()).not.toBe('await-spec-approval');
     // edit and recommit later than the approval
     const later = new Date(Date.now() + 3600_000).toISOString();
-    wr('d', 'spec.md', GOOD_SPEC + 'v2\n');
+    wr('d', 'spec.md', VERSIONED('v2'));
     spawnSync('git', ['add', '.'], { cwd: dir });
     const c = spawnSync('git', ['commit', '-q', '-m', 'spec2'], { cwd: dir, env: { ...process.env, GIT_COMMITTER_DATE: later, GIT_AUTHOR_DATE: later } });
     expect(c.status).toBe(0);
@@ -178,7 +197,7 @@ describe('facts', () => {
   });
   it('tracked file edited after commit without committing: max(commit, mtime) makes approval stale', () => {
     gitInit();
-    init('t'); wr('t', 'spec.md', GOOD_SPEC + 'v1\n');
+    init('t'); wr('t', 'spec.md', VERSIONED('v1'));
     git('add', '.'); git('commit', '-q', '-m', 's', '--date=2020-01-01T00:00:00Z');
     const f1 = facts('t');
     const approvalAt = new Date(Date.parse(f1['specUpdatedAt'] as string) + 1000).toISOString();
@@ -186,7 +205,7 @@ describe('facts', () => {
     const ns = (f: unknown) => run(['next-stage', '--tier', 'low', '--facts', JSON.stringify(f), '--approvals', approval]).out.trim();
     expect(ns(f1)).not.toBe('await-spec-approval');
     const t = new Date(Date.now() + 3600_000);
-    wr('t', 'spec.md', GOOD_SPEC + 'v2\n');
+    wr('t', 'spec.md', VERSIONED('v2'));
     utimesSync(ev('t', 'spec.md'), t, t);
     const f2 = facts('t');
     expect(Date.parse(f2['specUpdatedAt'] as string)).toBeGreaterThan(Date.parse(approvalAt));
@@ -891,6 +910,11 @@ esac
   const exec = (env: NodeJS.ProcessEnv, args: string[]) =>
     spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), CLI, 'facts', '--change', 'r', '--pr', '7', '--repo', 'o/r', ...args], { cwd: dir, encoding: 'utf8', env });
   const np = ['--road-planned', 'no'];
+  /** Under standard 3 the approval of the spec is looked up too: these are the lookups of the road alone. */
+  const roadOnly = () => {
+    const meta = join(dir, 'zforge-evidence', 'r', 'meta.json');
+    writeFileSync(meta, JSON.stringify({ ...JSON.parse(readFileSync(meta, 'utf8')), docStandard: 2 }));
+  };
   const approved = [label('zforge:small', '2099-01-01T00:00:00Z'), label('zforge:spec-approved', spec)];
   const max = { maxLines: 25, maxFiles: 3 };
   const bobs = [label('zforge:small', '2099-01-03T00:00:00Z'), label('zforge:spec-approved', spec, 'bob')];
@@ -946,7 +970,13 @@ esac
     const args = ['--road-line', 'short', ...diffFile(small), '--road-stop', '2099-01-03T00:00:00Z'];
     expect(read(env, args).road).toMatchObject({ road: 'over', why: 'disabled', accepted: true });
   });
+  it('under standard 3 a failed lookup of the approver settles nothing and leaves the road', () => {
+    const out = read(fakeGh([label('zforge:spec-approved', spec, 'bob')], [], false, 'exit 1'), ['--issue', '5', ...np]) as { road?: object; specQuestions?: object };
+    expect(out.road).toEqual({ road: 'normal', why: 'no-label', ...max });
+    expect(out.specQuestions).toEqual({ count: 0, needsAnswer: [], settled: [] });
+  });
   it('a change without the label looks nobody up', () => {
+    roadOnly();
     const unlabelled = [label('zforge:spec-approved', spec, 'bob')];
     expect(read(fakeGh(unlabelled, [], false, 'exit 1'), ['--issue', '5', ...np]).road).toEqual({ road: 'normal', why: 'no-label', ...max });
     expect(readFileSync(join(dir, 'gh.log'), 'utf8')).not.toContain('/permission');
@@ -986,6 +1016,7 @@ esac
     expect(read(fakeGh(addedByBob, [], false, none), np).road).toMatchObject({ road: 'normal', why: 'not-allowed' });
   });
   it('the setting off: no label event and no permission is read', () => {
+    roadOnly();
     writeFileSync(join(dir, 'zforge.yaml'), `${readFileSync(join(dir, 'zforge.yaml'), 'utf8')}\nsmallTickets:\n  enabled: false\n`);
     expect(read(fakeGh(approved, [], true, down), ['--issue', '5']).road).toEqual({ road: 'normal', why: 'disabled', ...max });
     const log = readFileSync(join(dir, 'gh.log'), 'utf8');
@@ -1000,6 +1031,7 @@ esac
     const plan = (at: string, actor = 'alice', event = 'labeled') => label('zforge:plan-approved', at, actor, event);
 
     it('counts with the stop, a later plan approval and the comment of zforge: also with the label taken off, the setting off and an approver who left', () => {
+      roadOnly();
       writeFileSync(join(dir, 'zforge.yaml'), `${readFileSync(join(dir, 'zforge.yaml'), 'utf8')}\nsmallTickets:\n  enabled: false\n`);
       comment();
       const env = fakeGh([...approved, plan(later, 'bob'), plan('2099-01-05T00:00:00Z', 'bob', 'unlabeled')], [], false, down);

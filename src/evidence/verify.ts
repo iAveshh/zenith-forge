@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Gate, Tier } from '../config/schema.js';
-import { docStandardOf, type EvidenceFolder } from './folder.js';
+import { docStandardOf, type DocStandard, type EvidenceFolder } from './folder.js';
 import { parseCost } from './cost.js';
 import { checkDocument, docOpts, missingCriteria } from './document.js';
 import { missingCheckpoints, requiredCheckpointsBefore, unaskedCheckpoints } from '../checkpoints/checkpoints.js';
@@ -57,7 +57,7 @@ export function verifyEvidence(
   // Never trust the caller's tier alone: meta.json records the tier the change
   // was created with. Verify against the stricter of the two.
   let allGates: Gate[] = gates;
-  let docStandard: 0 | 1 | 2 = 0;
+  let docStandard: DocStandard = 0;
   const metaText = readNonEmpty(folder, 'meta.json');
   if (metaText !== undefined) {
     let metaTier: Tier | undefined;
@@ -116,8 +116,8 @@ export function verifyEvidence(
     }
   }
 
-  // The documentation standard, only for changes opened under it (meta.json docStandard: 1 or 2): pr.md is required,
-  // and spec.md and pr.md must be well-formed. Problems are reported as "<name> (<problem>)". Standard 2 also asks
+  // The documentation standard, only for changes opened under it (meta.json docStandard: 1 or later): pr.md is required,
+  // and spec.md and pr.md must be well-formed. Problems are reported as "<name> (<problem>)". From standard 2 it also asks
   // "How verified" for a line per listed acceptance criterion (a record of the agent's claim, not a control).
   if (docStandard >= 1) {
     const jiraKey = opts?.jiraKey;
@@ -135,7 +135,8 @@ export function verifyEvidence(
       if (problems.length > 0) wellFormed = false;
       for (const p of problems) missing.add(`${name} (${p})`);
     }
-    if (docStandard === 2 && wellFormed) {
+    // The forms of the open questions (standard 3) are not checked here: a hand-edited spec is not written again.
+    if (docStandard >= 2 && wellFormed) {
       for (const n of missingCriteria(docs.spec!, docs.pr!)) missing.add(`pr.md (How verified: no line for AC${n})`);
     }
   }

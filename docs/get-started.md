@@ -93,7 +93,7 @@ Acceptance criteria:
 
    **Answer `3` only:** no agent runs on GitHub. Run `zforge run --issue <number>` again after each approval. Run it too whenever a zforge comment says `Your turn: run the next step on your computer.` See [local runs](guides/local-runs.md).
 4. Wait for a pull request from zforge. An agent step takes minutes, and one agent run stops after 20 minutes at most. What a stopped build had done is saved on the branch, and the next run goes on from it.
-5. Read `spec.md` in `zforge-evidence/issue-<number>/` on that pull request.
+5. Read `spec.md` in `zforge-evidence/issue-<number>/` on that pull request. Read its open questions too: approving answers those that say "If you approve". A question under "Needs an answer" must be answered first, with `/zforge revise <answer>` ([open questions](daily-use.md#open-questions-of-a-spec)).
 6. Add the label `zforge:spec-approved` to the **pull request**, not the issue. A review approval does not count.
 7. Wait for the comment `Plan ready`. Read `plan.md`, then add `zforge:plan-approved`. A low-risk change skips this gate.
 8. Wait. The agent builds and verifies, and zforge runs your tests itself.

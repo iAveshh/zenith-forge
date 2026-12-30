@@ -338,6 +338,8 @@ if (a[0] === 'pr' && a[1] === 'comment') {
   (S.commentLog = S.commentLog || []).push({ id: S.comments.length, body: flag('--body'), user: { login: 'github-actions[bot]' }, created_at: new Date().toISOString() });
   save(); process.exit(0);
 }
+// S.ticketLog: the comments of the ticket, when a test keeps them apart from those of the pull request.
+if (a[0] === 'api' && a[1] === 'repos/o/r/issues/1/comments' && S.ticketLog) out([S.ticketLog]);
 if (a[0] === 'api' && /\\/issues\\/\\d+\\/comments$/.test(a[1])) out([S.commentLog || []]);
 // The open pull requests (numbered files): each change's, unless merged or closed (S.closed).
 if (a[0] === 'api' && a[1] === 'repos/o/r/pulls?state=open&per_page=100') {
@@ -440,6 +442,8 @@ limit() { cat "$LIMIT_FIXTURE"; exit 1; }
 if [ "$ZFORGE_STAGE" = "\${AGENT_LIMIT_AT:-none}" ] && [ -z "\${AGENT_LIMIT_LATE:-}" ]; then limit; fi
 if [ -f zforge-work/changed-files.txt ]; then cp zforge-work/changed-files.txt "$LOG.changed-$ZFORGE_STAGE"; fi
 [ -z "$(git status --porcelain --untracked-files=all -- zforge-work)" ]
+# What the stage was given of people's words (test/workflow-exec-pipeline-answers-*.test.ts).
+if [ -f zforge-work/people.md ]; then cp zforge-work/people.md "$LOG.people-$ZFORGE_STAGE"; fi
 T=zforge-work/draft.md
 if [ "$ZFORGE_STAGE" = "\${AGENT_ONLY_PUSH_AT:-none}" ]; then
   # Pushes a backdated commit, writes no evidence and fails with an error result (whose cost is 0).
@@ -471,6 +475,8 @@ case "$ZFORGE_STAGE" in
   draft-spec)
     git status | head -1 | grep -q "zforge/$ID"
     printf '${PIPE_SPEC}' > "$T"
+    # AGENT_QUESTIONS: the lines of the spec's open questions, in place of its "None".
+    if [ -n "\${AGENT_QUESTIONS:-}" ]; then sed -i '$ d' "$T" && printf '%s\\n' "$AGENT_QUESTIONS" >> "$T"; fi
     $F evidence write --change "$ID" --name spec.md --from "$T" > /dev/null
     printf '${PIPE_PR}' > "$T"
     $F evidence write --change "$ID" --name pr.md --from "$T" > /dev/null
@@ -1125,8 +1131,14 @@ function refusedDeploy(p: Pipe, d: { rc: number; out: string }): void {
     }
     if (Object.keys(files).length > 0) sh(h, `git add -A -f -- ${Object.keys(files).map((f) => `'${f}'`).join(' ')} && ${date}git commit -qm "feat: implement"`);
     const draft = join(p.dir, `draft${p.n}.md`);
+    // AGENT_QUESTIONS, as for the stand-in agent: the open questions of the spec drafted on the computer.
+    let ask = '';
+    if (stage === 'draft-spec' && o.extra?.['AGENT_QUESTIONS'] !== undefined) {
+      writeFileSync(join(p.dir, `questions${p.n}`), `${o.extra['AGENT_QUESTIONS']}\n`);
+      ask = ` && sed -i '$ d' "${draft}" && cat "${join(p.dir, `questions${p.n}`)}" >> "${draft}"`;
+    }
     const steps: Record<string, string> = {
-      'draft-spec': `printf '${PIPE_SPEC}local run ${p.n}\\n' > "${draft}" && ${F} evidence write --change issue-1 --name spec.md --from "${draft}" > /dev/null && printf '${PIPE_PR}' > "${draft}" && ${F} evidence write --change issue-1 --name pr.md --from "${draft}" > /dev/null && ${F} checkpoint record --change issue-1 --id pre-design --source advisor --summary "scope ok" > /dev/null`,
+      'draft-spec': `printf '${PIPE_SPEC.replace('A small change.', `A small change (local run ${p.n}).`)}' > "${draft}"${ask} && ${F} evidence write --change issue-1 --name spec.md --from "${draft}" > /dev/null && printf '${PIPE_PR}' > "${draft}" && ${F} evidence write --change issue-1 --name pr.md --from "${draft}" > /dev/null && ${F} checkpoint record --change issue-1 --id pre-design --source advisor --summary "scope ok" > /dev/null`,
       'draft-plan': `printf '# Plan\\n\\n1. test first\\n' > "${draft}" && ${F} evidence write --change issue-1 --name plan.md --from "${draft}" > /dev/null && ${F} checkpoint record --change issue-1 --id post-plan --source advisor --summary "plan ok" > /dev/null`,
       // describe: the builder's final description, as on the short road.
       build: o.describe ? `printf '${PIPE_PR_VERIFIED}' > "${draft}" && ${F} evidence write --change issue-1 --name pr.md --from "${draft}" > /dev/null` : 'true',

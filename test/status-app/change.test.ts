@@ -152,6 +152,21 @@ describe('readChange', () => {
     expect(v).toMatchObject({ stage: 'await-spec-approval', status: 'waiting', waitingSince: '2026-12-14T21:27:38Z' });
   });
 
+  it('a question that needs an answer holds the change, whatever label is on; under standard 2 it goes on', async () => {
+    const head = upTo('81953e3').at(-1)!.sha;
+    const spec = '# T\n\n## Open questions\n- **Needs an answer:** which system?\n';
+    const read = (docStandard: number) => at('81953e3', {
+      '/issues/16/events': events16,
+      [`/contents/zforge-evidence/issue-15/meta.json?ref=${head}`]: file(JSON.stringify({ tier: 'medium', docStandard })),
+      [`/contents/zforge-evidence/issue-15/spec.md?ref=${head}`]: file(spec),
+    });
+    const held = await read(3);
+    expect(held).toMatchObject({ stage: 'await-spec-answer', status: 'waiting', waitingSince: '2026-12-14T21:27:38Z' });
+    expect(held.current.kind).toBe('waiting');
+    expect(held.timeline.find((r) => r.row === 'spec')).toMatchObject({ state: 'current' });
+    expect((await read(2)).stage).not.toBe('await-spec-answer');
+  });
+
   it('a spec approval older than a redraft is stale', async () => {
     const spec = events16.find((e) => e.label?.name === 'zforge:spec-approved')!;
     const early = { ...spec, created_at: '2026-12-14T21:27:00Z' };

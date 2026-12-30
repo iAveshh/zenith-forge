@@ -42,6 +42,7 @@ If your computer does not allow a global install, clone this repository and run 
 ## Use it day to day
 
 - Approve with a label on the **pull request**: `zforge:spec-approved`, then `zforge:plan-approved`.
+- Read the spec's [open questions](docs/daily-use.md#open-questions-of-a-spec) first. Approving answers those that say "If you approve". One that says "Needs an answer" you answer with `/zforge revise <answer>`.
 - Comment `/zforge revise` to have a spec or plan redrafted, or `/zforge fix` to have review comments fixed.
 - Read the diff, then merge. Or comment `/zforge merge`, and zforge merges it in its turn, tested with what landed before it.
 

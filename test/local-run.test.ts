@@ -524,6 +524,27 @@ echo forged > zforge-evidence/${ID}/ticket.md`);
     expect(await stage([{ ...approved[0]!, createdAt: new Date(Date.now() + 3600_000).toISOString() }])).toBe('draft-plan');
   }, 60_000);
 
+  it('a changed ticket with a question open: code without a plan counts like a plan, so no redraft is offered', async () => {
+    const s = scenario('ticket-asks', DRAFT_SPEC);
+    expect((await run(s)).code).toBe(0);
+    // Built on the short road: code and no plan; the spec was then edited to ask.
+    sh(s.work, `git fetch -q origin ${BR} && git checkout -q origin/${BR}`);
+    const spec = join(s.work, 'zforge-evidence', ID, 'spec.md');
+    writeFileSync(spec, readFileSync(spec, 'utf8').replace(/## Open questions\n[\s\S]*$/, '## Open questions\n- **Needs an answer:** which system?\n'));
+    writeFileSync(join(s.work, 'zforge-evidence', ID, 'test-output.txt'), 'ok\n');
+    sh(s.work, `git add zforge-evidence && git commit -qm by-hand && git push -q origin HEAD:${BR}`);
+    const gh = fakeGh({ pr: 7, body: 'Please add it, and more.' });
+    const comments: string[] = [];
+    gh.comment = async (_n, b) => void comments.push(b);
+    const r = await run(s, {}, gh);
+    expect(r.code, r.err).toBe(0);
+    expect(comments).toHaveLength(1);
+    expect(comments[0]).toContain('no command redrafts the spec');
+    expect(comments[0]).not.toContain('/zforge revise');
+    expect(r.out).toContain('delete the question under "Open questions"');
+    expect(r.out).not.toContain('/zforge revise');
+  }, 60_000);
+
   it('N2: pendingLocalRun skips the ticket records, so a member\'s run under one still waits for CI', async () => {
     const { pendingLocalRun } = await import('../src/local/run.js');
     const d = mkdtempSync(join(root, 'plr-'));
@@ -1029,6 +1050,17 @@ ${GOOD_SPEC.replace('## Problem', '## Problem\nRevised.')}SPEC`;
     // Handled: the next run has nothing to answer and stops at the gate.
     const again = await run(s, {}, gh);
     expect(again.out).toContain('Nothing to run: issue-1 is at await-spec-approval.');
+  }, 60_000);
+
+  it('a redraft that left a spec with a question that needs an answer says how to answer, not to approve', async () => {
+    const s = scenario('revise-open', `cat zforge-work/feedback.md > /dev/null`);
+    const spec = GOOD_SPEC.replace(/## Open questions\n[\s\S]*$/, '## Open questions\n- **Needs an answer:** which system?\n');
+    sh(s.work, `git switch -q -c ${BR} && mkdir -p zforge-evidence/${ID} && echo '{"zforgeVersion":"0","harness":null,"auth":null,"tier":"medium","gates":["spec","plan","deploy"],"docStandard":3}' > zforge-evidence/${ID}/meta.json && printf '%s' '${spec}' > zforge-evidence/${ID}/spec.md && git add -A && git commit -qm spec && git push -q origin ${BR} && git switch -q main && git branch -q -D ${BR}`);
+    const gh = fakeGh({ pr: 7, prComments: [{ id: 501, login: 'alice', at: '2099-01-01T00:00:00Z', updatedAt: '2099-01-01T00:00:00Z', body: '/zforge revise call it Size' }] });
+    await run(s, {}, gh);
+    expect(s.ran()).toBe(true);
+    expect(gh.bodies.join('\n')).toContain('**Your turn: answer the question of the spec.**');
+    expect(gh.bodies.join('\n')).not.toContain('approve the spec as it is');
   }, 60_000);
 
   // A person merged the open change issue-10 into this branch: its claims must not count against this change's limit.
@@ -2856,12 +2888,12 @@ describe('docStandard in the local run', () => {
     const wt = mkdtempSync(join(root, 'mark-'));
     const metaOf = () => JSON.parse(readFileSync(join(wt, 'zforge-evidence', ID, 'meta.json'), 'utf8')) as Record<string, unknown>;
     const e1 = prepareEvidence(wt, ID, cfg, 'low');
-    expect(metaOf()['docStandard']).toBe(2);
+    expect(metaOf()['docStandard']).toBe(3);
     const e2 = prepareEvidence(wt, ID, cfg, 'high'); // the raise path rewrites meta.json
-    expect(metaOf()).toMatchObject({ tier: 'high', docStandard: 2 });
+    expect(metaOf()).toMatchObject({ tier: 'high', docStandard: 3 });
     recordRun(e2, { harness: 'claude-code', version: '2.1.319', model: null }, [{ stage: 'build', model: null, costUsd: 0.1 }]);
-    expect(metaOf()).toMatchObject({ tier: 'high', docStandard: 2, localRun: { harness: 'claude-code' } });
-    expect(e1.meta['docStandard']).toBe(2);
+    expect(metaOf()).toMatchObject({ tier: 'high', docStandard: 3, localRun: { harness: 'claude-code' } });
+    expect(e1.meta['docStandard']).toBe(3);
     // An older change (no marker) stays unmarked.
     const old = mkdtempSync(join(root, 'old-'));
     mkdirSync(join(old, 'zforge-evidence', ID), { recursive: true });

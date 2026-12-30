@@ -38,6 +38,7 @@ export function notFinishedComment(o: { id: number; stage: string }): string {
 function nextStep(stage: string): string {
   switch (stage) {
     case 'await-spec-approval': return 'a person approves the spec with the label `zforge:spec-approved`';
+    case 'await-spec-answer': return "answer the spec's question with `/zforge revise <answer>` (with a plan or code there already: in the spec on the branch, then comment `/zforge`)";
     case 'await-plan-approval': return 'a person approves the plan with the label `zforge:plan-approved`';
     case 'await-decision': return 'answer the open questions of the AI review (`/decide`)';
     case 'await-review': return 'a named reviewer approves this pull request, then comment `/zforge`';

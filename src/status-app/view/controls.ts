@@ -160,6 +160,7 @@ export function stageSpend(v: ChangeView): { byRow: Map<Row, SpendRow[]>; rest: 
 
 const SHORT_WAIT: Partial<Record<ChangeView['stage'], string>> = {
   'await-spec-approval': 'spec approval',
+  'await-spec-answer': 'an answer',
   'await-plan-approval': 'plan approval',
   'await-decision': 'decision',
   'await-ai-review-help': 'review paused',
