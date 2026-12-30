@@ -258,7 +258,7 @@ describe('executed workflow scripts', { timeout: 120_000 }, () => {
     const s = scenario('wgc-update', 'fake', SEE, { STUB_PR: '42', STAGES: 'build,build,await-review', REAL_CLI: bundle, ZFORGE_TICKET_SIG: '' }, { setup: BEHIND({ main: 'echo lib > lib.txt' }) });
     expect(s.run('run')).toBe(0);
     const log = logOf(s);
-    expect(log).toMatch(/cli update plan --git-dir \S+ --tip [0-9a-f]{40} --base [0-9a-f]{40} --change issue-1 --stage build --default-branch main --protected-file \S+ --repo o\/r --pr 42 --config \S+\n/);
+    expect(log).toMatch(/cli update plan --git-dir \S+ --tip [0-9a-f]{40} --base [0-9a-f]{40} --change issue-1 --stage build --default-branch main --protected-file \S+ --repo o\/r --pr 42 --config \S+ --renamed-out \S+\n/);
     expect(log).toContain('agent sees: lib');
     const merge = sh(s.work, `git --git-dir="${s.origin}" log --merges -1 --format='%an|%P|%B' zforge/issue-1`);
     expect(merge).toMatch(/^zforge-bot\|[0-9a-f]{40} [0-9a-f]{40}\|zforge: update zforge\/issue-1 from main\n\nMerges main \([0-9a-f]{40}\) into zforge\/issue-1\. The code is verified again before it can deploy\.\n\nZforge-Verified-Code: none/);
@@ -272,6 +272,35 @@ describe('executed workflow scripts', { timeout: 120_000 }, () => {
     expect(log).not.toContain('--code-verified yes');
     // Once per job: the merge is not repeated.
     expect(log.match(/cli update plan/g)!.length).toBe(1);
+  });
+  const NUMBERED = { yaml: (fresh: string) => `${fresh}numberedFiles:\n  - files: ['migrations/*.sql']\n` };
+  const PROMPTS = 'printf \'%s\\n\' "$*" >> "$LOG"; cat "$FIXTURE"';
+  const ADD = (n: string) => `mkdir -p migrations && echo x > migrations/${n}.sql`;
+  it('(numbers-1) numbered files: renamed before the merge, the builder told the free number, and verify looks again without merging', () => {
+    const s = scenario('wgc-numbers', 'fake', PROMPTS, { STUB_PR: '42', STAGES: 'build,verify,await-review', REAL_CLI: bundle, ZFORGE_TICKET_SIG: '' }, { ...NUMBERED, setup: BEHIND({ branch: `&& ${ADD('017_b')}`, main: ADD('017_m') }) });
+    expect(s.run('run'), s.out()).toBe(0);
+    const log = logOf(s);
+    const git = (cmd: string): string => sh(s.work, `git --git-dir="${s.origin}" ${cmd}`);
+    expect(git('ls-tree --name-only zforge/issue-1 -- migrations/').split('\n')).toEqual(['migrations/017_m.sql', 'migrations/018_b.sql']);
+    expect(git("log --first-parent --format=%s -3 zforge/issue-1")).toContain('zforge: renumber for issue-1');
+    expect(log).toContain('The next free number in `migrations` is 019. It goes before a number in the spec or the plan.');
+    expect(log).toContain('zforge renamed numbered files of this change: `migrations/017_b.sql` is now `migrations/018_b.sql`.');
+    expect(log).toMatch(/cli update plan [^\n]*--numbers-only/);
+    expect(log).toMatch(/cli update done [^\n]*--reason behind --behind 1 [^\n]*--renamed /);
+    expect(log).toContain('<!-- zforge:renumbered ');
+  });
+  it('(numbers-2) a deployed file that needs a new number waits for a person (await-numbers): no agent, nothing pushed', () => {
+    const branch = `&& ${ADD('017_b')} && git add -A && git commit -qm f && git commit -q --allow-empty -m 'zforge: deploy for issue-1' -m "Zforge-Deploy-Began: $(git rev-parse HEAD)" && echo y > later.txt`;
+    const s = scenario('wgc-numbers-ask', 'fake', 'echo AGENT >> "$LOG"; cat "$FIXTURE"', { STUB_PR: '42', STAGES: 'build', REAL_CLI: bundle, ZFORGE_TICKET_SIG: '' }, { ...NUMBERED, setup: BEHIND({ branch, main: ADD('018_m') }) });
+    const before = remoteRef(s);
+    expect(s.run('run'), s.out()).toBe(0);
+    const log = logOf(s);
+    expect(log).not.toContain('AGENT');
+    expect(s.out()).toContain('stage await-numbers (no agent)');
+    expect(s.out()).not.toContain('await-conflict-help');
+    expect(log).toContain('<!-- zforge:numbers-ask ');
+    expect(log).toMatch(/cli pr-body [^\n]*--stage await-numbers/);
+    expect(remoteRef(s)).toBe(before);
   });
   it('(WGC2) item 8: conflicts stop before the agent (await-conflict-help) with one comment listing the files; nothing is pushed', () => {
     const s = scenario('wgc-conflict', 'fake', 'echo AGENT >> "$LOG"; cat "$FIXTURE"', { STUB_PR: '42', STAGES: 'build', REAL_CLI: bundle, ZFORGE_TICKET_SIG: '' }, { setup: BEHIND({ branch: '&& echo mine > app.txt', main: 'echo theirs > app.txt' }) });

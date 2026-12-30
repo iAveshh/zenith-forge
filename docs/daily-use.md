@@ -92,6 +92,7 @@ Write the command on the first line of a new comment. You need write, maintain o
 | `/zforge revise <what to change>` | redrafts the spec or plan that waits for approval, at most 3 times each |
 | `/zforge fix <what to fix>` | one fix run after verification (for a small ticket also when it [turns out larger](#when-the-change-turns-out-larger)), for your text, unresolved review threads and requests for changes. zforge then lists each point as fixed or not fixed |
 | `/zforge update` | merges the default branch into the change now; the code is then verified again |
+| `/zforge update renumber` | an update that may also rename this change's [numbered files](#numbered-files) that were already deployed. An earlier `/zforge merge` no longer counts |
 | `/zforge merge` | puts a finished change in [the merge line](#the-merge-line) |
 | `/zforge merge off` | takes it out again |
 | `/decide <id> <answer>` | answers a question of the AI reviewer |
@@ -126,12 +127,12 @@ If merging cannot be finished, zforge says so on the pull request: comment `/zfo
 
 A turn that stops at the Claude usage limit is different: the change keeps its place and the line waits. After the limit resets, comment `/zforge` on it. Any later step of the line also gives turns again.
 
-The command counts only from a person with write access, on an unedited comment. If the change is not finished, the answer names the next step. A push starts no run by itself: after your own push comment `/zforge`, and `/zforge merge` again when the change is ready. It does not cover code that a person pushes later, and a later `/zforge fix` or `/zforge revise` takes the change out. zforge may also adapt a few lines outside the conflicting files, for example a test that needs a new column. It lands such a small repair by itself and lists it in the comment before the merge. **No person has read those lines**; they passed the tests and the AI review in the same run. The limits:
+The command counts only from a person with write access, on an unedited comment. If the change is not finished, the answer names the next step. A push starts no run by itself: after your own push comment `/zforge`, and `/zforge merge` again when the change is ready. It does not cover code that a person pushes later, and a later `/zforge fix`, `/zforge revise` or `/zforge update renumber` takes the change out. zforge may also adapt a few lines outside the conflicting files, for example a test that needs a new column. It lands such a small repair by itself and lists it in the comment before the merge. **No person has read those lines**; they passed the tests and the AI review in the same run. The limits:
 
 - at most 40 added and removed lines (`mergeLine.repairLines`; `0` asks you every time)
 - only files that this change or the default branch had already changed; no protected, package, lock or Docker file, nothing under `.github/`, and no file in any folder that steers the agents or zforge (`CLAUDE.md`, `AGENTS.md`, `.claude/`, `.mcp.json`, `.gitattributes`, `zforge.yaml`)
 - no file is removed, no test that zforge can recognise is removed and no skip marker is added, and no line of a test that the default branch has is changed. Only the AI review looks for other ways to switch a test off
-- no migration or high-risk file, once the change was deployed
+- no migration or high-risk file, once the change was deployed. With [`numberedFiles`](#numbered-files) set, a numbered file is never repaired, also before a deploy, and a high-risk file may be repaired after one
 
 For anything else zforge does not merge: it lists the files, says which limit was passed and asks you to look. A new `/zforge merge` accepts exactly that code, and lands at once if the default branch has not moved. Conflict markers that are left in, or protected files that differ, are changed and verified (`/zforge`) first.
 
@@ -140,6 +141,8 @@ If you accepted the AI review with the label `zforge:ai-review-override` because
 If you merge a finished change by hand instead, zforge does not stop you. When the default branch had moved since the change was tested, zforge writes one comment on the pull request: the commits the change was not tested with, and that you should run the tests of the default branch now. It says nothing about a change whose code zforge had not verified, or when it cannot read what it needs. The comment does not prevent a break; `/zforge merge` does. With GitHub's own merge queue, the queue tests the change with the newest default branch, and the comment can still appear; you can then ignore it.
 
 A change built on a member's computer that is behind at its turn is not merged: comment `/zforge update`, run `zforge run <id>`, then comment `/zforge merge` again.
+
+With [numbered files](#numbered-files), a change also waits for one that has a lower number in the same folder and is in the line. That one goes first. A change that zforge holds, that is paused at a usage limit or that is not in the line holds nobody up.
 
 What it does not do:
 
@@ -155,6 +158,56 @@ What it does not do:
 The line adds runs. When it is on (the default), every closed zforge pull request and a daily schedule start one short `line` job, also in a project that never comments the command. To remove it, set `mergeLine.enabled: false` in `zforge.yaml` and run `zforge update`.
 
 Landing changes in turn and solving a conflict have been seen on real GitHub in a trial; several of the special cases are tested against stand-ins only ([status](status.md)).
+
+## Numbered files
+
+Many projects have files whose names begin with a number, such as database migrations: `017_add_tax.sql`. Two changes that are built at the same time can both take `017`. Or `018` lands first, and a tool that refuses a lower number then refuses `017`. The setting `numberedFiles` lets zforge look after these numbers. Without it, nothing is different.
+
+```yaml
+numberedFiles:
+  - files: ['migrations/*.sql']
+    afterDeploy: ask       # or renumber
+```
+
+`zforge setup` asks about it when it finds such a folder. In a project that has zforge already, an update prints it as a suggestion.
+
+The number is the first run of digits, at the start of the name or after one `V`: `017_add_tax.sql`, `V17__add_tax.sql`. `017_x.up.sql` and `017_x.down.sql` share one number. Each folder counts on its own.
+
+**Leave the setting out when:**
+
+- **A tool links the files to each other.** Django and Alembic name the earlier migration inside the file, and other tools keep a journal, snapshot or checksum file beside them. A new file name does not repair such a link.
+- **Your numbers are dates,** such as `20261227101500_x.sql`. Two of them are practically never the same. Add the setting only when your tool refuses a date that is older than one it has already run.
+
+A version or date written in parts (`V1.2__x.sql`, `2024_01_15_add.sql`) is not supported. zforge leaves such a file as it is, and `zforge check` warns about it.
+
+Two different files of one change with one number that are no up and down pair stay as they are. zforge does not judge that.
+
+### A number that is taken
+
+A number is **taken** when the default branch has it, or another open change has it in a file whose deploy has begun. It is **too low** when the default branch has a higher one.
+
+1. zforge tells the agents the next free number before they plan, build and verify.
+2. When a number is still taken or too low, zforge itself, not an agent, renames the change's files in that folder to the next free numbers, in their old order. In the files that the change itself changed, it replaces the old file name by the new one. It changes nothing else.
+3. One comment names the old and the new names. The change is tested, verified and reviewed again. Spec and plan approvals stay.
+
+When a change has put another text in place of a numbered file of the default branch that it had added itself under the same name (main was merged in by hand, and the change's text was kept), zforge renames nothing and asks a person: take the default branch's text again, and add yours under a new number. A change that only edits a numbered file of the default branch is not concerned.
+
+This happens when zforge brings the change up to date with the default branch: before it plans, builds or verifies, on `/zforge update`, and at a turn of the merge line. (With `branchUpdate.auto: false`, only on the last two.) Right before a deploy zforge looks once more. If the number is taken by then, nothing is deployed, and the comment asks you to comment `/zforge update`.
+
+### When a deployed file needs a new number
+
+A database that ran a file under its old name would run it again under a new one. So zforge does not rename a deployed file by itself. A file counts as deployed once a deploy of it has begun, whether it worked or not. One comment names every deployed file that would get a new name, and asks you to choose:
+
+1. Rename the entry in the migration table of the deploy environment to the new name, or reset that database. Then comment `/zforge update renumber`. zforge renames the file, and the change is verified and reviewed again. Comment `/zforge merge` again when it is ready.
+2. Leave the change out of the line with `/zforge merge off` and sort it out by hand.
+
+Your yes counts for the names in that comment. When the names have changed meanwhile, or zforge has not asked yet, `/zforge update renumber` renames nothing: a comment shows the names as they are now, and you comment `/zforge update renumber` again. After the renaming, one comment lists the entries to correct before the next deploy, unless you already did.
+
+With the merge line, a change is deployed before it lands. So with `afterDeploy: ask`, a number that is taken while the change waits in the line always ends in a question.
+
+In the meantime the other changes in the line go on. A project whose test database is built anew at each deploy should set `afterDeploy: renumber`: zforge then renames without asking.
+
+One small limit stays. A change has two numbered files, the second is deployed and the first is not, and the first needs a new number: the first then gets a higher number than the second. Check that the second does not need the first to run before it.
 
 ## When the AI reviewer asks for a decision
 

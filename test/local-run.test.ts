@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runHarnessScript } from '../src/ci/script.js';
-import type { ChecksClient, IssueComment, LabelEvent, LocalGithubClient, ReviewComment, ReviewThread } from '../src/github/client.js';
+import type { ChecksClient, IssueComment, LabelEvent, LocalGithubClient, OpenPull, ReviewComment, ReviewThread } from '../src/github/client.js';
 import type { CheckReport } from '../src/checks/state.js';
 import type { RelIssue } from '../src/github/relations.js';
 import { stagePrompt } from '../src/local/prompt.js';
@@ -160,7 +160,7 @@ const activity = (branch: string): { actor: null; before: string; after: string;
   .map((l) => JSON.parse(l) as { ref: string; before: string; after: string; at: string }).filter((e) => e.ref === `refs/heads/${branch}`).reverse().map(({ before, after, at }) => ({ actor: null, before, after, at }));
 
 /** A GithubClient without a network: issue #1, no PR unless `pr`, approvals from `events`. */
-function fakeGh(o: { pr?: number | null; events?: LabelEvent[]; body?: string; updatedAt?: string; ticketFails?: boolean; prComments?: IssueComment[]; reviewComments?: ReviewComment[]; threads?: ReviewThread[]; ci?: FakeCi } = {}): LocalGithubClient & ChecksClient & { calls: string[]; bodies: string[] } {
+function fakeGh(o: { pulls?: OpenPull[]; pr?: number | null; events?: LabelEvent[]; body?: string; updatedAt?: string; ticketFails?: boolean; prComments?: IssueComment[]; reviewComments?: ReviewComment[]; threads?: ReviewThread[]; ci?: FakeCi } = {}): LocalGithubClient & ChecksClient & { calls: string[]; bodies: string[] } {
   const calls: string[] = [];
   const bodies: string[] = [];
   return {
@@ -188,6 +188,7 @@ function fakeGh(o: { pr?: number | null; events?: LabelEvent[]; body?: string; u
     },
     issueComments: async (n) => (n === o.pr ? o.prComments ?? [] : []),
     pullsByHead: async () => [],
+    openPullRequests: async () => o.pulls ?? [],
     listReviewComments: async () => o.reviewComments ?? [],
     listReviewThreads: async () => o.threads ?? [],
     reviewBodies: async () => [],
@@ -1229,6 +1230,18 @@ git commit -q --allow-empty -m 'note' -m 'Zforge-Road: full'`);
     expect(s.remoteTip(BR)).toBeNull();
   }, 60_000);
 
+  it.each([
+    ['Zforge-Deploy-Began', `Zforge-Deploy-Began: ${'a'.repeat(40)}`],
+    ['Zforge-Renumbered', 'Zforge-Renumbered: {"from":"a","to":"b"}'],
+  ])('an agent commit with a %s line is refused', async (name, line) => {
+    const s = scenario(`u-${name.slice(7, 13).toLowerCase()}-forged`, `${DRAFT_SPEC}
+git commit -q --allow-empty -m 'note' -m '${line}'`);
+    const r = await run(s);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain(name);
+    expect(s.remoteTip(BR)).toBeNull();
+  }, 60_000);
+
   it('B1: zforge run claims the command before the agent; a run that then fails says once to comment it again', async () => {
     const s = scenario('revise-fails', 'exit 3');
     sh(s.work, `git switch -q -c ${BR} && mkdir -p zforge-evidence/${ID} && echo '{"zforgeVersion":"0","harness":null,"auth":null,"tier":"medium","gates":["spec","plan","deploy"]}' > zforge-evidence/${ID}/meta.json && echo '# Spec' > zforge-evidence/${ID}/spec.md && git add -A && git commit -qm spec && git push -q origin ${BR} && git switch -q main && git branch -q -D ${BR}`);
@@ -1703,6 +1716,76 @@ git push -q origin ${BR} && git switch -q main`);
     const before = w.remoteTip(BR);
     expect((await run(w, {}, fakeGh({ pr: 7 }))).out).toContain('Nothing to run: issue-1 is at await-spec-approval');
     expect(w.remoteTip(BR)).toBe(before);
+  }, 90_000);
+
+  // Numbered files (part 1 of the changes that meet), with the same functions as CI.
+  const NUMBERED = { yaml: (y: string) => `${y}numberedFiles:\n  - files: ['migrations/*.sql']\n` };
+  const ADD = (n: string): string => `mkdir -p migrations && echo x > migrations/${n}.sql && git add -A && git commit -qm ${n}`;
+
+  it('numbered files: zforge run pushes the renaming with the merge, and tells the agent the free number', async () => {
+    const s = scenario('numbers-merge', BUILD_BODY, NUMBERED);
+    planned(s, ADD('017_b'));
+    sh(s.work, `${ADD('017_m')} && git push -q origin main`);
+    const gh = fakeGh({ pr: 7, events: approved });
+    const r = await run(s, {}, gh);
+    expect(r.code, r.err).toBe(0);
+    const origin = (cmd: string): string => sh(s.dir, `git --git-dir="${s.origin}" ${cmd}`);
+    expect(origin(`ls-tree --name-only "refs/heads/${BR}" -- migrations/`).split('\n')).toEqual(['migrations/017_m.sql', 'migrations/018_b.sql']);
+    const merge = origin(`log --merges -1 --format=%H "refs/heads/${BR}"`);
+    const renaming = origin(`log -1 --format=%B ${merge}^1`);
+    expect(renaming).toContain('zforge: renumber for issue-1');
+    expect(renaming).toContain('Zforge-Verified-Code: none\nZforge-Local-Run: zforge run');
+    expect(gh.bodies.filter((b) => b.startsWith('<!-- zforge:renumbered '))).toHaveLength(1);
+    expect(readFileSync(join(s.dir, 'args'), 'utf8')).toContain('The next free number in `migrations` is 019.');
+    expect(sh(s.work, 'git status --porcelain')).toBe('');
+  }, 90_000);
+
+  it('numbered files: another change\'s begun deploy takes the number, and a renaming alone is pushed', async () => {
+    const s = scenario('numbers-other', BUILD_BODY, NUMBERED);
+    planned(s, ADD('017_b'));
+    sh(s.work, `git switch -q -c zforge/issue-2 && ${ADD('017_o')} && git commit -q --allow-empty -m 'zforge: deploy for issue-2' -m "Zforge-Deploy-Began: $(git rev-parse HEAD)" && git push -q origin zforge/issue-2 && git switch -q main && git branch -q -D zforge/issue-2`);
+    const r = await run(s, {}, fakeGh({ pr: 7, events: approved, pulls: [{ number: 8, branch: 'zforge/issue-2', sha: 'a'.repeat(40), base: 'main', here: true }] }));
+    expect(r.code, r.err).toBe(0);
+    expect(s.remoteFile(BR, 'migrations/018_b.sql')).toBe('x');
+    expect(sh(s.work, 'git for-each-ref refs/zforge-numbers')).toBe('');
+  }, 90_000);
+
+  it('numbered files: a deployed file stops zforge run (await-numbers), with the question and nothing pushed', async () => {
+    const s = scenario('numbers-ask', BUILD_BODY, NUMBERED);
+    planned(s, `${ADD('017_b')} && git commit -q --allow-empty -m 'zforge: deploy for issue-1' -m "Zforge-Deploy-Began: $(git rev-parse HEAD)"`);
+    sh(s.work, `${ADD('018_m')} && git push -q origin main`);
+    const before = s.remoteTip(BR);
+    const gh = fakeGh({ pr: 7, events: approved });
+    const r = await run(s, {}, gh);
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toContain('Nothing was run (await-numbers)');
+    expect(s.ran()).toBe(false);
+    expect(s.remoteTip(BR)).toBe(before);
+    expect(gh.bodies.filter((b) => b.startsWith('<!-- zforge:numbers-ask '))).toHaveLength(1);
+  }, 90_000);
+
+  it('numbered files: /zforge update renumber before zforge asked renames nothing and asks, with a question that counts next time', async () => {
+    const s = scenario('numbers-renumber', BUILD_BODY, NUMBERED);
+    planned(s, `${ADD('017_b')} && git commit -q --allow-empty -m 'zforge: deploy for issue-1' -m "Zforge-Deploy-Began: $(git rev-parse HEAD)"`);
+    sh(s.work, `${ADD('018_m')} && git push -q origin main`);
+    const before = s.remoteTip(BR);
+    const gh = fakeGh({ pr: 7, events: approved, prComments: [{ id: 801, login: 'alice', at: '2099-01-01T00:00:00Z', updatedAt: '2099-01-01T00:00:00Z', body: '/zforge update renumber' }] });
+    const r = await run(s, {}, gh);
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toContain('Nothing was run (await-numbers)');
+    expect(s.remoteFile(BR, 'migrations/017_b.sql')).toBe('x');
+    const asked = gh.bodies.filter((b) => b.startsWith('<!-- zforge:numbers-ask '));
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContain('asks before it renames');
+    // The member's zforge wrote the question: the next comment is the yes.
+    const next = fakeGh({ pr: 7, events: approved, prComments: [
+      { id: 802, login: 'alice', at: '2099-01-02T00:00:00Z', body: asked[0]! },
+      { id: 803, login: 'alice', at: '2099-01-03T00:00:00Z', updatedAt: '2099-01-03T00:00:00Z', body: '/zforge update renumber' },
+    ] });
+    const again = await run(s, {}, next);
+    expect(again.code, again.err).toBe(0);
+    expect(s.remoteTip(BR)).not.toBe(before);
+    expect(s.remoteFile(BR, 'migrations/019_b.sql')).toBe('x');
   }, 90_000);
 
   it('I1: after an update merge another change\'s evidence stays when the agent commits with git add -A', async () => {

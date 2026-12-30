@@ -364,6 +364,16 @@ export const zforgeConfigSchema = z.strictObject({
         .default(40),
     })
     .prefault({}),
+  /**
+   * Files that carry a number, such as migrations (docs/superpowers/specs/2026-12-27-changes-that-meet-design.md,
+   * part 1): zforge gives a change a free number before its deploy. Empty (the default): nothing changes.
+   */
+  numberedFiles: z
+    .array(z.strictObject({
+      files: filePatterns.min(1, 'must name at least one file pattern such as "migrations/*.sql"'),
+      afterDeploy: z.enum(['ask', 'renumber'], { error: 'must be ask or renumber' }).default('ask'),
+    }))
+    .default([]),
   thirdParty: z.array(thirdPartyEntry).default([]),
   /** Local stand-ins for outside services (design: cloud environments, step E1). Absent stays absent. */
   environments: environmentsSchema.optional(),

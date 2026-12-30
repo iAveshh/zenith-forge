@@ -167,6 +167,7 @@ describe('reinstall', () => {
   const e2e = (o: Obj): void => { o['aiReview'].e2e = { start: 'npm start', ready: 'http://localhost:3000' }; };
 
   type Change = (o: Obj) => void;
+  const numbered = (o: Obj): void => { o['numberedFiles'] = [{ files: ['migrations/*.sql'] }]; };
   const app = (o: Obj): void => { o['github'] = { app: { slug: 'zforge-acme', clientId: 'Iv23liAbCdEf', botId: 1 } }; };
 
   /** [path, the change to that setting, what the config has before it] */
@@ -276,6 +277,8 @@ describe('reinstall', () => {
     ['smallTickets.maxFiles', (o) => { o.smallTickets = { maxFiles: 5 }; }],
     ['smallTickets.notCounted', (o) => { o.smallTickets = { notCounted: [] }; }],
     ['smallTickets.never', (o) => { o.smallTickets = { never: [] }; }],
+    ['numberedFiles[].files', (o) => { o.numberedFiles[0].files = ['db/*.sql']; }, numbered],
+    ['numberedFiles[].afterDeploy', (o) => { o.numberedFiles[0].afterDeploy = 'renumber'; }, numbered],
   ];
 
   it('has a row for every setting', () => {

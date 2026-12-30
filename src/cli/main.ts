@@ -25,6 +25,7 @@ import { thirdPartyCheck } from './third-party.js';
 import { gateCmd, ticketBuild, ticketChanged, ticketGuard, ticketJiraId, ticketSnapshot, ticketStarter } from './ticket.js';
 import { SUBCOMMANDS } from './subcommands.js';
 import { commandClassify, commandDoneCmd, commandPending, commandPeople } from './command.js';
+import { numbersDeployCommand, numbersNoteCommand } from './numbers.js';
 import { updateDone, updateMergedNote, updateRoadNote, updatePlan, updateResolveCheck, updateResolveLeft } from './update.js';
 import { jiraCheck, jiraReport } from './jira.js';
 import { lineStepCmd, lineWantedCmd } from './line.js';
@@ -111,6 +112,8 @@ const HANDLERS: Record<(typeof SUBCOMMANDS)[number], Handler> = {
   'update resolve-left': updateResolveLeft,
   'update merged-note': updateMergedNote,
   'update road-note': updateRoadNote,
+  'numbers note': numbersNoteCommand,
+  'numbers deploy': numbersDeployCommand,
   'line step': (argv: string[]) => lineStepCmd(argv),
   'line wanted': (argv: string[]) => lineWantedCmd(argv),
   'jira report': (argv: string[]) => jiraReport(argv),

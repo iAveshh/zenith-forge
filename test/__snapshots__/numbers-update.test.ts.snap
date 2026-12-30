@@ -1,0 +1,73 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`the texts of numbered files > are stable 1`] = `
+[
+  "<!-- zforge:renumbered cccccccccccccccccccccccccccccccccccccccc -->
+zforge gave numbered files of \`zforge/issue-1\` new names, so that their numbers are free: commit cccccccccccccccccccccccccccccccccccccccc. The code is tested and verified again before it can deploy.
+
+\`\`\`text
+migrations/017_x.sql is now migrations/019_x.sql
+\`\`\`
+
+With it, zforge merged trunk (1 commit) into the branch.
+
+**The change was verified before.** A review or deploy approval given for the earlier code no longer counts: it is given again once the new code is verified. Spec and plan approvals stay.",
+  "<!-- zforge:numbers-ask cccccccccccccccccccccccccccccccccccccccc 97f77cffedb2fe67 -->
+**zforge stopped: a numbered file that was deployed to \`staging\` needs a person.**
+
+> [!WARNING]
+> **What to do:** choose one of the two ways below.
+
+\`\`\`text
+migrations/017_x.sql would become migrations/019_x.sql
+migrations/018_y.sql is gone
+\`\`\`
+
+These files were deployed, so zforge does not rename them by itself: a database of \`staging\` that ran a file under its old name would run it again under a new one. A number must be free, and higher than what trunk has.
+
+1. Rename the entry in the migration table of \`staging\` to the new name (or reset that database, which is then empty until the next deploy). Then comment \`/zforge update renumber\`.
+2. Leave it out of the line with \`/zforge merge off\` and sort it out by hand.
+
+The change gives up its turn. The others go on.",
+  "<!-- zforge:numbers-ask cccccccccccccccccccccccccccccccccccccccc 97f77cffedb2fe67 -->
+**zforge stopped: a numbered file that was deployed to \`staging\` needs a person.**
+
+> [!WARNING]
+> **What to do:** choose one of the two ways below.
+
+\`\`\`text
+migrations/017_x.sql would become migrations/019_x.sql
+migrations/018_y.sql is gone
+\`\`\`
+
+These files were deployed, so zforge does not rename them by itself: a database of \`staging\` that ran a file under its old name would run it again under a new one. A number must be free, and higher than what trunk has.
+
+1. Rename the entry in the migration table of \`staging\` to the new name (or reset that database, which is then empty until the next deploy). Then comment \`/zforge update renumber\`.
+2. Sort it out by hand on \`zforge/issue-1\` and push.",
+  "<!-- zforge:numbers-update cccccccccccccccccccccccccccccccccccccccc -->
+**zforge stopped: numbered files of this change need a new number.**
+
+> [!WARNING]
+> **What to do:** comment \`/zforge update\`. zforge then renames them, and tests and reviews the change again.
+
+Nothing was deployed. trunk or another change has taken these numbers, or trunk has higher ones by now:
+
+\`\`\`text
+migrations/017_x.sql
+\`\`\`",
+  "<!-- zforge:numbers-problem cccccccccccccccccccccccccccccccccccccccc -->
+<!-- zforge:command-handled 9 -->
+**zforge stopped: zforge cannot give a numbered file of this change a free number.**
+
+> [!WARNING]
+> **What to do:** rename the file by hand on \`zforge/issue-1\`, to a number higher than what trunk has, and push. Then comment \`/zforge\`.
+
+Why:
+
+\`\`\`text
+there is already a file migrations/019_x.sql
+\`\`\`
+
+Nothing was merged or deployed.",
+]
+`;

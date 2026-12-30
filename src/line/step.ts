@@ -11,6 +11,11 @@ import { isGateRecord } from '../github/identity.js';
 import { APPROVER_ROLES, isBotLogin, type BranchPull, type BranchPush, type IssueComment, type MergeMethod } from '../github/client.js';
 import { newestCommand, openFixes, parseCommand } from '../github/command.js';
 import { LOGIN_RE } from '../github/ticket.js';
+import type { OpenPull } from '../github/client.js';
+import { askNumbersComment, problemNumbersComment } from '../numbers/comments.js';
+import { mainNumbers, noNumbers, numberFacts, otherChanges, planOf, type NumberFacts, type OtherChange } from '../numbers/git.js';
+import { goesFirst } from '../numbers/names.js';
+import { askedByOf } from '../numbers/update.js';
 import { earlyComment, failedMergeComment, gaveUpComment, labelComment, lostTurnComment, mergingComment, movedComment, notFinishedComment, outComment, placeComment, refusedMergeComment, reviewComment, roadComment, scopeComment } from './comments.js';
 import { offShortRoad } from './road.js';
 import { issueNumberOf } from '../change-id.js';
@@ -47,6 +52,7 @@ export interface LineClient extends ReviewClientOfLine {
   issueInfo(n: number): Promise<{ state: string; isPr: boolean }>;
   closeIssue(n: number): Promise<void>;
   branchPull(branch: string): Promise<BranchPull | null>;
+  openPullRequests(): Promise<OpenPull[]>;
   issueComments(pr: number): Promise<IssueComment[]>;
   comment(pr: number, body: string): Promise<void>;
   branchActivity(branch: string): Promise<BranchPush[]>;
@@ -275,6 +281,44 @@ async function attempt(d: LineDeps, o: StepInput, log: (m: string) => void): Pro
     } else if (r.why !== 'none') await tell(change, outComment({ why: r.why, ...(r.id === undefined ? {} : { id: r.id }), tip: v.tip, changeId: change }));
   };
 
+  const rules = o.config.numberedFiles;
+  const opened = new Map<string, Promise<OtherChange[]>>();
+  /** Every open change's numbered files, read once for each state of the default branch. Rejects when one cannot be read. */
+  const openChanges = (base: string): Promise<OtherChange[]> => {
+    if (!opened.has(base)) opened.set(base, otherChanges(d.git, d.gh, { self: '', base, rules }));
+    return opened.get(base)!;
+  };
+  /** The change's numbered files at `tip`. The others are read only when it has one. */
+  const numbersOf = async (change: string, pr: number, tip: string, base: string): Promise<NumberFacts> => {
+    const facts = await numberFacts(d.git, { tip, base, changeId: change, rules, others: [], askedBy: askedByOf(d.gh, pr) });
+    if (!noNumbers(facts)) facts.others = (await openChanges(base)).filter((c) => c.change !== change);
+    return facts;
+  };
+  /** Of `change` and the changes that wait for a turn: who lands first by the numbers of their files. */
+  async function firstByNumber(change: string, base: string, skip: ReadonlySet<string> = new Set()): Promise<string> {
+    const waiting = Object.entries(s.entries).filter(([c, e]) => e.state === 'queued' && e.paused === undefined && !skip.has(c)).sort(lineOrder).map(([c]) => c);
+    if (waiting.every((c) => c === change)) return change;
+    const lowest = new Map<string, Map<string, number>>();
+    const main = await mainNumbers(d.git, base, rules);
+    for (const c of new Set([change, ...waiting])) {
+      const open = await openChanges(base);
+      const found = open.find((x) => x.change === c);
+      if (found === undefined || found.files.length === 0) continue;
+      if (c !== change) {
+        // A change that cannot be read, or whose request does not count, holds nobody up.
+        const v = await view(c);
+        if (v === null || v === 'gone' || !v.request.counts) continue;
+      }
+      const folders = new Map<string, number>();
+      // A number that will be replaced anyway (not above the default branch's, or taken by a deploy) orders nothing.
+      const taken = [...main, ...open.filter((x) => x.change !== c).flatMap((x) => x.deployed.map((y) => y.file))];
+      const replaced = (f: (typeof main)[number]): boolean => taken.some((t) => t.folder === f.folder && t.number === f.number) || main.some((m) => m.folder === f.folder && m.number > f.number);
+      for (const f of found.files.filter((x) => !replaced(x))) folders.set(f.folder, Math.min(f.number, folders.get(f.folder) ?? f.number));
+      lowest.set(c, folders);
+    }
+    return goesFirst(change, waiting, lowest);
+  }
+
   const current = o.run !== null && s.turn !== null && s.turn.change === o.run.change && o.run.token !== '' && s.turn.token === o.run.token;
   // A run with another token is a second run of a turn that is over (or was given anew): it changes nothing.
   const run = o.run !== null && o.run.token !== '' && !current ? null : o.run;
@@ -403,16 +447,42 @@ async function attempt(d: LineDeps, o: StepInput, log: (m: string) => void): Pro
       if (v.pull.base !== o.defaultBranch) throw new Error(`its pull request does not go into ${o.defaultBranch}`);
       if (!(await contains(d.git, r.tip, base)) || v.tip !== r.tip || v.pull.head !== r.tip) return moved();
       await ensure(d.git, request.codeAt);
-      const scope = await turnScope(d.git, { codeAt: request.codeAt, base, tip: r.tip, changeId: change, protectedPaths: o.protectedPaths });
+      const facts = rules.length === 0 ? null : await numbersOf(change, v.pull.number, r.tip, base);
+      if (facts !== null) {
+        // A number that is not free or not higher than the default branch's never lands, renamed or not.
+        const plan = planOf(facts, { yes: false });
+        if (plan.kind === 'ask') {
+          return await hold(askNumbersComment({
+            changeId: change, tip: `${r.tip} ${request.id}`, defaultBranch: o.defaultBranch, files: plan.files.map(({ path, ...f }) => ({ from: path, ...f })),
+            environment: o.config.deploy.environment, inTurn: turnRun, mergeLine: true,
+          }));
+        }
+        if (plan.kind === 'problem') return await hold(problemNumbersComment({ changeId: change, tip: `${r.tip} ${request.id}`, defaultBranch: o.defaultBranch, why: plan.why }));
+        if (plan.kind === 'rename') {
+          // Nothing of them was deployed: a turn renames. Not once more when the turn could have seen it, or it would be given for ever.
+          if (turnRun && takenBefore(facts, turnBefore!.since)) {
+            return await hold(gaveUpComment({ token: r.token, changeId: change, outcome: r.outcome, stage: r.stage, defaultBranch: o.defaultBranch, numbers: plan.renames.map((x) => x.from) }));
+          }
+          log(`${change}: not merged: a number of its files is not free; it stays in the line and a turn renames them`);
+          return;
+        }
+        if (facts.own.length > 0 && (await firstByNumber(change, base)) !== change) {
+          log(`${change}: not merged: a change in the line has a lower number and goes first`);
+          return;
+        }
+      }
+      const numbers = facts === null ? {} : { numbers: { atRequest: await numbersOf(change, v.pull.number, request.codeAt, base), atTip: facts } };
+      const scope = await turnScope(d.git, { codeAt: request.codeAt, base, tip: r.tip, changeId: change, protectedPaths: o.protectedPaths, ...numbers });
       // What a turn added besides solved conflicts lands only as a small repair that this run itself tested and reviewed.
       let repaired: Repaired[] | null = null;
       if (!scope.ok) {
-        let refused: string | undefined;
-        if (scope.marked === undefined && scope.guarded === undefined) {
+        // New numbers that need a person are no repair.
+        let refused: string | undefined = scope.numbers;
+        if (scope.numbers === undefined && scope.marked === undefined && scope.guarded === undefined) {
           if (!r.verified || !r.green || !o.config.aiReview.enabled) refused = 'this run did not test and review this code itself';
           else {
             try {
-              const judged = await smallRepair(d.git, { tree: scope.tree, codeAt: request.codeAt, base, tip: r.tip, changeId: change, files: scope.extra, protectedPaths: o.protectedPaths, config: o.config });
+              const judged = await smallRepair(d.git, { tree: scope.tree, codeAt: scope.from, base, tip: r.tip, changeId: change, files: scope.extra, protectedPaths: o.protectedPaths, config: o.config });
               if (judged.ok) repaired = judged.files;
               else refused = judged.why;
             } catch (e) {
@@ -422,7 +492,7 @@ async function attempt(d: LineDeps, o: StepInput, log: (m: string) => void): Pro
             }
           }
         }
-        if (repaired === null) return await hold(scopeComment({ ...key, files: scope.extra, ...(scope.marked === undefined ? {} : { marked: scope.marked }), ...(scope.guarded === undefined ? {} : { guarded: scope.guarded }), ...(refused === undefined ? {} : { why: refused }), defaultBranch: o.defaultBranch }));
+        if (repaired === null) return await hold(scopeComment({ ...key, files: scope.extra, ...(scope.marked === undefined ? {} : { marked: scope.marked }), ...(scope.guarded === undefined ? {} : { guarded: scope.guarded }), ...(refused === undefined ? {} : { why: refused }), ...(scope.renumbered === undefined ? {} : { renumbered: scope.renumbered }), defaultBranch: o.defaultBranch }));
       }
       // Code that came after the request lands only when the run that reports it verified it: a record on the branch
       // alone could be forged by an agent whose run was then killed.
@@ -503,6 +573,16 @@ async function attempt(d: LineDeps, o: StepInput, log: (m: string) => void): Pro
       // A turn that ends here would be given again and again.
       if (turnRun) await hold(failedMergeComment(key));
     }
+  }
+
+  /**
+   * A number of the change was taken or late when its turn began: the default branch's (the turn has merged it in), or
+   * one of a deploy recorded before `since`.
+   */
+  function takenBefore(f: NumberFacts, since: string): boolean {
+    const deploys = f.others.flatMap((c) => c.deployed);
+    return f.own.some((x) => f.main.some((m) => m.folder === x.folder && m.number >= x.number)
+      || deploys.some((y) => y.file.folder === x.folder && y.file.number === x.number && !(Date.parse(y.at) >= Date.parse(since))));
   }
 
   /** GitHub does not close the issue for a merge by the job's token. Only an `issue-<n>` change; a failure is logged. */
@@ -590,8 +670,16 @@ async function attempt(d: LineDeps, o: StepInput, log: (m: string) => void): Pro
   // 4. The next turn.
   const skipped = new Set<string>();
   while (s.turn === null && !paused) {
-    const change = nextInLine({ turn: null, entries: Object.fromEntries(Object.entries(s.entries).filter(([c]) => !skipped.has(c))) });
+    let change = nextInLine({ turn: null, entries: Object.fromEntries(Object.entries(s.entries).filter(([c]) => !skipped.has(c))) });
     if (change === null) break;
+    if (rules.length > 0) {
+      try {
+        change = await firstByNumber(change, await fetchTip(d.git, o.defaultBranch), skipped);
+      } catch (e) {
+        // The order only chooses whose turn it is: no merge rests on it.
+        log(`the numbered files could not be read (${why(e)}); the line's order decides`);
+      }
+    }
     skipped.add(change);
     const v = await view(change);
     if (v === null) continue;

@@ -72,6 +72,22 @@ describe('loadConfig', () => {
     for (const n of [-1, 201, 1.5, '40']) expect(() => loadConfig(writeVariant((o) => { o.mergeLine = { repairLines: n }; })), String(n)).toThrow(/whole number from 0 to 200/);
   });
 
+  it('numberedFiles is empty unless set, and afterDeploy asks by default', () => {
+    expect(loadConfig(FIXTURE).numberedFiles).toEqual([]);
+    const p = writeVariant((o) => { o.numberedFiles = [{ files: ['migrations/*.sql'] }, { files: ['db/*'], afterDeploy: 'renumber' }]; });
+    expect(loadConfig(p).numberedFiles).toEqual([{ files: ['migrations/*.sql'], afterDeploy: 'ask' }, { files: ['db/*'], afterDeploy: 'renumber' }]);
+  });
+
+  it.each([
+    [{ files: [] }, /numberedFiles\.0\.files/],
+    [{ files: [''] }, /numberedFiles\.0\.files/],
+    [{}, /numberedFiles\.0\.files/],
+    [{ files: ['m/*'], afterDeploy: 'yes' }, /numberedFiles\.0\.afterDeploy/],
+    [{ files: ['m/*'], folder: 'm' }, /folder/],
+  ])('refuses the numberedFiles entry %j', (entry, error) => {
+    expect(() => loadConfig(writeVariant((o) => { o.numberedFiles = [entry]; }))).toThrow(error);
+  });
+
   it('rejects a misspelled top-level key, naming it', () => {
     const p = writeVariant((o) => { o.harnes = 'claude-code'; });
     expect(() => loadConfig(p)).toThrow(ConfigError);

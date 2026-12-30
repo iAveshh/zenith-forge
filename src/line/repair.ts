@@ -8,6 +8,7 @@ import picomatch from 'picomatch';
 import { MIGRATION_PATTERNS, PACKAGE_PATTERNS, STEERING_PATTERNS, type ZforgeConfig } from '../config/schema.js';
 import { isTestPath, TEST_START, testIntegrity } from '../evidence/test-integrity.js';
 import { touchedByEither, type RunGit } from '../git/branch-update.js';
+import { readNumbered, unsupported } from '../numbers/names.js';
 import { classifyRisk } from '../risk/tier.js';
 import { ROAD_DIFF_ARGS } from '../road/road.js';
 
@@ -77,6 +78,12 @@ async function keepsTests(git: RunGit, o: { tree: string; codeAt: string; base: 
 const matches = (path: string, patterns: readonly string[]): boolean =>
   picomatch.isMatch(path.replace(/[\n\r\u2028\u2029]/g, '_'), [...patterns], { dot: true, nocase: true });
 
+/** A commit of the branch held the deploy record (also when it is gone again), or recorded that a deploy began. */
+async function deployed(git: RunGit, o: { base: string; tip: string; changeId: string }): Promise<boolean> {
+  if ((await out(git, ['--literal-pathspecs', 'rev-list', '--full-history', '--max-count=1', o.tip, '--', `zforge-evidence/${o.changeId}/deploy.json`])).trim() !== '') return true;
+  return (await out(git, ['rev-list', '--max-count=1', '-E', '--grep=^Zforge-Deploy-Began: [0-9a-f]{40}$', o.tip, '--not', o.base])).trim() !== '';
+}
+
 /**
  * `files`: the differing files outside conflicts and this change's evidence (turnScope's `extra`); `tree`: what merging
  * `base` into `codeAt` gives. `why` finishes "zforge did not land this by itself: ...". Rejects when git cannot tell.
@@ -100,6 +107,9 @@ export async function smallRepair(git: RunGit, o: {
   if (o.files.some((f) => matches(f, ['.github/**']))) return no('it changes a file under .github/');
   if (o.files.some((f) => matches(f, PACKAGE_PATTERNS))) return no('it changes a package, lock or Docker file');
   if (o.files.some((f) => matches(f, STEERING))) return no('it changes a file that steers the agents or zforge');
+  // A file whose number zforge cannot read is one of them: it is a migration all the same.
+  const rules = o.config.numberedFiles;
+  if (o.files.some((f) => readNumbered(f, rules) !== null || unsupported(f, rules))) return no('it changes a numbered file');
 
   const tokens = (await out(git, ['--literal-pathspecs', ...ROAD_DIFF_ARGS, o.tree, o.tip, '--', ...o.files])).split('\0');
   const plain = new Set<string>();
@@ -122,9 +132,9 @@ export async function smallRepair(git: RunGit, o: {
   const total = files.reduce((n, f) => n + f.lines, 0);
   if (total > max) return no(`it changes ${total} lines, and ${allowed}`);
 
-  const migration = o.files.some((f) => matches(f, MIGRATION_PATTERNS) || classifyRisk(o.config, { changedPaths: [f], labels: [] }) === 'high');
-  // Deployed: a commit of the branch held the deploy record, also when it is gone again.
-  if (migration && (await out(git, ['--literal-pathspecs', 'rev-list', '--full-history', '--max-count=1', o.tip, '--', `zforge-evidence/${o.changeId}/deploy.json`])).trim() !== '') {
+  // A numbered file was refused above. With numberedFiles a high-risk path alone is no migration.
+  if (o.files.some((f) => matches(f, MIGRATION_PATTERNS) || (rules.length === 0 && classifyRisk(o.config, { changedPaths: [f], labels: [] }) === 'high'))
+    && (await deployed(git, o))) {
     return no('it changes a migration or a high-risk file of a change that was deployed');
   }
 

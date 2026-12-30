@@ -25,7 +25,9 @@ export async function requestOf(o: {
 }): Promise<RequestState> {
   const commands = o.comments
     .flatMap((c) => {
-      const kind = c.bot === true || isBotLogin(c.login) ? undefined : parseCommand(c.body)?.kind;
+      const p = c.bot === true || isBotLogin(c.login) ? null : parseCommand(c.body);
+      // `update renumber` ends a request as `fix` does: its code is new.
+      const kind = p?.renumber === true ? 'fix' : p?.kind;
       return kind !== undefined && COMMANDS.includes(kind) ? [{ c, kind }] : [];
     })
     .sort((a, b) => Date.parse(b.c.at) - Date.parse(a.c.at) || (b.c.id ?? 0) - (a.c.id ?? 0));

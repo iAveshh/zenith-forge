@@ -914,3 +914,37 @@ describe('check: workflows that start on a push to the default branch (the merge
     expect(await warned('on: push', off)).toEqual([]);
   });
 });
+
+describe('zforge check: numbered files', () => {
+  const rules = (...files: string[]): Files => ({ 'zforge.yaml': `${healthy['zforge.yaml']!}numberedFiles:\n${files.map((f) => `  - files: ['${f}']\n`).join('')}` });
+  const found = async (extra: Files): Promise<CheckLine[]> => notOk(await check(hub(extra))).filter((l) => l.what.includes('number'));
+
+  it('says nothing without the setting, and nothing when every name is one zforge can use', async () => {
+    expect(await found({ 'migrations/V1.2__x.sql': 'x' })).toEqual([]);
+    expect(await found({ ...rules('migrations/*.sql'), 'migrations/001_a.sql': 'x', 'migrations/README.sql': 'y' })).toEqual([]);
+  });
+
+  it('names at most 5 files it cannot renumber, on one line, and stops no run', async () => {
+    const names = ['2024_01_15_add', 'V1.2__x', 'V1_2__y', '1.0.1_z', '2.1__a', '3.1__b', '4.1__c'];
+    const lines = await found({ ...rules('migrations/*.sql'), ...Object.fromEntries(names.map((n) => [`migrations/${n}.sql`, n])) });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ group: 'Settings', mark: 'warning' });
+    expect(lines[0]!.what.match(/migrations\/[^,]+\.sql/g)).toHaveLength(5);
+    expect(lines[0]!.what).toContain('and 2 more');
+    expect(lines[0]!.stopsRuns).toBeUndefined();
+    expect((await found({ ...rules('migrations/*.sql'), 'migrations/V1.2__x.sql': 'x' }))[0]!.what).toContain('migrations/V1.2__x.sql');
+  });
+
+  it('warns about a rule that matches no file', async () => {
+    const lines = await found({ ...rules('migrations/*.sql', 'db/*.sql'), 'migrations/001_a.sql': 'x' });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]!.mark).toBe('warning');
+    expect(lines[0]!.what).toContain('db/*.sql');
+    expect(lines[0]!.what).not.toContain('migrations/*.sql');
+  });
+
+  it('does not say that a rule matches no file when GitHub cut the list of files', async () => {
+    const h = hub(rules('db/*.sql'), [[/recursive=1$/, { truncated: true, tree: [] }]]);
+    expect((await check(h)).filter((l) => l.what.includes('matches no file'))).toEqual([]);
+  });
+});

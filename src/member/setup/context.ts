@@ -8,7 +8,7 @@ import type { Project } from '../project.js';
 import { atStop } from '../temp.js';
 
 export const SETUP_USAGE = `usage: zforge setup [--repo <owner>/<name>] [--client <name>] [--test <command>] [--install <command|none>] [--build <command|none>] [--agents <key|licence|local>]
-  [--deploy <command|none>] [--environment <name>] [--deploy-approval <environment|label>] [--deploy-secret <NAME>]... [--owner <@owner>] [--reviewer <login>]... [--high-risk <path|none>]... [--yes] [--yes-github] [--dry-run]`;
+  [--deploy <command|none>] [--environment <name>] [--deploy-approval <environment|label>] [--deploy-secret <NAME>]... [--owner <@owner>] [--reviewer <login>]... [--high-risk <path|none>]... [--numbered-files <yes|none>] [--yes] [--yes-github] [--dry-run]`;
 
 export interface SetupDeps {
   /** For tests only: where the clone comes from, the zforge.mjs and the registry an install takes. */
@@ -39,7 +39,7 @@ export const PLANS_WITHOUT_REVIEWERS = ['free', 'pro', 'team'];
 const options = {
   repo: { type: 'string' }, client: { type: 'string' }, test: { type: 'string' }, install: { type: 'string' }, build: { type: 'string' },
   agents: { type: 'string' }, deploy: { type: 'string' }, environment: { type: 'string' }, 'deploy-approval': { type: 'string' }, 'deploy-secret': { type: 'string', multiple: true },
-  owner: { type: 'string' }, reviewer: { type: 'string', multiple: true }, 'high-risk': { type: 'string', multiple: true },
+  owner: { type: 'string' }, reviewer: { type: 'string', multiple: true }, 'high-risk': { type: 'string', multiple: true }, 'numbered-files': { type: 'string' },
   yes: { type: 'boolean' }, 'yes-github': { type: 'boolean' }, 'dry-run': { type: 'boolean' },
 } as const;
 

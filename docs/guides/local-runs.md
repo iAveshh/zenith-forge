@@ -87,6 +87,10 @@ export ZFORGE_PLAYWRIGHT_DIR=~/zforge-tools/node_modules/playwright
 
 Without it, the review skips browser checks and says so.
 
+### Numbered files
+
+With [`numberedFiles`](../daily-use.md#numbered-files), `zforge run` renames a taken number before it merges the default branch in, and tells the agent. When a deployed file needs a person, it posts the question, runs nothing and ends; do what the comment asks, then run it again.
+
 ## Hand a change back to CI
 
 1. Remove the label `zforge:local` from the pull request and the issue.

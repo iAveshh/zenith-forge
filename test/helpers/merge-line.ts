@@ -35,11 +35,14 @@ export const ok = <T extends { rc: number; out: string }>(j: T): T => {
   return j;
 };
 
-/** Builds change `n` (adds src/<file>) to a verified and deployed one. */
-export function finish(p: Pipe, n: number, file: string, o: { high?: boolean; content?: string } = {}): void {
+/**
+ * Builds change `n` (adds src/<file>, or <file> when it names a folder) to a verified and deployed one; with `deploy:
+ * false` it stops before the deploy job.
+ */
+export function finish(p: Pipe, n: number, file: string, o: { high?: boolean; content?: string; path?: string; deploy?: false; env?: NodeJS.ProcessEnv } = {}): void {
   if (n !== 1) writeFileSync(stateOf(p, n), JSON.stringify({ ...read(p, 1), pr: null, merged: false, prLabels: [], issueLabels: [], events: [], comments: [], commentLog: [], reviews: [], requested: [], issueComments: [], dispatched: [] }));
   if (o.high === true) write(p, n, (s) => { s.issueLabels = ['risk:high']; });
-  const env = { AGENT_FILE: `src/${file}`, ...(o.content === undefined ? {} : { AGENT_CONTENT: o.content }) };
+  const env = { AGENT_FILE: o.path ?? (file.includes('/') ? file : `src/${file}`), ...(o.content === undefined ? {} : { AGENT_CONTENT: o.content }), ...o.env };
   const labeled = { EVENT_NAME: 'pull_request', PR_NUMBER: String(prOf(n)), PR_HEAD_REF: branchOf(n) };
   ok(p.job('run', { EVENT_NAME: 'issues', ISSUE_NUMBER: String(n), SENDER_LOGIN: 'alice' }, env));
   approve(p, n, 'spec');
@@ -55,7 +58,7 @@ export function finish(p: Pipe, n: number, file: string, o: { high?: boolean; co
   expect(built.stage, built.out).toBe('deploy');
   // Without a merge request on the change, a run causes no further job.
   expect(p.runOut['line'], built.out).toBe('');
-  ok(p.job('deploy', labeled, env));
+  if (o.deploy !== false) ok(p.job('deploy', labeled, env));
 }
 
 let commentId = 1000;

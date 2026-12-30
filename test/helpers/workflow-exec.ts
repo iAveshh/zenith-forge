@@ -107,7 +107,7 @@ else if (a[0] === 'stamp') { const { execFileSync } = await import('node:child_p
 else if (a[0] === 'ticket' && a[1] === 'snapshot' && !existsSync(flag('--from'))) process.exit(1);
 else if (a[0] === 'ticket' && a[1] === 'snapshot') writeFileSync('zforge-evidence/' + flag('--change') + '/ticket.md', 'snapshot ' + flag('--sig') + '\\n');
 else if (a[0] === 'ticket' && a[1] === 'changed') console.log('<!-- zforge:ticket-changed ' + flag('--sig') + ' -->\\nThe ticket changed.');
-else if ((a[0] === 'gate' || a[0] === 'update' || a[0] === 'pr-body' || (a[0] === 'checkpoint' && a[1] === 'drop')) && process.env.REAL_CLI) {
+else if ((a[0] === 'gate' || a[0] === 'update' || a[0] === 'numbers' || a[0] === 'pr-body' || (a[0] === 'checkpoint' && a[1] === 'drop')) && process.env.REAL_CLI) {
   const { spawnSync } = await import('node:child_process');
   process.exit(spawnSync(process.execPath, [process.env.REAL_CLI, ...a], { stdio: 'inherit' }).status ?? 1);
 }
@@ -246,6 +246,7 @@ case "$*" in
   "api repos/"*"/permission") if [ "\${PERM:-}" = fail ]; then exit 1; fi; echo '{"permission":"'"\${PERM:-write}"'"}' ;;
   "api -X POST "*"/reactions "*) [ -z "\${REACT_FAIL:-}" ] || exit 1 ;;
   *".head.repo.full_name"*) if [ -n "\${GATE_FAIL:-}" ]; then exit 1; fi; echo "\${GATE_INFO-o/r zforge/issue-1}" ;;
+  "api repos/o/r/pulls?state=open"*) echo '[[]]' ;;
   "api repos/"*"/pulls?state=all"*) echo "\${JIRA_PRS:-0}" ;;
   "api repos/"*"/pulls/"*"/files"*) ;;
   "api repos/"*/pulls/[0-9]*) echo '{"user":{"login":"'"\${PR_AUTHOR:-someone}"'"}}' ;;
