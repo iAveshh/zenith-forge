@@ -78,6 +78,10 @@ zforge comments on the pull request and records the result in `zforge-evidence/<
 
 A change deploys once. A fix made after a deploy is verified, but not deployed. The deploy adds a commit, so if your branch rule dismisses old approvals, approve once more before you merge.
 
+## Numbered files and deploys
+
+With [`numberedFiles`](../daily-use.md#numbered-files), zforge looks at the numbers of a change once more right before a deploy. If another change or the default branch has taken one, nothing is deployed: comment `/zforge update`. Otherwise zforge first records on the branch that a deploy begins. From then on the change's numbered files count as deployed, also when your command fails, and zforge renames them only after you comment `/zforge update renumber`. If your test database is built anew at each deploy, set `afterDeploy: renumber`.
+
 ## Turn deploy off
 
 ```bash

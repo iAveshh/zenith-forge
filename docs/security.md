@@ -67,6 +67,19 @@ zforge does not require that a second person approves a spec or plan. Whoever wr
 
 With `mergeLine.enabled` (the default) zforge can merge a pull request after a person with write access comments `/zforge merge`. A separate trusted job, `line`, does this: it holds no agent credential, checks out the default branch only, and runs nothing of the change. It has write access to contents, pull requests, issues and actions. `refs/zforge/line` is a schedule only, never a permission: an agent could write it, and the most that gives is a wasted or late turn. Every merge is decided again from GitHub and Git, and a read that fails (after a few tries) means no merge. An open "request changes" of a person with write access, or a missing approval on a high-risk change, means no merge. Code that came after the request (the default branch merged in, solved conflicts) is merged only when the run job that reports it verified it itself, or the run it restarted from did: the job outputs carry that, never a commit message or `refs/zforge/line`, both of which an agent can write. This holds for locally run changes (`zforge:local`) too, since the agent's job token can set that label. Since the small repairs, up to 40 lines (`mergeLine.repairLines`) that no person has read can land this way: only next to what the change or the default branch had changed, and only after the same run tested them and its own AI review passed them. Set `0` to be asked each time. A new `/zforge merge` comment covers the code as it is when written, without a further verification by the run that merges it: a finished-looking change can rest on a forged record, so read what changed before you comment again. The runner's output file is saved and put back around every run of untrusted code, with the same limit as the other outputs: a process that outlives its session as the runner's user is not held off. The merge goes through GitHub's API, so your branch rules apply to it. It does not take a lease on the default branch: a person's merge in the same second is noticed only afterwards. All of this is tested against stand-ins only.
 
+## Numbered files
+
+With `numberedFiles`, zforge renames files and writes two records as lines of its own commits. An agent can push to its branch, so here is what a forged line could do.
+
+| Line | What it says | A forged one |
+|---|---|---|
+| `Zforge-Deploy-Began` | a deploy of the commit before it begins | counts as deployed: zforge can then ask a person, or give a higher number. It never allows anything |
+| `Zforge-Renumbered` | zforge renamed a file, with `by` the comment that allowed it for a deployed file | counts for a deployed file only when GitHub shows that comment as an unedited `/zforge update renumber` of a person with write access, and only in the oldest commit that carries this comment |
+
+A run that ends refuses both lines from an agent and rewinds its push. A run that was killed before that check can leave them behind, and as the same bot pushed them they cannot be told from zforge's own. The check before a merge does the renaming again and compares, so an agent cannot hide another change in it or push the numbers up.
+
+Two limits stay. A member who can push `zforge/*` branches with an open pull request can push the numbers of other changes up; it shows in the file names. A history that was rewritten by force can lose a record, as it can lose the verification today.
+
 ## zforge's GitHub App (`github.app`)
 
 With [zforge's name and logo](guides/identity.md), zforge has one more secret: the private key of your own App, `ZFORGE_GITHUB_APP_KEY`. Without an App nothing here applies.
