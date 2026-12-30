@@ -320,7 +320,8 @@ export async function deriveFacts(o: FactsInput): Promise<RunFacts> {
       ai = aiReviewFacts(o.folder.root, rec, o.code, resumeAt, resumeBefore);
       const events = ai.reviewedCode ? await r.gh.labelEvents(r.pr) : [];
       ai.overridden = ai.reviewedCode && (await overrideAdded(events, rec, isPerson));
-      if (!ai.overridden && ai.reviewedCode) {
+      // An answer, reply or repaired description that no review has read is reviewed first.
+      if (!ai.overridden && ai.reviewedCode && !ai.repliesNewer) {
         const criteria = await acceptedFor(o, rec, events);
         if (criteria !== null) {
           ai.overridden = true;
