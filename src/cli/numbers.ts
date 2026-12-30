@@ -1,0 +1,30 @@
+/**
+ * `zforge numbers ...` (trusted, workflow only). `note --git-dir <repo> --tip <sha> --base <sha> --change <id> --stage
+ * <stage> --repo R --config <file>` prints what the stage's agent is told of numbered files, or nothing. Any failure
+ * prints nothing and warns: a note stops no run.
+ */
+import { GhCliClient } from '../github/client.js';
+import { voiceFromEnv } from '../github/voice.js';
+import { numbersNote } from '../numbers/update.js';
+import { commitIdentityFrom, config, parse, required, UsageError } from './context.js';
+import { ghGit } from './gh-git.js';
+import { spawnRunner } from './runner.js';
+
+export async function numbersNoteCommand(argv: string[]): Promise<number> {
+  const v = parse(argv, {
+    'git-dir': { type: 'string' }, tip: { type: 'string' }, base: { type: 'string' }, change: { type: 'string' }, stage: { type: 'string' }, repo: { type: 'string' },
+  });
+  const [tip, base, changeId, stage, repo] = ['tip', 'base', 'change', 'stage', 'repo'].map((k) => required(v, k)) as [string, string, string, string, string];
+  if (!/^[0-9a-f]{40}$/.test(tip) || !/^[0-9a-f]{40}$/.test(base)) throw new UsageError('--tip and --base must be full commit ids');
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(changeId)) throw new UsageError('--change must be a change id');
+  const cfg = config(v);
+  try {
+    if (cfg.numberedFiles.length === 0) return 0;
+    const git = await ghGit(required(v, 'git-dir'), repo, commitIdentityFrom(v));
+    const note = await numbersNote({ git, gh: new GhCliClient(spawnRunner, repo, voiceFromEnv()) }, { tip, base, changeId, stage, config: cfg });
+    process.stdout.write(note === '' ? '' : `${note}\n`);
+  } catch (e) {
+    process.stderr.write(`::warning::the numbered files could not be read for the prompt: ${(e as Error).message.split('\n')[0]}\n`);
+  }
+  return 0;
+}

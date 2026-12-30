@@ -64,6 +64,7 @@ export const SUBCOMMANDS = [
   'update resolve-check',
   'update resolve-left',
   'update merged-note', 'update road-note',
+  'numbers note',
   'line step',
   'line wanted',
   'jira report',
