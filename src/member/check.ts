@@ -12,6 +12,7 @@ import { deployPlaceholder, needs, plain, shellArg, shownProblem, type Need } fr
 import { effortWarnings, validateConfigProblems } from '../cli/stage.js';
 import { ConfigError, parseConfig } from '../config/load.js';
 import { appLogin, hasCiAgent, type ZforgeConfig } from '../config/schema.js';
+import { NOTES_LIMIT, projectNotes } from '../evidence/project-notes.js';
 import { GhCliClient, inParallel, isNotFound, type Tri } from '../github/client.js';
 import { compareVersions } from '../harness/index.js';
 import { CODEOWNERS_PATHS, onlyRefsDiffer, PROTECTED_OWNED_PATHS } from '../install/install.js';
@@ -280,6 +281,24 @@ function numberLines(p: Project, cfg: ZforgeConfig, read: Read): CheckLine[] {
   return lines;
 }
 
+/** The project notes in AGENTS.md: too long, or where the next update removes them. An unread file gives no line. */
+async function notesLines(p: Project, read: Read): Promise<CheckLine[]> {
+  const agents = await read('AGENTS.md').catch(() => undefined);
+  const notes = agents === undefined ? undefined : projectNotes(agents);
+  if (notes === undefined) return [];
+  const line = (what: string, fix: string): CheckLine => ({ group: 'Settings', mark: 'warning', what, fix });
+  const lines: CheckLine[] = [];
+  if (notes.inBlock) {
+    lines.push(line('the project notes in AGENTS.md are inside the zforge block, so the next zforge update removes them',
+      `move "## Project notes" below the line <!-- END zforge --> in AGENTS.md on ${p.defaultBranch}`));
+  }
+  if (notes.text.length > NOTES_LIMIT) {
+    lines.push(line(`the project notes in AGENTS.md have ${notes.text.length} characters, more than ${NOTES_LIMIT}; every agent run pays for this text`,
+      `shorten "## Project notes" in AGENTS.md on ${p.defaultBranch}`));
+  }
+  return lines;
+}
+
 /** Whether `zforge setup` makes what is missing: it only adds, and makes no environment with nobody to approve. */
 async function setupMakes(n: Need, cfg: ZforgeConfig, gh: GhCliClient): Promise<boolean> {
   if (n.kind === 'environment') return n.reviewed === true && cfg.reviewers.length > 0;
@@ -524,6 +543,7 @@ export async function inspect(p: Project, run: Runner, now: Date, own: string | 
     ...(i === undefined ? [unread('Files', files === 'admin' ? `the files of ${p.defaultBranch} could not be read` : `the files of ${p.defaultBranch}`, files)] : fileLines(p, i, settings.cfg, own, zforge)),
     ...settings.lines,
     ...(i !== undefined && settings.cfg !== undefined ? numberLines(p, settings.cfg, i.read) : []),
+    ...(i !== undefined ? await notesLines(p, i.read) : []),
     ...await needLines(p, settings.cfg, gh, watch.take, repository, setup),
     ...await appLines(settings.cfg, watch.run, watch.take),
     ...await branchLines(p, watch.run, gh, watch.take, files, i?.read, zforge, repository?.admin === true ? setup : undefined),
