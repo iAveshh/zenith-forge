@@ -1,5 +1,5 @@
 import { appendFileSync, closeSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { holdsSecret, HTTP_METHODS, httpRequest, parseHeader, ReviewHttpRefused, reviewOrigin, reviewUrl, runScreenshot, screenshotPath, type FetchLike, type HttpMethod, type SpawnLike } from '../review/http.js';
@@ -25,7 +25,7 @@ import { burstLog, burstText, parseBurst, runBurst } from '../review/burst.js';
 import { commitFile, logObjects, proofChecker, proofShown } from '../review/proof.js';
 import { criteriaCount } from '../evidence/document.js';
 import {
-  answeredIds, closeRepliedLows, DECISIONS_RECORD, nextRecord, POSTED_RECORD, readDecisions, readPosted, readReplies, readReviewRecord, REPLIES_RECORD, REVIEW_RECORD,
+  answeredIds, closeRepliedLows, DECISIONS_RECORD, nextRecord, parseReviewRecord, POSTED_RECORD, readDecisions, readPosted, readReplies, readReviewRecord, REPLIES_RECORD, REVIEW_RECORD,
   roundFindings, type Decisions, type PostedIds, type Replies, type ReviewRecord, descriptionRepaired, prSha, inputsSha } from '../review/records.js';
 import { Blocked, COMMON_OPTS, config, folderFor, identityFrom, parse, parsePr, required, requireInitialised, tierFlag, UsageError } from './context.js';
 import { ghClient } from './stage.js';
@@ -34,7 +34,8 @@ import { nextReadTo, PostedLog, postDecideNotes, postPaused, postReview, postWai
 import { alreadyAnswered, dismissReply, readDismissals } from '../review/dismiss.js';
 import { signed } from '../github/signature.js';
 import { TRUSTED_FINDING_IDS } from '../review/prompt-facts.js';
-import { dispatchArgs, shouldRestart, type JobOutcome } from '../review/restart.js';
+import { dispatchArgs, shouldRestart, VERIFIED_RE, type JobOutcome } from '../review/restart.js';
+import { onlyUnchecked } from '../review/accepted.js';
 import { STAGES, type Stage } from '../gates/gates.js';
 import { spawnRunner } from './runner.js';
 import type { CommandRunner } from '../github/client.js';
@@ -402,6 +403,31 @@ export async function reviewRecord(argv: string[]): Promise<number> {
 }
 
 /**
+ * `zforge review own --record f --code sig`: for the record that this job's review just wrote, prints `green`, or
+ * `accepted:<n,...>` when all that is open are criteria the reviewer could not check, else nothing. An answer round
+ * (its verdicts are an earlier job's), another code or a record that cannot be read: nothing. Trusted.
+ */
+export async function reviewOwn(argv: string[]): Promise<number> {
+  const v = parse(argv, { record: { type: 'string' }, code: { type: 'string' } });
+  const file = required(v, 'record');
+  let rec: ReviewRecord | null = null;
+  try {
+    rec = parseReviewRecord(JSON.parse(readFileSync(file, 'utf8')));
+  } catch {
+    /* unreadable: nothing */
+  }
+  if (rec === null || rec.answerRound !== undefined || rec.codeSig !== v['code']) return 0;
+  if (rec.green) {
+    process.stdout.write('green\n');
+    return 0;
+  }
+  const open = onlyUnchecked(rec, answeredIds(readDecisions(dirname(file)) ?? {}, [...rec.findings, ...rec.bodyOnly]));
+  // As VERIFIED_RE takes them.
+  if (open !== null && open.length <= 20 && open.every((n) => n >= 0 && n <= 999)) process.stdout.write(`accepted:${open.join(',')}\n`);
+  return 0;
+}
+
+/**
  * `zforge review answer-round --change id --code sig [--tier t]`: prints the ids of the newly answered questions when
  * the next AI review is an answer round (see answerRound), separated by spaces, else an empty line. Anything that
  * cannot be read gives the empty line (a full round). Trusted, called by the workflow only.
@@ -718,7 +744,7 @@ const intFlag = (v: Record<string, unknown>, name: string): number => {
 
 /**
  * `zforge review restart`: the self-restart of the review loop.
- * - `--change id --stage s --outcome success|failure|cancelled --iterations-used n --max-iterations m [--out-of-time yes|no] [--ref branch] [--turn token] [--verified sig[+green]] [--output file]`
+ * - `--change id --stage s --outcome success|failure|cancelled --iterations-used n --max-iterations m [--out-of-time yes|no] [--ref branch] [--turn token] [--verified sig[+green|+accepted:n,...]] [--output file]`
  *   (the restart job, which alone has `actions: write`): when `shouldRestart` says so, starts the next run with
  *   `gh workflow run zforge.yml -f change=<id> --ref <default branch>` (`--ref`, else codeHost.defaultBranch). Prints what it decided.
  * - `--change id --count` (the run job of a dispatched run): adds one to `restarts` in ai-review.json, when there is one.
@@ -763,8 +789,8 @@ export async function reviewRestart(argv: string[], run: (args: string[]) => Ret
   }
   // The merge line: the next run carries the same turn (anything that is no turn token is left out).
   const turn = typeof v['turn'] === 'string' && /^[0-9a-f]{32}$/.test(v['turn']) ? v['turn'] : undefined;
-  // And the CODE SIG the run verified, so that the next run does not verify that code again; `+green`: its review was green.
-  const verified = typeof v['verified'] === 'string' && /^[0-9a-f]{64}(\+green)?$/.test(v['verified']) ? v['verified'] : undefined;
+  // And the CODE SIG the run verified, so that the next run does not verify that code again, with what its review found.
+  const verified = typeof v['verified'] === 'string' && VERIFIED_RE.test(v['verified']) ? v['verified'] : undefined;
   const r = await run(dispatchArgs(folder.changeId, ref, turn, verified));
   if (r.exitCode !== 0) throw new Blocked('could not start the next run (gh workflow run failed)', ['could not start the next run (gh workflow run failed)']);
   if (typeof v['output'] === 'string' && v['output'] !== '') appendFileSync(v['output'], 'restarted=yes\n');

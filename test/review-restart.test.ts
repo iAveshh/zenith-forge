@@ -106,7 +106,7 @@ describe('zforge review restart', () => {
     const calls: string[][] = [];
     const run = async (a: string[]) => { calls.push(a); return { stdout: '', exitCode: 0 }; };
     const sig = 'b'.repeat(64);
-    for (const [given, passed] of [[sig, sig], [`${sig}+green`, `${sig}+green`], [`${sig}+red`, null], [`${sig}+green+green`, null], ['+green', null]]) {
+    for (const [given, passed] of [[sig, sig], [`${sig}+green`, `${sig}+green`], [`${sig}+accepted:7,9`, `${sig}+accepted:7,9`], [`${sig}+accepted:x`, null], [`${sig}+red`, null], [`${sig}+green+green`, null], ['+green', null]]) {
       calls.length = 0;
       expect(await reviewRestart([...args(), '--verified', given!], run)).toBe(0);
       expect(calls[0], given!).toEqual(['workflow', 'run', 'zforge.yml', '-f', `change=${ID}`, ...(passed === null ? [] : ['-f', `verified=${passed}`]), '--ref', 'main']);

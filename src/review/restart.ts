@@ -20,6 +20,9 @@ export function shouldRestart(o: {
  * `gh` arguments of the restart: the zforge workflow from the DEFAULT branch (`ref`), so the restarted run's workflow
  * file always comes from the protected default branch; the change id travels only in the `change` input.
  */
+/** What `--verified` carries: the code a run verified, `+green` for its green AI review, `+accepted:<n,...>` for one with only unchecked criteria. */
+export const VERIFIED_RE = /^[0-9a-f]{64}(\+green|\+accepted:[0-9]{1,3}(,[0-9]{1,3}){0,19})?$/;
+
 export function dispatchArgs(change: string, ref: string, turn?: string, verified?: string): string[] {
   return ['workflow', 'run', 'zforge.yml', '-f', `change=${change}`, ...(turn === undefined ? [] : ['-f', `turn=${turn}`]), ...(verified === undefined ? [] : ['-f', `verified=${verified}`]), '--ref', ref];
 }
