@@ -1581,6 +1581,9 @@ describe('AI review in the workflow', () => {
     // prelude's sha256 changed in these renders (diff checked).
     // Re-pinned 2026-12-28 (road line in the pull request text: pr_text passes the facts): only the prelude's sha256 changed
     // (diff checked).
+    // Re-pinned 2026-12-30 (answer round): only the reviewer's functions (review_open, review_prompt, review_e2e, review_evidence,
+    // review_record); the old pins pass with the added lines and words taken out.
+    // Re-pinned the same day (answer round review): --answer-round="..." in review_prompt, the empty findings.json in review_record.
     // Re-pinned 2026-12-30 (numbered files): persist_evidence also refuses the Zforge-Deploy-Began and Zforge-Renumbered
     // trailers, and leaves what is under a marker merge out of that scan.
     // Re-pinned 2026-12-30 (numbered files, renaming at the merge): run_harness calls numbers_note, branch_update passes
@@ -1588,9 +1591,9 @@ describe('AI review in the workflow', () => {
     // prelude's sha256 (render diff checked: only those lines).
     // Re-pinned 2026-12-30 (numbered files before a deploy): numbers_begin in the deploy step, --config for deploy-check, the loop looks again at await-deploy-approval, and the prelude's sha256 (render diff checked: only those lines).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '167c1ee3e643895f54f152aaf8f4429cdab3dee473acbcdfc7501b61748f3f5f'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '5495fe7651462c09cbafbb2b9cf8bf41593da84f8001cc4ed6eed7fff69d78b3'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '9c5e2d5aeeb61ccab6068c6bf4a4a97c3ddfec17b8b46f294427a8dfc9ce8599'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '3e227c92db94ef3498da52c3f40ac63f122d2bae6428f171980330c86a5431ed'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', 'f1bf3cf7ae53763d288bda3335e6be077ed371f7ee06b6cc2e8e313d0f94c20b'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '0a3b031eb054b8a87a7813a008da9894350bb45969121a4d697d3e70607b1276'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -2303,13 +2306,16 @@ describe('off render pin (Batch B, network limits)', () => {
   // and the 👀 on a comment) and work_open and work_close, which moved from the harness steps to the prelude for the size limit
   // (checked by diffing 24 renders against main).
   // Re-pinned 2026-12-28 (short road trial faults): run_harness sets and clears AGENT_UNSEEN, and the prelude's sha256 (render diff checked).
+  // Re-pinned 2026-12-30 (answer round): only the reviewer's functions (review_open, review_prompt, review_e2e, review_evidence,
+  // review_record); the old pins pass with the added lines and words taken out.
+  // Re-pinned the same day (answer round review): --answer-round="..." in review_prompt, the empty findings.json in review_record.
   // Re-pinned 2026-12-30 (numbered files), here and in the pins above: numbers_note in run_harness, the numbers lines of
   // branch_update and of the loop, and the prelude's sha256 (render diff checked: only those lines).
   // Re-pinned 2026-12-30 (numbered files before a deploy): numbers_begin in the deploy step, --config for deploy-check, the loop looks again at await-deploy-approval, and the prelude's sha256 (render diff checked: only those lines).
   const PINNED: Record<string, string> = {
-    'anthropic-key': 'f4f417458c153f9dcb28f612f2fdb4c1aa280c419977526537cb272cc71b886f',
-    'claude-licence': 'cbc980a17645965ae2bd5764f38caa5fa58c5191ab30d48031d7b1b62414782a',
-    'openrouter-key': '3cc7efc625ce469f4ec92d32294a820ef3fd289cec0fa516ae0b25021d7b32de',
+    'anthropic-key': '1b677de42918a866534c14704b188588aa04950953393ff5c34c251fbc3552bd',
+    'claude-licence': '8e3a4772b5e2bf32b532c232083519102193a818f611431083d3b24785d75aff',
+    'openrouter-key': '97994aabbe5ed29c66033fff756af02cbc19f0370366e0e01b616fd349451f90',
     'copilot-licence': '683ad95ba0e18a95c85450b93dcbe070e85ab8d5d84e74ffd47964235c35742c',
   };
   // Re-pinned 2026-12-24 (the builder's runs get 120 steps), here and above: only `--max-turns 60` became 120 on the builder's
@@ -2777,15 +2783,18 @@ describe('aiReview.levelByTier in the workflow (C3)', () => {
     // The run script holds --tier in other commands (next-stage, gate): assert on this exact text only.
     expect(runOf(on)).not.toContain('${TIER:+--tier');
   });
-  it('set: four calls carry it, six with the second look', () => {
+  it('set: five calls carry it, seven with the second look', () => {
     const run = runOf(byTier);
-    expect(count(run)).toBe(4);
+    expect(count(run)).toBe(5);
+    expect(run).toContain(`tcli review answer-round --change "$ID" --code "$TIP_CODE" --config "$ZFORGE_CONFIG" ${T})"`);
+    // One word for the CLI, so that no id is ever read as a flag.
+    expect(run).toContain('${REVIEW_ANSWERS:+--answer-round="$REVIEW_ANSWERS"}');
     expect(run).toContain(`--config "$ZFORGE_CONFIG" --stage "$stage" ${T} \${agent:+--agent "$agent"}; then`);
     expect(run).toContain(`tcli harness-args --stage ai-review --harness claude-code --config "$ZFORGE_CONFIG" ${T}`);
     expect(run).toContain(`tcli review facts --change "$ID" --app-started "$REVIEW_APP_STARTED" --config "$ZFORGE_CONFIG" ${T}`);
     expect(run).toContain(`--code "$TIP_CODE" --config "$ZFORGE_CONFIG" ${T} --e2e-log`);
     const sl = runOf(both);
-    expect(count(sl)).toBe(6);
+    expect(count(sl)).toBe(7);
     expect(sl).toContain(`--config "$ZFORGE_CONFIG" --stage second-look ${T} || echo`);
     expect(sl).toContain(`tcli harness-args --stage second-look --harness claude-code --config "$ZFORGE_CONFIG" ${T}`);
   });
@@ -3389,7 +3398,20 @@ esac
     // Re-pinned 2026-12-30 (a word after a merge by hand): the job line hands the closed pull request to its step; the prelude is unchanged.
     // Re-pinned 2026-12-30 (numbered files before a deploy): numbers_begin in the deploy step, --config for deploy-check, the loop looks again at await-deploy-approval, and the prelude's sha256 (render diff checked: only those lines).
     const text = renderWorkflow(zforgeConfigSchema.parse({ client: 'c', harness: 'claude-code', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' } }), adapter);
-    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('a256e4fddcc7fec718def900b1abcd50119a9c08c998e7107c10ee6586b7a1e5');
+    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('5588666efc6e914a49f70c860fa1c8a6e04cb1822a61abed63b1b1f1d79e24b9');
+  });
+
+  it('a small repair lands only after this job\'s own full review: a round that checked only answers is not one', () => {
+    const text = JSON.stringify(render(mk({ aiReview: { enabled: true } })));
+    const fn = /^own_green\(\) \{\n[\s\S]*?\n\}$/m.exec(JSON.parse(`"${/own_green\(\) \{\\n.*?\\n\}/.exec(text)![0]}"`) as string)![0];
+    const dir = mkdtempSync(join(tmpdir(), 'zf-own-green-'));
+    const own = (rec: Obj): string => {
+      writeFileSync(join(dir, 'ai-review.json'), JSON.stringify(rec));
+      return execFileSync('bash', ['-c', `${fn}\nTIP_CODE=abc\nEV="$1"\nown_green\nprintf %s "$OWN_GREEN"`, 'x', dir], { encoding: 'utf8' });
+    };
+    expect(own({ green: true, codeSig: 'abc' })).toBe('abc');
+    expect(own({ green: true, codeSig: 'other' })).toBe('');
+    expect(own({ green: true, codeSig: 'abc', answerRound: { from: 1, answers: [] } })).toBe('');
   });
 
   it('on: every script parses, and the widest render stays under 460,000 bytes', () => {

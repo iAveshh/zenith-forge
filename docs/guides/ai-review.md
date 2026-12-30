@@ -46,6 +46,21 @@ The reviewer posts a decision when it cannot judge something itself. You need wr
 
 A plain reply is not recorded. The latest valid answer wins. An edited comment is not accepted, so write a new one. zforge replies with a note when it could not record your answer.
 
+### What runs after your answer
+
+When the code is the same and only answers are new, the reviewer checks only your answers. It does not start your app. It says for each answer whether the code already does it, or whether it asks for a change. A change goes back to the builder. The posted review says that only the answers were checked, and that the other verdicts and the end-to-end checks come from an earlier round. A new serious finding that names an acceptance criterion marks that criterion as not met.
+
+zforge repeats the whole review instead when something else changed or the earlier review was not complete. Some examples:
+
+- the code, the spec, the plan or the pull request description changed
+- the review settings (`aiReview`) or the reviewer's agent entry in `zforge.yaml` changed
+- a finding is still open, or a builder replied since the last review
+- an acceptance criterion is not met, or the spec has none
+- you gave an answer while a review was running
+- the review level is `max`
+
+It also repeats the whole review when the check of the answers gives no usable result: the reviewer wrote no readable file, an entry of it could not be read, or an answer is missing. This happens in the same run, without you. A review on your own computer is always a whole review.
+
 ## Close a false alarm
 
 1. Write a new pull request comment, not a thread reply: `/dismiss <id> <reason>`. Put one finding in each comment. You need write access.

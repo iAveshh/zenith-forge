@@ -37,6 +37,32 @@ describe('the review names its level and model (B5)', () => {
   });
 });
 
+describe('the review of an answer round', () => {
+  const q = f({ id: 'd1', severity: 'decision', line: undefined, title: 'Keep the addresses?', body: 'b' });
+  const rec = record({ round: 3, findings: [], bodyOnly: [q], criteria: [{ criterion: 1, verdict: 'met', evidence: 'seen' }],
+    answerRound: { from: 1, answers: [{ id: 'd1', verdict: 'settled', reason: 'the code @alice <!-- drops --> them' }] } });
+  it('says from which round the end-to-end checks are', () => {
+    expect(reviewPayload(record({ ...rec, e2e: { passed: 2, failed: 0 } }), SHA).body).toContain('- End-to-end checks: 2 of 2 passed (from round 1).');
+    expect(reviewPayload(record({ ...rec, e2e: { passed: 0, failed: 0 } }), SHA).body).toContain('- End-to-end checks: none ran (from round 1).');
+  });
+  it('says from which round the level and the model are', () => {
+    expect(reviewPayload(record({ ...rec, level: 'max', model: 'claude-haiku-5-5' }), SHA).body).toContain('- Review level: max · model `claude-haiku-5-5` (from round 1).');
+    expect(reviewPayload(record({ ...rec, level: 'low' }), SHA).body).toContain('- Review level: low (from round 1).');
+  });
+  it('says that only the answers were checked, lists each answer before the verdicts', () => {
+    const body = reviewPayload(rec, SHA).body;
+    expect(body).toContain('The code is the same as in round 1, so only your answers were checked. The verdicts below are from round 1.');
+    expect(body).toContain('- Keep the addresses?: settled. ');
+    expect(body.indexOf('only your answers were checked')).toBeLessThan(body.indexOf('What the reviewer saw'));
+    expect(body).not.toContain('<!-- drops');
+    const change = record({ ...rec, answerRound: { from: 2, answers: [{ id: 'd1', verdict: 'change', reason: 'not done' }] } });
+    expect(reviewPayload(change, SHA).body).toContain('- Keep the addresses?: asks for a change. not done');
+  });
+  it('a normal round says nothing of it', () => {
+    expect(reviewPayload(record({ ...rec, answerRound: undefined }), SHA).body).not.toContain('only your answers');
+  });
+});
+
 describe('reviewPayload', () => {
   it('is a COMMENT review, never APPROVE or REQUEST_CHANGES, with one inline comment per finding with a line', () => {
     const rec = record({

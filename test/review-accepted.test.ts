@@ -12,6 +12,7 @@ import { ROAD_DIFF_ARGS } from '../src/road/road.js';
 import type { BranchPush, IssueComment, LabelEvent, Review } from '../src/github/client.js';
 import { codeSig, type Git } from '../src/local/trusted-facts.js';
 import { acceptedText, stillAccepted } from '../src/review/accepted.js';
+import { fingerprint } from '../src/review/findings.js';
 import type { ReviewRecord } from '../src/review/records.js';
 import type { CriterionVerdict } from '../src/review/criteria.js';
 
@@ -246,6 +247,23 @@ describe('deriveFacts with what a person accepted', () => {
     expect(f.aiReview).toMatchObject({ green: false, overridden: true, accepted: { criteria: [2, 3], at: at(250) } });
     expect(parseFacts(JSON.stringify({ ...f, verified: true, built: true, specDrafted: true, planDrafted: true })).aiReview?.accepted).toEqual({ criteria: [2, 3], at: at(250) });
     expect(stageOf({ ...f, specDrafted: true, planDrafted: true, built: true, verified: true })).toBe('done');
+  });
+
+  it('an answer given after the record is reviewed first, then the acceptance holds again', async () => {
+    const q = { id: 'd1', severity: 'decision' as const, file: 'PR description', title: 'Which?', body: 'b', status: 'open' as const };
+    const s = await story({ now: { bodyOnly: [owed, q] } });
+    const answer = (sec: number): void => writeFileSync(join(work, EV, 'ai-review-decisions.json'), JSON.stringify({ d1: { login: 'alice', at: at(sec), text: 'b) change it', fingerprint: fingerprint(q) } }));
+    const done = { specDrafted: true, planDrafted: true, built: true, verified: true };
+    answer(260);
+    const newer = await facts(s);
+    expect(newer.aiReview).toMatchObject({ overridden: false, repliesNewer: true });
+    expect(newer.aiReview?.accepted).toBeUndefined();
+    expect(stageOf({ ...newer, ...done })).toBe('ai-review');
+    // The review that read the answer is newer than it.
+    answer(249);
+    const f = await facts(s);
+    expect(f.aiReview).toMatchObject({ overridden: true, accepted: { criteria: [2, 3] } });
+    expect(stageOf({ ...f, ...done })).toBe('done');
   });
 
   it('asks a person as before without it: no branch to read, no list of pushes, no comments', async () => {

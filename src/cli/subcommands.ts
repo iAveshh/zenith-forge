@@ -33,6 +33,7 @@ export const SUBCOMMANDS = [
   'run',
   'pr-body',
   'review record',
+  'review answer-round',
   'review replies',
   'review decisions',
   'review post',

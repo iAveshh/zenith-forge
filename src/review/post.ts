@@ -227,6 +227,17 @@ function loadLine(load: LoadSaid): string {
   return `Under load: needed${why}. ${load.by === 'burst' ? 'Checked by a burst' : 'Checked by reading only, no burst was sent'}: ${text(load.evidence)}`;
 }
 
+/** An answer round: that only the answers were checked, and each of them; nothing for a full round. */
+function answerLines(rec: ReviewRecord): string | null {
+  const a = rec.answerRound;
+  if (a === undefined) return null;
+  const rows = a.answers.map((x) => {
+    const q = all(rec).find((f) => f.id === x.id);
+    return `- ${q === undefined ? `\`${x.id}\`` : titleOf(q)}: ${x.verdict === 'settled' ? 'settled' : 'asks for a change'}. ${oneLine(clean(x.reason, CRITERION_EVIDENCE_CAP, []))}`;
+  });
+  return [`The code is the same as in round ${a.from}, so only your answers were checked. The verdicts below are from round ${a.from}.`, '', ...rows].join('\n');
+}
+
 /** A body with CRLF line endings made LF (as GitHub may give a body back). */
 const lf = (body: string): string => body.replace(/\r\n/g, '\n');
 /** A body's hash as recorded in PostedIds (line endings normalised; without the App post's hidden id, voice.ts). */
@@ -260,7 +271,8 @@ const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 /** The review level and model of the round; the model only when it is a model id. */
 function levelLine(rec: ReviewRecord): string[] {
   if (rec.level === undefined) return [];
-  return [rec.model !== undefined && MODEL_ID.test(rec.model) ? `Review level: ${rec.level} · model \`${rec.model}\`.` : `Review level: ${rec.level}.`];
+  const from = rec.answerRound === undefined ? '' : ` (from round ${rec.answerRound.from})`;
+  return [rec.model !== undefined && MODEL_ID.test(rec.model) ? `Review level: ${rec.level} · model \`${rec.model}\`${from}.` : `Review level: ${rec.level}${from}.`];
 }
 
 /** The one line on what the second look did in this round, or null (it did not run, or had no candidate). */
@@ -353,13 +365,15 @@ export function reviewPayload(rec: ReviewRecord, headSha: string, posted: Readon
   const head = [
     ...resultLines(rec, decisions),
     ...(note === undefined ? [] : [note]),
-    ...(rec.e2e.failed > 0 ? [`⚠️ ${rec.e2e.failed} of ${many(total, 'end-to-end check')} failed.`] : []),
+    ...(rec.e2e.failed > 0 ? [`⚠️ ${rec.e2e.failed} of ${many(total, 'end-to-end check')} failed${rec.answerRound === undefined ? '' : ` (from round ${rec.answerRound.from})`}.`] : []),
   ];
+  // An answer round tried nothing: the counts are those of the round that gave the verdicts.
+  const carried = rec.answerRound === undefined ? '' : ` (from round ${rec.answerRound.from})`;
   const second = secondLookLine(rec);
   const facts = fold('Technical facts', [
     `Round ${rec.round}. Reviewed commit ${headSha.slice(0, 12)}.`,
     `Open findings: ${c.high} high, ${c.medium} medium, ${c.low} low. Decisions waiting for an answer: ${stillNeeded}.`,
-    total === 0 ? 'End-to-end checks: none ran.' : `End-to-end checks: ${rec.e2e.passed} of ${total} passed.`,
+    total === 0 ? `End-to-end checks: none ran${carried}.` : `End-to-end checks: ${rec.e2e.passed} of ${total} passed${carried}.`,
     ...levelLine(rec),
     ...(second === null ? [] : [second]),
     ...dismissedLine(rec),
@@ -368,6 +382,8 @@ export function reviewPayload(rec: ReviewRecord, headSha: string, posted: Readon
   // The previous round's open fingerprints: a finding closed since is listed in this round's body once.
   const prev = rec.history.length >= 2 ? new Set(rec.history[rec.history.length - 2]!.open) : undefined;
   const entries: { full: string; cut: string }[] = [];
+  const checked = answerLines(rec);
+  if (checked !== null) entries.push({ full: checked, cut: `The code is the same as in round ${rec.answerRound!.from}, so only your answers were checked: see the review record ai-review.json` });
   if (rec.criteria !== undefined && rec.criteria.length > 0) entries.push(criteriaTable(rec.criteria));
   if (rec.load !== undefined) entries.push({ full: loadLine(rec.load), cut: 'Under load: see the review record ai-review.json' });
   const gone = notConfirmedList(rec);
