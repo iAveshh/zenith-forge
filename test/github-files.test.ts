@@ -460,6 +460,34 @@ jobs:
     for (const part of ['@', '<!--', '*', 'migrations/']) expect(outside, part).not.toContain(part);
   });
 
+  it.each([
+    ['a job name', () => githubSuggestions(read(wf('ci.yml', `on: pull_request
+jobs:
+  ok:
+    steps: [{ uses: actions/checkout@v4 }]
+  one: { name: a password=x }
+  two: { name: '@octocat' }
+  three: { name: "a\`\u200B\` @octocat" }
+  "": {}
+`)), mk({ codeHost: { kind: 'github', defaultBranch: 'main' } }), []), ['`a password=***`, `@octocat`, ```a`` @octocat```', '(1: (no name))']],
+    ['a folder name', () => githubSuggestions(read({}), mk(), ['a/password=x/migrations/001_a.sql', 'b/@octocat/migrations/001_a.sql']), ['`a/password=***`, `b/\\@octocat/migrations/*.sql` hold', '(`a/password=***`)']],
+    ['a branch name', () => githubSuggestions(read({
+      ...wf('ci.yml', CI),
+      ...wf('dev.yml', 'on:\n  pull_request:\n    branches: [develop]\njobs:\n  d:\n    steps: [{ uses: actions/checkout@v4 }]\n'),
+    }), mk({ codeHost: { kind: 'github', defaultBranch: 'x/@octocat' } }), []), ['branches leaves out `x/@octocat` (1: `d`)']],
+  ])('%s cannot leave its code span in the pull request text', (_what, suggest, said) => {
+    const body = pullText({
+      answers: { runs: 'key', deploy: null, highRisk: [], reviewers: [] }, warning: undefined, cfg: mk(), owner: '@o', paths: [], missing: [], unread: false, admin: true,
+      installed: { skipped: [], warnings: [], suggestions: suggest() },
+      found: { changes: [], unknown: [], differs: [] }, done: { made: [], refused: [], left: [], unreadSecret: [] },
+    } as unknown as Parameters<typeof pullText>[0]);
+    const why = body.split('## Settings your project suggests')[1]!.split('## ')[0]!.split('\n').filter((l) => l.startsWith('- ')).join('\n');
+    for (const part of said) expect(why).toContain(part);
+    // A code span ends at a run of backticks as long as the one that opened it.
+    const outside = why.replace(/(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/g, '');
+    for (const part of ['@', '`', 'password']) expect(outside, part).not.toContain(part);
+  });
+
   it("setup's pull request text keeps the suggested YAML on several lines", () => {
     const body = pullText({
       answers: { runs: 'key', deploy: null, highRisk: [], reviewers: [] }, warning: undefined, cfg: mk(), owner: '@o', paths: [], missing: [], unread: false, admin: true,

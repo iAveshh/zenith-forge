@@ -219,9 +219,10 @@ export function fenced(s: string, language = ''): string[] {
 /** The lines of the section that lists the installer's suggestions. */
 export const suggestionLines = (suggestions: Suggestion[]): string[] =>
   suggestions.flatMap((s) => {
+    // `why` is safe as it is: its names were cleaned before they were put in code.
     // Line by line: shownProblem would join the YAML into one.
     const yaml = s.yaml?.replace(/\n$/, '').split('\n').map((l) => shownProblem(l)).join('\n');
-    return [`- ${code(s.setting)}: ${shownProblem(s.why)}`, ...(yaml === undefined ? [] : fenced(yaml, 'yaml').join('\n').split('\n').map((l) => `  ${l}`))];
+    return [`- ${code(s.setting)}: ${s.why}`, ...(yaml === undefined ? [] : fenced(yaml, 'yaml').join('\n').split('\n').map((l) => `  ${l}`))];
   });
 
 export const say = (line: string): boolean => process.stdout.write(`${line}\n`);

@@ -180,7 +180,7 @@ The number is the first run of digits, at the start of the name or after one `V`
 
 A version or date written in parts (`V1.2__x.sql`, `2024_01_15_add.sql`) is not supported. zforge leaves such a file as it is, and `zforge check` warns about it.
 
-Two different files of one change with one number that are no up and down pair stay as they are. zforge does not judge that.
+Two different files of one change with one number that are no up and down pair stay as they are. zforge does not judge that; the AI review still reports them as a finding.
 
 ### A number that is taken
 

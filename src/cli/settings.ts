@@ -3,15 +3,14 @@ import { parse as parseYaml } from 'yaml';
 import { ConfigError, parseConfig } from '../config/load.js';
 import { agentSecretName, APP_KEY_SECRET, hasCiAgent, JIRA_EMAIL_SECRET, JIRA_SECRET, type ZforgeConfig, type Gate } from '../config/schema.js';
 import { scrubSecrets } from '../evidence/scrub.js';
+import { CONTROL, masked, plain, shownProblem } from '../evidence/shown.js';
 import type { GhCliClient } from '../github/client.js';
 import { SETTING_GROUPS, SETTINGS, settingsMarkdown, type Setting } from '../settings/catalog.js';
 import { parse, UsageError } from './context.js';
 import { ghClient, validateConfigProblems } from './stage.js';
 
 const MAX_VALUE = 200;
-/** Control characters, line separators and the characters that reorder text on a terminal. */
-const CONTROL = /[\u0000-\u001f\u007f-\u009f\u061c\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g;
-export const plain = (s: string): string => s.replace(CONTROL, '');
+export { plain, shownProblem };
 
 /** `v` with `text` applied to every string and `key` to every key. */
 function clean(v: unknown, text: (s: string) => string, key: (s: string) => string): unknown {
@@ -21,31 +20,6 @@ function clean(v: unknown, text: (s: string) => string, key: (s: string) => stri
   return v;
 }
 
-/** A value written into a command line: quoted, or one word. Not a variable (`$TOKEN`), which holds no password. */
-const WRITTEN = String.raw`(?!["']?\$)("[^"]*"|'[^']*'|[^\s'"&;|]+)`;
-/** `$TOKEN` or `${TOKEN}` as a whole password in an address. */
-const REFERENCE = String.raw`(?!\$(?:\w+|\{\w+\})@)`;
-const PASSWORDS: [RegExp, string][] = [
-  // user:password@host; the password may hold an @, so it ends at the last one.
-  [new RegExp(String.raw`([^\s:/@'"=]*):${REFERENCE}[^\s/'"]+@(?=[\w.[-])`, 'g'), '$1:***@'],
-  // https://token@host
-  [new RegExp(String.raw`(https?://)${REFERENCE}[^\s/:?#'"]+@(?=[\w.[-])`, 'g'), '$1***@'],
-  // -u user:password, --user user:password; not two numbers, which are docker's user and group.
-  [/((?:^|\s)(?:-u|--user)(?:\s+|=)?["']?(?!\d+:\d+["']?(?:\s|$))[^\s:'"]+:)(?!\$)[^\s'"]+/g, '$1***'],
-  // token=, password=, secret=, *_KEY=
-  [new RegExp(String.raw`((?:token|password|passwd|secret|key)[\w-]*=)${WRITTEN}`, 'gi'), '$1***'],
-  // --token value, --password value, --secret value, --api-key value
-  [new RegExp(String.raw`((?:^|\s)--(?:[\w-]*-)?(?:token|password|passwd|secret|api-?key)\s+)(?!-)${WRITTEN}`, 'gi'), '$1***'],
-  // login -p password; -p means other things to other commands.
-  [new RegExp(String.raw`((?:^|\s)login\s(?:[^|;&\n]*?\s)?-p(?:\s+|=))${WRITTEN}`, 'g'), '$1***'],
-  // -H "X-Api-Key: value" (Authorization is hidden by scrubSecrets)
-  [/((?:^|\s)(?:-H|--header)(?:\s+|=)?["']?[\w-]*(?:api-?key|token|secret|password)[\w-]*:\s*)(?!\$)[^\s'"]+/gi, '$1***'],
-];
-/** A password written inside a command is not printed. */
-const masked = (s: string): string => PASSWORDS.reduce((out, [re, to]) => out.replace(re, to), s);
-
-/** A problem of zforge.yaml as printed: no control characters, no password written inside it. */
-export const shownProblem = (s: string): string => scrubSecrets(masked(plain(s)));
 const scaffoldDeploy = (cfg: ZforgeConfig): boolean => /TODO: set the deploy command/.test(cfg.deploy.command);
 /** The scaffold's command is still there and a gate deploys; without a deploy nothing runs it. */
 export const deployPlaceholder = (cfg: ZforgeConfig): boolean =>

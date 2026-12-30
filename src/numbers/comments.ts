@@ -131,7 +131,7 @@ export const plainPath = (path: string): boolean => path.length <= 300 && path.s
 export function hintNote(o: { next: Record<string, string> }): string {
   const said = Object.entries(o.next).flatMap(([folder, number]) =>
     (folder === '' || plainPath(folder)) && /^V?[0-9]+$/.test(number) ? [`The next free number in ${folder === '' ? 'the top folder' : `\`${folder}\``} is ${number}.`] : []);
-  return said.length === 0 ? '' : ` ${said.join(' ')} Use it for a new file, also when the spec or the plan names a lower number; a higher one in the approved spec or plan stays. A file that this change already has keeps its number (zforge gives it another one itself when that is needed), unless two different files of this change share one.`;
+  return said.length === 0 ? '' : ` ${said.join(' ')} Use it for a new file, also when the spec or the plan names a lower number; a higher one in the approved spec or plan stays. A file that this change already has keeps its number (zforge gives it another one itself when that is needed), unless two different files of this change that are no up and down pair share one.`;
 }
 
 /** For verify and the AI review: told a next number, an agent took the change's own file for wrong. */
