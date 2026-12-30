@@ -75,10 +75,18 @@ export function roadComment(o: { id: number; tip: string; changeId: string }): s
 }
 
 /** The turn's run did not get the change finished with the default branch in it. */
-export function gaveUpComment(o: { token: string; changeId: string; outcome: string; stage: string; defaultBranch: string; unverified?: boolean }): string {
+export function gaveUpComment(o: {
+  token: string; changeId: string; outcome: string; stage: string; defaultBranch: string; unverified?: boolean;
+  /** The numbered files whose numbers were still not free when the turn's run ended. */
+  numbers?: string[];
+}): string {
   const stage = named(o.stage);
   const mark = marker('held', o.token);
   const head = `**\`zforge/${o.changeId}\` gave up its turn in the merge line:**`;
+  if (o.numbers !== undefined) {
+    return say(mark, `${head} its run did not give its numbered files free numbers.`, 'comment `/zforge update`.** zforge then renames them, and tests and reviews the change again. When it is finished, it goes back to its place by itself.',
+      fenced(o.numbers), 'The other changes go on.');
+  }
   // Another finished run would not change this one: only a new request covers the code without a verification.
   if (o.unverified === true) {
     return say(mark, `${head} its run did not verify the code it finished with.`, `check the code, then ${AGAIN}.** The new comment covers the code as it is then.`,
@@ -89,10 +97,21 @@ export function gaveUpComment(o: { token: string; changeId: string; outcome: str
   return say(mark, `${head} ${why}.`, review ? `${nextStep(stage)}.**` : null,
     ...(review ? [`The code as it is now has no approval of a named reviewer: merging ${o.defaultBranch} or a push changes the code.`] : []),
     ...(stage === 'await-ai-review-help' ? [`If you accept the AI review with the label \`${AI_REVIEW_OVERRIDE}\` (it does not count on the short road): after you add the label, comment \`/zforge merge\` again. For criteria that the reviewer could not check, the label then also counts for code that zforge makes at later turns.`] : []),
+    ...(stage === 'await-numbers' ? ["zforge's comment about the numbered files says what to do."] : []),
     `The other changes go on. When it is finished again it goes back to its place by itself. After a push by a person, or a \`/zforge fix\`, \`/zforge revise\` or \`/zforge update renumber\`, it does not: ${AGAIN} then.`);
 }
 
-export function scopeComment(o: { id: number; tip: string; changeId: string; files: string[]; marked?: string[]; guarded?: string[]; why?: string; defaultBranch: string }): string {
+export function scopeComment(o: {
+  id: number; tip: string; changeId: string; files: string[]; marked?: string[]; guarded?: string[]; why?: string; defaultBranch: string;
+  /** The files whose new numbers need a person, when `files` is empty. */
+  renumbered?: string[];
+}): string {
+  const accept = `comment on this pull request: \`/zforge merge\` accepts exactly this code, and lands at once if ${o.defaultBranch} has not moved.`;
+  if (o.files.length === 0) {
+    return say(marker('scope', `${o.tip} ${o.id}`), `**\`zforge/${o.changeId}\` was not merged:** numbered files got new names after your \`/zforge merge\` comment, and zforge cannot accept that by itself.`,
+      `look at the files below.** When their numbers are right, ${accept}`,
+      ...(o.why === undefined ? [] : [`Why: ${o.why}.`]), fenced(o.renumbered ?? []));
+  }
   // A new request takes the code as it is: not offered for code with markers, and it would not help a protected file.
   const fix = o.guarded === undefined && o.marked === undefined ? null
     : `${[...(o.marked === undefined ? [] : ['Remove the markers']), ...(o.guarded === undefined ? [] : [`Protected files (${o.guarded.length} of the list) must be as on ${o.defaultBranch}`])].join('. ')}${o.marked !== undefined && o.guarded === undefined ? ' and push' : '. Change that and push'}, comment \`/zforge\` so zforge verifies it, then ${AGAIN}.`;
@@ -102,7 +121,7 @@ export function scopeComment(o: { id: number; tip: string; changeId: string; fil
       ? `**\`zforge/${o.changeId}\` was not merged:** files changed after your \`/zforge merge\` comment, and not because of a conflict.`
       : `**\`zforge/${o.changeId}\` was not merged:** conflict markers are left in, or files changed after your \`/zforge merge\` comment, and not because of a conflict.`,
     fix === null
-      ? `look at the files below.** When they are right, comment on this pull request: \`/zforge merge\` accepts exactly this code, and lands at once if ${o.defaultBranch} has not moved.`
+      ? `look at the files below.** When they are right, ${accept}`
       : `fix the files below.** ${fix}`,
     ...(o.why === undefined ? [] : [`zforge did not land this by itself: ${o.why}.`]),
     fenced(o.files),
