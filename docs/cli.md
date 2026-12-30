@@ -54,6 +54,8 @@ Secrets are asked by `gh secret set` on your terminal; without a terminal on bot
 
 Where a `zforge` command repairs a line, the fix names it: `zforge setup` (a project without zforge; and for an admin, a missing label, secret, environment, Actions switch or branch rule that it can add), `zforge update` (with `--replace` for edited zforge files), `zforge update --open-changes`, or `zforge settings set <name> <value>` where that works for the project's version; with `--repo` when you gave it. A change counts as behind when the commit it started from has other workflow or zforge files (`.github/workflows`, `.zforge`) than the default branch. A change that edited these files itself has a line of its own with what to revert, and a change that is already deployed is to be merged, not updated.
 
+It warns when the [project notes](guides/project-notes.md) in `AGENTS.md` are longer than 3,000 characters, or stand inside zforge's block. Without notes, or with an `AGENTS.md` that cannot be read, it says nothing about them.
+
 Each line is `ok`, `missing`, `warning` or `unknown`, in the groups Files, Settings, Sign-in, GitHub and Changes. What could not be read is `unknown`: with your login (the last line says to ask an admin), because of the repository's GitHub plan, or for another reason (`could not be read, try again`). When the project's zforge is another version or build than yours, problems of `zforge.yaml` are warnings (check them with the project's own `node .zforge/zforge.mjs validate-config`), and whether the workflow matches `zforge.yaml` is `unknown`. `--json` prints `{"repo", "version", "projectVersion", "lines": [{"group", "mark", "what", "fix"?, "stopsRuns"?, "admin"?}]}`.
 
 Exit codes: 1 when a `missing` line stops runs, else 0; 2 for wrong use.

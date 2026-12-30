@@ -28,6 +28,8 @@ A **gate** is a point where the change waits for a person.
 
 The agent is Claude Code or Copilot. Each run does one stage, then ends.
 
+Before you read a spec or plan, the agent checks its own draft against the code, and the second agent is asked the same points. Every agent also reads your [project notes](guides/project-notes.md), the facts that people wrote in `AGENTS.md`.
+
 - **Spec** and **plan:** written as files on the change's branch, `zforge/issue-<number>`.
 - **Build:** the code and its tests.
 - **Verify:** a review and a security review of the change.
