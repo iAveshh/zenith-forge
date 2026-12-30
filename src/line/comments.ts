@@ -7,7 +7,7 @@ import { fenced } from '../git/branch-update.js';
 import { STAGES } from '../gates/gates.js';
 import { box } from '../github/layout.js';
 import type { Repaired } from './repair.js';
-import { acceptedText } from '../review/accepted.js';
+import { acceptedText, AI_REVIEW_OVERRIDE } from '../review/accepted.js';
 
 const marker = (what: string, key: string | number): string => `<!-- zforge:line-${what} ${key} -->`;
 const short = (sha: string): string => sha.slice(0, 12);
@@ -87,6 +87,7 @@ export function gaveUpComment(o: { token: string; changeId: string; outcome: str
   const review = o.outcome === 'success' && stage === 'await-review';
   return say(mark, `${head} ${why}.`, review ? `${nextStep(stage)}.**` : null,
     ...(review ? [`The code as it is now has no approval of a named reviewer: merging ${o.defaultBranch} or a push changes the code.`] : []),
+    ...(stage === 'await-ai-review-help' ? [`If you accept the AI review with the label \`${AI_REVIEW_OVERRIDE}\`: after you add the label, comment \`/zforge merge\` again. For criteria that the reviewer could not check, the label then also counts for code that zforge makes at later turns.`] : []),
     `The other changes go on. When it is finished again it goes back to its place by itself. After a push by a person, or a \`/zforge fix\` or \`/zforge revise\`, it does not: ${AGAIN} then.`);
 }
 
@@ -155,6 +156,11 @@ export function reviewComment(o: { id: number; tip: string; changeId: string; ob
     ? [`${o.objection.logins.map((l) => `\`${l}\``).join(', ')} requested changes, and that is still open`, `resolve it with them (they approve or dismiss their review), then ${AGAIN}.**`]
     : ['this change needs the approval of a named reviewer, and there is none for its code (it may have been dismissed)', `when a reviewer has approved it, ${AGAIN}.**`];
   return say(marker('review', `${o.tip} ${o.id}`), `**\`zforge/${o.changeId}\` was not merged:** ${why}.`, todo);
+}
+
+export function labelComment(o: { id: number; tip: string; changeId: string }): string {
+  return say(marker('label', `${o.tip} ${o.id}`), `**\`zforge/${o.changeId}\` was not merged:** the AI review of this code is not green, and the label \`${AI_REVIEW_OVERRIDE}\` is not on this pull request (it was taken off, or never added), so the AI review is not accepted.`,
+    'add the label again or resolve the findings, then comment `/zforge merge` again.**');
 }
 
 export function movedComment(o: { merge: string; defaultBranch: string; base: string }): string {

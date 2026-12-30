@@ -9,7 +9,7 @@ import { bareGit, type RunGit } from '../src/git/branch-update.js';
 import { GhCliClient, type BranchPull, type BranchPush, type IssueComment, type LabelEvent, type MergeMethod, type Review } from '../src/github/client.js';
 import { loadConfig } from '../src/config/load.js';
 import type { ZforgeConfig } from '../src/config/schema.js';
-import { notFinishedComment, scopeComment } from '../src/line/comments.js';
+import { gaveUpComment, notFinishedComment, scopeComment } from '../src/line/comments.js';
 import { objection } from '../src/line/reviews.js';
 import { PROTECTED_PATHS } from '../src/install/install.js';
 import type { LineState } from '../src/line/state.js';
@@ -608,6 +608,12 @@ describe('lineStep', () => {
     expect(text).toContain('comment `/zforge merge` again');
   });
 
+  it('a turn held at the pause of the AI review says that /zforge merge comes after the label', () => {
+    const text = (stage: string): string => gaveUpComment({ token: TOKEN1, changeId: 'issue-1', outcome: 'success', stage, defaultBranch: 'main' });
+    expect(text('await-ai-review-help')).toContain('after you add the label, comment `/zforge merge` again');
+    expect(text('await-decision')).not.toContain('add the label');
+  });
+
   it('the place is told once per command', async () => {
     turn();
     change('issue-2', 2, { 'b.txt': 'b\n' });
@@ -1181,12 +1187,108 @@ describe('lineStep: a small repair at a turn', () => {
     expect(hub.told(1)[0]).toContain('no longer fits the short road');
   });
 
+  it('compares from before a repair that the newest merge commit already holds', async () => {
+    const { before } = repaired({ 'src/x.ts': 'x2\n'.repeat(20) });
+    onMain({ 'more.txt': 'more\n' });
+    run(['fetch', '-q', 'origin']);
+    run(['switch', '-q', '-C', 'zforge/issue-1', 'origin/zforge/issue-1']);
+    const tip = run(['rev-parse', 'HEAD']);
+    run(['merge', '-q', '--no-edit', 'origin/main']);
+    run(['push', '-q', 'origin', 'zforge/issue-1']);
+    hub.moved('zforge/issue-1', tip);
+    onChange('issue-1', { 'src/x.ts': `${'x2\n'.repeat(20)}one more\n` });
+    await step(green());
+    expect(hub.merges).toHaveLength(1);
+    expect(hub.told(1)[0]).toContain(`/compare/${before}...${tipOf('zforge/issue-1')})`);
+  });
+
+  it('a repair that cannot be judged holds the change with the files and that reason', async () => {
+    repaired();
+    // Git older than 2.41 has no --attr-source and ends with an error.
+    gitFails = { '--attr-source': 99 };
+    const log = await step(green());
+    expect(hub.merges).toEqual([]);
+    expect(store.state.entries['issue-1']!.state).toBe('held');
+    expect(hub.told(1)).toHaveLength(1);
+    expect(hub.told(1)[0]).toContain('<!-- zforge:line-scope ');
+    expect(hub.told(1)[0]).toContain('zforge did not land this by itself: the repair could not be judged.');
+    expect(hub.told(1)[0]).toContain('```text\nsrc/x.ts\n```');
+    expect(log.join('\n')).toContain('the repair could not be judged (git failed (exit 128))');
+  });
+
   it('is never rebased', async () => {
     repaired();
     hub.methods = { merge: false, squash: false, rebase: true };
     await step(green());
     expect(hub.merges).toEqual([]);
     expect(hub.told(1).join()).toContain('rebase: not tried');
+  });
+});
+
+describe('lineStep: the override label was taken off after the run ended', () => {
+  const record = JSON.stringify({ round: 1, codeSig: 'a'.repeat(64), at: '2026-12-24T12:00:00Z', depth: 'balanced', restarts: 0, findings: [], bodyOnly: [], e2e: { passed: 0, failed: 0 }, green: false, history: [] });
+  const label = (action: 'labeled' | 'unlabeled', createdAt: string): LabelEvent => ({ label: 'zforge:ai-review-override', actor: 'alice', action, createdAt });
+  const added = label('labeled', '2026-12-24T12:30:00Z');
+  const removed = label('unlabeled', '2026-12-24T13:00:00Z');
+  beforeEach(() => {
+    cfg = { ...config, aiReview: { ...config.aiReview, enabled: true } };
+  });
+  const asked = (files: Record<string, string> = { 'zforge-evidence/issue-1/ai-review.json': record }): void => {
+    change('issue-1', 1, { 'a.txt': 'a\n', ...files });
+    ask(1);
+  };
+  const held = (): string[] => hub.told(1).filter((b) => b.startsWith('<!-- zforge:line-label '));
+
+  it.each([['taken off', [added, removed]], ['not there', []]] as const)('the label is %s: held with one comment', async (_, events) => {
+    asked();
+    hub.overrides = [...events];
+    await step(ended('issue-1'));
+    await step(ended('issue-1'));
+    expect(hub.merges).toEqual([]);
+    expect(store.state.entries['issue-1']!.state).toBe('held');
+    expect(held()).toHaveLength(1);
+    expect(held()[0]).toContain('the label `zforge:ai-review-override` is not on this pull request (it was taken off, or never added)');
+    expect(held()[0]).toContain('then comment `/zforge merge` again');
+  });
+
+  it('a change that waits for a turn is not held for it: the turn reviews the new code', async () => {
+    asked();
+    onMain({ 'm.txt': 'm\n' });
+    store.state.entries = { 'issue-1': { request: hub.comments.get(1)![0]!.id!, state: 'queued' } };
+    await step(null);
+    expect(dispatched.map(([c]) => c)).toEqual(['issue-1']);
+    expect(held()).toEqual([]);
+  });
+
+  it('the label is on: merged', async () => {
+    asked();
+    hub.overrides = [removed, { ...added, createdAt: '2026-12-24T14:00:00Z' }];
+    await step(ended('issue-1'));
+    expect(hub.merges).toHaveLength(1);
+  });
+
+  it.each([
+    ['no record', {}],
+    ['a record that cannot be read', { 'zforge-evidence/issue-1/ai-review.json': '{' }],
+    ['a green record', { 'zforge-evidence/issue-1/ai-review.json': record.replace('"green":false', '"green":true') }],
+  ])('%s: merged', async (_, files) => {
+    asked(files);
+    await step(ended('issue-1'));
+    expect(hub.merges).toHaveLength(1);
+  });
+
+  it('the label events cannot be read: tried again, then held like the other failed reads', async () => {
+    asked();
+    let reads = 0;
+    hub.labelEvents = async () => {
+      reads++;
+      throw new Error('502');
+    };
+    await step(ended('issue-1'));
+    expect(hub.merges).toEqual([]);
+    expect(reads).toBeGreaterThan(1);
+    expect(store.state.entries['issue-1']!.state).toBe('held');
+    expect(hub.told(1).filter((b) => b.startsWith('<!-- zforge:line-error '))).toHaveLength(1);
   });
 });
 
