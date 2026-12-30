@@ -557,6 +557,7 @@ case "$ZFORGE_STAGE" in
     # Step 2 of the build skill, with the agent's own environment: what the check answered.
     rc=0; $F checkpoint check --change "$ID" --before build > /dev/null 2>&1 || rc=$?; echo "$rc" > "$LOG.fixcheck-$n"
     echo "$n" > "$LOG.aifix-$n"
+    if [ -n "\${AGENT_JUNIT:-}" ]; then echo '<testsuite/>' > junit.xml; fi
     # What a person's /zforge fix gave it, and its prompt. AGENT_ANSWERS: the answers file it writes.
     if [ -f zforge-work/review/human-findings.json ]; then cp zforge-work/review/human-findings.json "$LOG.human-$n"; printf '%s' "$2" > "$LOG.prompt-$n"; fi
     if [ -n "\${AGENT_ANSWERS:-}" ]; then mkdir -p zforge-work/review && printf '%s' "$AGENT_ANSWERS" > zforge-work/review/answers.json; fi

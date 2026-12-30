@@ -31,7 +31,7 @@ This section counts only when the run prompt has `Road: short.` or `Road: full.`
 - At `build`, work from the "Design" and "Acceptance criteria" sections of the approved spec at `zforge-evidence/<change-id>/spec.md`. This replaces the plan in step 4: work in small steps, tests first, and write your own commit messages.
 - Before you end, write the final `pr.md`; no later step writes it for you. Follow step 7 of `zforge-verify`: the same title line and headings, "What changed" says what you built, and "How verified" has one line `- AC<n>: <test name or how> - <passed | failed | not verified>` for every acceptance criterion. A missing line makes zforge run the verify step.
 - At `ai-fix`, write `pr.md` again when your fix changed what it says.
-- zforge measures the change (`road.maxLines` and `road.maxFiles` in the facts). Never drop a test or squeeze code to fit: when the work needs more, do it properly. zforge then stops and a person decides.
+- zforge measures the change (`road.maxLines` and `road.maxFiles` in the facts). Files that match `smallTickets.notCounted` in `zforge.yaml` (by default tests and documentation) do not count towards these limits, but a binary file or a file of `smallTickets.never` makes the change not small wherever it is. Never drop or trim a test or squeeze code to fit: when the work needs more, do it properly. zforge then stops and a person decides.
 
 `Road: full.` A person accepted this change as built. Do every step as written; only the plan is missing, on purpose.
 

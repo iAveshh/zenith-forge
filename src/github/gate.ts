@@ -201,7 +201,8 @@ function readyText(g: GateInput, doc: 'spec' | 'plan'): string {
   const n = g.doc === undefined ? 0 : openQuestionCount(g.doc);
   const id = g.id !== undefined && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(g.id) ? g.id : undefined;
   const who = g.approvers === undefined ? '' : ` Here only ${approverWords(g.approvers)} can approve.`;
-  const after = doc === 'spec' ? 'Planning' : 'Building';
+  // The short road has no plan: the build follows the approval of the spec.
+  const after = doc === 'spec' && g.road?.road !== 'short' ? 'Planning' : 'Building';
   // A plan under this spec, or code for this plan, exists already: it is kept, and `/zforge revise` is refused.
   const kept = doc === 'spec' ? g.planned === true || g.built === true : g.built === true;
   const starts = g.local === true

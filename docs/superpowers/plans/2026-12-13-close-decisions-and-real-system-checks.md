@@ -604,9 +604,11 @@ On 2026-12-25 the owner changed this for bugs: the serious ones are repaired now
 After release 2.2.0 (owner, 2026-12-27: "Cheaper small tickets" first, and a small ticket may skip the separate plan and the builder's own check):
 
 - [x] The owner approved the design `superpowers/specs/2026-12-27-small-tickets-design.md` on 2026-12-27.
-- [ ] The short road for small tickets (W74) and the setting for the thinking effort: built on a branch; waits for the owner's yes to the merge and for the trial.
+- [x] The short road for small tickets (W74) and the setting for the thinking effort: merged, PR 111, with the owner's yes of 2026-12-28.
 - [ ] An older weakness found in its review (W128): after a run that was killed, zforge's own lines on the branch are not checked again. The AI review and the tests before the deploy still run. Repair to be planned with the owner.
-- [ ] A trial with six small tickets on real GitHub, two of them with a planted trap; the owner is asked before it, because of the cost.
+- [x] A trial with six small tickets on real GitHub, two of them with a planted trap (2026-12-28, `acceptance/small-tickets.md`): about 40 percent cheaper than one similar ticket on the normal road, both traps found.
+- [ ] Four small faults the trial showed (SR1 to SR4): repaired in the pull request that records the trial.
+- [ ] May an agent delete a file (W129, SR5)? It is one more right for agents, so the owner decides.
 - [ ] The cheaper round after an answer (W112), a pull request of its own.
 - [x] The owner approved the design for changes that meet (W5, W43, W58, W59, W61, W67) on 2026-12-27, all four parts: `superpowers/specs/2026-12-27-changes-that-meet-design.md`.
 - [ ] Changes that meet, pull request 1: small repairs at a turn and accepted criteria (plan `2026-12-28-changes-that-meet-repairs.md`); built, waits for the owner's yes to the merge.

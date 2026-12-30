@@ -1542,6 +1542,7 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-25 (a person's /zforge fix needs an answer for every point, W37): answers_take, give_back (limit_free uses it),
     // fix_input, fix_done, the longer fix note, the run's stop, and the refused Zforge-Fix-Unanswered line (render diff checked).
   // The same day: the recorded answers (Zforge-Fix-Answer) in fix_done and in the refused trailers (render diff checked).
+    // Re-pinned 2026-12-28 (short road trial faults): run_harness sets and clears AGENT_UNSEEN, and the prelude's sha256 (render diff checked).
     const base = { client: 'c', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' }, mergeLine: { enabled: false } };
     // Re-pinned 2026-12-24 (main PRs 67, 70 and 71 merged into the merge line branch): with the prelude's sha256 masked, these renders
     // are byte for byte main's (checked for these six configs and one with the second look, ci and the network limits).
@@ -1579,9 +1580,9 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-28 (road line in the pull request text: pr_text passes the facts): only the prelude's sha256 changed
     // (diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', 'df2341ea0e03413e8392d3a625dad2ae2e474294f3b8cbd95912f881aa8d61d4'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', 'fb1bee4b13e0d11b43ee6881c1438d3e7fd542d20b246487bd7abdc3eeac14f1'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '62d3e4a1e5f639b352d209fc35caf314d860f9fcb1b341a329f640419d8f765b'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', 'b031312df1ae4009a4aafd38efd478a0fa26a4de37022e68c12b2c7e08ee9dda'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '3843ada4ad65ba4de8e67b11261d80f34ef6d43a91591b5aa51c15978e724ab5'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '81cc2e50e788a1092daefa0dc8403f353fe300df5fd3034710dbae97a0f45443'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -1712,6 +1713,7 @@ describe('AI review in the workflow', () => {
     // the refresh before the first agent run, at the end and after a deploy, and pr_text in the deploy job; render diff checked.
     // Re-pinned 2026-12-25 (the workflow's stop texts in the approved layout): only the texts of comments, the deploy job's
     // deployed comment (merge box, spend fold) and RUN_URL; render diff checked.
+    // Re-pinned 2026-12-28 (short road trial faults): run_harness sets and clears AGENT_UNSEEN, and the prelude's sha256 (render diff checked).
     const base = { client: 'c', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' }, mergeLine: { enabled: false } };
     // Re-pinned 2026-12-24 (T9): the job deploy-check, and the deploy job's needs and if, are new (render diff checked).
     // Re-pinned 2026-12-24 (review fixes of T8 and T9): deploy-check passes the default branch (and, in the AI renders,
@@ -1745,9 +1747,9 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-28 (road line in the pull request text: pr_text passes the facts): only the prelude's sha256 changed
     // (diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '7c7a333ceab32b6dd31773e34b14468be8e0c7727c18a17b5688ab86abdd8f8c'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '7f35cec013c13871057c33e830ec104ad6e080e820681fe7c108e72cce50ae1a'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', 'c1f4b0238feddd3d2d11f80dc84b56925603a60d9abf225314b2dae410ba04ba'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', 'd3526cab9d63437abe1efb3df762fa032ec15135dcd7b4c54303b3b245d7c2ee'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '82da4c37333cf437a81e072bb1906e04d77444990e453d2a290372772bef6ff1'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '2319096369b39bfd70c5664f454cec1c0def41a25f4b5b25151d506646964f66'],
     ];
     for (const [c, h, want] of cases) {
       const a = getAdapter(h as never);
@@ -2283,11 +2285,12 @@ describe('off render pin (Batch B, network limits)', () => {
   // Re-pinned 2026-12-27 (less waiting): with the limit off the renders differ only in the prelude's sha256, the gate job (its rights
   // and the 👀 on a comment) and work_open and work_close, which moved from the harness steps to the prelude for the size limit
   // (checked by diffing 24 renders against main).
+  // Re-pinned 2026-12-28 (short road trial faults): run_harness sets and clears AGENT_UNSEEN, and the prelude's sha256 (render diff checked).
   const PINNED: Record<string, string> = {
-    'anthropic-key': '6cbe3375c332b2ca5febb17840448fbda52b0227d3b116ec1a94835b2f2612b5',
-    'claude-licence': '6c8d3d62b0d6e81d7664e77f96a8de7ff2ef52c2e3a0f5a2edc7e6e5e310b613',
-    'openrouter-key': 'f1381ac385b35eba480e86a67200346d97710e9cd5db43cddd42ef4fdb40e42b',
-    'copilot-licence': '46ed0907e586ef8b46012633377b3c6fc14a943b02c807c32b7cb7143a3bc807',
+    'anthropic-key': 'f5e5b517a099b29d1597e38b3d1bdc43b35c7824b9e6a02f75ba87b0184ee9f3',
+    'claude-licence': '25adfce7abf6c3fa84cc7f07c86c3dcea0b40a52a415814a83b013c4af0539b4',
+    'openrouter-key': '29ce815085a581683c8ec29b85e8d1363062cd841998537ae2d21476136f1ed4',
+    'copilot-licence': '4845c6356d4b4e841060cc511018d20c2c96b8dfd1db6be16f110ca6c39f3039',
   };
   // Re-pinned 2026-12-24 (the builder's runs get 120 steps), here and above: only `--max-turns 60` became 120 on the builder's
   // command line in the claude-code renders (render diff against the commit before checked). copilot-licence did not move.
@@ -3343,10 +3346,11 @@ esac
     // Re-pinned 2026-12-27 (less waiting): with the limit off the renders differ only in the prelude's sha256, the gate job (its rights
     // and the 👀 on a comment) and work_open and work_close, which moved from the harness steps to the prelude for the size limit
     // (checked by diffing 24 renders against main).
+    // Re-pinned 2026-12-28 (short road trial faults): run_harness sets and clears AGENT_UNSEEN, and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-28 (changes that meet, part 2): line_verified says when this run's own AI review was green, and a restart hands that on.
     // Re-pinned 2026-12-28 (changes that meet, part 2): the resolve note lets the builder adapt files that one of the two changes had changed.
     const text = renderWorkflow(zforgeConfigSchema.parse({ client: 'c', harness: 'claude-code', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' } }), adapter);
-    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('66744ad18c9951a06deb9698c4469f76378527c1c14c8c8ab2d1f3a73336badb');
+    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('9692cf0429d5159334998985dd6b1679c5e27c9724d76cb3895b703b6e8faaa4');
   });
 
   it('on: every script parses, and the widest render stays under 460,000 bytes', () => {

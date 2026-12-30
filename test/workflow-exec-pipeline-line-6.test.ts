@@ -61,7 +61,8 @@ describe('the merge line in the workflow (6): what a person accepted', { timeout
     expect(rec.green).toBe(false);
     expect(rec.criteria.find((c) => c.criterion === 2)?.verdict).toBe('unverified');
     expect(p.runOut['line_verified']).toMatch(/^[0-9a-f]{64}$/);
-    const told = bodies(p, 2, 'Nobody checked again: criterion');
+    // The note that the change is ready says it too.
+    const told = bodies(p, 2, 'Nobody checked again: criterion').filter((b) => b.includes('zforge is merging'));
     expect(told, t.line).toHaveLength(1);
     expect(told[0]).toContain(NOBODY);
   });
