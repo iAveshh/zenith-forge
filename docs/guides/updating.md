@@ -37,6 +37,7 @@ Each update starts a run, which costs agent time:
 - A change that was already verified runs its tests and verification again, and AI review when it is on.
 - A change that runs on a member's computer needs that member's `zforge run`.
 - Review and deploy approvals must be given again. Spec and plan approvals stay.
+- A change that was started before your project got the two forms of [open questions](../daily-use.md#open-questions-of-a-spec) keeps the old rules. Its approved spec stays, and approving does not answer its questions.
 
 It leaves out a change that is already deployed: merge that one. It names a change with a conflict, or one that edited `.github/workflows` or `.zforge` itself. It refuses while the update pull request is still open.
 

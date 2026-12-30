@@ -61,6 +61,19 @@ zforge repeats the whole review instead when something else changed or the earli
 
 It also repeats the whole review when the check of the answers gives no usable result: the reviewer wrote no readable file, an entry of it could not be read, or an answer is missing. This happens in the same run, without you. A review on your own computer is always a whole review.
 
+## Questions of the spec
+
+The spec has [open questions](../daily-use.md#open-questions-of-a-spec). Each one becomes a decision in the review, unless it is already answered:
+
+- You approved the spec, and the question says what happens "If you approve". The comment under the spec must have shown it whole.
+- You answered it in `/decide`.
+
+If you or another person with write access wrote comments before the approval, the reviewer reads them first. Your words win. When they leave the question open, it is still asked. When zforge cannot pass all those words on, it asks each question.
+
+An answer from your approval closes only that question. It never closes or lowers a finding, an acceptance criterion or a security check.
+
+A spec of a change that was already running when your project got this rule is asked as before.
+
 ## Close a false alarm
 
 1. Write a new pull request comment, not a thread reply: `/dismiss <id> <reason>`. Put one finding in each comment. You need write access.
