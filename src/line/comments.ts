@@ -60,7 +60,7 @@ export function outComment(o: { why: 'off' | 'edited' | 'fix-after' | 'fix-open'
   const [what, head, todo, more] = ({
     off: ['off', '**This change was taken out of the merge line.**', null, null],
     edited: ['edited', '**Your `/zforge merge` does not count: the comment was edited after it was written.**', 'write `/zforge merge` again as a new comment.**', null],
-    'fix-after': ['fix', '**This change was taken out of the merge line:** a `/zforge fix` or `/zforge revise` came after the request.', null, `When it is finished again, ${AGAIN}.`],
+    'fix-after': ['fix', '**This change was taken out of the merge line:** a `/zforge fix`, `/zforge revise` or `/zforge update renumber` came after the request.', null, `When it is finished again, ${AGAIN}.`],
     'pushed-after': ['pushed', `**This change was taken out of the merge line:** somebody pushed to \`zforge/${o.changeId}\` after the \`/zforge merge\` comment, which does not cover that code.`, `look at the new code, then ${AGAIN}.**`, 'If zforge has not said since the push that the change is ready, comment `/zforge` before that: a push alone may start no run.'],
     'fix-open': ['fix-open', '**This change was taken out of the merge line:** a `/zforge fix` still has points without an answer.', 'comment `/zforge` to try them again, or write a new `/zforge fix`.**', `When it is finished again, ${AGAIN}.`],
     unreadable: ['unreadable', '**Nothing was merged:** GitHub did not show what is needed (who pushed, and when), so zforge cannot tell that the `/zforge merge` comment covers this code.', `${AGAIN}.**`, null],

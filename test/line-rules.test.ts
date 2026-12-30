@@ -54,6 +54,16 @@ describe('requestOf', () => {
     expect(await ask([say(9, 'bob', 9, '/zforge fix')])).toEqual({ counts: false, why: 'none' });
   });
 
+  it('update renumber after the merge comment ends it, until a new merge; a plain update does not', async () => {
+    const renumber = say(11, 'bob', 11, '/zforge update renumber');
+    expect(await ask([merge, renumber])).toEqual({ counts: false, why: 'fix-after', id: 10 });
+    expect(await ask([merge, renumber, say(12, 'alice', 12, '/zforge merge')])).toMatchObject({ counts: true, id: 12 });
+    expect(await ask([say(9, 'bob', 9, '/zforge update renumber'), merge])).toMatchObject({ counts: true, id: 10 });
+    expect(await ask([merge, say(11, 'bob', 11, '/zforge update')])).toMatchObject({ counts: true, id: 10 });
+    expect(await ask([merge, say(11, 'bob', 11, '/zforge update renumber please')])).toMatchObject({ counts: true, id: 10 });
+    expect(await ask([merge, say(11, 'mallory', 11, '/zforge update renumber')])).toMatchObject({ counts: true, id: 10 });
+  });
+
   it('a push of anybody else after the comment ends it, unless it changed no file', async () => {
     const after = [push('carol', 20, 'b', 'c')];
     expect(await ask([merge], after)).toEqual({ counts: false, why: 'pushed-after', id: 10 });
