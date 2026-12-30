@@ -95,8 +95,8 @@ const DENIED = [
   'Bash(git switch -c *)', 'Bash(git checkout -b *)', 'Bash(git switch --create *)',
   // Only a plain `git rm <files>`: without -r and -f git itself refuses a folder and a file with changes that are not
   // committed, so everything removed can be brought back from git (a quoted pattern such as '*' still matches many
-  // files). A flag given after a file name is not caught by this rule; the workflow guard (protected paths) is the backstop.
-  'Bash(git rm -*)',
+  // files). The second rule denies a flag after a file name (a file name that holds " -" is refused too).
+  'Bash(git rm -*)', 'Bash(git rm * -*)',
   // Shared dangerous commands every adapter denies explicitly (test/conformance.test.ts), even though `dontAsk` mode
   // already refuses anything not allowed: defence against a broader allow rule added through allowedBashPrefixes.
   'Bash(git push --force *)', 'Bash(git reset *)', 'Bash(git config *)', 'Bash(gh pr merge *)',

@@ -156,3 +156,4 @@ The names of functions and records, the exact texts, and where the status page s
 - **`full` counts only with its proofs.** A commit line alone is not believed. zforge also asks for a `short` line, a stop before it, a plan approval that a person added after that stop, and its own comment.
 - **A written plan is read from history.** `facts --road-planned` says whether any commit of the branch ever wrote `plan.md`, so removing the file does not open the short road.
 - **"Waived by the short road" is a sentence, not a field.** The pull request's description and the ready-to-merge comment say what was skipped and who chose it, or that a person accepted the change as built.
+- **A deleted file always counts.** Also when it matches `notCounted`, so that deleted tests or documents cannot stay unseen. A moved test counts with its old path.

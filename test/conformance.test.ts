@@ -215,10 +215,10 @@ describe.each(IMPLEMENTED_HARNESSES)('conformance: %s', (id) => {
       const deny2 = rulesOf(id, bare.args).deny;
       for (const c of SHARED_DENIED) expect(deny2, c).toContain(syn.wrap(c));
     });
-    it('lets the builder delete a file with a plain git rm, never with -r or -f', () => {
+    it('lets the agents delete a file with a plain git rm, never with -r or -f', () => {
       const { allow, deny } = rulesOf(id, adapter.headless('p', { cwd: '/x', advisorEnabled: false }).args);
       expect(allow).toContain(id === 'copilot' ? 'shell(git rm:*)' : 'Bash(git rm *)');
-      for (const d of id === 'copilot' ? ['shell(git rm -r:*)', 'shell(git rm -f:*)'] : ['Bash(git rm -*)']) expect(deny).toContain(d);
+      for (const d of id === 'copilot' ? ['shell(git rm -r:*)', 'shell(git rm -f:*)'] : ['Bash(git rm -*)', 'Bash(git rm * -*)']) expect(deny).toContain(d);
     });
     it('never allows a blanket git/gh/shell entry', () => {
       for (const o of [opts, { cwd: '/x', advisorEnabled: true }]) {

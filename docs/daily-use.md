@@ -69,7 +69,7 @@ There is no short road for a high-risk change, when the AI review is switched of
 
 ### What counts as small
 
-At most 25 added and removed lines in at most 3 files. zforge measures this itself after each push of code. Test folders, test files, `docs/` and `*.md` files are not counted. A change to a database migration, a package or lock file, a Dockerfile, `.github/` or an agent setting is never small, and neither is a binary file or a symbolic link. You can change the numbers and both lists: see [settings](settings.md).
+At most 25 added and removed lines in at most 3 files. zforge measures this itself after each push of code. Test folders, test files, `docs/` and `*.md` files are not counted, but a deleted file always counts. A change to a database migration, a package or lock file, a Dockerfile, `.github/` or an agent setting is never small, and neither is a binary file or a symbolic link. You can change the numbers and both lists: see [settings](settings.md).
 
 ### When the change turns out larger
 

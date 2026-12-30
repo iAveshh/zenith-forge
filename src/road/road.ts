@@ -131,7 +131,10 @@ export function measureChange(diff: string | null, config: ZforgeConfig['smallTi
     const never = matches(path, config.never);
     if (never) out.never ??= path;
     if (odd) out.big ??= path;
-    if (!never && !odd && matches(path, config.notCounted)) {
+    // A deleted file always counts, so that deleted tests or documents cannot stay unseen on the short road. A moved
+    // test counts with its old path too (no renames in the diff); that is accepted.
+    const deleted = both[1] === '000000';
+    if (!deleted && !never && !odd && matches(path, config.notCounted)) {
       left?.push(path);
       continue;
     }

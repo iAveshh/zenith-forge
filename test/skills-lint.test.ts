@@ -259,6 +259,10 @@ describe('core skills content versus the library', () => {
     expect(skill('zforge-build')).toMatch(/Never delete a test to get the tests green/);
   });
 
+  it('zforge-verify repairs a failing test without deleting a test', () => {
+    expect(skill('zforge-verify')).toMatch(/A failing test is yours to repair here[^\n]*Never delete a test to get the tests green\./);
+  });
+
   describe('the short road of a small ticket', () => {
     const road = (name: string): string => sections(skill(name)).find((x) => x.heading === '## The road of a small ticket')?.lines.join('\n') ?? '';
 
@@ -276,8 +280,8 @@ describe('core skills content versus the library', () => {
     });
     it('build and intake say what does not count towards the limit, and that no test is trimmed for it', () => {
       const t = road('zforge-build');
-      for (const part of ['`smallTickets.notCounted`', 'by default tests and documentation', 'do not count', 'Never drop or trim a test']) expect(t).toContain(part);
-      expect(skill('zforge-intake')).toContain('files of `smallTickets.notCounted` in `zforge.yaml`, by default tests and documentation, do not count');
+      for (const part of ['`smallTickets.notCounted`', 'by default tests and documentation', 'do not count', 'A deleted file always counts', 'Never drop or trim a test']) expect(t).toContain(part);
+      expect(skill('zforge-intake')).toContain('files of `smallTickets.notCounted` in `zforge.yaml`, by default tests and documentation, do not count; a deleted file always counts');
     });
     it('verify repairs what zforge could not record and keeps the other steps', () => {
       const t = road('zforge-verify');
