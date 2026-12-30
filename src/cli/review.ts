@@ -16,7 +16,7 @@ import { scrubSecrets } from '../evidence/scrub.js';
 import { writeEvidence } from '../evidence/folder.js';
 import { secretValuesFrom } from '../evidence/secrets.js';
 import { z } from 'zod';
-import { applyDroppedFinding, clean, fingerprint, hunksFromDiff, validateFindings, type Finding } from '../review/findings.js';
+import { applyDroppedFinding, clean, fingerprint, hunksFromDiff, oneLine, validateFindings, type Finding } from '../review/findings.js';
 import { applySecondLook, type SecondLookSummary, candidatesFromRaw, parseSecondLook, secondLookCandidates, secondLookInput } from '../review/second-look.js';
 import { applyZforgeFindings, ZFORGE_STATE_IDS, localFacts, startFindingFrom, type ZforgeFacts } from '../review/zforge-findings.js';
 import { applyCriteriaFindings, parseCriteria } from '../review/criteria.js';
@@ -26,7 +26,7 @@ import { commitFile, logObjects, proofChecker, proofShown } from '../review/proo
 import { criteriaCount } from '../evidence/document.js';
 import {
   answeredIds, closeRepliedLows, DECISIONS_RECORD, nextRecord, POSTED_RECORD, readDecisions, readPosted, readReplies, readReviewRecord, REPLIES_RECORD, REVIEW_RECORD,
-  roundFindings, type Decisions, type PostedIds, type Replies, type ReviewRecord, descriptionRepaired, prSha, specSha } from '../review/records.js';
+  roundFindings, type Decisions, type PostedIds, type Replies, type ReviewRecord, descriptionRepaired, prSha, inputsSha } from '../review/records.js';
 import { Blocked, COMMON_OPTS, config, folderFor, identityFrom, parse, parsePr, required, requireInitialised, tierFlag, UsageError } from './context.js';
 import { ghClient } from './stage.js';
 import type { ReviewClient } from '../github/client.js';
@@ -225,7 +225,15 @@ export async function reviewRecord(argv: string[]): Promise<number> {
   const level = reviewLevel(cfgAll.aiReview, tier);
   const depth = depthOf(level);
 
-  const rawFile = readFindingsFile(findingsPath, folder);
+  // An answer round's reviewer writes only its answers: a missing or unreadable file is an empty one, which answers
+  // nothing, so that a full round follows. A normal round refuses it.
+  let rawFile: unknown;
+  try {
+    rawFile = readFindingsFile(findingsPath, folder);
+  } catch (e) {
+    if (v['answer-round'] !== true || localFlag) throw e;
+    rawFile = { findings: [] };
+  }
   const e2eRaw = parseJson(readInput(e2ePath, folder), 'the e2e file');
   const count = (k: string): number | undefined => {
     const n = isObject(e2eRaw) ? e2eRaw[k] : undefined;
@@ -310,19 +318,26 @@ export async function reviewRecord(argv: string[]): Promise<number> {
   }
   // An answer round, decided again here from the restored records: never for a run on a member's computer, and never
   // when the reviewer changed files. Without it the round is recorded as a normal one.
-  const answerIds = v['answer-round'] === true && !localFlag && facts?.reviewerChangedFiles !== true ? answerRoundIn(folder.root, codeSig, level) : null;
+  const answerFlag = v['answer-round'] === true && !localFlag;
+  const tampered = facts?.reviewerChangedFiles === true;
+  const answerIds = answerFlag && !tampered ? answerRoundIn(folder.root, codeSig, level, cfgAll) : null;
+  // The check of the answers gave nothing: no round is added, and the mark makes the next AI review a full one.
+  const failAnswers = (last: ReviewRecord): number => {
+    const next: ReviewRecord = { ...last, answersFailed: { codeSig, at: new Date().toISOString() } };
+    writeEvidence(folder, REVIEW_RECORD, JSON.stringify(next, null, 2), secrets);
+    process.stdout.write(`round ${last.round}: the check of the answers gave no usable result; the next AI review is a full one\n`);
+    return 0;
+  };
+  // The reviewer ran the short task, and it is not due any more: what it wrote is not a review of the change.
+  if (answerFlag && !tampered && answerIds === null && latest !== null) return failAnswers(latest);
   let answered: { answers: { id: string; verdict: 'settled' | 'change'; reason: string }[]; from: number } | undefined;
   if (answerIds !== null && latest !== null) {
     const verdicts = parseAnswers(rawFile, answerIds, secrets);
     const before = new Map(previous.map((f) => [f.id, f]));
     const all = [...v0.findings, ...v0.bodyOnly];
     const found = all.some((f) => !before.has(f.id) && f.status === 'open' && (f.severity === 'high' || f.severity === 'medium'));
-    if (verdicts === null || (!found && [...verdicts.values()].some((x) => x.verdict === 'change'))) {
-      const next: ReviewRecord = { ...latest, answersFailed: { codeSig, at: new Date().toISOString() } };
-      writeEvidence(folder, REVIEW_RECORD, JSON.stringify(next, null, 2), secrets);
-      process.stdout.write(`round ${latest.round}: the check of the answers gave no usable result; the next AI review is a full one\n`);
-      return 0;
-    }
+    // An entry that cannot be read may be the finding an answer asks for.
+    if (verdicts === null || v0.dropped > 0 || (!found && [...verdicts.values()].some((x) => x.verdict === 'change'))) return failAnswers(latest);
     answered = { answers: answerIds.map((id) => ({ id, ...verdicts.get(id)! })), from: latest.answerRound?.from ?? latest.round };
     // The earlier findings are kept as recorded. Only new ones are added, and a closed one the reviewer opens again.
     const kept = (f: Finding): boolean => {
@@ -342,11 +357,17 @@ export async function reviewRecord(argv: string[]): Promise<number> {
   if (stood.length > 0) process.stderr.write(`put aside (ids only zforge writes): ${stood.join(', ')}\n`);
   const v0f = facts === null ? v0 : applyZforgeFindings(v0, { previous, facts });
   // An answer round runs no app and judges no criterion and no load again: those stay as the earlier round recorded them.
-  const v1 = answered !== undefined ? v0f : applyNoE2eFinding(v0f, { use: aiCfg.e2e?.use ?? [], command: aiCfg.e2e?.command, ran, previous, secrets });
+  // With changed files in it, it runs no app either: only findings the reviewer owes stay open, never one for ai-fix.
+  const v1 = answered !== undefined || (answerFlag && tampered) ? v0f : applyNoE2eFinding(v0f, { use: aiCfg.e2e?.use ?? [], command: aiCfg.e2e?.command, ran, previous, secrets });
   const current = { changedFiles, hunks };
   const spec = readSpecText(folder.root);
   const r1 = roundFindings(prev, v1, current);
-  const checked: { validated: typeof v1; criteria?: ReviewRecord['criteria'] } = answered !== undefined ? { validated: v1, criteria: latest!.criteria }
+  // A new open high finding that names a criterion: that criterion is not met.
+  const carried = (): ReviewRecord['criteria'] => latest!.criteria?.map((c) => {
+    const f = [...v1.findings, ...v1.bodyOnly].find((x) => x.criterion === c.criterion && x.severity === 'high' && x.status === 'open');
+    return f === undefined ? c : { criterion: c.criterion, verdict: 'not-met' as const, evidence: oneLine(f.title) };
+  });
+  const checked: { validated: typeof v1; criteria?: ReviewRecord['criteria'] } = answered !== undefined ? { validated: v1, criteria: carried() }
     : applyCriteriaFindings(v1, {
       n: spec === undefined ? undefined : criteriaCount(spec), entries: parseCriteria(raw, secrets), previous, round: [...r1.findings, ...r1.bodyOnly],
       prove: proofChecker({
@@ -364,10 +385,12 @@ export async function reviewRecord(argv: string[]): Promise<number> {
   const answers = answeredIds(recordedAnswers, [...round.findings, ...round.bodyOnly]);
   const rec = nextRecord(prev, {
     codeSig, at: new Date().toISOString(), depth,
-    ...(levelsInUse(cfgAll.aiReview) ? { level, model: recordedModel(cfgAll, level, folder.root) } : {}),
+    // The line names who gave the verdicts: an answer round carries them, so their level and model too.
+    ...(answered !== undefined ? { level: latest!.level, model: latest!.model }
+      : levelsInUse(cfgAll.aiReview) ? { level, model: recordedModel(cfgAll, level, folder.root) } : {}),
     validated, current, e2e: answered !== undefined ? latest!.e2e : { passed, failed },
     answered: answers,
-    dropped, criteria: checked.criteria, secondLook, prSha: prSha(folder.root), specSha: specSha(folder.root),
+    dropped, criteria: checked.criteria, secondLook, prSha: prSha(folder.root), inputsSha: inputsSha(folder.root, cfgAll),
     answersSeen: Object.fromEntries([...answers].map((id) => [id, recordedAnswers[id]!.at])),
     answerRound: answered,
     load: answered !== undefined ? latest!.load : spec !== undefined && criteriaCount(spec) > 0 ? loadSaid(raw, loadFacts, secrets) : undefined,
@@ -392,7 +415,8 @@ export async function reviewAnswerRound(argv: string[]): Promise<number> {
   let ids: string[] | null = null;
   try {
     requireInitialised(folder);
-    ids = answerRoundIn(folder.root, code, reviewLevel(config(v).aiReview, tier));
+    const cfg = config(v);
+    ids = answerRoundIn(folder.root, code, reviewLevel(cfg.aiReview, tier), cfg);
   } catch {
     ids = null;
   }

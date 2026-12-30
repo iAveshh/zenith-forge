@@ -1583,10 +1583,11 @@ describe('AI review in the workflow', () => {
     // (diff checked).
     // Re-pinned 2026-12-30 (answer round): only the reviewer's functions (review_open, review_prompt, review_e2e, review_evidence,
     // review_record); the old pins pass with the added lines and words taken out.
+    // Re-pinned the same day (answer round review): --answer-round="..." in review_prompt, the empty findings.json in review_record.
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', 'c9ff071a0e508a8bca314d13fc84d0b40d0b087a661d723c92b36b320efd59a3'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', 'cb272635368dfd5c07a87d7ad434f19ca4871fde1e11e49af38b7de61a8d3fa6'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '938efd60362d40a6af359106d5a8c2113275c832f6b239b066b5bba0c7c8a32b'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', 'e07ecfccc30fc2535633f129d4cc139b162068d2f4f5134ae2d61ed4c84d7867'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '9b7b96a43fc1da0a520a037f104a2e8f42ecd768e17bbc21daef2769b7f78bc6'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '9d1f333cbeb82c014ed2553fb8d36eefd90ca0526e766a6ee115159862508e51'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -2294,10 +2295,11 @@ describe('off render pin (Batch B, network limits)', () => {
   // Re-pinned 2026-12-28 (short road trial faults): run_harness sets and clears AGENT_UNSEEN, and the prelude's sha256 (render diff checked).
   // Re-pinned 2026-12-30 (answer round): only the reviewer's functions (review_open, review_prompt, review_e2e, review_evidence,
   // review_record); the old pins pass with the added lines and words taken out.
+  // Re-pinned the same day (answer round review): --answer-round="..." in review_prompt, the empty findings.json in review_record.
   const PINNED: Record<string, string> = {
-    'anthropic-key': 'd7d467da0f7e04cd7ec6d4c4c13978e3af3eb359e12c7f0a806df882de3bd966',
-    'claude-licence': '224d41803c8fb8f80f9a977168f17629087d07ceb3cd495f49cb1b4654fb5901',
-    'openrouter-key': '2e6b455984bf541c37b2f74fd2c314c1569840d6181cfcd8176fd280811b3fde',
+    'anthropic-key': '723358604e29a6856101f60955d32747ff32f25db1e1e69a1c23b3bcaaa0c963',
+    'claude-licence': 'd71634485c2703ec59d6a99d0b621fb5cb7d1d6d5b520a2966b2fda5bd95ab85',
+    'openrouter-key': '5494a0c52dc599f20b70cc6f37bef9d3d7b4dd4332a283ef1f4f511d999e8bb9',
     'copilot-licence': 'df51da0efa67f36e0f559cc489bb0d4faca752627ee625526a131a95fdc3e074',
   };
   // Re-pinned 2026-12-24 (the builder's runs get 120 steps), here and above: only `--max-turns 60` became 120 on the builder's
@@ -2769,6 +2771,8 @@ describe('aiReview.levelByTier in the workflow (C3)', () => {
     const run = runOf(byTier);
     expect(count(run)).toBe(5);
     expect(run).toContain(`tcli review answer-round --change "$ID" --code "$TIP_CODE" --config "$ZFORGE_CONFIG" ${T})"`);
+    // One word for the CLI, so that no id is ever read as a flag.
+    expect(run).toContain('${REVIEW_ANSWERS:+--answer-round="$REVIEW_ANSWERS"}');
     expect(run).toContain(`--config "$ZFORGE_CONFIG" --stage "$stage" ${T} \${agent:+--agent "$agent"}; then`);
     expect(run).toContain(`tcli harness-args --stage ai-review --harness claude-code --config "$ZFORGE_CONFIG" ${T}`);
     expect(run).toContain(`tcli review facts --change "$ID" --app-started "$REVIEW_APP_STARTED" --config "$ZFORGE_CONFIG" ${T}`);
@@ -3361,7 +3365,7 @@ esac
     // (checked by diffing 24 renders against main).
     // Re-pinned 2026-12-28 (short road trial faults): run_harness sets and clears AGENT_UNSEEN, and the prelude's sha256 (render diff checked).
     const text = renderWorkflow(zforgeConfigSchema.parse({ client: 'c', harness: 'claude-code', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' } }), adapter);
-    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('951937938802323adabc8cb1e10cccb9d316ac2456d80b71a6c2856d62f6c092');
+    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('bd426741b726a68c1b131faaa7fcd64384881b43e19965d4a8e6c46bf542ba32');
   });
 
   it('on: every script parses, and the widest render stays under 460,000 bytes', () => {

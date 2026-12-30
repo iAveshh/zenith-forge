@@ -16,7 +16,7 @@
 - "zforge keeps the verdicts and findings of the earlier round and adds the result."
 - "A round that was incomplete, or whose criteria could not be checked, is still repeated in full."
 - The decision is made by trusted code from trusted records, never from the agent's output. Fail closed: when anything cannot be read or does not fit, the round is a full one.
-- No new setting. A change that never has an answered question behaves byte for byte as before (prompt, record, posted text).
+- No new setting. A change that never has an answered question has the same prompt and posted text as before. Its record is not the same: every round now writes `inputsSha`, and `answersSeen` once a question is answered.
 - A run on a member's computer (`src/local`) stays a full round. Say so in the docs.
 - Texts for people: simple English, full sentences, no em dashes.
 - The rendered workflow stays under its size limits in `test/workflow.test.ts`; put shell in the prelude where the review functions are.
@@ -29,7 +29,7 @@
 2. at least one `decision` has an answer that `answeredIds` accepts and whose `at` is later than the record's `at`;
 3. `blockingFindings(rec)` is empty (this also excludes findings that waited for the answer through `dependsOn`, the start findings and every reviewer-owed one);
 4. no builder reply is newer than the record, and `prSha` of the record equals the present one;
-5. `specSha` of the record equals the present one (new field, sha256 of `spec.md`, written by every round; a record without it gives a full round);
+5. `inputsSha` of the record equals the present one (new field: one sha256 over `spec.md`, `plan.md` (absent is its own value) and the `aiReview` part of the config with the reviewer's agent entry, keys sorted; written by every round; a record without it gives a full round);
 6. the spec lists at least one criterion, the record has exactly one `criteria` entry for each, and every verdict is `met`; `load` is present; `dropped` is absent or 0;
 7. the review level is not `max`, and the record's `level` (when it has one) is the present level;
 8. the record has no `answersFailed` for this CODE SIG.
@@ -49,11 +49,11 @@
 **Files:** Create `src/review/answer-round.ts`, `test/review-answer-round.test.ts`. Modify `src/review/records.ts` (fields, zod schema), `src/cli/review.ts` (`review record`; new `review answer-round`), `src/cli/main.ts`, `src/cli/subcommands.ts` where commands are listed.
 
 **Interfaces, produces:**
-- `answerRound(o: { rec: ReviewRecord | null; code: string; decisions: Decisions; replies: Replies; prSha: string | undefined; specSha: string | undefined; criteria: number | undefined; level: ReviewLevel | undefined }): string[] | null` (adapt the level type to what `reviewLevel` returns)
+- `answerRound(o: { rec: ReviewRecord | null; code: string; decisions: Decisions; replies: Replies; prSha: string | undefined; inputsSha: string | undefined; criteria: number | undefined; level: ReviewLevel | undefined }): string[] | null` (adapt the level type to what `reviewLevel` returns)
 - `parseAnswers(raw: unknown, ids: string[], secrets: string[]): Map<string, { verdict: 'settled' | 'change'; reason: string }> | null` (one entry for every id, no id twice, reason not blank after `clean`; else null)
-- `ReviewRecord.specSha?: string`, `ReviewRecord.answerRound?: { answers: { id: string; verdict: 'settled' | 'change'; reason: string }[]; from: number }` (`from`: the round whose verdicts are carried; an answer round after an answer round keeps the first `from`), `ReviewRecord.answersFailed?: { codeSig: string; at: string }`
+- `ReviewRecord.inputsSha?: string`, `ReviewRecord.answerRound?: { answers: { id: string; verdict: 'settled' | 'change'; reason: string }[]; from: number }` (`from`: the round whose verdicts are carried; an answer round after an answer round keeps the first `from`), `ReviewRecord.answersFailed?: { codeSig: string; at: string }`
 - CLI `review answer-round --change <id> --code <sig> --config <f> [--tier <t>]`: prints the ids separated by spaces, or an empty line; always exit 0 unless the arguments are wrong; a corrupt record prints an empty line.
-- CLI `review record ... --answer-round`: computes `answerRound` again itself. When it gives null, or the reviewer changed files, the flag is ignored and the round is recorded as a normal one. Else: findings are validated as today; `applyNoE2eFinding`, `applyCriteriaFindings` and `applyLoadFinding` are not applied, and `criteria`, `load`, `e2e`, `secondLook` handling follow: criteria, load and e2e are carried from the previous record, the second look works on new findings as today. When `parseAnswers` is null, or an answer says `change` and the round holds no NEW open high or medium finding, no round is added: the stored record gets `answersFailed` and the command says so on stdout and exits 0.
+- CLI `review record ... --answer-round`: computes `answerRound` again itself. When the reviewer changed files, the round with that finding is recorded, without the end-to-end finding, so that only findings the reviewer owes stay open. When `answerRound` gives null and there is a record, no round is added and the record gets `answersFailed`. A missing or unparseable findings file counts as one with no findings and no answers. Else: findings are validated as today; `applyNoE2eFinding`, `applyCriteriaFindings` and `applyLoadFinding` are not applied, and `criteria`, `load`, `e2e`, `secondLook` handling follow: criteria, load, e2e, level and model are carried from the previous record (a new open high finding that names a criterion makes it `not-met`, with its title as evidence), the second look works on new findings as today. When `parseAnswers` is null, an entry cannot be read, or an answer says `change` and the round holds no NEW open high or medium finding, no round is added: the stored record gets `answersFailed` and the command says so on stdout and exits 0.
 
 - [ ] Write failing tests: one per condition 1 to 8 (each alone turns a good case into null), partial answers, `parseAnswers` cases, `review record --answer-round` for settled (green), change with a finding (not green, next stage `ai-fix` through `aiReviewFactsOf` and `nextStage`), change without a finding, missing answer (record keeps round number and findings, has `answersFailed`, the stage stays `ai-review`, `answerRound` now null), a normal round afterwards drops `answersFailed`, a forged `answerRound` field in the agent's file has no effect.
 - [ ] Implement, run the tests, commit.

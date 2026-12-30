@@ -6,8 +6,10 @@ import { main } from '../src/cli/main.js';
 import { nextStage, type AiReviewFacts, type RunFacts } from '../src/gates/gates.js';
 import { aiReviewFactsOf } from '../src/gates/facts.js';
 import { answerRound, parseAnswers, type AnswerRoundInput } from '../src/review/answer-round.js';
+import { parse } from 'yaml';
+import { zforgeConfigSchema } from '../src/config/schema.js';
 import { fingerprint, type Finding } from '../src/review/findings.js';
-import { specSha, type Decisions, type ReviewRecord } from '../src/review/records.js';
+import { inputsSha, type Decisions, type ReviewRecord } from '../src/review/records.js';
 
 const SIG = 'a'.repeat(64);
 const AT = '2026-12-20T09:00:00.000Z';
@@ -18,11 +20,11 @@ const answer = (id: string, at = LATER): Decisions[string] => ({ login: 'alice',
 const rec = (over: Partial<ReviewRecord> = {}): ReviewRecord => ({
   round: 1, codeSig: SIG, at: AT, depth: 'balanced', restarts: 0, findings: [], bodyOnly: [decision('d1')], e2e: { passed: 2, failed: 0 }, green: false,
   history: [{ round: 1, codeSig: SIG, at: AT, open: [], serious: [], counts: { high: 0, medium: 0, low: 0, decision: 1 } }],
-  criteria: [{ criterion: 1, verdict: 'met', evidence: 'seen' }], load: { needed: false, why: 'wording only' }, specSha: 's1', prSha: 'p1',
+  criteria: [{ criterion: 1, verdict: 'met', evidence: 'seen' }], load: { needed: false, why: 'wording only' }, inputsSha: 's1', prSha: 'p1',
   ...over,
 });
 const input = (over: Partial<AnswerRoundInput> = {}): AnswerRoundInput => ({
-  rec: rec(), code: SIG, decisions: { d1: answer('d1') }, replies: {}, prSha: 'p1', specSha: 's1', criteria: 1, level: 'balanced', ...over,
+  rec: rec(), code: SIG, decisions: { d1: answer('d1') }, replies: {}, prSha: 'p1', inputsSha: 's1', criteria: 1, level: 'balanced', ...over,
 });
 
 describe('answerRound: when only the answers are checked', () => {
@@ -46,8 +48,8 @@ describe('answerRound: when only the answers are checked', () => {
     ['4 a newer reply', { replies: { l1: { text: 't', at: LATER } } }],
     ['4 a reply with an unreadable time', { replies: { l1: { text: 't', at: 'soon' } } }],
     ['4 a changed description', { prSha: 'p2' }],
-    ['5 a changed spec', { specSha: 's2' }],
-    ['5 a record without the spec hash', { rec: rec({ specSha: undefined }), specSha: undefined }],
+    ['5 a changed spec, plan or review setting', { inputsSha: 's2' }],
+    ['5 a record without the hash of the inputs', { rec: rec({ inputsSha: undefined }), inputsSha: undefined }],
     ['6 no criterion in the spec', { criteria: 0, rec: rec({ criteria: [] }) }],
     ['6 an unreadable spec', { criteria: undefined }],
     ['6 a criterion without an entry', { criteria: 2 }],
@@ -61,6 +63,9 @@ describe('answerRound: when only the answers are checked', () => {
   ];
   it.each(full)('full round: %s', (_n, over) => {
     expect(answerRound(input(over))).toBeNull();
+  });
+  it('full round: a question id with a leading "-", which a command line reads as a flag', () => {
+    expect(answerRound(input({ rec: rec({ bodyOnly: [decision('-d1')] }), decisions: { '-d1': { ...answer('-d1') } } }))).toBeNull();
   });
   it('an earlier answer the last round was made with stays accepted', () => {
     const before = '2026-12-20T08:00:00.000Z';
@@ -106,7 +111,7 @@ describe('review record --answer-round (CLI)', () => {
     writeFileSync(path('ai-review-decisions.json'), JSON.stringify(decisions));
   };
   /** A record bound to the spec on disk, as a round writes it. */
-  const stored = (over: Partial<ReviewRecord> = {}): ReviewRecord => rec({ specSha: specSha(join(ev, ID))!, prSha: undefined, ...over });
+  const stored = (over: Partial<ReviewRecord> = {}): ReviewRecord => rec({ inputsSha: inputsSha(join(ev, ID), zforgeConfigSchema.parse(parse(readFileSync(cfg, 'utf8'))))!, prSha: undefined, ...over });
   const record = async (findings: unknown, ...extra: string[]): Promise<number> => main(['review', 'record', ...common(),
     '--findings', file('f.json', findings), '--e2e', file('e.json', { passed: 0, failed: 0 }), '--diff', file('d.patch', ''),
     '--changed-files', file('c.txt', 'src/a.ts\n'), '--code', SIG, '--reviewer-changed-files', 'no', '--app-started', 'yes', ...extra]);
@@ -183,13 +188,90 @@ describe('review record --answer-round (CLI)', () => {
   });
 
   it('an agent file cannot make an answer round: without the flag, or when none is due, the round is a normal one', async () => {
-    const forged = { findings: [], answers: answers('settled'), answerRound: { from: 1, answers: answers('settled') }, specSha: 'x' };
+    const forged = { findings: [], answers: answers('settled'), answerRound: { from: 1, answers: answers('settled') }, inputsSha: 'x' };
     write(stored());
     expect(await record(forged)).toBe(0);
     expect(read().answerRound).toBeUndefined();
     expect(read().green).toBe(false);
+  });
+
+  it('the flag when no answer round is due any more: no round is added, the next one is a full one', async () => {
     write(stored({ dropped: 1 }));
-    expect(await record(forged, '--answer-round')).toBe(0);
+    expect(await record({ findings: [], answers: answers('settled') }, '--answer-round')).toBe(0);
+    expect(read()).toMatchObject({ round: 1, answersFailed: { codeSig: SIG } });
     expect(read().answerRound).toBeUndefined();
+    expect(stage()).toBe('ai-review');
+  });
+
+  const config = (from: string, to: string): void => writeFileSync(cfg, readFileSync(cfg, 'utf8').replace(from, to));
+  const due = async (): Promise<string> => {
+    (process.stdout.write as unknown as { mockClear: () => void }).mockClear();
+    await main(['review', 'answer-round', ...common(), '--code', SIG]);
+    return printed();
+  };
+  it.each<[string, () => void]>([
+    ['a new plan', () => writeFileSync(path('plan.md'), '')],
+    ['a changed spec', () => writeFileSync(path('spec.md'), '# Spec\n\n## Acceptance criteria\n\n1. It works well.\n')],
+    ['a new review rule', () => config('aiReview: { enabled: true,', 'aiReview: { enabled: true, rules: [{ paths: ["**"], check: "no foo" }],')],
+    ['another reviewer model', () => config('aiReview: { enabled: true,', 'aiReview: { enabled: true, model: claude-opus-5-6,')],
+    ['another agent entry', () => config('harness: claude-code', 'agents: [{ harness: claude-code, version: 2.1.0, model: claude-haiku-5-5 }]')],
+  ])('%s after the round: a full round', async (_n, change) => {
+    write(stored());
+    expect(await due()).toBe('d1\n');
+    change();
+    expect(await due()).toBe('\n');
+  });
+
+  it('a normal round records the hash of its inputs, the same whatever the order of the keys in zforge.yaml', async () => {
+    write(stored());
+    expect(await record({ findings: [] })).toBe(0);
+    const sha = read().inputsSha;
+    expect(sha).toBe(stored().inputsSha);
+    config('aiReview: { enabled: true, e2e: { use: [api] } }', 'aiReview: { e2e: { use: [api] }, enabled: true }');
+    expect(stored().inputsSha).toBe(sha);
+  });
+
+  it('files changed by the reviewer in an answer round: only findings the reviewer owes, so no ai-fix follows', async () => {
+    write(stored());
+    expect(await record({ findings: [] }, '--answer-round', '--reviewer-changed-files', 'yes')).toBe(0);
+    const r = read();
+    expect(r).toMatchObject({ round: 2, green: false });
+    expect([...r.findings, ...r.bodyOnly].map((f) => f.id).sort()).toEqual(['d1', 'reviewer-changed-files']);
+    expect(stage()).not.toBe('ai-fix');
+    const resumed = { specDrafted: true, planDrafted: true, built: true, verified: true, deployed: false, aiReview: { ...facts(), fixNoop: true, resumeRequested: true } };
+    expect(nextStage([], [], [], resumed as RunFacts)).toBe('ai-review');
+  });
+
+  it.each<[string, string | null]>([['no findings.json', null], ['a findings.json that cannot be parsed', '{oops'], ['one with no findings list', '{}']])(
+    '%s in an answer round: no round is added, the next one is a full one', async (_n, content) => {
+      write(stored());
+      const findings = content === null ? join(base, 'none.json') : file('f.json', content);
+      expect(await record({ findings: [] }, '--answer-round', '--findings', findings)).toBe(0);
+      expect(read()).toMatchObject({ round: 1, answersFailed: { codeSig: SIG } });
+    });
+
+  it('a normal round still refuses a findings.json that cannot be parsed', async () => {
+    write(stored());
+    expect(await record('{oops')).not.toBe(0);
+    expect(read().round).toBe(1);
+  });
+
+  it('an entry that cannot be read in an answer round: no round is added, the next one is a full one', async () => {
+    write(stored());
+    expect(await record({ findings: [{ id: 'bad id!', severity: 'high' }], answers: answers('settled') }, '--answer-round')).toBe(0);
+    expect(read()).toMatchObject({ round: 1, answersFailed: { codeSig: SIG } });
+  });
+
+  it('a new high finding that names a criterion makes it not met', async () => {
+    write(stored());
+    expect(await record({ findings: [high({ id: 'n1', title: 'It does not work', criterion: 1, evidence: 'src/a.ts:1' })], answers: answers('change') }, '--answer-round')).toBe(0);
+    expect(read().criteria).toEqual([{ criterion: 1, verdict: 'not-met', evidence: 'It does not work' }]);
+  });
+
+  it('the level and the model stay those of the round that gave the verdicts', async () => {
+    config('aiReview: { enabled: true,', 'aiReview: { enabled: true, level: balanced, model: claude-opus-5-6,');
+    write(stored({ level: 'balanced', model: 'claude-haiku-5-5' }));
+    expect(await record({ findings: [], answers: answers('settled') }, '--answer-round')).toBe(0);
+    expect(read()).toMatchObject({ round: 2, level: 'balanced', model: 'claude-haiku-5-5', answerRound: { from: 1 } });
   });
 });

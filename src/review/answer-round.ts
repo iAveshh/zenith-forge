@@ -1,12 +1,14 @@
+import type { ZforgeConfig } from '../config/schema.js';
 import { criteriaCount } from '../evidence/document.js';
 import { clean, oneLine } from './findings.js';
 import type { ReviewLevel } from './level.js';
 import { readSpecText } from './prompt-facts.js';
-import { answeredIds, blockingFindings, prSha, readDecisions, readReplies, readReviewRecord, specSha, type Decisions, type Replies, type ReviewRecord } from './records.js';
+import { answeredIds, blockingFindings, inputsSha, prSha, readDecisions, readReplies, readReviewRecord, type Decisions, type Replies, type ReviewRecord } from './records.js';
 
 /** Longest reason of an answer's verdict, after cleaning. */
 export const ANSWER_REASON_CAP = 500;
-export const ANSWER_ID_RE = /^[A-Za-z0-9_.-]{1,64}$/;
+/** A question id that can be named in the run prompt and on a command line (a leading "-" would read as a flag). */
+export const ANSWER_ID_RE = /^[A-Za-z0-9_.][A-Za-z0-9_.-]{0,63}$/;
 
 export interface AnswerRoundInput {
   rec: ReviewRecord | null;
@@ -15,7 +17,8 @@ export interface AnswerRoundInput {
   decisions: Decisions;
   replies: Replies;
   prSha: string | undefined;
-  specSha: string | undefined;
+  /** The present inputsSha. */
+  inputsSha: string | undefined;
   /** The number of acceptance criteria of the spec; undefined when it cannot be read. */
   criteria: number | undefined;
   /** The present review level. */
@@ -49,7 +52,7 @@ export function answerRound(o: AnswerRoundInput): string[] | null {
   if (blockingFindings(rec).length > 0) return null;
   if (Object.values(o.replies).some((r) => !(Date.parse(r.at) <= since))) return null;
   if (rec.prSha !== o.prSha) return null;
-  if (rec.specSha === undefined || rec.specSha !== o.specSha) return null;
+  if (rec.inputsSha === undefined || rec.inputsSha !== o.inputsSha) return null;
   const n = o.criteria;
   const criteria = rec.criteria ?? [];
   if (n === undefined || n < 1 || criteria.length !== n || criteria.some((c) => c.verdict !== 'met')) return null;
@@ -61,13 +64,13 @@ export function answerRound(o: AnswerRoundInput): string[] | null {
 }
 
 /** `answerRound` of the change whose evidence is in `root`; null when a record cannot be read. */
-export function answerRoundIn(root: string, code: string, level: ReviewLevel): string[] | null {
+export function answerRoundIn(root: string, code: string, level: ReviewLevel, cfg: ZforgeConfig): string[] | null {
   const decisions = readDecisions(root);
   const replies = readReplies(root);
   if (decisions === null || replies === null) return null;
   const spec = readSpecText(root);
   return answerRound({
-    rec: readReviewRecord(root), code, decisions, replies, prSha: prSha(root), specSha: specSha(root),
+    rec: readReviewRecord(root), code, decisions, replies, prSha: prSha(root), inputsSha: inputsSha(root, cfg),
     criteria: spec === undefined ? undefined : criteriaCount(spec), level,
   });
 }

@@ -1671,7 +1671,7 @@ review_open() {
 # by review_open from zforge's own diff, before the app started.
 review_prompt() {
   local facts argv
-  facts="$(tcli review facts --change "$ID" --app-started "$REVIEW_APP_STARTED" --config "$ZFORGE_CONFIG"${tier} --integrity "$REVIEW_INTEGRITY" \${REVIEW_ANSWERS:+--answer-round "$REVIEW_ANSWERS"})" || return 1
+  facts="$(tcli review facts --change "$ID" --app-started "$REVIEW_APP_STARTED" --config "$ZFORGE_CONFIG"${tier} --integrity "$REVIEW_INTEGRITY" \${REVIEW_ANSWERS:+--answer-round="$REVIEW_ANSWERS"})" || return 1
   [ -n "$facts" ] || return 0
   argv="$(mktemp "$RUNNER_TEMP/argv.XXXXXX")" || return 1
   printf '%s' "$REVIEW_HARNESS" | ZFORGE_PROMPT="$ZFORGE_PROMPT $facts" node -e '${REVIEW_ARGV}' > "$argv" || { rm -f -- "$argv"; echo "::error::harness-args gave no usable reviewer command"; return 1; }
@@ -1797,6 +1797,8 @@ review_record() {
 ${ai.secondLook === true ? '    SL_OUT=""\n' : ''}    printf '%s\\n' '{"findings":[]}' > "$f"
     printf '{"passed":0,"failed":0}\\n' > "$RD/e2e.json"
   fi
+  # An answer round without the file answers nothing: review record marks it and a full round follows.
+  if [ ! -f "$f" ] && [ -n "$REVIEW_ANSWERS" ]; then printf '%s\\n' '{"findings":[]}' > "$f" || return 1; fi
   if [ ! -f "$f" ]; then
     echo "::error::the reviewer wrote no zforge-work/review/findings.json"
     return 1

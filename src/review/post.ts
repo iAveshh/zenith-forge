@@ -364,13 +364,15 @@ export function reviewPayload(rec: ReviewRecord, headSha: string, posted: Readon
   const head = [
     ...resultLines(rec, decisions),
     ...(note === undefined ? [] : [note]),
-    ...(rec.e2e.failed > 0 ? [`⚠️ ${rec.e2e.failed} of ${many(total, 'end-to-end check')} failed.`] : []),
+    ...(rec.e2e.failed > 0 ? [`⚠️ ${rec.e2e.failed} of ${many(total, 'end-to-end check')} failed${rec.answerRound === undefined ? '' : ` (from round ${rec.answerRound.from})`}.`] : []),
   ];
+  // An answer round tried nothing: the counts are those of the round that gave the verdicts.
+  const carried = rec.answerRound === undefined ? '' : ` (from round ${rec.answerRound.from})`;
   const second = secondLookLine(rec);
   const facts = fold('Technical facts', [
     `Round ${rec.round}. Reviewed commit ${headSha.slice(0, 12)}.`,
     `Open findings: ${c.high} high, ${c.medium} medium, ${c.low} low. Decisions waiting for an answer: ${stillNeeded}.`,
-    total === 0 ? 'End-to-end checks: none ran.' : `End-to-end checks: ${rec.e2e.passed} of ${total} passed.`,
+    total === 0 ? `End-to-end checks: none ran${carried}.` : `End-to-end checks: ${rec.e2e.passed} of ${total} passed${carried}.`,
     ...levelLine(rec),
     ...(second === null ? [] : [second]),
     ...dismissedLine(rec),

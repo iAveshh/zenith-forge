@@ -419,13 +419,13 @@ exec "${join(bin, 'gh-stub')}" "$@"
      * A first review round asks a question (d1); `review post` then holds its answer. The reviewer stand-in writes a full
      * review, or in an answer round `reply`. The review commands are the real CLI, with an app that the round may start.
      */
-    const answerCase = (name: string, stages: string, reply: Obj): { s: Scn; record: () => Obj; log: () => string } => {
+    const answerCase = (name: string, stages: string, reply: Obj | null): { s: Scn; record: () => Obj; log: () => string } => {
       const e2e = { start: 'node s.js', ready: 'http://localhost:8787/health', use: [] };
       const wfApp = parse(renderWorkflow(zforgeConfigSchema.parse({ ...(parse(readFileSync(ZFORGE_YAML, 'utf8')) as Obj), aiReview: { enabled: true, e2e } }), getAdapter('claude-code'))) as Obj;
       const q = { id: 'd1', severity: 'decision', file: 'legit.txt', title: 'Which?', body: 'b', status: 'open' };
       const full = { findings: [q], criteria: [{ criterion: 1, verdict: 'met', by: 'code', file: 'legit.txt', line: 1, why: 'a text file', evidence: 'says legit' }], load: { needed: false, why: 'text only' } };
       const reviewer = 'echo "agent $REVIEWER_RUN $1" >> "$LOG"; printf "%s\\n" "$2" | grep -o "Review facts:.*" >> "$LOG"; mkdir -p zforge-work/review; ' +
-        `if printf "%s" "$2" | grep -q "Answer round:"; then echo '${JSON.stringify(reply)}' > zforge-work/review/findings.json; ` +
+        `if printf "%s" "$2" | grep -q "Answer round:"; then ${reply === null ? ':' : `echo '${JSON.stringify(reply)}' > zforge-work/review/findings.json`}; ` +
         `else echo '${JSON.stringify(full)}' > zforge-work/review/findings.json; echo tried > zforge-work/review/e2e.md; fi; cat "$FIXTURE"`;
       const answer = { d1: { login: 'alice', at: '2099-01-01T00:00:00.000Z', text: 'a)', fingerprint: fingerprint(q as Finding) } };
       const setup = `git switch -q -c zforge/issue-1 && echo legit > legit.txt && mkdir -p zforge-evidence/issue-1 && echo '{"tier":"medium"}' > zforge-evidence/issue-1/meta.json && printf '# Spec\\n\\n## Acceptance criteria\\n\\n1. It says legit.\\n' > zforge-evidence/issue-1/spec.md && git add -A && git commit -qm ev && git push -q origin zforge/issue-1 && git switch -q main && git branch -q -D zforge/issue-1`;
@@ -444,7 +444,7 @@ exec "${join(bin, 'gh-stub')}" "$@"
       // The app is started for the first round only.
       expect(times(c.log(), 'cli review e2e start')).toBe(1);
       expect(c.log()).toContain('Review facts: Answer round: the code is the one you reviewed. Check only the answers to these questions: d1.');
-      expect(times(c.log(), '--answer-round d1')).toBe(1);
+      expect(times(c.log(), '--answer-round=d1')).toBe(1);
       expect(c.record()).toMatchObject({ round: 2, green: true, answerRound: { from: 1 }, criteria: [{ criterion: 1, verdict: 'met' }] });
       // The first round's notes stay on the branch.
       expect(sh(c.s.work, `git --git-dir="${c.s.origin}" show zforge/issue-1:zforge-evidence/issue-1/review-e2e.md`)).toContain('tried');
@@ -469,11 +469,20 @@ exec "${join(bin, 'gh-stub')}" "$@"
       expect(c.s.run('run')).not.toBe(0);
       // The first round, the answer round that gave nothing, the full round. Then the stage repeats without progress.
       expect(times(c.log(), 'agent 1 -p')).toBe(3);
-      expect(times(c.log(), '--answer-round d1')).toBe(1);
+      expect(times(c.log(), '--answer-round=d1')).toBe(1);
       expect(times(c.log(), 'cli review e2e start')).toBe(2);
       expect(c.s.out()).toContain('stage ai-review repeated without progress');
       expect(c.record()).toMatchObject({ round: 2 });
       expect(c.record()['answersFailed']).toBeUndefined();
+    });
+
+    it('(AR4) a reviewer that writes no findings.json in an answer round is followed by a full round in the same job', () => {
+      const c = answerCase('ar-nofile', 'ai-review,ai-review,ai-review,ai-review,await-decision', null);
+      expect(c.s.run('run')).not.toBe(0);
+      expect(times(c.log(), 'agent 1 -p')).toBe(3);
+      expect(c.s.out()).not.toContain('the reviewer wrote no zforge-work/review/findings.json');
+      expect(c.s.out()).toContain('the next AI review is a full one');
+      expect(c.record()).toMatchObject({ round: 2 });
     });
 
     it('(AI14) an ai-fix run that changes no code and writes no replies is marked: the job pauses, no restart', () => {

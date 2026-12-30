@@ -41,6 +41,10 @@ describe('the review of an answer round', () => {
   const q = f({ id: 'd1', severity: 'decision', line: undefined, title: 'Keep the addresses?', body: 'b' });
   const rec = record({ round: 3, findings: [], bodyOnly: [q], criteria: [{ criterion: 1, verdict: 'met', evidence: 'seen' }],
     answerRound: { from: 1, answers: [{ id: 'd1', verdict: 'settled', reason: 'the code @alice <!-- drops --> them' }] } });
+  it('says from which round the end-to-end checks are', () => {
+    expect(reviewPayload(record({ ...rec, e2e: { passed: 2, failed: 0 } }), SHA).body).toContain('- End-to-end checks: 2 of 2 passed (from round 1).');
+    expect(reviewPayload(record({ ...rec, e2e: { passed: 0, failed: 0 } }), SHA).body).toContain('- End-to-end checks: none ran (from round 1).');
+  });
   it('says that only the answers were checked, lists each answer before the verdicts', () => {
     const body = reviewPayload(rec, SHA).body;
     expect(body).toContain('The code is the same as in round 1, so only your answers were checked. The verdicts below are from round 1.');
