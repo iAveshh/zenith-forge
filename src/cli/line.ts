@@ -3,7 +3,8 @@
  * - `step --repo R --default-branch B --git-dir <dir> [--protected-file <file>] [--config C] [--change <id> --token <t>
  *   --outcome <success|failure|cancelled> --stage <stage> --tip <sha> --base <sha> --restarted yes|no --command <comment id> --limited yes|no --verified <code sig>[+green]]`:
  *   one step of the merge line after a run (without --change: after a closed pull request, or the daily sweep). Prints
- *   what it did.
+ *   what it did. With `--closed-merged true --closed-pr n --closed-ref zforge/<id> --closed-head <sha> --closed-merge <sha>`
+ *   (the pull request that was closed), it also says on it what a merge by hand did not test (line/by-hand.ts).
  * - `wanted --repo R --pr n --change <id> [--token <t>] --git-dir <dir> [--config C]`: prints `turn <request id>` (this run
  *   has the turn; with ` verify` after it when the code is no longer that of the request), `queue <request id>` (the
  *   request counts) or `no <why>`.
@@ -16,6 +17,7 @@ import { bareGit, type RunGit } from '../git/branch-update.js';
 import { GhCliClient, type CommandRunner } from '../github/client.js';
 import { dispatchArgs } from '../review/restart.js';
 import { PROTECTED_PATHS } from '../install/install.js';
+import { byHand, type Closed } from '../line/by-hand.js';
 import { codeAsAsked, lineStep, patient, readAgain, readRequest, type RunEnd } from '../line/step.js';
 import { gitLineStore } from '../line/store.js';
 import { config, parse, parsePr, required, UsageError, commitIdentityFrom } from './context.js';
@@ -38,6 +40,17 @@ const token = (v: Record<string, unknown>): string => matching(v, 'token', /^([0
 const sha = (v: Record<string, unknown>, k: string): string => matching(v, k, /^([0-9a-f]{40})?$/, 'a full commit id');
 const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const yes = (v: Record<string, unknown>, k: string): boolean => matching(v, k, /^(yes|no)?$/, 'yes or no') === 'yes';
+
+/** The merged pull request of a close event; null when the event is none, or a value is not what GitHub gives. */
+function closedPull(v: Record<string, unknown>): Closed | null | 'unreadable' {
+  if (v['closed-merged'] !== 'true') return null;
+  const read = (k: string, re: RegExp): string | undefined => re.exec(String(v[k] ?? ''))?.[1];
+  const [pr, change, head, merge] = [
+    read('closed-pr', /^([1-9][0-9]{0,9})$/), read('closed-ref', /^zforge\/([A-Za-z0-9][A-Za-z0-9._-]{0,63})$/),
+    read('closed-head', /^([0-9a-f]{40})$/), read('closed-merge', /^([0-9a-f]{40})$/),
+  ];
+  return pr === undefined || change === undefined || head === undefined || merge === undefined ? 'unreadable' : { pr: Number(pr), change, head, merge, merged: true };
+}
 
 function client(run: CommandRunner, repo: string): GhCliClient {
   try {
@@ -68,6 +81,7 @@ export async function lineStepCmd(argv: string[], exec: CommandRunner = spawnRun
     repo: { type: 'string' }, 'default-branch': { type: 'string' }, 'git-dir': { type: 'string' }, 'protected-file': { type: 'string' },
     change: { type: 'string' }, token: { type: 'string' }, outcome: { type: 'string' }, stage: { type: 'string' }, tip: { type: 'string' },
     base: { type: 'string' }, restarted: { type: 'string' }, command: { type: 'string' }, limited: { type: 'string' }, verified: { type: 'string' },
+    'closed-merged': { type: 'string' }, 'closed-pr': { type: 'string' }, 'closed-ref': { type: 'string' }, 'closed-head': { type: 'string' }, 'closed-merge': { type: 'string' },
   });
   const repo = required(v, 'repo');
   const gh = client(exec, repo);
@@ -107,6 +121,11 @@ export async function lineStepCmd(argv: string[], exec: CommandRunner = spawnRun
     { run, defaultBranch, protectedPaths, config: cfg, url: `${process.env['GITHUB_SERVER_URL'] ?? 'https://github.com'}/${repo}` },
   );
   write(done.map((l) => `merge line: ${l}\n`).join(''));
+  // After the line's own work, which it cannot stop: `byHand` does not reject.
+  const closed = closedPull(v);
+  if (closed !== null) {
+    write(`merge line: ${closed === 'unreadable' ? 'the closed pull request could not be read; nothing is written about it' : await byHand({ gh, git, sleep }, { closed, defaultBranch })}\n`);
+  }
   return 0;
 }
 

@@ -1675,6 +1675,13 @@ describe('zforge line', () => {
     expect(out.join('').includes('usage limit')).toBe(limited);
   });
 
+  it('step: a closed pull request that cannot be read fails nothing and writes nothing about it', async () => {
+    const argv = ['--repo', 'o/r', '--default-branch', 'main', '--git-dir', fresh, '--config', cfg(), '--closed-merged', 'true', '--closed-pr', '5', '--closed-ref', 'zforge/../x', '--closed-head', 'main', '--closed-merge', ''];
+    const out: string[] = [];
+    expect(await lineStepCmd(argv, gh, (s) => out.push(s), async () => {})).toBe(0);
+    expect(out.join('')).toContain('the closed pull request could not be read; nothing is written about it');
+  });
+
   it('step: does nothing with the line off, and refuses bad arguments', async () => {
     const protectedFile = join(dir, 'protected');
     writeFileSync(protectedFile, `${PROTECTED_PATHS.join('\0')}\0`);

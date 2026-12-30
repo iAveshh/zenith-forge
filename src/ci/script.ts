@@ -5174,6 +5174,9 @@ if [ -n "$CHANGE" ] && [ -n "$TURN$RUN_LINE" ]; then
   if [ "$RUN_LINE" = command ] && [[ "\${COMMENT_ID:-}" =~ ^[1-9][0-9]{0,18}$ ]]; then COMMAND="$COMMENT_ID"; fi
   args+=(--change "$CHANGE" --token "$TURN" --outcome "$JOB_OUTCOME" --stage "$RUN_STAGE" --tip "$RUN_TIP" --base "$RUN_BASE" --restarted "\${RESTARTED:-no}" --command "$COMMAND" --limited "\${RUN_LIMITED:-}" --verified "\${RUN_VERIFIED:-}")
 fi
+if [ "\${CLOSED_MERGED:-}" = true ]; then
+  args+=(--closed-merged true --closed-pr "$CLOSED_PR" --closed-ref "$CLOSED_REF" --closed-head "$CLOSED_HEAD" --closed-merge "$CLOSED_MERGE")
+fi
 ${CLI} line step "\${args[@]}"
 `;
 
