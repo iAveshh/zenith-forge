@@ -740,7 +740,7 @@ describe('the pull request description, layout A', () => {
       expect(t).toContain('`/zforge revise`');
     }
     expect(at('await-decision')).toContain('`/decide <id> <answer>`');
-    for (const s of ['await-ai-review-help', 'await-conflict-help']) expect(at(s), s).toMatch(/^\*\*zforge stopped: .+\*\*\n\n> \[!WARNING\]\n> \*\*What to do:\*\* /);
+    for (const s of ['await-ai-review-help', 'await-conflict-help', 'await-numbers']) expect(at(s), s).toMatch(/^\*\*zforge stopped: .+\*\*\n\n> \[!WARNING\]\n> \*\*What to do:\*\* /);
     expect(at('await-review', {}, { 'meta.json': JSON.stringify({ tier: 'high' }) })).toContain('**Your turn: review this high-risk change.**');
     // A low or medium change waits here only when a review requests changes.
     const held = at('await-review', {}, { 'meta.json': JSON.stringify({ tier: 'low' }) });

@@ -25,8 +25,8 @@ export function placeComment(o: { id: number; place: number; of: number; default
     `At its turn zforge merges ${o.defaultBranch} in, tests and reviews the result again, and merges the pull request. To take it out, comment \`/zforge merge off\`.`);
 }
 
-/** A stage a run may name: the stage machine's, and the run loop's own stops (conflicts, the short road). */
-const named = (stage: string): string => (stage === 'await-conflict-help' || stage === 'await-road' || (STAGES as readonly string[]).includes(stage) ? stage : 'unknown');
+/** A stage a run may name: the stage machine's, and the run loop's own stops (conflicts, numbers, the short road). */
+const named = (stage: string): string => (stage === 'await-conflict-help' || stage === 'await-numbers' || stage === 'await-road' || (STAGES as readonly string[]).includes(stage) ? stage : 'unknown');
 
 export function notFinishedComment(o: { id: number; stage: string }): string {
   const stage = named(o.stage);
@@ -43,6 +43,7 @@ function nextStep(stage: string): string {
     case 'await-review': return 'a named reviewer approves this pull request, then comment `/zforge`';
     case 'await-deploy-approval': return 'a person with write access adds the label `zforge:deploy-approved`';
     case 'await-conflict-help': return 'solve the conflicts and push, then comment `/zforge`';
+    case 'await-numbers':
     case 'await-road':
     case 'await-ai-review-help':
     case 'unknown': return "do what zforge's last comment asks";
@@ -88,7 +89,7 @@ export function gaveUpComment(o: { token: string; changeId: string; outcome: str
   return say(mark, `${head} ${why}.`, review ? `${nextStep(stage)}.**` : null,
     ...(review ? [`The code as it is now has no approval of a named reviewer: merging ${o.defaultBranch} or a push changes the code.`] : []),
     ...(stage === 'await-ai-review-help' ? [`If you accept the AI review with the label \`${AI_REVIEW_OVERRIDE}\` (it does not count on the short road): after you add the label, comment \`/zforge merge\` again. For criteria that the reviewer could not check, the label then also counts for code that zforge makes at later turns.`] : []),
-    `The other changes go on. When it is finished again it goes back to its place by itself. After a push by a person, or a \`/zforge fix\` or \`/zforge revise\`, it does not: ${AGAIN} then.`);
+    `The other changes go on. When it is finished again it goes back to its place by itself. After a push by a person, or a \`/zforge fix\`, \`/zforge revise\` or \`/zforge update renumber\`, it does not: ${AGAIN} then.`);
 }
 
 export function scopeComment(o: { id: number; tip: string; changeId: string; files: string[]; marked?: string[]; guarded?: string[]; why?: string; defaultBranch: string }): string {

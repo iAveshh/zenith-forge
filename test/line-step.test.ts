@@ -564,7 +564,7 @@ describe('lineStep', () => {
     await step(ended('issue-1', { token: TOKEN1, outcome: 'failure', stage: 'verify' }));
     expect(hub.told(1)[0]).toContain('gave up its turn');
     expect(hub.told(1)[0]).toContain('goes back to its place by itself');
-    expect(hub.told(1)[0]).toContain('After a push by a person, or a `/zforge fix` or `/zforge revise`, it does not: comment `/zforge merge` again');
+    expect(hub.told(1)[0]).toContain('After a push by a person, or a `/zforge fix`, `/zforge revise` or `/zforge update renumber`, it does not: comment `/zforge merge` again');
     onChange('issue-1', { 'a.txt': 'fixed\n' }, 'alice');
     await step(ended('issue-1'));
     expect(hub.merges).toEqual([]);
@@ -600,6 +600,7 @@ describe('lineStep', () => {
     ['await-review', 'a named reviewer approves this pull request, then comment `/zforge`'],
     ['await-deploy-approval', 'label `zforge:deploy-approved`'],
     ['await-conflict-help', 'solve the conflicts and push, then comment `/zforge`'],
+    ['await-numbers', "do what zforge's last comment asks"],
     ['await-ai-review-help', "zforge's last comment"],
   ])('"not finished" at %s names the next step', (stage, next) => {
     const text = notFinishedComment({ id: 1, stage });

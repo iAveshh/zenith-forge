@@ -1877,6 +1877,19 @@ pr_state() {
 pr_gone() { [ -n "$PR" ] && [ "$(tcli command classify --repo "$GITHUB_REPOSITORY" --pr "$PR" --event run)" = closed ]; }
 `;
 
+/** What the agents are told of numbered files. In the prelude: the workflow file has a size limit. */
+const NUMBERS_FUNCTIONS = `# Adds to the prompt of stage $1 the next free number and what zforge renamed (numbers note); without numberedFiles, or
+# when anything fails, nothing. No command substitution around fetch_tip: it makes $FR anew.
+numbers_note() {
+  local note=""
+  case "$1" in draft-plan | build | verify | ai-review) ;; *) return 0 ;; esac
+  grep -q numberedFiles "$ZFORGE_CONFIG" || return 0
+  { fetch_tip && base_full && note="$(tcli numbers note --git-dir "$FR" --tip "$RTIP" --base "$BASE_SHA" --change "$ID" --stage "$1" --repo "$GITHUB_REPOSITORY" --config "$ZFORGE_CONFIG")"; } \\
+    || { echo "::warning::the numbered files could not be read for the prompt"; note=""; }
+  ZFORGE_PROMPT+="$note"
+}
+`;
+
 /** What zforge stamped, and what it says of a new stamp (local_records). In the prelude: the workflow file has a size limit. */
 const STAMP_FUNCTIONS = `# The spec.md, plan.md and ticket.md blob ids CI last stamped: the newest record comment on the pull request whose author
 # is github-actions[bot] (no one else posts as it). Prints "<spec> <plan> <ticket>", none for each when there is no record
@@ -1962,7 +1975,7 @@ ID="$ZFORGE_CHANGE_ID"
 PR="\${ZFORGE_PR:-}"
 # The road of a small ticket comes from the facts alone (compute_facts), never from a value set outside.
 export ZFORGE_ROAD=normal
-${TRAP}${RUNNER_FILES}${GIT_ROOTS}${PRELUDE_TGIT}${NET_TRY}${FGIT}${TCLI}${KEEP_UNFINISHED}${KEEP_UNPUSHED}${RECORD_FUNCTIONS}${PR_TEXT}${STAMP_FUNCTIONS}${CKPT_FUNCTIONS}${AGENT_FILE_FUNCTIONS}${ROAD_FUNCTIONS}EV="zforge-evidence/$ID"
+${TRAP}${RUNNER_FILES}${GIT_ROOTS}${PRELUDE_TGIT}${NET_TRY}${FGIT}${TCLI}${KEEP_UNFINISHED}${KEEP_UNPUSHED}${RECORD_FUNCTIONS}${PR_TEXT}${STAMP_FUNCTIONS}${NUMBERS_FUNCTIONS}${CKPT_FUNCTIONS}${AGENT_FILE_FUNCTIONS}${ROAD_FUNCTIONS}EV="zforge-evidence/$ID"
 RUNS="$RUNNER_TEMP/zforge-runs"
 mkdir -p "$RUNS"
 # The network limit: the accounts that run repository code must not list or read the run's files (row N21).
@@ -3419,6 +3432,7 @@ ${line ? '  if [ "$stage" = resolve ]; then cp -- "$CONFLICTS" zforge-work/confl
   ZFORGE_PROMPT="${SHELL_PROMPT}$PNOTE"
   if [ "$stage" = verify ]; then ZFORGE_PROMPT="$ZFORGE_PROMPT${TEST_RESULTS_NOTE}"; fi
   road_prompt "$stage" || return 1
+  numbers_note "$stage"
 ${line ? `  # A turn of the merge line: verify and the AI review hear which changes were merged in.
   [ "$stage/$ZFORGE_ROAD" != ai-review/short ] || TURN_NOTE=""
   if [ -n "\${TURN_ON:-}" ] && { [ "$stage" = verify ] || [ "$stage" = ai-review ]; }; then ZFORGE_PROMPT="$ZFORGE_PROMPT\${TURN_NOTE:-}"; fi
@@ -4525,7 +4539,8 @@ cmd_done() {
 # differ from the default branch's or the stage drafts the plan, builds or verifies while the branch is behind. The CLI
 # computes the merge in the fresh repository (merge-tree, checks, a zforge-bot commit with Zforge-Verified-Code: none)
 # and posts the answers; this pushes it with a lease and moves the workspace. Sets UPD: none, merged (read the branch
-# again), wait (conflicts: stage await-conflict-help, no agent) or stop (refused).
+# again), wait (no agent: conflicts, or STAGE=await-numbers) or stop (refused). Once the branch was merged, a later call
+# only looks at the numbers of numbered files.
 UPDATED=""
 UPD=""
 DEPS_STALE=""
@@ -4540,9 +4555,10 @@ upd_evidence() {
     | GIT_INDEX_FILE="$idx" GIT_WORK_TREE="$WORKTREE" fgit checkout-index -f -q -z --stdin
 }
 branch_update() {
-  local d r c why n cmd="" own
+  local d r c why n cmd="" own only=""
   UPD=none
   [ "\${CMD%% *}" != update ] || cmd="\${CMD#* }"
+  if [ -n "$UPDATED" ] && [ -z "$cmd" ]; then grep -q numberedFiles "$ZFORGE_CONFIG" || return 0; only=--numbers-only; fi
   own="$(own_sha)" || return 1
   [ -n "$own" ] || return 0
   fetch_tip && base_full && d="$(mktemp -d "$RUNNER_TEMP/upd.XXXXXX")" || return 1
@@ -4569,7 +4585,7 @@ That starts a run that answers your \\\`/zforge update\\\`. The command is not u
     return 0
   fi
   printf '%s\\0' "\${PROTECTED[@]}" > "$d/p"
-  r="$(tcli update plan --git-dir "$FR" --tip "$RTIP" --base "$b" --change "$ID" --stage "$STAGE" --default-branch "$DEFAULT_BRANCH" --protected-file "$d/p" --repo "$GITHUB_REPOSITORY" --pr "$PR" --config "$ZFORGE_CONFIG" \${cmd:+--command "$cmd"}${line ? ' ${TURN_ON:+--turn --conflicts-out "$d/conflicts.md"}' : ''})" || return 1
+  r="$(tcli update plan --git-dir "$FR" --tip "$RTIP" --base "$b" --change "$ID" --stage "$STAGE" --default-branch "$DEFAULT_BRANCH" --protected-file "$d/p" --repo "$GITHUB_REPOSITORY" --pr "$PR" --config "$ZFORGE_CONFIG" --renamed-out "$d/renamed" $only \${cmd:+--command "$cmd"}${line ? ' ${TURN_ON:+--turn --conflicts-out "$d/conflicts.md"}' : ''})" || return 1
   case "$r" in
     "merged "*)
       read -r _ c why n <<< "$r"
@@ -4587,8 +4603,8 @@ That starts a run that answers your \\\`/zforge update\\\`. The command is not u
       [ "$why" = command ] || UPDATED=1
       # C3: the dependencies the job installed are the pre-merge tree's: they are installed again before the next build or
       # verify of this job (N1: deferred, not skipped); until that passes no verification is recorded (DEPS_STALE).
-      DEPS_STALE=1
-      tcli update done --repo "$GITHUB_REPOSITORY" --pr "$PR" --change "$ID" --default-branch "$DEFAULT_BRANCH" --commit "$c" --reason "$why" --behind "$n" --verified "$CODE_OK" || echo "::warning::the update comment could not be posted"
+      [ "$n" = 0 ] || DEPS_STALE=1
+      tcli update done --repo "$GITHUB_REPOSITORY" --pr "$PR" --change "$ID" --default-branch "$DEFAULT_BRANCH" --commit "$c" --reason "$why" --behind "$n" --verified "$CODE_OK" --renamed "$d/renamed" || echo "::warning::the update comment could not be posted"
       ;;
 ${line ? `    "resolve "*)
       read -r _ c _ n <<< "$r"
@@ -4596,6 +4612,7 @@ ${line ? `    "resolve "*)
       UPD=resolve BASE_SHA=$b RESOLVE_AT="$c" RESOLVE_BEHIND="$n" CONFLICTS="$d/conflicts.md"
       ;;
 ` : ''}    conflicts) UPD=wait ;;
+    numbers) UPD=wait STAGE=await-numbers; echo "stage await-numbers (no agent)" ;;
     # posted: the CLI said why in this run, so the generic failure comment of on_exit is not added.
     "refused posted") UPD=stop COMMENTED=1 ;;
     refused) UPD=stop ;;
@@ -4751,7 +4768,7 @@ ${ai === null && !ci ? '' : `  # One pass past the cap: a stage that runs no age
       *) ${stopCall('the record of the short road could not be saved', TRY, `${RUN_LOG}`)}; FAILED=1; break ;;
     esac
   fi
-${line ? LINE_LOCAL_TURN : ''}  if [ -z "$LOCAL_MODE" ] && [ -n "$PR" ] && { [ "\${CMD%% *}" = update ] || [ -z "$UPDATED" ]; }; then
+${line ? LINE_LOCAL_TURN : ''}  if [ -z "$LOCAL_MODE" ] && [ -n "$PR" ] && { [ "\${CMD%% *}" = update ] || [ -z "$UPDATED" ] || [ "$STAGE" = verify ]; }; then
     branch_update || { echo "::warning::zforge/$ID could not be measured against $DEFAULT_BRANCH; not updated"; UPD=none; }
     [ "\${CMD%% *}" != update ] || { CMD_SEEN="$CMD_SEEN \${CMD#* }"; CMD=""; UPD="\${UPD/none/merged}"; }
     case "$UPD" in
@@ -4762,7 +4779,7 @@ ${line ? LINE_LOCAL_TURN : ''}  if [ -z "$LOCAL_MODE" ] && [ -n "$PR" ] && { [ "
         [ -z "$RESOLVE_FAILED" ] || { STAGE=await-conflict-help; DONE=1; break; }
         continue
         ;;` : ''}
-      wait) echo "iteration $i: stage await-conflict-help (no agent)"; ${line ? 'STAGE=await-conflict-help; ' : ''}DONE=1; break ;;
+      wait) [ "$STAGE" = await-numbers ] || { echo "iteration $i: stage await-conflict-help (no agent)"; ${line ? 'STAGE=await-conflict-help; ' : ''}}; DONE=1; break ;;
       stop) FAILED=1; break ;;
     esac
   fi
@@ -4965,7 +4982,7 @@ ${ai === null ? `  echo "::error::iteration cap reached"
 # No stage where its text would be untrue: a ticket that runs no agent, or a deploy that
 # cannot start. A wait for conflicts ends the loop with the stage it had.
 PR_STAGE="\${PR_AT:-\${STAGE:-}}"
-[ "\${UPD:-}" != wait ] || PR_STAGE=await-conflict-help
+[ "\${UPD:-}" != wait ] || [ "$PR_STAGE" = await-numbers ] || PR_STAGE=await-conflict-help
 PR_STAGE="$(road_wait "$PR_STAGE")"
 road_late
 if [[ "\${ZFORGE_TICKET_STOP:-}" =~ ^(blocked|parts)$ ]]; then PR_STAGE=none; fi
@@ -5034,7 +5051,7 @@ resolve_turn() {
   RESOLVING="" CMD_NOTE="" LAST="" UPDATED=1
   [ -z "$RESOLVE_FAILED" ] || return 0
   DEPS_STALE=1
-  tcli update done --repo "$GITHUB_REPOSITORY" --pr "$PR" --change "$ID" --default-branch "$DEFAULT_BRANCH" --commit "$PERSISTED" --reason turn --behind "$RESOLVE_BEHIND" --verified "$CODE_OK" || echo "::warning::the update comment could not be posted"
+  tcli update done --repo "$GITHUB_REPOSITORY" --pr "$PR" --change "$ID" --default-branch "$DEFAULT_BRANCH" --commit "$PERSISTED" --reason turn --behind "$RESOLVE_BEHIND" --verified "$CODE_OK" --renamed "\${CONFLICTS%/*}/renamed" || echo "::warning::the update comment could not be posted"
 }
 # The commit with the markers, from the workspace repository (it was never pushed).
 resolve_marker() { fgit -c uploadpack.allowAnySHA1InWant=true fetch -q --no-tags "$GITDIR" "$RESOLVE_AT"; }
