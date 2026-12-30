@@ -52,7 +52,7 @@ Design: `docs/superpowers/specs/2026-12-24-merge-line-design.md`. Rows to run on
 
 Six small tickets on `iAveshh/zforge-trial-orders`, all agents on Haiku 5.5 and a Claude licence. Four add a migration, three of them with the same number, and several change the same answers of the API. Claude played the approver in the owner's name. Four changes landed through the line and one by hand; PR 230 is not merged. Main stayed green: the test run of main after the fifth merge passed.
 
-The recorded cost is 11.39 USD at API prices, above the 10 USD that the owner had agreed to. It was noticed only after the fifth merge; the sixth change was stopped there.
+The recorded cost is 11.39 USD at API prices, above the 10 USD that the owner had agreed to. It was noticed only after the fifth merge. The owner then agreed to 2 USD more for the sixth change, which used 0.01 (CM8).
 
 | Row | What the trial showed | State |
 |---|---|---|
@@ -63,3 +63,4 @@ The recorded cost is 11.39 USD at API prices, above the 10 USD that the owner ha
 | CM5 | A small repair lands without a person only when one run did all of it: tests, review, turn. In three of three cases something came between: a change with a lower number went first, a person had accepted a criterion by label, the review asked a question. This follows the design (part 2), but it leaves most of these stops in place. The schedule of the line cannot remember a tested commit safely, because an agent's job token can write it. | Open |
 | CM6 | A change that gave its place to a lower number tests the same code again at its next turn, about 15 minutes. | Open, cost only |
 | CM7 | A change whose deployed number is taken for sure is told "nothing is needed from you" while it waits; the question comes only at its turn. | Open, small |
+| CM8 | Two tickets asked for the opposite: PR 229 (merged) orders the product list by storage place, PR 230 by name. At its turn PR 230 conflicted; the agent changed nothing, named the contradiction and both tickets, and a person was asked to solve it. PR 230 stays open. | Works as wanted |
