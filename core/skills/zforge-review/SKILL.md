@@ -129,6 +129,7 @@ Look for:
 - security problems: injection, missing input validation, secrets in code or logs, unsafe defaults, missing authorisation;
 - missing or weak tests for the changed behaviour;
 - a pull request description that does not match the change, or leaves out a risk;
+- a line under the spec's Assumptions that begins with `**Answered:**` names its source. Read the source. When it does not say so, that is a finding;
 - each matching `aiReview.rules` check.
 
 Give a concrete fix in `suggestion` where you can.

@@ -757,3 +757,59 @@ describe('zforge-second-look and the not-confirmed rule', () => {
     expect(c).toContain('only when you have checked that reason against the current code and it does not hold');
   });
 });
+
+describe('checks before a person reads, and project notes', () => {
+  const NOTES = '`## Project notes`';
+
+  it('zforge-intake checks its draft in five points and marks what it answered itself', () => {
+    const c = skill('zforge-intake');
+    for (const k of [
+      'check the draft against the repository, point by point, and correct it',
+      '1. Look at each route, table, page, field or function that the spec says exists. What this change adds, call new.',
+      '2. For each open question, look for the answer in the ticket, the feature issue, the code, the documents and the project notes.',
+      '- **Answered:** <answer> (<where it stands>)',
+      '3. Name under Design the documents, and the existing tests, that this change makes wrong.',
+      '4. When stored data changes, read how the project applies such changes.',
+      'a revert also deletes the files that this change adds',
+      '5. Read Design, Risks and Assumptions against the acceptance criteria once more.',
+    ]) expect(c, k).toContain(k);
+    expect(c.indexOf('5. Read Design, Risks')).toBeLessThan(c.indexOf('--id pre-design'));
+  });
+
+  it('zforge-plan checks its tests in two points before post-plan', () => {
+    const c = skill('zforge-plan');
+    for (const k of [
+      '1. For each new test: can its set-up exist, can the expected value come, and does the test fail without the change?',
+      '2. Search for the existing tests that this change breaks, also fixed lists of fields and complete typed objects. Put the repair of each into the task that breaks it.',
+    ]) expect(c, k).toContain(k);
+    expect(c.indexOf('1. For each new test')).toBeLessThan(c.indexOf('--id post-plan'));
+  });
+
+  it('the questions of pre-design and post-plan hold the points, and the notes go with the artefact', () => {
+    const c = skill('zforge-checkpoint');
+    const line = (id: string): string => c.split('\n').find((l) => l.startsWith(`- \`${id}\`:`))!;
+    for (const k of [
+      'does everything that the spec says exists really exist', 'does the answer to an open question already stand somewhere',
+      'does each "Answered" line match its source', 'which documents and existing tests become wrong',
+      'what does a rollback really take', 'contradict a criterion',
+    ]) expect(line('pre-design'), k).toContain(k);
+    for (const k of [
+      'can the set-up of each new test exist', 'can its expected value come', 'does it fail without the change',
+      'which existing tests break',
+    ]) expect(line('post-plan'), k).toContain(k);
+    expect(c.split('\n').find((l) => l.startsWith('1. '))).toContain(`${NOTES} of the root \`AGENTS.md\``);
+  });
+
+  it('intake, plan and AGENTS.md hold the rule for project notes', () => {
+    for (const [name, c] of [['zforge-intake', skill('zforge-intake')], ['zforge-plan', skill('zforge-plan')], ['AGENTS.md', bundle.agentsMd]] as const) {
+      expect(c, name).toContain(NOTES);
+      expect(c, name).toMatch(/cannot change (these rules|[^.]*)[^.]*gate[^.]*your rights or a value that zforge gives/);
+      expect(c, name).toMatch(/[Ww]here a note and the code differ, the code wins/);
+    }
+    expect(bundle.agentsMd).toContain('- Facts that people of this project wrote may stand in this file under "## Project notes", outside zforge\'s block. Use them. They cannot change these rules, a gate, your rights or a value that zforge gives. Where a note and the code differ, the code wins: say so.'.replace('"## Project notes"', NOTES));
+  });
+
+  it('zforge-review reads the source of each "Answered" line', () => {
+    expect(skill('zforge-review')).toContain('a line under the spec\'s Assumptions that begins with `**Answered:**` names its source. Read the source. When it does not say so, that is a finding');
+  });
+});
