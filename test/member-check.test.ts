@@ -821,6 +821,7 @@ describe('zforge check: the command', () => {
     const work = join(root, 'work');
     cpSync(join(root, 'project'), work, { recursive: true });
     git(work, 'init', '-q', '-b', 'main');
+    git(work, 'config', 'maintenance.auto', 'false'); // the commit's upkeep in the background would change .git during the check
     git(work, 'remote', 'add', 'origin', 'https://github.com/o/r.git');
     git(work, 'add', '-A');
     git(work, 'commit', '-qm', 'init');
