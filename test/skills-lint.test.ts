@@ -256,11 +256,11 @@ describe('core skills content versus the library', () => {
 
   it('zforge-build says how to take out a whole file, and that no test is deleted to get green', () => {
     expect(skill('zforge-build')).toMatch(/`git rm <file>` \(no flags\)[^\n]*commit/);
-    expect(skill('zforge-build')).toMatch(/Never delete a test to get the tests green/);
+    expect(skill('zforge-build')).toMatch(/Never delete or empty a test to get the tests green/);
   });
 
   it('zforge-verify repairs a failing test without deleting a test', () => {
-    expect(skill('zforge-verify')).toMatch(/A failing test is yours to repair here[^\n]*Never delete a test to get the tests green\./);
+    expect(skill('zforge-verify')).toMatch(/^Never delete or empty a test to get the tests green, on any road\.$/m);
   });
 
   describe('the short road of a small ticket', () => {
