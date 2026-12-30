@@ -259,7 +259,7 @@ if (a[0] === 'api' && /^repos\\/o\\/r\\/activity\\?ref=/.test(a[1])) {
   const file = process.env.ORIGIN_PATH + '.activity';
   out([(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '').split('\\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.ref === ref).reverse().slice(Number(process.env.GH_LAG_ACTIVITY || 0))]);
 }
-if (a[0] === 'api' && /^repos\\/o\\/r\\/pulls\\?head=o%3A/.test(a[1])) out([S.pr ? [{ number: S.pr, state: S.merged ? 'closed' : 'open', merged_at: S.merged ? '2026-01-03T00:00:00Z' : null, head: { sha: git('rev-parse', 'refs/heads/' + BRANCH), repo: { full_name: 'o/r' } }, base: { ref: 'main' } }] : []]);
+if (a[0] === 'api' && /^repos\\/o\\/r\\/pulls\\?head=o%3A/.test(a[1])) out([S.pr ? [{ number: S.pr, state: S.merged || S.closed ? 'closed' : 'open', merged_at: S.merged ? '2026-01-03T00:00:00Z' : null, head: { sha: git('rev-parse', 'refs/heads/' + BRANCH), repo: { full_name: 'o/r' } }, base: { ref: 'main' } }] : []]);
 if (k === 'api repos/o/r') out({ allow_merge_commit: true, allow_squash_merge: true, allow_rebase_merge: true });
 if (a[0] === 'api' && a[1] === '-X' && a[2] === 'PUT' && /^repos\\/o\\/r\\/pulls\\/\\d+\\/merge$/.test(a[3])) {
   const o = JSON.parse(fs.readFileSync(flag('--input'), 'utf8'));
@@ -322,8 +322,11 @@ if (a[0] === 'pr' && a[1] === 'comment') {
   save(); process.exit(0);
 }
 if (a[0] === 'api' && /\\/issues\\/\\d+\\/comments$/.test(a[1])) out([S.commentLog || []]);
-// The other open pull requests (numbered files): none.
-if (a[0] === 'api' && a[1] === 'repos/o/r/pulls?state=open&per_page=100') out([[]]);
+// The open pull requests (numbered files): each change's, unless merged or closed (S.closed).
+if (a[0] === 'api' && a[1] === 'repos/o/r/pulls?state=open&per_page=100') {
+  const lanes = fs.readdirSync(require('path').dirname(MAIN)).flatMap((f) => { const b = require('path').basename(MAIN); const m = f.startsWith(b + '.issue-') && /^\\.issue-(\\d+)$/.exec(f.slice(b.length)); return m ? [Number(m[1])] : []; });
+  out([[1, ...lanes].flatMap((n) => { const s = n === N ? S : JSON.parse(fs.readFileSync(laneFile(n), 'utf8')); return s.pr && !s.merged && !s.closed ? [{ number: s.pr, head: { ref: 'zforge/issue-' + n, sha: git('rev-parse', 'refs/heads/zforge/issue-' + n), repo: { full_name: 'o/r' } }, base: { ref: 'main' } }] : []; })]);
+}
 if (a[0] === 'api' && /^repos\\/o\\/r\\/pulls\\/\\d+\\/comments$/.test(a[1])) out([[]]);
 // The comment that started a comment run (zforge command classify reads it by id): alice's bare /zforge unless set.
 if (a[0] === 'api' && /^repos\\/o\\/r\\/issues\\/comments\\/\\d+$/.test(a[1])) {
@@ -469,6 +472,8 @@ case "$ZFORGE_STAGE" in
     printf '%b\\n' "\${AGENT_CONTENT:-module.exports = 1;}" > "$AGENT_FILE"
     npm test > /dev/null
     git add "$AGENT_FILE"
+    # AGENT_ALSO: a second file of the same build, with AGENT_ALSO_CONTENT.
+    if [ -n "\${AGENT_ALSO:-}" ]; then mkdir -p "$(dirname "$AGENT_ALSO")" && printf '%b\\n' "\${AGENT_ALSO_CONTENT:-// also}" > "$AGENT_ALSO" && git add "$AGENT_ALSO"; fi
     git commit -qm "feat: implement"
     git push -q origin HEAD
     if [ -n "\${AGENT_COMMIT_WORK:-}" ]; then echo x > zforge-work/x.md && git add -f zforge-work/x.md && git commit -qm "chore: work file" && git push -q origin HEAD; fi
