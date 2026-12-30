@@ -152,13 +152,13 @@ jobs:
           test ! -e "$marker"
 
   test:
-    # Every test file except the pipeline ones, in two shards.
+    # Every test file except the pipeline ones, in three shards.
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -169,18 +169,18 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: git config --global user.name ci && git config --global user.email ci@example.invalid
-      - run: npx vitest run --exclude 'test/workflow-exec-pipeline-*.test.ts' --shard=${{ matrix.shard }}/2 --maxWorkers=2
+      - run: npx vitest run --exclude 'test/workflow-exec-pipeline-*.test.ts' --shard=${{ matrix.shard }}/3 --maxWorkers=2
 
   pipeline:
-    # The pipeline test files (up to about 25 minutes each on a runner), in seven shards.
+    # The pipeline test files (up to about 40 minutes each on a runner, twice that on a slow day), in eleven shards.
     needs: changes
     if: needs.changes.outputs.pipeline == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -191,7 +191,7 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: git config --global user.name ci && git config --global user.email ci@example.invalid
-      - run: npx vitest run test/workflow-exec-pipeline- --shard=${{ matrix.shard }}/7 --maxWorkers=2 --passWithNoTests
+      - run: npx vitest run test/workflow-exec-pipeline- --shard=${{ matrix.shard }}/11 --maxWorkers=2 --passWithNoTests
 
   bench:
     # The known-bug set's runner as the real review-bench job runs it, on a hosted runner (not root, passwordless sudo):
