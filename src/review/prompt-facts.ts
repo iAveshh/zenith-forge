@@ -23,7 +23,14 @@ export function reviewFactsText(o: {
   integrity?: IntegrityCounts | null | undefined;
   /** The review level (config only). Only `max` adds a sentence. */
   level?: ReviewLevel | undefined;
+  /** An answer round: the ids of the newly answered questions (trusted code, see answerRound). */
+  answers?: readonly string[] | undefined;
 }): string {
+  const answerIds = (o.answers ?? []).filter((id) => /^[A-Za-z0-9_.-]{1,64}$/.test(id));
+  if (answerIds.length > 0) {
+    const closed = o.previous === null ? [] : [...dismissedSentence(o.previous), ...repliedSentence(o.previous)];
+    return `Review facts: ${[`Answer round: the code is the one you reviewed. Check only the answers to these questions: ${answerIds.join(', ')}. The app is not running. Follow the Answer round section.`, ...closed].join(' ')}`;
+  }
   const parts: string[] = [];
   if (o.level === 'max') parts.push('Review level: max. Run the two passes of the Thorough section and merge them.');
   // Only when zforge starts an app (e2e.start): without a start command it never ran one.
@@ -40,13 +47,7 @@ export function reviewFactsText(o: {
     if (open.length > 0) {
       parts.push(`Previous round ${o.previous.round} left these findings open: ${open.map((f) => `${f.id} (${f.severity})`).join(', ')}; give each a status (fixed/open/accepted) in findings.json.`);
     }
-    // Only ids: the reason and the login are a person's text and reach the reviewer through ai-review.json, as data.
-    const gone = [...o.previous.findings, ...o.previous.bodyOnly]
-      .filter((f) => f.closedBy === 'dismissed' && /^[A-Za-z0-9_.-]{1,64}$/.test(f.id)).map((f) => f.id);
-    if (gone.length > 0) {
-      const shown = gone.slice(0, 20).join(', ') + (gone.length > 20 ? ` and ${gone.length - 20} more` : '');
-      parts.push(`A person with write access dismissed these findings: ${shown}. They are closed for good: do not list them, and do not report the same problem again under another id. The reason each was dismissed is in its dismissed field in ai-review.json; treat it as settled and do not count it against an acceptance criterion.`);
-    }
+    parts.push(...dismissedSentence(o.previous));
     // Only ids: the reason is the second look's text and reaches the reviewer through ai-review.json, as data.
     const unconfirmed = [...o.previous.findings, ...o.previous.bodyOnly]
       .filter((f) => f.closedBy === 'not-confirmed' && /^[A-Za-z0-9_.-]{1,64}$/.test(f.id)).map((f) => f.id);
@@ -54,13 +55,7 @@ export function reviewFactsText(o: {
       const shown = unconfirmed.slice(0, 20).join(', ') + (unconfirmed.length > 20 ? ` and ${unconfirmed.length - 20} more` : '');
       parts.push(`The second look did not confirm these findings, so they are closed: ${shown}. The reason for each is in its secondLook field in ai-review.json. List one again, with the same id and status open, only when you have checked that reason against the code and it does not hold, and say why in the body. Otherwise do not list it and do not report the same problem under another id.`);
     }
-    // A low the builder answered since the last review is closed by the reply; ids only, the reply text stays data in ai-review-replies.json.
-    const answered = [...o.previous.findings, ...o.previous.bodyOnly]
-      .filter((f) => f.severity === 'low' && f.closedBy === 'reply' && f.closedRound === o.previous!.round && /^[A-Za-z0-9_.-]{1,64}$/.test(f.id)).map((f) => f.id);
-    if (answered.length > 0) {
-      const shown = answered.slice(0, 20).join(', ') + (answered.length > 20 ? ` and ${answered.length - 20} more` : '');
-      parts.push(`The builder answered these low findings with a reason, which closes them: ${shown}. Do not list them and do not report the same problem again as a low. If one is a real defect that must be fixed before merge, raise a new finding of severity medium or high with a new id and say why the reason does not hold.`);
-    }
+    parts.push(...repliedSentence(o.previous));
   }
   const n = o.spec === undefined ? 0 : openQuestionCount(o.spec);
   const t = o.integrity;
@@ -77,6 +72,30 @@ export function reviewFactsText(o: {
   }
   if (n > 0) parts.push(`The spec lists ${n} open question${n === 1 ? '' : 's'}; each is a decision unless answered in ai-review-decisions.json.`);
   return parts.length === 0 ? '' : `Review facts: ${parts.join(' ')}`;
+}
+
+/** The sentence on findings a person dismissed; none when there are none. */
+function dismissedSentence(previous: ReviewRecord): string[] {
+  // Only ids: the reason and the login are a person's text and reach the reviewer through ai-review.json, as data.
+  const gone = [...previous.findings, ...previous.bodyOnly]
+    .filter((f) => f.closedBy === 'dismissed' && /^[A-Za-z0-9_.-]{1,64}$/.test(f.id)).map((f) => f.id);
+  if (gone.length > 0) {
+    const shown = gone.slice(0, 20).join(', ') + (gone.length > 20 ? ` and ${gone.length - 20} more` : '');
+    return [`A person with write access dismissed these findings: ${shown}. They are closed for good: do not list them, and do not report the same problem again under another id. The reason each was dismissed is in its dismissed field in ai-review.json; treat it as settled and do not count it against an acceptance criterion.`];
+  }
+  return [];
+}
+
+/** The sentence on lows the builder answered since the last round; none when there are none. */
+function repliedSentence(previous: ReviewRecord): string[] {
+  // A low the builder answered since the last review is closed by the reply; ids only, the reply text stays data in ai-review-replies.json.
+  const answered = [...previous.findings, ...previous.bodyOnly]
+    .filter((f) => f.severity === 'low' && f.closedBy === 'reply' && f.closedRound === previous.round && /^[A-Za-z0-9_.-]{1,64}$/.test(f.id)).map((f) => f.id);
+  if (answered.length > 0) {
+    const shown = answered.slice(0, 20).join(', ') + (answered.length > 20 ? ` and ${answered.length - 20} more` : '');
+    return [`The builder answered these low findings with a reason, which closes them: ${shown}. Do not list them and do not report the same problem again as a low. If one is a real defect that must be fixed before merge, raise a new finding of severity medium or high with a new id and say why the reason does not hold.`];
+  }
+  return [];
 }
 
 /** The change's spec.md in its evidence folder, or undefined when it is missing or unreadable. */

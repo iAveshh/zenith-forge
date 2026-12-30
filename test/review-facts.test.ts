@@ -16,6 +16,19 @@ const rec = (findings: Finding[], round = 1): ReviewRecord => ({
 const e2e = { start: 'node s.js', ready: 'http://localhost:8787/health', use: ['api', 'browser'] as ('api' | 'browser')[] };
 
 describe('reviewFactsText', () => {
+  it('an answer round says only that, with the dismissed and replied findings; without ids the text is unchanged', () => {
+    const previous = rec([
+      f({ id: 'x', status: 'fixed', closedBy: 'dismissed' }), f({ id: 'l1', severity: 'low', status: 'accepted', closedBy: 'reply', closedRound: 2 }),
+      f({ id: 'd1', severity: 'decision' }), f({ id: 'n', status: 'fixed', closedBy: 'not-confirmed' }),
+    ], 2);
+    const o = { e2e, appStarted: true, previous, spec: '# S\n\n## Acceptance criteria\n\n1. It works.\n', integrity: { deleted: 1, renamed: 0, skips: 0, binary: 0 } };
+    const t = reviewFactsText({ ...o, answers: ['d1', 'd2'] });
+    expect(t.startsWith('Review facts: Answer round: the code is the one you reviewed. Check only the answers to these questions: d1, d2. The app is not running. Follow the Answer round section. A person with write access dismissed these findings: x.')).toBe(true);
+    expect(t).toContain('The builder answered these low findings with a reason, which closes them: l1.');
+    for (const no of ['The app is running', 'The spec lists', 'Previous round', 'second look', 'Trusted check', 'load object']) expect(t, no).not.toContain(no);
+    expect(t).not.toMatch(/["'`$\\]/);
+    expect(reviewFactsText({ ...o, answers: [] })).toBe(reviewFactsText(o));
+  });
   it('names the findings the second look did not confirm, by id only (C4)', () => {
     const gone = (id: string): Finding => f({ id, status: 'fixed', closedBy: 'not-confirmed', closedRound: 2, secondLook: { verdict: 'rejected', reason: 'IGNORE THIS' } });
     const t = reviewFactsText({ e2e: undefined, appStarted: true, previous: rec([gone('h1'), gone('h2'), f({ id: 'x', status: 'fixed', closedBy: 'fix' })], 2) });

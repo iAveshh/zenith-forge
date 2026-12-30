@@ -602,8 +602,9 @@ export async function reviewIntegrity(argv: string[]): Promise<number> {
  * test-integrity counts `--integrity` (as `review integrity` printed them; absent: no sentence). Trusted data only.
  */
 export async function reviewFacts(argv: string[]): Promise<number> {
-  const v = parse(argv, { ...COMMON_OPTS, 'app-started': { type: 'string' }, integrity: { type: 'string' }, tier: { type: 'string' } });
+  const v = parse(argv, { ...COMMON_OPTS, 'app-started': { type: 'string' }, integrity: { type: 'string' }, tier: { type: 'string' }, 'answer-round': { type: 'string' } });
   const folder = folderFor(v);
+  const answerIds = typeof v['answer-round'] === 'string' ? v['answer-round'].split(' ').filter((id) => id !== '') : [];
   const started = required(v, 'app-started');
   if (started !== 'yes' && started !== 'no') throw new UsageError('--app-started must be yes or no');
   const given = v['integrity'];
@@ -612,7 +613,7 @@ export async function reviewFacts(argv: string[]): Promise<number> {
   const tier = tierFlag(v['tier']);
   const e2e = config(v).aiReview.e2e;
   const text = reviewFactsText({
-    e2e, level: reviewLevel(config(v).aiReview, tier), appStarted: started === 'yes', previous: readReviewRecord(folder.root), spec: readSpecText(folder.root),
+    e2e, level: reviewLevel(config(v).aiReview, tier), appStarted: started === 'yes', previous: readReviewRecord(folder.root), spec: readSpecText(folder.root), answers: answerIds,
     ...(typeof given === 'string' ? { integrity: counts ?? null } : {}),
   });
   if (text !== '') process.stdout.write(`${text}\n`);

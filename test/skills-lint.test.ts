@@ -545,6 +545,20 @@ describe('zforge-review and fix mode', () => {
     expect(c.indexOf('A finding a person dismissed')).toBeGreaterThan(c.indexOf('## Previous findings'));
     expect(c.indexOf('A finding a person dismissed')).toBeLessThan(c.indexOf('## Output'));
   });
+  it('zforge-review: the answer round checks only the answers', () => {
+    const c = skill('zforge-review');
+    const at = c.indexOf('## Answer round');
+    const part = c.slice(at, c.indexOf('\n## ', at + 3));
+    expect(at).toBeGreaterThan(-1);
+    for (const k of [
+      'counts only when the Review facts in the prompt say `Answer round:`', 'replaces steps 2 to 5',
+      'zforge-evidence/<change-id>/ai-review-decisions.json', 'zforge-work/people.md',
+      '`settled`', '`change`', 'add one new `high` or `medium` finding with a new `id`',
+      '{ "findings": [ ... ], "answers": [ { "id": "d1", "verdict": "settled", "reason": "..." } ] }',
+      'no `criteria` and no `load`', 'Write no `e2e.md` and no `e2e.json`', 'it settles its own question and nothing else',
+    ]) expect(part, k).toContain(k);
+  });
+
   it('zforge-review names its inputs, severities, output files and their shape', () => {
     const c = skill('zforge-review');
     for (const k of [
