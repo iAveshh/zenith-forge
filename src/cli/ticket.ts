@@ -420,9 +420,11 @@ export async function gateCmd(argv: string[]): Promise<number> {
   }
   if (kind === 'deploy-approval' || kind === 'review-ready') {
     try {
-      const f = JSON.parse(str('facts') ?? '') as { deployUpdatedAt?: unknown; aiReview?: { overridden?: unknown; green?: unknown } | null } | null;
+      const f = JSON.parse(str('facts') ?? '') as { deployUpdatedAt?: unknown; aiReview?: { overridden?: unknown; green?: unknown; accepted?: { criteria?: unknown } } | null } | null;
       if (typeof f?.deployUpdatedAt === 'string') g.since = f.deployUpdatedAt;
       if (f?.aiReview?.overridden === true && f.aiReview.green !== true) g.overridden = true;
+      const unchecked = f?.aiReview?.accepted?.criteria;
+      if (g.overridden === true && Array.isArray(unchecked) && unchecked.length > 0 && unchecked.every((n) => Number.isInteger(n))) g.accepted = unchecked as number[];
     } catch {
       /* no time: the comment says so */
     }

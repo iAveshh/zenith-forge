@@ -716,7 +716,7 @@ const intFlag = (v: Record<string, unknown>, name: string): number => {
 
 /**
  * `zforge review restart`: the self-restart of the review loop.
- * - `--change id --stage s --outcome success|failure|cancelled --iterations-used n --max-iterations m [--out-of-time yes|no] [--ref branch] [--turn token] [--verified sig] [--output file]`
+ * - `--change id --stage s --outcome success|failure|cancelled --iterations-used n --max-iterations m [--out-of-time yes|no] [--ref branch] [--turn token] [--verified sig[+green]] [--output file]`
  *   (the restart job, which alone has `actions: write`): when `shouldRestart` says so, starts the next run with
  *   `gh workflow run zforge.yml -f change=<id> --ref <default branch>` (`--ref`, else codeHost.defaultBranch). Prints what it decided.
  * - `--change id --count` (the run job of a dispatched run): adds one to `restarts` in ai-review.json, when there is one.
@@ -761,8 +761,8 @@ export async function reviewRestart(argv: string[], run: (args: string[]) => Ret
   }
   // The merge line: the next run carries the same turn (anything that is no turn token is left out).
   const turn = typeof v['turn'] === 'string' && /^[0-9a-f]{32}$/.test(v['turn']) ? v['turn'] : undefined;
-  // And the CODE SIG the run verified, so that the next run does not verify that code again.
-  const verified = typeof v['verified'] === 'string' && /^[0-9a-f]{64}$/.test(v['verified']) ? v['verified'] : undefined;
+  // And the CODE SIG the run verified, so that the next run does not verify that code again; `+green`: its review was green.
+  const verified = typeof v['verified'] === 'string' && /^[0-9a-f]{64}(\+green)?$/.test(v['verified']) ? v['verified'] : undefined;
   const r = await run(dispatchArgs(folder.changeId, ref, turn, verified));
   if (r.exitCode !== 0) throw new Blocked('could not start the next run (gh workflow run failed)', ['could not start the next run (gh workflow run failed)']);
   if (typeof v['output'] === 'string' && v['output'] !== '') appendFileSync(v['output'], 'restarted=yes\n');

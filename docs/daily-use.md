@@ -126,7 +126,16 @@ If merging cannot be finished, zforge says so on the pull request: comment `/zfo
 
 A turn that stops at the Claude usage limit is different: the change keeps its place and the line waits. After the limit resets, comment `/zforge` on it. Any later step of the line also gives turns again.
 
-The command counts only from a person with write access, on an unedited comment. If the change is not finished, the answer names the next step. A push starts no run by itself: after your own push comment `/zforge`, and `/zforge merge` again when the change is ready. It does not cover code that a person pushes later, and a later `/zforge fix` or `/zforge revise` takes the change out. If the builder changed more than the conflicting files and the change's own records, zforge does not merge: it lists those files and asks you to look. A new `/zforge merge` accepts exactly that code, and lands at once if the default branch has not moved. Conflict markers that are left in, or protected files that differ, are changed and verified (`/zforge`) first.
+The command counts only from a person with write access, on an unedited comment. If the change is not finished, the answer names the next step. A push starts no run by itself: after your own push comment `/zforge`, and `/zforge merge` again when the change is ready. It does not cover code that a person pushes later, and a later `/zforge fix` or `/zforge revise` takes the change out. zforge may also adapt a few lines outside the conflicting files, for example a test that needs a new column. It lands such a small repair by itself and lists it in the comment before the merge. **No person has read those lines**; they passed the tests and the AI review in the same run. The limits:
+
+- at most 40 added and removed lines (`mergeLine.repairLines`; `0` asks you every time)
+- only files that this change or the default branch had already changed; no protected, package, lock or Docker file, nothing under `.github/`, and no file in any folder that steers the agents or zforge (`CLAUDE.md`, `AGENTS.md`, `.claude/`, `.mcp.json`, `.gitattributes`, `zforge.yaml`)
+- no file is removed, no test that zforge can recognise is removed and no skip marker is added, and no line of a test that the default branch has is changed. Only the AI review looks for other ways to switch a test off
+- no migration or high-risk file, once the change was deployed
+
+For anything else zforge does not merge: it lists the files, says which limit was passed and asks you to look. A new `/zforge merge` accepts exactly that code, and lands at once if the default branch has not moved. Conflict markers that are left in, or protected files that differ, are changed and verified (`/zforge`) first.
+
+If you accepted the AI review with the label `zforge:ai-review-override` because of a criterion it could not check, and commented `/zforge merge` after you added the label, that stays accepted at the turn ([details](guides/ai-review.md#when-the-review-pauses)).
 
 A change built on a member's computer that is behind at its turn is not merged: comment `/zforge update`, run `zforge run <id>`, then comment `/zforge merge` again.
 

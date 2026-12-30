@@ -59,6 +59,31 @@ const MARKER = new RegExp(
   + ')',
 );
 
+/** What may stand before a test's start on its line: modifiers, annotations and attributes. A comment or a string may not. */
+const BEFORE_START = '^\\s*(?:(?:export|default|async|await|pub(?:\\([a-z]{1,10}\\))?|public|private|protected|internal|override|void|static|final|open|suspend|abstract)\\s+'
+  + '|@[\\w.]{1,100}(?![\\w.])(?:\\([^()]{0,200}\\))?\\s*'
+  + '|#?\\[[^\\[\\]]{0,200}\\]\\s*'
+  + '|#(?=\\[)){0,10}';
+const GROUP = '(?:RSpec\\.)?(?:it|test|describe|context|specify|scenario|suite)';
+
+/**
+ * A line that starts a test case or group, in the usual stacks. Only at the start of the line's code, and every part is
+ * bounded: the lines can come from an agent. A block comment or a string over several lines is not seen.
+ */
+export const TEST_START = new RegExp(
+  `${BEFORE_START}(?:${[
+    `(?:Deno\\.)?${GROUP}(?:\\.(?:each|only|concurrent|describe|serial|parallel|for|sequential|shuffle|fails|runIf|skipIf)){0,5}(?:<|\\s{0,10}[(\`])`,
+    `${GROUP}\\s{1,10}(?:"[^"]{0,300}"|'[^']{0,300}').{0,200}?\\bdo\\b`,
+    '[tb]\\.Run\\(',
+    '(?:def|function)\\s{1,10}test',
+    'func\\s{1,10}[Tt]est',
+    'fn\\s{1,10}test_',
+    '@(?:\\w{1,60}\\.){0,10}(?:Test|ParameterizedTest|RepeatedTest)(?![\\w.])',
+    '\\[(?:Fact|Theory|Test|TestMethod|TestCase|TestCaseSource)(?![\\w$])',
+    '#\\[(?:tokio::)?test(?=[\\](])',
+  ].join('|')})`,
+);
+
 /** A path as git wrote it: the double quotes around an unusual path are stripped, its escapes kept. */
 function unquote(s: string): string {
   const t = s.endsWith('\t') ? s.slice(0, -1) : s;
@@ -82,16 +107,17 @@ function headerPath(rest: string): string | null {
 /**
  * The facts of a unified diff (`git diff`, any context size, with or without rename detection). Hunk lines are read by
  * their counts, so an added line that starts with `++` is content. `null` in (the diff could not be read): `null` out.
+ * `isTest`: which paths are test files; the pull-request body judges by the path alone (isTestPath).
  */
-export function testIntegrity(patch: string | null): TestIntegrity | null {
+export function testIntegrity(patch: string | null, isTest: (path: string) => boolean = isTestPath): TestIntegrity | null {
   if (patch === null) return null;
   const out: TestIntegrity = { deleted: [], renamed: [], skips: [], binary: [] };
   let file: { old: string | null; new: string | null; deleted: boolean; from: string | null; to: string | null; binary: string | null } | null = null;
   const done = (): void => {
     if (file === null) return;
-    if (file.deleted && file.old !== null && isTestPath(file.old)) out.deleted.push(file.old);
-    if (file.from !== null && file.to !== null && isTestPath(file.from)) out.renamed.push({ from: file.from, to: file.to });
-    if (file.binary !== null && !file.deleted && isTestPath(file.binary)) out.binary.push(file.binary);
+    if (file.deleted && file.old !== null && isTest(file.old)) out.deleted.push(file.old);
+    if (file.from !== null && file.to !== null && isTest(file.from)) out.renamed.push({ from: file.from, to: file.to });
+    if (file.binary !== null && !file.deleted && isTest(file.binary)) out.binary.push(file.binary);
   };
   let oldLeft = 0;
   let newLeft = 0;
@@ -100,7 +126,7 @@ export function testIntegrity(patch: string | null): TestIntegrity | null {
     if (oldLeft > 0 || newLeft > 0) {
       const c = l[0];
       if (c === '+') {
-        if (file?.new != null && isTestPath(file.new)) {
+        if (file?.new != null && isTest(file.new)) {
           const m = MARKER.exec(l.slice(1));
           if (m !== null) out.skips.push({ file: file.new, line, marker: m[0] });
         }

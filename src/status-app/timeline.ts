@@ -13,7 +13,7 @@ export type RawRun = {
   triggering_actor?: Login;
   actor?: Login;
 };
-export type RawComment = { id?: number; body?: string; created_at: string; user?: Login; html_url?: string; author_association?: string };
+export type RawComment = { id?: number; body?: string; created_at: string; updated_at?: string; user?: Login; html_url?: string; author_association?: string };
 
 /** `limited`: the newest run paused at a Claude usage limit; a person starts it again after the reset. */
 export type Status = 'agent' | 'waiting' | 'limited' | 'failed' | 'done';

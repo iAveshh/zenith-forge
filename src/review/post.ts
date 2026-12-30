@@ -1109,7 +1109,9 @@ export function pausedComment(rec: ReviewRecord, replies: Replies, code: string,
     first,
     '- Push a fix to this branch.',
     `- Comment \`/zforge\` to ${owed || untried ? 'run the reviewer again' : 'have the open findings fixed once more'}.`,
-    '- Add the label `zforge:ai-review-override` to accept the change as it is. It counts for the current code only, and the pull request\'s history shows who added it.',
+    '- Add the label `zforge:ai-review-override` to accept the change as it is (it does not count on the short road). It counts for the current code only, and the pull request\'s history shows who added it.'
+      // The merge line makes new code at a turn: the label counts there only for a `/zforge merge` that came after it.
+      + (couldNot.length === 0 ? '' : ' With the merge line, comment `/zforge merge` (again) after you add the label: for the criteria the reviewer could not check, it then also counts for code that zforge makes at later turns.'),
     // `/dismiss` closes neither zforge's own findings nor a decision (dismissable): say what does.
     ...(open.some((f) => f.severity !== 'decision' && !TRUSTED_FINDING_IDS.includes(f.id)) ? ['- Close one finding with `/dismiss <id> <reason>`. The id is shown under each finding in the review.'] : []),
     '',

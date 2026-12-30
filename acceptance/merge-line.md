@@ -30,6 +30,8 @@ Design: `docs/superpowers/specs/2026-12-24-merge-line-design.md`. Rows to run on
 | ML-22 | The daily run frees a lost turn and says so once; the weekly health job runs on Mondays only | |
 | ML-23 | After the line merges, the GitHub issue is closed as completed | pass (2026-12-26, issues 130 and 132 of `zforge-trial-orders`) |
 | ML-24 | With "dismiss stale approvals" on, the deploy record dismisses the approval of a high-risk change: zforge still counts it, and `/zforge merge` takes the change (what GitHub's own merge rule then answers is recorded here) | pass (2026-12-26, PR 152): zforge took the change into the line and merged it; GitHub allowed the merge, as the branch rule there requires a pull request but no number of approvals |
+| ML-25 | The verify step repairs a few lines in a file outside the conflicts: the change lands without a second `/zforge merge`, and the comment before the merge lists the file and links the lines | |
+| ML-26 | A change accepted with `zforge:ai-review-override` for a criterion nobody can check keeps going after its turn, and the comment before the merge names the criterion | |
 
 ## To confirm on real GitHub
 

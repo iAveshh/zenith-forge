@@ -1585,9 +1585,9 @@ describe('AI review in the workflow', () => {
     // review_record); the old pins pass with the added lines and words taken out.
     // Re-pinned the same day (answer round review): --answer-round="..." in review_prompt, the empty findings.json in review_record.
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '932e6e0205544ab3fcc225eb235212987bfb37cc8dd7356e89b894eb95045ee1'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '5dba27d5c037c4b4e1543098ec3169b53d0f27c2960a26deb1785071a3961817'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '88aba1d828565f0239d6f58bcdc12014a2811085078b5b383fbb4c588488cbcc'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', 'e40ffb4ef26c82bfa765c494f4207d7701453da9407c472419cd57fcfea63b49'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '4a6940dc27e7d80a294ec17f4ff1ac9bec19209a979332e1ac724c7d79820482'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '100863750661a1944bec685d7b33c5f5d0a0754d05bfcd6927afb4612a4b4d83'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -1754,9 +1754,9 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-28 (road line in the pull request text: pr_text passes the facts): only the prelude's sha256 changed
     // (diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '7f39db4063fefa378b5dd05322f248316be1411413de6efd6849be46b3fcedec'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', 'd626d2aaf7b216d1d8eeaa5674e5f1c5e266a98d4e619c9b497bad96819bd934'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', 'ba186bfb2719c7535d51b3afeab871143947662cc3f811938f88295b29a6630e'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '888390f2f355d12bad44d72aa235b54793967cad17e12c3e970c33ffda795c69'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '5c867749a8fb650c0efa4ffef64933dc7046d89220191a8f79a09dc4a6e5944c'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '2319096369b39bfd70c5664f454cec1c0def41a25f4b5b25151d506646964f66'],
     ];
     for (const [c, h, want] of cases) {
       const a = getAdapter(h as never);
@@ -3364,8 +3364,23 @@ esac
     // and the 👀 on a comment) and work_open and work_close, which moved from the harness steps to the prelude for the size limit
     // (checked by diffing 24 renders against main).
     // Re-pinned 2026-12-28 (short road trial faults): run_harness sets and clears AGENT_UNSEEN, and the prelude's sha256 (render diff checked).
+    // Re-pinned 2026-12-28 (changes that meet, part 2): line_verified says when this run's own AI review was green, and a restart hands that on.
+    // Re-pinned 2026-12-28 (changes that meet, part 2): the resolve note lets the builder adapt files that one of the two changes had changed.
     const text = renderWorkflow(zforgeConfigSchema.parse({ client: 'c', harness: 'claude-code', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' } }), adapter);
-    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('9bec0a4f88ccb4f864275e9a54b0a2823053af964edb39d0ff7c0895b7315550');
+    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('c706da1ab2c35b352b87d19d15d426685b3a8b6230cc069638e99b3a6181b495');
+  });
+
+  it('a small repair lands only after this job\'s own full review: a round that checked only answers is not one', () => {
+    const text = JSON.stringify(render(mk({ aiReview: { enabled: true } })));
+    const fn = /^own_green\(\) \{\n[\s\S]*?\n\}$/m.exec(JSON.parse(`"${/own_green\(\) \{\\n.*?\\n\}/.exec(text)![0]}"`) as string)![0];
+    const dir = mkdtempSync(join(tmpdir(), 'zf-own-green-'));
+    const own = (rec: Obj): string => {
+      writeFileSync(join(dir, 'ai-review.json'), JSON.stringify(rec));
+      return execFileSync('bash', ['-c', `${fn}\nTIP_CODE=abc\nEV="$1"\nown_green\nprintf %s "$OWN_GREEN"`, 'x', dir], { encoding: 'utf8' });
+    };
+    expect(own({ green: true, codeSig: 'abc' })).toBe('abc');
+    expect(own({ green: true, codeSig: 'other' })).toBe('');
+    expect(own({ green: true, codeSig: 'abc', answerRound: { from: 1, answers: [] } })).toBe('');
   });
 
   it('on: every script parses, and the widest render stays under 460,000 bytes', () => {

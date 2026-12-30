@@ -6,6 +6,8 @@ import { inert } from '../checks/results.js';
 import { fenced } from '../git/branch-update.js';
 import { STAGES } from '../gates/gates.js';
 import { box } from '../github/layout.js';
+import type { Repaired } from './repair.js';
+import { acceptedText, AI_REVIEW_OVERRIDE } from '../review/accepted.js';
 
 const marker = (what: string, key: string | number): string => `<!-- zforge:line-${what} ${key} -->`;
 const short = (sha: string): string => sha.slice(0, 12);
@@ -85,10 +87,11 @@ export function gaveUpComment(o: { token: string; changeId: string; outcome: str
   const review = o.outcome === 'success' && stage === 'await-review';
   return say(mark, `${head} ${why}.`, review ? `${nextStep(stage)}.**` : null,
     ...(review ? [`The code as it is now has no approval of a named reviewer: merging ${o.defaultBranch} or a push changes the code.`] : []),
+    ...(stage === 'await-ai-review-help' ? [`If you accept the AI review with the label \`${AI_REVIEW_OVERRIDE}\` (it does not count on the short road): after you add the label, comment \`/zforge merge\` again. For criteria that the reviewer could not check, the label then also counts for code that zforge makes at later turns.`] : []),
     `The other changes go on. When it is finished again it goes back to its place by itself. After a push by a person, or a \`/zforge fix\` or \`/zforge revise\`, it does not: ${AGAIN} then.`);
 }
 
-export function scopeComment(o: { id: number; tip: string; changeId: string; files: string[]; marked?: string[]; guarded?: string[]; defaultBranch: string }): string {
+export function scopeComment(o: { id: number; tip: string; changeId: string; files: string[]; marked?: string[]; guarded?: string[]; why?: string; defaultBranch: string }): string {
   // A new request takes the code as it is: not offered for code with markers, and it would not help a protected file.
   const fix = o.guarded === undefined && o.marked === undefined ? null
     : `${[...(o.marked === undefined ? [] : ['Remove the markers']), ...(o.guarded === undefined ? [] : [`Protected files (${o.guarded.length} of the list) must be as on ${o.defaultBranch}`])].join('. ')}${o.marked !== undefined && o.guarded === undefined ? ' and push' : '. Change that and push'}, comment \`/zforge\` so zforge verifies it, then ${AGAIN}.`;
@@ -100,11 +103,12 @@ export function scopeComment(o: { id: number; tip: string; changeId: string; fil
     fix === null
       ? `look at the files below.** When they are right, comment on this pull request: \`/zforge merge\` accepts exactly this code, and lands at once if ${o.defaultBranch} has not moved.`
       : `fix the files below.** ${fix}`,
+    ...(o.why === undefined ? [] : [`zforge did not land this by itself: ${o.why}.`]),
     fenced(o.files),
   );
 }
 
-export function mergingComment(o: { id: number; tip: string; changeId: string; defaultBranch: string; base: string; commits: string[]; solved: string[]; deployed: string | null }): string {
+export function mergingComment(o: { id: number; tip: string; changeId: string; defaultBranch: string; base: string; commits: string[]; solved: string[]; deployed: string | null; repaired?: Repaired[]; compare?: string; accepted?: number[] }): string {
   const shown = o.commits.slice(0, 20).map(short);
   const more = o.commits.length - shown.length;
   return say(
@@ -115,6 +119,12 @@ export function mergingComment(o: { id: number; tip: string; changeId: string; d
       `It merges commit ${short(o.tip)}, tested with ${o.defaultBranch} at ${short(o.base)}.`,
       o.commits.length === 0 ? `${o.defaultBranch} had not moved since the request.` : `Merged in since the request: ${shown.join(', ')}${more > 0 ? ` and ${more} more` : ''}.`,
       ...(o.solved.length === 0 ? [] : ['Files with solved conflicts:', fenced(o.solved)]),
+      ...(o.repaired === undefined ? [] : [
+        'zforge also lands these repairs, which came after the request. This run tested them and its AI review read them, but no person did:',
+        fenced(o.repaired.map((f) => `${f.file} (${f.lines} line${f.lines === 1 ? '' : 's'})`)),
+        `[Compare the code](${o.compare})`,
+      ]),
+      ...(o.accepted === undefined || o.accepted.length === 0 ? [] : [acceptedText(o.accepted)]),
       ...(o.deployed === null || o.deployed === o.tip ? [] : [`The last deploy was of commit ${short(o.deployed)}: it did not have what came after.`]),
     ].join('\n\n'),
   );
@@ -146,6 +156,11 @@ export function reviewComment(o: { id: number; tip: string; changeId: string; ob
     ? [`${o.objection.logins.map((l) => `\`${l}\``).join(', ')} requested changes, and that is still open`, `resolve it with them (they approve or dismiss their review), then ${AGAIN}.**`]
     : ['this change needs the approval of a named reviewer, and there is none for its code (it may have been dismissed)', `when a reviewer has approved it, ${AGAIN}.**`];
   return say(marker('review', `${o.tip} ${o.id}`), `**\`zforge/${o.changeId}\` was not merged:** ${why}.`, todo);
+}
+
+export function labelComment(o: { id: number; tip: string; changeId: string }): string {
+  return say(marker('label', `${o.tip} ${o.id}`), `**\`zforge/${o.changeId}\` was not merged:** the AI review of this code is not green, and the label \`${AI_REVIEW_OVERRIDE}\` is not on this pull request (it was taken off, or never added), so the AI review is not accepted.`,
+    'add the label again or resolve the findings, then comment `/zforge merge` again.**');
 }
 
 export function movedComment(o: { merge: string; defaultBranch: string; base: string }): string {

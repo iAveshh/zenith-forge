@@ -495,6 +495,12 @@ function parseAiReview(x: unknown): void {
   if (a['greenAt'] !== undefined && (typeof a['greenAt'] !== 'string' || Number.isNaN(Date.parse(a['greenAt'])))) {
     throw new UsageError('--facts.aiReview.greenAt must be an ISO timestamp string');
   }
+  if (a['accepted'] !== undefined) {
+    const x = a['accepted'] as { criteria?: unknown; at?: unknown } | null;
+    if (!Array.isArray(x?.criteria) || x.criteria.some((n) => !Number.isInteger(n) || (n as number) < 1) || typeof x.at !== 'string' || Number.isNaN(Date.parse(x.at))) {
+      throw new UsageError('--facts.aiReview.accepted must be {criteria: numbers, at: ISO timestamp}');
+    }
+  }
 }
 
 /**
