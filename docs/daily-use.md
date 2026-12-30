@@ -37,6 +37,10 @@ Approval labels on the issue do nothing. Labels from a bot, or from a person wit
 
 To change a spec or plan, comment `/zforge revise` with what you want. You can also edit the file on the branch. An approval from before your push then no longer counts: zforge removes the label and says so, and you add it again. A label added after the push can stay. zforge compares the time of the label with the time the file last changed. It uses the trusted persisted commit date: a date zforge sets itself when it saves the file.
 
+The comment "Spec ready" also lists what the agent answered itself, from the ticket or your project (the code, the documents). Say so if one is wrong.
+
+Does your correction hold for every later change? Write it down once, as a [project note](guides/project-notes.md).
+
 The plan comment quotes the plan's "Open questions". To answer them, comment `/zforge revise` with your answer. Or approve, if they can stay open.
 
 ## Open questions of a spec

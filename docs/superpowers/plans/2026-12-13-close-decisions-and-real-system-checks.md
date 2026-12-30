@@ -647,8 +647,8 @@ Repeated mistakes (the owner picked changes that meet on a card on 2026-12-27; i
 
 - [x] Why specs and plans were sent back, counted from all 67 comments of the stress test (W20, W23, W32, W78, W88).
 - [x] The owner approved the design `superpowers/specs/2026-12-27-repeated-mistakes-design.md` on 2026-12-27, all three parts. No agent writes lessons; the branch `lessons` stays parked.
-- [ ] Part 1, an approval answers the questions (plan `2026-12-30-approving-is-an-answer.md`): built (pull request open, not merged), shown by tests, not seen on real GitHub yet.
-- [ ] Parts 2 and 3, checks and project notes: after the trial, which the owner is asked about. A second pull request.
+- [x] Part 1, an approval answers the questions (plan `2026-12-30-approving-is-an-answer.md`): in main with PR 120, shown by tests, not seen on real GitHub yet.
+- [x] Parts 2 and 3, checks and project notes (plan `2026-12-30-checks-and-project-notes.md`): in main with PR 122, shown by the trial and by tests, not seen on real GitHub yet. Trial of spec and plan in `acceptance/repeated-mistakes.md`.
 
 Less waiting (owner, 2026-12-27: design now, build after release 2.2.0):
 

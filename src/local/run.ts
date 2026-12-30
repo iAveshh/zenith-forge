@@ -1104,7 +1104,7 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
         let r: PendingResult = { line: 'none' };
         if (log !== null) {
           try {
-            r = await pendingCommand(d.gh, { pr, issue: issueNumber, changeId: id, stage: st.stage, facts: st.facts, log, who: identityOf(config) });
+            r = await pendingCommand(d.gh, { pr, issue: issueNumber, changeId: id, stage: st.stage, facts: st.facts, log, who: identityOf(config), notes: { server: serverUrl(env), repo: o.repo, branch: config.codeHost.defaultBranch } });
           } catch (e) {
             err(`warning: the zforge commands on #${pr} could not be read: ${firstLine(e)}`);
           }

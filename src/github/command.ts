@@ -806,13 +806,41 @@ function cutNote(command: boolean, texts: number): string {
   return `${command ? ` Your command text was too long, so its end was cut off (the limit is 16,000 characters, fewer for some scripts). Put what is missing into review comments or a later command.` : ''}${texts > 0 ? ` ${texts} other text${texts === 1 ? ' was' : 's were'} cut at ${FIX_TEXT_CAP.toLocaleString('en-US')} characters.` : ''}`;
 }
 
+/** Where the project's notes are edited, from the trusted environment and configuration, never from the pull request. */
+export interface NotesAt { server: string; repo: string; branch: string }
+
+const HINT_MARKER = '<!-- zforge:notes-hint -->';
+
+/**
+ * The line of a change's first redraft: a correction that holds for every change belongs in the project notes. It links
+ * GitHub's edit page of AGENTS.md; '' without a known default branch.
+ */
+function notesHint(at: NotesAt | undefined): string {
+  if (at === undefined || at.branch === '') return '';
+  // A branch may hold `#` or a bracket, which would cut or end the link.
+  const part = (s: string): string => encodeURIComponent(s).replace(/[()]/g, (c) => (c === '(' ? '%28' : '%29'));
+  return `\n\nWould your correction help every later change? Add it to the [project notes](${at.server}/${at.repo}/edit/${at.branch.split('/').map(part).join('/')}/AGENTS.md).\n${HINT_MARKER}`;
+}
+
+/**
+ * Whether a comment already pointed to the notes: once per change, as a usage limit gives a command back and the count of
+ * redrafts alone would say it again. A local run comments under the member's own login.
+ */
+async function hintSaid(comments: IssueComment[], isPerson: IsPerson, who: Identity): Promise<boolean> {
+  for (const c of comments) {
+    if (!c.body.includes(HINT_MARKER)) continue;
+    if (isZforge(c, who) || c.body.startsWith('<!-- zforge:command-started ') || (await isPerson(c.login))) return true;
+  }
+  return false;
+}
+
 /**
  * The pending command of a change (M6): the newest `/zforge revise` or `/zforge fix` of a person with write access,
  * unless a commit of this change names it in a Zforge-Command-Handled line (`log`: the change's own commit messages)
  * or zforge answered it with a refusal. A refused command gets that one comment here and is done; one that runs
  * gets a "started" comment (once) and its input file. Reads that fail throw (the caller acts on no command then).
  */
-export async function pendingCommand(gh: CommandClient, o: { pr: number; issue: number | null; changeId: string; stage: Stage; facts: RunFacts; log: string; local?: { mention: string[] }; blocked?: 'blocked' | 'parts'; who: Identity }): Promise<PendingResult> {
+export async function pendingCommand(gh: CommandClient, o: { pr: number; issue: number | null; changeId: string; stage: Stage; facts: RunFacts; log: string; local?: { mention: string[] }; blocked?: 'blocked' | 'parts'; who: Identity; notes?: NotesAt }): Promise<PendingResult> {
   const isPerson = personOf((l) => gh.permission(l));
   const comments = await gh.issueComments(o.pr);
   const handled = handledFromLog(o.log);
@@ -859,10 +887,10 @@ export async function pendingCommand(gh: CommandClient, o: { pr: number; issue: 
     await refuseOnce(`${handledMarker(cmd.id)}\n${notRun(cmd, `${why}. Write the command again once the ticket runs.`)}`);
     return { line: `refused ${cmd.id}` };
   }
+  // I2: distinct claimed ids, so repeated lines count once.
+  const revisions = { spec: new Set(handled.filter((h) => h.kind === 'revise-spec').map((h) => h.id)).size, plan: new Set(handled.filter((h) => h.kind === 'revise-plan').map((h) => h.id)).size };
   const v = decide(cmd, {
-    stage: o.stage, facts: o.facts, changeId: o.changeId, verifiedOnce: wasVerified(o.log), givenBack: openFixes(o.log).has(cmd.id),
-    // I2: distinct claimed ids, so repeated lines count once.
-    revisions: { spec: new Set(handled.filter((h) => h.kind === 'revise-spec').map((h) => h.id)).size, plan: new Set(handled.filter((h) => h.kind === 'revise-plan').map((h) => h.id)).size },
+    stage: o.stage, facts: o.facts, changeId: o.changeId, verifiedOnce: wasVerified(o.log), givenBack: openFixes(o.log).has(cmd.id), revisions,
   });
   const once = async (marker: string, text: string): Promise<void> => {
     if (!bodies.some((b) => b.includes(marker))) await gh.comment(o.pr, `${marker}\n${text}`);
@@ -884,7 +912,8 @@ export async function pendingCommand(gh: CommandClient, o: { pr: number; issue: 
     let issueComments: IssueComment[] = [];
     if (o.issue !== null) issueComments = await gh.issueComments(o.issue).catch(() => []);
     const f = await feedbackFile({ cmd, earlier, doc: v.doc, since, prComments: comments, issueComments, reviewComments, reviews, isPerson });
-    await once(startedMarker(cmd.id), `zforge is writing the ${v.doc} again for the \`/zforge revise\` of @${cmd.login}, with ${f.count} comment${f.count === 1 ? '' : 's'} posted since it was written. If no result follows, write the command again.${cutNote(f.commandCut, f.textsCut)}${f.left > 0 ? ` ${f.left} older or unchecked comment${f.left === 1 ? ' was' : 's were'} left out.` : ''}${earlierNote}`);
+    const hint = revisions.spec === 0 && revisions.plan === 0 && !(await hintSaid(comments, isPerson, o.who)) ? notesHint(o.notes) : '';
+    await once(startedMarker(cmd.id), `zforge is writing the ${v.doc} again for the \`/zforge revise\` of @${cmd.login}, with ${f.count} comment${f.count === 1 ? '' : 's'} posted since it was written. If no result follows, write the command again.${cutNote(f.commandCut, f.textsCut)}${f.left > 0 ? ` ${f.left} older or unchecked comment${f.left === 1 ? ' was' : 's were'} left out.` : ''}${earlierNote}${hint}`);
     return { line: `revise-${v.doc} ${cmd.id}`, feedback: f.text, ...also };
   }
   const h = await humanFindings({ cmd, earlier, threads: await gh.listReviewThreads(o.pr), reviewComments, reviews, isPerson, who: o.who, log: o.log });

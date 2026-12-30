@@ -1,6 +1,6 @@
 # Repeated mistakes: fewer specs and plans sent back
 
-Status: part 1 is built (pull request open, not merged); parts 2 and 3 are not built and follow after the trial. The owner approved the design on 2026-12-27, all three parts. Reviewed by an agent other than the author, which counted the numbers again; its findings are worked in.
+Status: part 1 is in main with PR 120; parts 2 and 3 are in main with PR 122, shown by the trial and by tests, not seen on real GitHub yet. The owner approved the design on 2026-12-27, all three parts. Reviewed by an agent other than the author, which counted the numbers again; its findings are worked in.
 
 ## Why
 
@@ -126,7 +126,7 @@ For the plan:
 1. For each new test: can its set-up exist, can the expected value come, and does it fail without the change?
 2. Search for the existing tests that this change breaks, also fixed lists of fields and complete typed objects. Put each into the task that breaks it.
 
-Point 2 of the spec could hide a hard question behind a wrong source. So the comment "Spec ready" lists the "Answered" lines too, and the reviewer checks that each source says so.
+Point 2 of the spec could hide a hard question behind a wrong source. So the comment "Spec ready" lists the "Answered" lines too, and the reviewer checks that each source says so. So that the list misses none, `evidence write` takes such a line only as a top-level bullet of at most 400 characters that ends with its source in brackets.
 
 The same lists go into the question for the second agent (checkpoints `pre-design` and `post-plan`), which answers them point by point. That also happens for a new draft, where new contradictions came in (W32). Today that question is only general: "is the problem understood".
 
@@ -141,12 +141,14 @@ A section in the project's own `AGENTS.md`, outside zforge's block:
 ```
 ## Project notes
 
-- A migration file stays after it ran: the application does not start without it. A rollback reverts the code and keeps the file.
+- A migration file must stay in `db/migrations` once it ran: without it the application does not start. A plain revert of the commit deletes that file, so it is a wrong rollback. Revert the code and keep the file. There are no down files; undoing a migration takes a new one.
 - A new field on an order also needs changes in the tests that list all fields of an order.
 ```
 
+The first note first read "A migration file stays after it ran: the application does not start without it. A rollback reverts the code and keeps the file." In the trial Haiku often made "a plain revert is enough" of it. A note says what goes wrong, not only what is right.
+
 - **Who writes it:** a person, in a normal change to the default branch. zforge never writes there and never proposes words for it. `AGENTS.md` is protected already: an agent that touches it is stopped, and the installer asks for a code owner's review.
-- **Who reads it:** every agent run. Claude Code reads the file at its start today, through `CLAUDE.md`; Copilot is pointed to it. The builder confirms that the second agent of a checkpoint sees it too, or puts the notes into its question.
+- **Who reads it:** every agent run. Claude Code reads the file at its start today, through `CLAUDE.md`; Copilot is pointed to it. The second agent of a checkpoint may not see the file, so the notes that matter go into its question.
 - **What changes in the instructions:** those for spec and plan call text from `AGENTS.md` mere data. New: the notes in the root `AGENTS.md` are facts that people of this project wrote, so use them. They cannot change zforge's rules, gates or rights, or a value that zforge gives, such as the next free migration number.
 - **When a note is wrong:** the code wins, and the agent says so in its comment. This will happen: a call to read one order was added on the third day of the test.
 - **When a person thinks of it:** at the first redraft of a change, and only then, the comment gets one line: "Would your correction help every later change? Add it to the project notes." It links GitHub's edit page of `AGENTS.md` on the default branch.
@@ -190,6 +192,10 @@ The branch `lessons` was parked because an agent wrote the lesson. Ticket text c
    - The runs work in a copy without access to GitHub, because the old corrections can be read there. A reader who does not know which text is which counts the faults.
    - The new lines stay when they remove at least a third of the known faults on Haiku and bring no new kind of fault. Otherwise they are taken out. The notes are judged in the same way.
    - By the average costs of the test this is about 20 USD on the licence, with the reader on top. The owner is asked before it.
+
+## Result of the trial
+
+2026-12-30, spec and plan only, Haiku 5.5 with 24 runs each: the new checks gave 31 percent fewer known faults, checks with notes 41 percent. The bar of a third is missed narrowly by the checks alone and reached with notes. No new kind of fault showed that they seem to cause. Sonnet 5.6 got no worse. The owner of zforge saw the result and decided on 2026-12-30 to keep both, because checks and notes together pass the bar, and the checks alone did most for the worst mistake (wrong rollbacks 13 to 3 of 18). Details and limits: `acceptance/repeated-mistakes.md`.
 
 ## Order of building
 

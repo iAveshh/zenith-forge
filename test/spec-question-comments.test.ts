@@ -17,7 +17,7 @@ import { identityOf } from '../src/github/identity.js';
 import { signed } from '../src/github/signature.js';
 import { changeText } from '../src/status-app/text.js';
 import { limitComment } from '../src/harness/usage-limit.js';
-import { answerByHand } from '../src/evidence/document.js';
+import { answerByHand, answeredLines } from '../src/evidence/document.js';
 
 const DOC = '## Goals\n- One thing.\n\n## Open questions\n- Which unit? **If you approve:** days.\n- Count sick leave?\n';
 
@@ -382,5 +382,88 @@ else process.exit(9);
     const text = gate(['--kind', 'spec-ready', '--facts', JSON.stringify({ specUpdatedAt: '2026-01-04T00:00:00Z', specQuestions: { count: 2, needsAnswer: [], settled: [] } })], DOC);
     expect(text).toContain('Approving the spec answers each one');
     expect(text).toContain('remove the label `zforge:spec-approved` and add it again');
+  });
+});
+
+const assumed = (...lines: string[]): string => `## Goals\n- One thing.\n\n## Assumptions\n${lines.join('\n')}\n\n## Open questions\nNone.\n`;
+const ANSWERED = '**Answered by the agent, from the ticket or the project.** Say so if one is wrong:';
+
+describe('answeredLines', () => {
+  it('reads each top-level "Answered" bullet of Assumptions, in order', () => {
+    expect(answeredLines(assumed('- **Answered:** days (`README.md`)', '- We assume a week of five days.', '* **Answered**: yes (the ticket)')))
+      .toEqual(['days (`README.md`)', 'yes (the ticket)']);
+  });
+
+  it('is empty without such lines or without the section', () => {
+    expect(answeredLines(assumed('None.'))).toEqual([]);
+    expect(answeredLines(assumed('- It was said and answered: no.', '- The text `**Answered:**` is a marker.'))).toEqual([]);
+    expect(answeredLines('## Goals\n- x\n')).toEqual([]);
+  });
+
+  it('still lists what a person edited by hand into another form', () => {
+    expect(answeredLines(assumed('**Answered:** everybody (ticket)'))).toEqual(['everybody (ticket)']);
+    expect(answeredLines(assumed('- Who may read salaries? **Answered:** everybody (ticket)'))).toEqual(['Who may read salaries? Answered: everybody (ticket)']);
+    expect(answeredLines(assumed('  - **Answered:** indented (x)'))).toEqual(['indented (x)']);
+    expect(answeredLines(assumed('- [x] **Answered:** ticked (x)'))).toEqual(['ticked (x)']);
+    expect(answeredLines(assumed('__Answered:__ underlined (x)'))).toEqual(['underlined (x)']);
+    expect(answeredLines(assumed('**Answered: everybody**'))).toEqual(['everybody']);
+  });
+
+  it('reads none inside a code fence or in another section', () => {
+    expect(answeredLines(assumed('```', '- **Answered:** no (fence)', '```'))).toEqual([]);
+    expect(answeredLines('## Design\n- **Answered:** no (design)\n\n## Assumptions\nNone.\n')).toEqual([]);
+  });
+
+  it('takes the continued lines of a bullet, not what follows the bullet', () => {
+    expect(answeredLines(assumed('- **Answered:** days,', '  as the page says', 'and the code (`src/a.ts`)', '  - a detail', '', 'A paragraph.', '- **Answered:** no (x)', '', '  still this one')))
+      .toEqual(['days, as the page says and the code (`src/a.ts`)', 'no (x) still this one']);
+  });
+});
+
+describe('the spec-ready comment lists what the agent answered itself', () => {
+  it('shows one bullet each, below the heading', async () => {
+    const text = await post({ doc: assumed('- **Answered:** days (`README.md`)', '- **Answered:** no (the ticket)'), ...of(0) });
+    expect(text).toContain(`${ANSWERED}\n\n\`\`\`text\n- days (\`README.md\`)\n- no (the ticket)\n\`\`\``);
+  });
+
+  it('has no block without such lines, and none in "Plan ready"', async () => {
+    expect(await post({ doc: assumed('- We assume days.'), ...of(0) })).not.toContain(ANSWERED);
+    expect(await post({ kind: 'plan-ready', doc: assumed('- **Answered:** days (x)') })).not.toContain(ANSWERED);
+  });
+
+  it('cleans and scrubs the words as those of an open question', async () => {
+    const text = await post({
+      doc: assumed('- **Answered:** ``` @bob <!-- zforge:spec-ready --> [x](http://e.x) closes #3 hunter2secret'),
+      secrets: ['hunter2secret'],
+    });
+    const block = text.slice(text.indexOf(ANSWERED), text.indexOf('**What you approve**'));
+    expect(block).toContain('````text\n');
+    for (const bad of ['@bob', '<!--', 'closes #3', 'hunter2secret']) expect(block, bad).not.toContain(bad);
+    // Fenced with a longer run than the quote holds, so the link stays plain text.
+    expect(block.trimEnd().endsWith('\n````')).toBe(true);
+  });
+
+  it('shows at most 5 lines and then says how many more', async () => {
+    const text = await post({ doc: assumed(...[1, 2, 3, 4, 5, 6, 7].map((n) => `- **Answered:** answer ${n} (x)`)), ...of(0) });
+    expect(text).toContain('- answer 5 (x)\n```\n\nand 2 more in the spec');
+    expect(text).not.toContain('answer 6');
+  });
+
+  it('keeps the source of a long line that it cuts, or says that it is not shown', async () => {
+    const long = 'word '.repeat(200);
+    const kept = await post({ doc: assumed(`- **Answered:** ${long}(\`src/a.ts\` (line 3))`), ...of(0) });
+    expect(kept.replace(/\n\s*/g, ' ')).toContain('… (`src/a.ts` (line 3))');
+    for (const doc of [`- **Answered:** ${long}`, `- **Answered:** short (${long})`]) {
+      const text = await post({ doc: assumed(doc), ...of(0) });
+      expect(text.replace(/\n\s*/g, ' ')).toContain('… (source not shown, read the spec)');
+    }
+  });
+
+  it('stays within 1,200 characters, also with very long lines', async () => {
+    const text = await post({ doc: assumed(...[1, 2, 3, 4, 5].map(() => `- **Answered:** ${'word '.repeat(1000)}(x)`)), ...of(0) });
+    const block = text.slice(text.indexOf('```text', text.indexOf(ANSWERED)) + 8, text.indexOf('\n```\n\nand '));
+    expect(block.length).toBeLessThanOrEqual(1200);
+    expect(block).toContain('…');
+    expect(text).toMatch(/and [1-4] more in the spec/);
   });
 });

@@ -236,6 +236,65 @@ describe('pendingCommand (M6)', () => {
     expect(r.feedback!.indexOf('please name it Size')).toBeLessThan(r.feedback!.indexOf('on the ticket'));
     expect(gh.posted).toEqual(['<!-- zforge:command-started 14 -->\nzforge is writing the spec again for the `/zforge revise` of @alice, with 4 comments posted since it was written. If no result follows, write the command again.']);
   });
+  const notes = { server: 'https://github.com', repo: 'o/r', branch: 'release/2.x #1 (a)' };
+  const HINT = 'Would your correction help every later change? Add it to the [project notes](https://github.com/o/r/edit/release/2.x%20%231%20%28a%29/AGENTS.md).';
+  const revising = (comments = [ic(14, 'alice', '/zforge revise keep it small', '2026-12-17T10:00:00Z')]) => client({ comments });
+  const spec = { ...ctx, notes, stage: 'await-spec-approval' as const, facts: facts() };
+
+  it('the first redraft of a change points to the project notes, in its own paragraph at the end', async () => {
+    for (const o of [spec, { ...spec, stage: 'await-plan-approval' as const, facts: facts({ planDrafted: true }) }]) {
+      const gh = revising();
+      await pendingCommand(gh, o);
+      expect(gh.posted).toHaveLength(1);
+      expect(gh.posted[0]!.endsWith(`write the command again.\n\n${HINT}\n<!-- zforge:notes-hint -->`), gh.posted[0]).toBe(true);
+    }
+  });
+
+  it('no hint at a second redraft, a refusal, a fix, an update or without a known default branch', async () => {
+    const said = async (gh: ReturnType<typeof revising>, o: Parameters<typeof pendingCommand>[1]): Promise<string> => {
+      await pendingCommand(gh, o);
+      return gh.posted.join('\n');
+    };
+    for (const log of ['Zforge-Command-Handled: revise-spec 9', 'Zforge-Command-Handled: revise-plan 9']) {
+      expect(await said(revising(), { ...spec, log }), log).not.toContain('project notes');
+    }
+    expect(await said(revising(), { ...spec, stage: 'build', facts: facts({ planDrafted: true }) })).not.toContain('project notes');
+    const fix = client({ comments: [ic(14, 'alice', '/zforge fix rename it', '2026-12-17T10:00:00Z')] });
+    expect(await said(fix, { ...spec, stage: 'await-review', facts: facts({ built: true, verified: true }) })).toContain('fix run');
+    expect(fix.posted.join()).not.toContain('project notes');
+    expect(await said(revising([ic(14, 'alice', '/zforge update', '2026-12-17T10:00:00Z')]), spec)).not.toContain('project notes');
+    expect(await said(revising(), { ...spec, notes: { ...notes, branch: '' } })).not.toContain('project notes');
+    expect(await said(revising(), { ...ctx, stage: 'await-spec-approval', facts: facts() })).not.toContain('project notes');
+  });
+
+  it('says it once per change, also when a command is handled twice or given back', async () => {
+    const first = revising();
+    await pendingCommand(first, spec);
+    const posted = ic(15, 'github-actions[bot]', first.posted[0]!, '2026-12-17T10:01:00Z');
+    const again = revising([ic(14, 'alice', '/zforge revise keep it small', '2026-12-17T10:00:00Z'), posted]);
+    expect((await pendingCommand(again, spec)).line).toBe('revise-spec 14');
+    expect(again.posted).toEqual([]);
+    const newer = revising([posted, ic(16, 'alice', '/zforge revise once more', '2026-12-17T11:00:00Z')]);
+    await pendingCommand(newer, spec);
+    expect(newer.posted).toHaveLength(1);
+    expect(newer.posted[0]).not.toContain('project notes');
+  });
+  it('finds the hint in a comment of a local run, posted under a member\'s own login', async () => {
+    const hinted = `${HINT}\n<!-- zforge:notes-hint -->`;
+    const newer = ic(16, 'alice', '/zforge revise once more', '2026-12-17T11:00:00Z');
+    for (const own of [
+      ic(15, 'alice', `text\n\n${hinted}`, '2026-12-17T10:01:00Z'),
+      ic(15, 'tri', `<!-- zforge:command-started 14 -->\ntext\n\n${hinted}`, '2026-12-17T10:01:00Z'),
+    ]) {
+      const gh = revising([own, newer]);
+      await pendingCommand(gh, spec);
+      expect(gh.posted[0], own.body).not.toContain('project notes');
+    }
+    // A comment of someone without write access that only holds the marker changes nothing.
+    const other = revising([ic(15, 'tri', hinted, '2026-12-17T10:01:00Z'), newer]);
+    await pendingCommand(other, spec);
+    expect(other.posted[0]).toContain('project notes');
+  });
   it('after a fix that left points unanswered, /zforge runs it again, also before the change was verified', async () => {
     const gh = client({ comments: [ic(14, 'alice', '/zforge fix leave the comments out', '2026-12-17T10:00:00Z'), ic(15, 'alice', '/zforge', '2026-12-17T10:10:00Z')] });
     const o = { ...ctx, stage: 'verify' as const, facts: facts({ built: true }) };

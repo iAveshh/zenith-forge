@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { hasCiAgent, type AuthKind, type ZforgeConfig, type Harness } from '../config/schema.js';
 import { readFromFile, readStdin } from './input.js';
-import { checkDocument, docOpts, questionFormProblems } from '../evidence/document.js';
+import { answeredProblems, checkDocument, docOpts, questionFormProblems } from '../evidence/document.js';
 import { createEvidenceFolder, docStandardOf, folderDocStandard, writeEvidence } from '../evidence/folder.js';
 import { secretValuesFrom } from '../evidence/secrets.js';
 import { verifyEvidence } from '../evidence/verify.js';
@@ -74,7 +74,7 @@ export async function evidenceWrite(argv: string[]): Promise<number> {
     const problems = [
       ...checkDocument(name === 'spec.md' ? 'spec' : 'pr', content, docOpts(jiraKey, folder.changeId, config(v).jira?.tickets === true)),
       // Only here: a spec that a person edits by hand is not refused later, its formless question is asked by the review.
-      ...(name === 'spec.md' && folderDocStandard(folder) >= 3 ? questionFormProblems(content) : []),
+      ...(name === 'spec.md' && folderDocStandard(folder) >= 3 ? [...questionFormProblems(content), ...answeredProblems(content)] : []),
     ];
     if (problems.length > 0) throw new Blocked(`${name} does not meet the documentation standard`, problems.map((p) => `${name}: ${p}`));
   }

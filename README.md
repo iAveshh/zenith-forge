@@ -84,7 +84,7 @@ zenith-forge is early. Version 2 has run whole tickets on real GitHub in trial r
 | Which settings and commands exist? | [Settings](docs/settings.md), [commands](docs/cli.md) |
 | How do I set it up without `zforge setup`? | [Set up by hand](docs/guides/set-up-by-hand.md) |
 
-Guides: [sign-in](docs/guides/sign-in.md), [Copilot](docs/guides/copilot.md), [deploy](docs/guides/deploy.md), [updating](docs/guides/updating.md), [assistant](docs/guides/assistant.md), [AI review](docs/guides/ai-review.md), [your CI](docs/guides/your-ci.md), [services](docs/guides/services.md), [network limits](docs/guides/network.md), [zforge's name and logo](docs/guides/identity.md), [Jira](docs/guides/jira.md), [local runs](docs/guides/local-runs.md), [set up by hand](docs/guides/set-up-by-hand.md).
+Guides: [sign-in](docs/guides/sign-in.md), [Copilot](docs/guides/copilot.md), [deploy](docs/guides/deploy.md), [updating](docs/guides/updating.md), [assistant](docs/guides/assistant.md), [AI review](docs/guides/ai-review.md), [project notes](docs/guides/project-notes.md), [your CI](docs/guides/your-ci.md), [services](docs/guides/services.md), [network limits](docs/guides/network.md), [zforge's name and logo](docs/guides/identity.md), [Jira](docs/guides/jira.md), [local runs](docs/guides/local-runs.md), [set up by hand](docs/guides/set-up-by-hand.md).
 
 For maintainers: [maintainers](docs/maintainers.md), [status](docs/status.md), [the workflow](docs/workflow.md), [`acceptance/`](acceptance/); build with `npm run bundle`, test with `npm test`.
 

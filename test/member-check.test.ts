@@ -173,8 +173,8 @@ describe('zforge check: a healthy project', () => {
     await check(h);
     expect(h.calls.filter((c) => c.includes('git/trees/'))).toHaveLength(1);
     const files = Object.keys((JSON.parse(healthy['.zforge/MANIFEST.json']!) as Manifest).files).length;
-    // The managed files, zforge.mjs, zforge.yaml and the manifest.
-    expect(h.calls.filter((c) => c.includes('git/blobs/'))).toHaveLength(files + 3);
+    // The managed files, zforge.mjs, zforge.yaml, the manifest, and AGENTS.md for its project notes.
+    expect(h.calls.filter((c) => c.includes('git/blobs/'))).toHaveLength(files + 4);
   });
 });
 
@@ -946,5 +946,47 @@ describe('zforge check: numbered files', () => {
   it('does not say that a rule matches no file when GitHub cut the list of files', async () => {
     const h = hub(rules('db/*.sql'), [[/recursive=1$/, { truncated: true, tree: [] }]]);
     expect((await check(h)).filter((l) => l.what.includes('matches no file'))).toEqual([]);
+  });
+});
+
+describe('zforge check: project notes', () => {
+  const found = async (agentsMd: string): Promise<CheckLine[]> => notOk(await check(hub({ 'AGENTS.md': agentsMd }))).filter((l) => l.what.includes('notes'));
+  const block = (inside = 'zforge rules'): string => `<!-- BEGIN zforge -->\n# zenith-forge\n\n${inside}\n<!-- END zforge -->\n`;
+  /** Notes of exactly `n` characters. */
+  const notes = (n: number): string => `## Project notes\n\n${'x'.repeat(n)}\n`;
+  it('finds the heading also with more spaces, an indent or closing marks', async () => {
+    for (const h of ['##  Project notes', '   ## Project notes', '## Project notes ##', '## Project notes ##  ']) {
+      expect(await found(`${h}\n\n${'x'.repeat(3001)}\n`), h).toHaveLength(1);
+    }
+    expect(await found(`    ## Project notes\n\n${'x'.repeat(3001)}\n`)).toEqual([]);
+  });
+
+  it('is silent without notes, and with notes of 3,000 characters or less', async () => {
+    expect(await found(block())).toEqual([]);
+    expect(await found(`${notes(3000)}\n${block()}`)).toEqual([]);
+    expect(await found(`${block()}\n${notes(3000)}\n## Other\n\n${'y'.repeat(5000)}\n`)).toEqual([]);
+    expect(await found(`${notes(10)}${block('y'.repeat(5000))}`)).toEqual([]);
+  });
+
+  it('warns over 3,000 characters: the length, the limit and that every agent run pays for it', async () => {
+    const lines = await found(`## project NOTES  \r\n\r\n${'x'.repeat(3001)}\r\n\r\n${block()}`);
+    expect(lines).toEqual([{ group: 'Settings', mark: 'warning', what: 'the project notes in AGENTS.md have 3001 characters, more than 3000; every agent run pays for this text', fix: 'shorten "## Project notes" in AGENTS.md on main' }]);
+  });
+
+  it('warns about notes inside zforge\'s block, which the next update removes', async () => {
+    const lines = await found(block('## Project notes\n\n- a fact'));
+    expect(lines).toEqual([{ group: 'Settings', mark: 'warning', what: 'the project notes in AGENTS.md are inside the zforge block, so the next zforge update removes them', fix: 'move "## Project notes" below the line <!-- END zforge --> in AGENTS.md on main' }]);
+  });
+
+  it('ignores headings inside a code fence', async () => {
+    expect(await found(`\`\`\`\n${notes(4000)}\`\`\`\n${block()}`)).toEqual([]);
+    // Nor does a heading in a fence end the notes.
+    expect((await found(`## Project notes\n\n~~~\n## not a heading\n~~~\n${'x'.repeat(3000)}\n`))).toHaveLength(1);
+  });
+
+  it('says nothing of an AGENTS.md that cannot be read', async () => {
+    const text = notes(4000);
+    const h = hub({ 'AGENTS.md': text }, [[new RegExp(`^git/blobs/${blobId(text)}$`), { status: 500, message: 'Server Error' }]]);
+    expect(notOk(await check(h)).filter((l) => l.what.includes('notes'))).toEqual([]);
   });
 });

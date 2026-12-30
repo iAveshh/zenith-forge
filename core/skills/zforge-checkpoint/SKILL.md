@@ -11,8 +11,8 @@ Follow `superpowers:requesting-code-review` for the reviewer fallback. Use it wh
 
 ## Questions per checkpoint
 
-- `pre-design`: is the problem understood and the proposed spec scope right, with nothing important missing or assumed?
-- `post-plan`: does `plan.md` cover every spec requirement in a sensible order, with tests first and no risky gaps?
+- `pre-design`: is the problem understood and the proposed spec scope right, with nothing important missing or assumed? Answer point by point: does everything that the spec says exists really exist; does the answer to an open question already stand somewhere, and does each "Answered" line match its source; which documents and existing tests become wrong and are not named; what does a rollback really take when stored data changes; do Design, Risks and Assumptions contradict a criterion?
+- `post-plan`: does `plan.md` cover every spec requirement in a sensible order, with tests first and no risky gaps? Answer point by point: can the set-up of each new test exist, can its expected value come, and does it fail without the change; which existing tests break, and does the task that breaks them repair them?
 - `stuck`: given this failure and the two fixes tried, what is the likely cause and the next thing to try?
 - `pre-done`: given the test output, `review.md` and `security.md`, is this change complete and safe for human review?
 - `pre-deploy`: is the verified evidence complete and is anything about this deploy risky or irreversible?
@@ -29,7 +29,7 @@ When the run prompt has `Road: short.` or `Road: full.`, add to the question tha
 
 zforge checks the record against the run: it counts only when the answer is there, given before the `checkpoint record` call that names it. A reviewer's answer without APPROVE, CONCERNS or STOP is no answer: ask again. Ask and record in the main session, never in a subagent. Each checkpoint needs its own question and its own answer: one answer never serves two records.
 
-1. On a harness with an `advisor` tool, state the specific question for this checkpoint and the artefact it is about (spec, plan, diff summary or failure), then call the tool. No such tool counts as unavailable (step 3).
+1. On a harness with an `advisor` tool, state the specific question for this checkpoint and the artefact it is about (spec, plan, diff summary or failure), then call the tool. Put with the artefact the notes under `## Project notes` of the root `AGENTS.md` that matter for the question: the second agent may not see that file. No such tool counts as unavailable (step 3).
 2. Record the answer: `node .zforge/zforge.mjs checkpoint record --change <id> --id <ckpt> --source advisor --verdict <approve|concerns|stop> --summary "<text>"`.
 3. On any advisor error, timeout, unavailability or empty answer, first record `node .zforge/zforge.mjs checkpoint record --change <id> --id <ckpt> --source advisor --advisor-error "<message>"` with a non-empty message. Then run the `reviewer` subagent on the strongest model the harness plan allows (`zforge.yaml` advisor.model if set), give it the same question and artefact, and record `node .zforge/zforge.mjs checkpoint record --change <id> --id <ckpt> --source reviewer-subagent --verdict <approve|concerns|stop> --summary "<text>"`. Do the same when zforge says it saw no answer of the advisor.
 4. An advisor error is never a silent skip: the checkpoint stays unsatisfied until the advisor or the reviewer subagent has answered and been recorded.
