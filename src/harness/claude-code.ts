@@ -60,7 +60,7 @@ const PUSH_ALLOW = 'Bash(git push origin HEAD)';
 const BASE_ALLOWED = [
   'Read', 'Edit', 'Write', 'Glob', 'Grep',
   'Bash(git status *)', 'Bash(git diff *)', 'Bash(git log *)', 'Bash(git show *)',
-  'Bash(git add *)', 'Bash(git commit *)', 'Bash(git checkout *)', 'Bash(git switch *)',
+  'Bash(git add *)', 'Bash(git rm *)', 'Bash(git commit *)', 'Bash(git checkout *)', 'Bash(git switch *)',
   'Bash(git branch *)', 'Bash(git push origin HEAD)',
   // No gh pr comment, edit or create: the agent writes zforge-work/say.md and trusted code posts it.
   'Bash(gh pr view *)', 'Bash(gh pr checks *)',
@@ -93,6 +93,10 @@ const DENIED = [
   'Bash(git branch -D *)', 'Bash(git branch -d *)', 'Bash(git branch -m *)', 'Bash(git branch --delete *)',
   'Bash(git commit --amend *)', 'Bash(git checkout -- *)', 'Bash(git push --delete *)',
   'Bash(git switch -c *)', 'Bash(git checkout -b *)', 'Bash(git switch --create *)',
+  // Only a plain `git rm <files>`: without -r and -f git itself refuses a folder and a file with changes that are not
+  // committed, so everything removed can be brought back from git (a quoted pattern such as '*' still matches many
+  // files). The second rule denies a flag after a file name (a file name that holds " -" is refused too).
+  'Bash(git rm -*)', 'Bash(git rm * -*)',
   // Shared dangerous commands every adapter denies explicitly (test/conformance.test.ts), even though `dontAsk` mode
   // already refuses anything not allowed: defence against a broader allow rule added through allowedBashPrefixes.
   'Bash(git push --force *)', 'Bash(git reset *)', 'Bash(git config *)', 'Bash(gh pr merge *)',

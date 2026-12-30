@@ -26,7 +26,7 @@ const PUSH_ALLOW = 'shell(git push origin HEAD)';
 const BASE_ALLOWED = [
   'read', 'write',
   'shell(git status:*)', 'shell(git diff:*)', 'shell(git log:*)', 'shell(git show:*)',
-  'shell(git add:*)', 'shell(git commit:*)', 'shell(git checkout:*)', 'shell(git switch:*)',
+  'shell(git add:*)', 'shell(git rm:*)', 'shell(git commit:*)', 'shell(git checkout:*)', 'shell(git switch:*)',
   'shell(git branch:*)', 'shell(git push origin HEAD)',
   // No gh pr comment, edit or create: the agent writes zforge-work/say.md and trusted code posts it.
   'shell(gh pr view:*)', 'shell(gh pr checks:*)',
@@ -40,7 +40,11 @@ const BASE_ALLOWED = [
  * `shell(git push --force:*)`; that case is covered because the allow rule is the exact `git push origin HEAD`.
  * The `--output` rules only match when the flag directly follows the subcommand (mid-pattern wildcards are not
  * documented), and `git show/diff/log` stay allowed otherwise, so `git show HEAD --output=x` is not blocked here:
- * the workflow guard is the backstop; next to the unscoped `write` tool this rule is nearly irrelevant. No `--deny-url` or `--allow-url` rules are emitted (none documented as needed).
+ * the workflow guard is the backstop; next to the unscoped `write` tool this rule is nearly irrelevant.
+ * `git rm` is meant as a plain `git rm <files>`: without -r and -f git itself refuses a folder and a file with changes
+ * that are not committed, so everything removed can be brought back from git. The rules below match a flag only as the
+ * first argument and only as written there (not after a file name, not joined as in `-qrf`, not `--pathspec-from-file=<f>`);
+ * the workflow guard is the backstop. No `--deny-url` or `--allow-url` rules are emitted (none documented as needed).
  */
 const DENIED = [
   'shell(git push --force:*)', 'shell(git push -f:*)', 'shell(git reset:*)', 'shell(git config:*)',
@@ -52,6 +56,8 @@ const DENIED = [
   'shell(git branch -D:*)', 'shell(git branch -d:*)', 'shell(git branch -m:*)', 'shell(git branch --delete:*)',
   'shell(git commit --amend:*)', 'shell(git checkout --:*)', 'shell(git push --delete:*)',
   'shell(git switch -c:*)', 'shell(git checkout -b:*)', 'shell(git switch --create:*)',
+  'shell(git rm -r:*)', 'shell(git rm -f:*)', 'shell(git rm -rf:*)', 'shell(git rm -fr:*)', 'shell(git rm --force:*)',
+  'shell(git rm --cached:*)', 'shell(git rm --pathspec-from-file:*)',
 ];
 
 /** Variables the Copilot CLI redacts from its output without being asked (research: "Tokens redacted"). */
