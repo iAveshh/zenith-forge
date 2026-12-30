@@ -286,12 +286,12 @@ describe('merge line: conflicts the builder solves', () => {
 
   it('resolveProblem: null for a good result, else what is wrong', async () => {
     const c = await conflict();
-    const check = (result: string) => resolveProblem(c.git, { marker: c.marker, tip: c.tip, base: c.base, result, files: c.files, changeId: 'issue-1' });
+    const check = (result: string) => resolveProblem(c.git, { marker: c.marker, tip: c.tip, base: c.base, result, files: c.files, changeId: 'issue-1', protectedPaths: PROTECTED_PATHS });
     expect(await check(c.done(c.good))).toBeNull();
     expect(await check(c.done({ ...c.good, 'zforge-evidence/issue-1/note.md': 'n' }))).toBeNull();
     expect(await check(c.tip)).toBe('the builder pushed no solution');
     expect(await check(c.marker)).toContain('conflict markers are left in');
-    expect(await check(c.done({ ...c.good, 'other.txt': 'changed\n' }))).toContain('files that did not conflict: other.txt');
+    expect(await check(c.done({ ...c.good, 'stray.txt': 'new\n' }))).toContain('files that did not conflict: stray.txt');
     expect(await check(c.done({ ...c.good, 'zforge-evidence/issue-2/spec.md': 'x' }))).toContain('zforge-evidence/issue-2/spec.md');
     // A result without the default branch in its history.
     run(['switch', '-q', '--detach', c.tip]);
@@ -300,9 +300,32 @@ describe('merge line: conflicts the builder solves', () => {
     expect(await check(without)).toContain('does not contain');
   });
 
+  it('resolveProblem: the builder may also adapt what one of the two changes had changed, but nothing protected', async () => {
+    commit('start', { 'mine.ts': 'a\n', 'theirs.ts': 'a\n', 'still.ts': 'a\n', 'page.txt': 'one\n', 'zforge.yaml': 'x: 1\n', '.github/x.yml': 'x\n' });
+    run(['switch', '-q', '-c', 'zforge/issue-1']);
+    const tip = commit('change', { 'page.txt': 'mine\n', 'mine.ts': 'mine\n' });
+    run(['switch', '-q', 'main']);
+    const base = commit('theirs', { 'page.txt': 'theirs\n', 'theirs.ts': 'theirs\n', 'zforge.yaml': 'x: 2\n', '.github/x.yml': 'y\n' });
+    fresh();
+    const git = bareGit(bare, { name: 'zforge-bot', email: 'zforge-bot@zforge.invalid' });
+    const f = await measure(git, tip, base, PROTECTED_PATHS);
+    const marker = await markerMerge(git, { f, tip, base, changeId: 'issue-1', defaultBranch: 'main' });
+    run(['fetch', '-q', bare, marker]);
+    const check = async (files: Record<string, string | null>) => {
+      run(['switch', '-q', '--detach', marker]);
+      const result = commit('resolved', { 'page.txt': 'mine\ntheirs\n', ...files });
+      run(['push', '-q', '-f', bare, `${result}:refs/heads/r`]);
+      return resolveProblem(git, { marker, tip, base, result, files: f.conflicts, changeId: 'issue-1', protectedPaths: PROTECTED_PATHS });
+    };
+    expect(await check({ 'mine.ts': 'adapted\n', 'theirs.ts': 'adapted\n' })).toBeNull();
+    for (const file of ['still.ts', 'new.ts', 'zforge.yaml', '.github/x.yml']) expect(await check({ [file]: 'other\n' }), file).toContain(`files that did not conflict: ${file}`);
+    expect(await check({ 'theirs.ts': '<<<<<<< HEAD\n' })).toContain('conflict markers are left in, or the file is gone: theirs.ts');
+    expect(await check({ 'theirs.ts': null })).toContain('file mode of: theirs.ts');
+  });
+
   it('resolveProblem: only what builds on the marked merge, without another merge', async () => {
     const c = await conflict();
-    const check = (result: string) => resolveProblem(c.git, { marker: c.marker, tip: c.tip, base: c.base, result, files: c.files, changeId: 'issue-1' });
+    const check = (result: string) => resolveProblem(c.git, { marker: c.marker, tip: c.tip, base: c.base, result, files: c.files, changeId: 'issue-1', protectedPaths: PROTECTED_PATHS });
     const push = (x: string): string => (run(['push', '-q', '-f', bare, `${x}:refs/heads/m`]), x);
     const good = c.done(c.good);
     const tree = run(['rev-parse', `${good}^{tree}`]);
@@ -315,7 +338,7 @@ describe('merge line: conflicts the builder solves', () => {
 
   it('resolveProblem: a conflict line or a file mode that neither side had', async () => {
     const c = await conflict();
-    const check = (result: string) => resolveProblem(c.git, { marker: c.marker, tip: c.tip, base: c.base, result, files: c.files, changeId: 'issue-1' });
+    const check = (result: string) => resolveProblem(c.git, { marker: c.marker, tip: c.tip, base: c.base, result, files: c.files, changeId: 'issue-1', protectedPaths: PROTECTED_PATHS });
     for (const left of ['<<<<<<< HEAD\nmine\ntheirs\n', 'mine\ntheirs\n>>>>>>> theirs\n']) {
       expect(await check(c.done({ ...c.good, 'page.txt': left })), left).toContain('conflict markers are left in');
     }
@@ -364,6 +387,7 @@ describe('merge line: conflicts the builder solves', () => {
     expect(await mergedChanges(git, { tip: again, base, changeId: 'issue-1' })).toEqual(['ABC-12', 'issue-7']);
     expect(mergedNote([])).toBe('');
     const note = mergedNote(['issue-7']);
+    expect(note).toContain('does data that this change writes or converts still fit the rules that came in?');
     expect(note).toContain('zforge-evidence/issue-7/spec.md');
     expect(note).toContain('clashes');
     expect(note).not.toMatch(/["`$\\]/);

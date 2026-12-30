@@ -1582,9 +1582,9 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-28 (road line in the pull request text: pr_text passes the facts): only the prelude's sha256 changed
     // (diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '665fa33f0d791076a1974e7488cf19d9171f2d959513e57f577ba37b52766850'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', 'f82698d68b8245a277b0abb5efa3c0c83560a3d4c223e934119a656c93c1c7ba'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '5672b25268edef5917e821397a3afb38fa742879b36012ad646c8107b633078b'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '8f28261b6be3dc407b1f6659f7c6fb477021a2044ef8371d85902809d06a6c8f'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', 'a0a7f7ec60c9669e21cfe5ed1f7f40e450d955f881edbdc2ef6bec90143f6923'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '81cc2e50e788a1092daefa0dc8403f353fe300df5fd3034710dbae97a0f45443'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -1751,9 +1751,9 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-28 (road line in the pull request text: pr_text passes the facts): only the prelude's sha256 changed
     // (diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '7f39db4063fefa378b5dd05322f248316be1411413de6efd6849be46b3fcedec'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', 'd626d2aaf7b216d1d8eeaa5674e5f1c5e266a98d4e619c9b497bad96819bd934'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', 'ba186bfb2719c7535d51b3afeab871143947662cc3f811938f88295b29a6630e'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '888390f2f355d12bad44d72aa235b54793967cad17e12c3e970c33ffda795c69'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '5c867749a8fb650c0efa4ffef64933dc7046d89220191a8f79a09dc4a6e5944c'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '2319096369b39bfd70c5664f454cec1c0def41a25f4b5b25151d506646964f66'],
     ];
     for (const [c, h, want] of cases) {
       const a = getAdapter(h as never);
@@ -3355,8 +3355,10 @@ esac
     // and the 👀 on a comment) and work_open and work_close, which moved from the harness steps to the prelude for the size limit
     // (checked by diffing 24 renders against main).
     // Re-pinned 2026-12-28 (short road trial faults): run_harness sets and clears AGENT_UNSEEN, and the prelude's sha256 (render diff checked).
+    // Re-pinned 2026-12-28 (changes that meet, part 2): line_verified says when this run's own AI review was green, and a restart hands that on.
+    // Re-pinned 2026-12-28 (changes that meet, part 2): the resolve note lets the builder adapt files that one of the two changes had changed.
     const text = renderWorkflow(zforgeConfigSchema.parse({ client: 'c', harness: 'claude-code', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' } }), adapter);
-    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('8e576a97583146ca7b49ae950528debd73d64ed7ef0a7c19c09a0ff1f5b78a40');
+    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('4ec195ffb261fbdc3934fb1c94f530defe4300770f9db64099e719a27948e695');
   });
 
   it('on: every script parses, and the widest render stays under 460,000 bytes', () => {

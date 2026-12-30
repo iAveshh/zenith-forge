@@ -6,7 +6,10 @@ import { folderDocStandard, type EvidenceFolder } from '../evidence/folder.js';
 import { verifyEvidence } from '../evidence/verify.js';
 import { readCi } from '../checks/read.js';
 import type { CiCommit } from '../checks/state.js';
-import { approvalsFromEvents, approverCheck, reviewApproved, WORKFLOW_BOT, type ChecksClient, type GithubClient, type LabelEvent, type Review, type ReviewClient } from '../github/client.js';
+import { approvalsFromEvents, approverCheck, APPROVER_ROLES, isBotLogin, reviewApproved, WORKFLOW_BOT, type BranchPush, type ChecksClient, type GithubClient, type IssueComment, type LabelEvent, type Review, type ReviewClient } from '../github/client.js';
+import type { RunGit } from '../git/branch-update.js';
+import { LOGIN_RE } from '../github/ticket.js';
+import { acceptable, AI_REVIEW_OVERRIDE, newestOverride, stillAccepted } from '../review/accepted.js';
 import { changeRequesters } from '../line/reviews.js';
 import { answeredIds, descriptionRepaired, readDecisions, readReplies, readReviewRecord, reviewerOwed, startBlocked, waitingFindings, REVIEWER_OWED_IDS, type Decisions, type Replies, type ReviewRecord } from '../review/records.js';
 import { fingerprint, noProgress } from '../review/findings.js';
@@ -67,6 +70,8 @@ export interface FactsInput {
   ci?: { gh: ChecksClient; commits: readonly (string | CiCommit)[]; rounds: number; waited: boolean } | undefined;
   /** The road of a small ticket (see roadFacts); absent: no `road` fact, the normal road. */
   road?: RoadInput | undefined;
+  /** The change's branch to read, with its history, at `tip`; absent: nothing a person accepted stays accepted. */
+  branch?: { git: RunGit; tip: string; sleep?: ((ms: number) => Promise<void>) | undefined; warn?: ((m: string) => void) | undefined } | undefined;
 }
 
 export interface RoadInput {
@@ -151,23 +156,51 @@ function jsonRecord(path: string): Record<string, unknown> | null {
   }
 }
 
-/** The label a person adds to go on without the AI reviewer's green. */
-export const AI_REVIEW_OVERRIDE = 'zforge:ai-review-override';
+export { AI_REVIEW_OVERRIDE };
 
 const ms = (s: string | undefined): number => (s === undefined ? NaN : Date.parse(s));
 
 /**
  * True when the override label is on (its last event is an add) and that add was made by a person with write access
- * after the latest record, a record for the tip's code: any later code change needs a fresh review.
+ * after the latest record, a record for the tip's code: any later code change needs a fresh review (or stillAccepted).
  */
 async function overrideAdded(events: LabelEvent[], rec: ReviewRecord, isPerson: (login: string) => Promise<boolean>): Promise<boolean> {
-  const ordered = events
-    .map((e, i) => ({ e, i }))
-    .filter(({ e }) => e.label === AI_REVIEW_OVERRIDE)
-    .sort((a, b) => (ms(a.e.createdAt) || 0) - (ms(b.e.createdAt) || 0) || (a.e.id ?? 0) - (b.e.id ?? 0) || a.i - b.i);
-  const last = ordered[ordered.length - 1]?.e;
+  const last = newestOverride(events);
   if (last === undefined || last.action !== 'labeled' || !(ms(last.createdAt) > ms(rec.at))) return false;
   return isPerson(last.actor);
+}
+
+/**
+ * The criteria a person accepted that still hold for this record (stillAccepted). Needs the branch to read, the pushes
+ * and the comments: without one of them nothing is accepted. A lookup that fails must reject here, as a `/zforge fix`
+ * would be lost to it.
+ */
+async function acceptedFor(o: FactsInput, rec: ReviewRecord, events: LabelEvent[]): Promise<number[] | null> {
+  const { branch, review } = o;
+  if (branch === undefined || review === undefined) return null;
+  const answered = answeredIds(readDecisions(o.folder.root) ?? {}, [...rec.findings, ...rec.bodyOnly]);
+  if (acceptable(rec, answered, events) === null) return null;
+  const warn = branch.warn ?? ((m: string): void => void process.stderr.write(`::warning::${m}\n`));
+  const gh = review.gh as GithubClient & Partial<Pick<ReviewClient, 'permissionStrict' | 'issueComments'> & { branchActivity(branch: string): Promise<BranchPush[]> }>;
+  let comments: IssueComment[];
+  try {
+    if (gh.issueComments === undefined || gh.branchActivity === undefined) throw new Error('not readable here');
+    comments = await gh.issueComments(review.pr);
+  } catch (e) {
+    warn(`what a person accepted could not be checked (${(e as Error).message.split('\n', 1)[0]}); it does not count`);
+    return null;
+  }
+  const roles = new Map<string, Promise<boolean>>();
+  const isPerson = (login: string): Promise<boolean> => {
+    if (!LOGIN_RE.test(login) || isBotLogin(login)) return Promise.resolve(false);
+    const key = login.toLowerCase();
+    if (!roles.has(key)) roles.set(key, (gh.permissionStrict === undefined ? gh.permission(login) : gh.permissionStrict(login)).then((r) => r !== null && APPROVER_ROLES.has(r)));
+    return roles.get(key)!;
+  };
+  return stillAccepted(
+    { git: branch.git, labelEvents: events, comments, pushes: () => gh.branchActivity!(`zforge/${o.folder.changeId}`), isPerson, sleep: branch.sleep ?? ((t) => new Promise((r) => setTimeout(r, t))), warn },
+    { rec, answered, tip: branch.tip, changeId: o.folder.changeId },
+  );
 }
 
 /** The time of the newest `/zforge` comment by a person with write access, or undefined. */
@@ -285,7 +318,15 @@ export async function deriveFacts(o: FactsInput): Promise<RunFacts> {
       // Needed only when a newer /zforge asks about a record with a start finding.
       const resumeBefore = ms(resumeAt) > ms(rec.at) && startBlocked(rec) ? await latestResume(comments.filter((c) => ms(c.at) <= ms(rec.at)), isPerson) : undefined;
       ai = aiReviewFacts(o.folder.root, rec, o.code, resumeAt, resumeBefore);
-      ai.overridden = ai.reviewedCode && (await overrideAdded(await r.gh.labelEvents(r.pr), rec, isPerson));
+      const events = ai.reviewedCode ? await r.gh.labelEvents(r.pr) : [];
+      ai.overridden = ai.reviewedCode && (await overrideAdded(events, rec, isPerson));
+      if (!ai.overridden && ai.reviewedCode) {
+        const criteria = await acceptedFor(o, rec, events);
+        if (criteria !== null) {
+          ai.overridden = true;
+          ai.accepted = { criteria, at: rec.at };
+        }
+      }
       // A resume asks for one more fix only when it came after the record and after the last fix that did nothing.
       const after = Math.max(ms(rec.at), ms(rec.fixNoop?.at) || 0);
       ai.resumeRequested = resumeAt !== undefined && ms(resumeAt) > after;
@@ -299,9 +340,10 @@ export async function deriveFacts(o: FactsInput): Promise<RunFacts> {
     const strict = (gh as Partial<Pick<ReviewClient, 'permissionStrict'>>).permissionStrict;
     const asking = await changeRequesters(reviews, (l) => (strict === undefined ? gh.permission(l) : strict.call(gh, l)));
     if (asking.length > 0) facts.changesRequested = asking;
-    // With the AI reviewer on (not overridden), an approval counts only when submitted after the green record.
-    if (ai !== undefined && !ai.overridden) {
-      const greenAt = ms(ai.greenAt);
+    // With the AI reviewer on (not overridden), an approval counts only when submitted after the green record; after
+    // the record of accepted criteria likewise.
+    if (ai !== undefined && (!ai.overridden || ai.accepted !== undefined)) {
+      const greenAt = ms(ai.accepted?.at ?? ai.greenAt);
       reviews = reviews.filter((r) => r.state.toUpperCase() !== 'APPROVED' || ms(r.submittedAt) > greenAt);
     }
     // Trusted review state for the high-tier human reviewer (A4): only configured, non-bot reviewers count.
@@ -322,7 +364,10 @@ export async function deriveFacts(o: FactsInput): Promise<RunFacts> {
   if (o.road !== undefined) {
     facts.road = await roadFacts(o, o.road, facts);
     // The override of the AI review does not count on the short road.
-    if (facts.road.road === 'short' && facts.aiReview !== undefined) facts.aiReview.overridden = false;
+    if (facts.road.road === 'short' && facts.aiReview !== undefined) {
+      facts.aiReview.overridden = false;
+      delete facts.aiReview.accepted;
+    }
   }
   // codeVerified (workflow, trusted): the newest Zforge-Verified-Code trailer on the remote branch equals the
   // CODE SIG of its tip, i.e. this exact code passed a trusted verify-stage test run. Evidence files alone never

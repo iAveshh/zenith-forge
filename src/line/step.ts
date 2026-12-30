@@ -11,14 +11,17 @@ import { isGateRecord } from '../github/identity.js';
 import { APPROVER_ROLES, isBotLogin, type BranchPull, type BranchPush, type IssueComment, type MergeMethod } from '../github/client.js';
 import { newestCommand, openFixes, parseCommand } from '../github/command.js';
 import { LOGIN_RE } from '../github/ticket.js';
-import { earlyComment, failedMergeComment, gaveUpComment, lostTurnComment, mergingComment, movedComment, notFinishedComment, outComment, placeComment, refusedMergeComment, reviewComment, roadComment, scopeComment } from './comments.js';
+import { earlyComment, failedMergeComment, gaveUpComment, labelComment, lostTurnComment, mergingComment, movedComment, notFinishedComment, outComment, placeComment, refusedMergeComment, reviewComment, roadComment, scopeComment } from './comments.js';
 import { offShortRoad } from './road.js';
 import { issueNumberOf } from '../change-id.js';
 import type { ZforgeConfig } from '../config/schema.js';
 import { objection, type ReviewClientOfLine } from './reviews.js';
 import { requestOf, type RequestState } from './request.js';
+import { smallRepair, type Repaired } from './repair.js';
 import { sameCode, turnScope } from './scope.js';
 import { lineOrder, nextInLine, turnLost, type LineState } from './state.js';
+import { acceptedCriteria, newestOverride } from '../review/accepted.js';
+import { parseReviewRecord, REVIEW_RECORD, type ReviewRecord } from '../review/records.js';
 import type { LineStore } from './store.js';
 
 /** The run this step follows. `token`: the turn it was dispatched with (''), `command`: the merge comment that started it. */
@@ -36,6 +39,8 @@ export interface RunEnd {
   limited: boolean;
   /** The run job itself (or the run it restarted from) recorded the verification of the code of `tip`. */
   verified: boolean;
+  /** The AI review that this run did of the code of `tip` was green. A record on the branch never says so. */
+  green: boolean;
 }
 
 export interface LineClient extends ReviewClientOfLine {
@@ -192,8 +197,8 @@ export async function codeAsAsked(git: RunGit, o: { codeAt: string; tip: string;
 class LostLease extends Error {}
 const ATTEMPTS = 3;
 
-/** `config`: the default branch's. */
-export interface StepInput { run: RunEnd | null; defaultBranch: string; protectedPaths: readonly string[]; config: ZforgeConfig }
+/** `config`: the default branch's. `url`: the repository's page, for links. */
+export interface StepInput { run: RunEnd | null; defaultBranch: string; protectedPaths: readonly string[]; config: ZforgeConfig; url: string }
 
 /** Resolves to what it did, for the log. */
 export async function lineStep(d: LineDeps, o: StepInput): Promise<string[]> {
@@ -353,7 +358,7 @@ async function attempt(d: LineDeps, o: StepInput, log: (m: string) => void): Pro
   }
 
   /**
-   * The reviewers allow it: else the change is held and told why, also when they cannot be read.
+   * The reviewers and the AI review's label allow it: else the change is held and told why, also when they cannot be read.
    */
   async function reviewed(change: string, key: { id: number; tip: string; pr: number; base?: string }): Promise<boolean> {
     const about = { id: key.id, tip: key.tip, changeId: change };
@@ -364,6 +369,10 @@ async function attempt(d: LineDeps, o: StepInput, log: (m: string) => void): Pro
       if (base !== undefined && (await readAgain(d.sleep, () => offShortRoad(d, { pr: key.pr, change, tip: key.tip, base, config: o.config }), () => false))) {
         text = roadComment(about);
         log(`${change}: not merged, held (no longer on the short road)`);
+      // Before a merge only: a turn makes new code and reviews it again.
+      } else if (base !== undefined && (await labelGone(change, key.tip, key.pr))) {
+        text = labelComment(about);
+        log(`${change}: not merged, held (the AI review is not green and the override label is off)`);
       } else {
         const found = await readAgain(d.sleep, () => objection(d, { pr: key.pr, change, tip: key.tip, config: o.config }), () => false);
         if (found === null) return true;
@@ -395,7 +404,26 @@ async function attempt(d: LineDeps, o: StepInput, log: (m: string) => void): Pro
       if (!(await contains(d.git, r.tip, base)) || v.tip !== r.tip || v.pull.head !== r.tip) return moved();
       await ensure(d.git, request.codeAt);
       const scope = await turnScope(d.git, { codeAt: request.codeAt, base, tip: r.tip, changeId: change, protectedPaths: o.protectedPaths });
-      if (!scope.ok) return await hold(scopeComment({ ...key, files: scope.extra, ...(scope.marked === undefined ? {} : { marked: scope.marked }), ...(scope.guarded === undefined ? {} : { guarded: scope.guarded }), defaultBranch: o.defaultBranch }));
+      // What a turn added besides solved conflicts lands only as a small repair that this run itself tested and reviewed.
+      let repaired: Repaired[] | null = null;
+      if (!scope.ok) {
+        let refused: string | undefined;
+        if (scope.marked === undefined && scope.guarded === undefined) {
+          if (!r.verified || !r.green || !o.config.aiReview.enabled) refused = 'this run did not test and review this code itself';
+          else {
+            try {
+              const judged = await smallRepair(d.git, { tree: scope.tree, codeAt: request.codeAt, base, tip: r.tip, changeId: change, files: scope.extra, protectedPaths: o.protectedPaths, config: o.config });
+              if (judged.ok) repaired = judged.files;
+              else refused = judged.why;
+            } catch (e) {
+              // For example a Git older than 2.41: the person still gets the files to look at.
+              log(`${change}: the repair could not be judged (${why(e)})`);
+              refused = 'the repair could not be judged';
+            }
+          }
+        }
+        if (repaired === null) return await hold(scopeComment({ ...key, files: scope.extra, ...(scope.marked === undefined ? {} : { marked: scope.marked }), ...(scope.guarded === undefined ? {} : { guarded: scope.guarded }), ...(refused === undefined ? {} : { why: refused }), defaultBranch: o.defaultBranch }));
+      }
       // Code that came after the request lands only when the run that reports it verified it: a record on the branch
       // alone could be forged by an agent whose run was then killed.
       if (!r.verified && !(await codeAsAsked(d.git, { codeAt: request.codeAt, tip: r.tip, change }))) {
@@ -410,14 +438,16 @@ async function attempt(d: LineDeps, o: StepInput, log: (m: string) => void): Pro
       // Each is safe (no change holds another open one) but for a rebase after solved conflicts. Null: GitHub did not say.
       let methods = (['merge', 'squash', 'rebase'] as const).filter((m) => allowed[m] !== false);
       const reasons: string[] = [];
-      if (scope.solved.length > 0 && methods.includes('rebase')) {
+      if ((scope.solved.length > 0 || repaired !== null) && methods.includes('rebase')) {
         methods = methods.filter((m) => m !== 'rebase');
-        reasons.push("rebase: not tried, it would drop the merge commit that holds the solved conflicts");
+        reasons.push(`rebase: not tried, it would drop the merge commit that holds ${scope.solved.length > 0 ? 'the solved conflicts' : 'the repair'}`);
       }
       if (methods.length === 0) return await hold(refusedMergeComment({ ...key, reasons: reasons.length > 0 ? reasons : ['the repository allows no merge method'] }));
       // Saved with the turn as it was, so a step that is done again still knows its turn.
       await save(turnRun ? { ...s, turn: turnBefore } : s);
-      await tell(change, mergingComment({ ...key, defaultBranch: o.defaultBranch, base, ...(await mergedIn(request.codeAt, base, r.tip, change)), solved: scope.solved }));
+      const repair = repaired === null ? {} : { repaired, compare: `${o.url}/compare/${await comparedFrom(request.codeAt, scope.tree, r.tip, repaired)}...${r.tip}` };
+      const accepted = await readAgain(d.sleep, () => acceptedOf(change, r.tip, v.pull.number), () => false);
+      await tell(change, mergingComment({ ...key, defaultBranch: o.defaultBranch, base, ...(await mergedIn(request.codeAt, base, r.tip, change)), solved: scope.solved, ...repair, accepted }));
       let done: { method: MergeMethod; sha: string | null } | null = null;
       for (const method of methods) {
         for (let busy = 0; done === null; busy++) {
@@ -485,6 +515,49 @@ async function attempt(d: LineDeps, o: StepInput, log: (m: string) => void): Pro
     } catch (e) {
       log(`${change}: issue #${issue} could not be closed (${why(e)})`);
     }
+  }
+
+  /**
+   * Where the link to a repair starts: the newest merge since the request that holds every repaired file as the merge
+   * result `tree` does, so the link hides no part of the repair; else the code of the request.
+   */
+  async function comparedFrom(codeAt: string, tree: string, tip: string, repaired: Repaired[]): Promise<string> {
+    const list = await d.git(['rev-list', '--first-parent', '--merges', `${codeAt}..${tip}`]);
+    for (const commit of list.stdout.split('\n').filter((c) => SHA.test(c))) {
+      const diff = await d.git(['diff', '--name-only', '-z', '--no-renames', commit, tree]);
+      const differs = diff.stdout.split('\0');
+      if (diff.code === 0 && repaired.every((f) => !differs.includes(f.file))) return commit;
+    }
+    return codeAt;
+  }
+
+  /** The AI review record of `tip`; null when the review is off, or the record is missing or cannot be read. */
+  async function recordOf(change: string, tip: string): Promise<ReviewRecord | null> {
+    if (!o.config.aiReview.enabled) return null;
+    const blob = await d.git(['cat-file', 'blob', `${tip}:zforge-evidence/${change}/${REVIEW_RECORD}`]);
+    try {
+      return parseReviewRecord(JSON.parse(blob.stdout));
+    } catch {
+      return null;
+    }
+  }
+
+  /** The AI review of `tip` is not green and no label that counts lets it go on: for example taken off after the run ended. */
+  async function labelGone(change: string, tip: string, pr: number): Promise<boolean> {
+    const rec = await recordOf(change, tip);
+    if (rec === null || rec.green) return false;
+    const events = await readAgain(d.sleep, () => d.gh.labelEvents(pr), () => false);
+    // As at the gate: only a label that a person with write access put on counts.
+    const last = newestOverride(events);
+    if (last?.action !== 'labeled' || !LOGIN_RE.test(last.actor) || isBotLogin(last.actor)) return true;
+    const role = await readAgain(d.sleep, () => d.gh.permissionStrict(last.actor), () => false);
+    return role === null || !APPROVER_ROLES.has(role);
+  }
+
+  /** The criteria the tip's review did not check and that go on because a person had accepted them. */
+  async function acceptedOf(change: string, tip: string, pr: number): Promise<number[]> {
+    const rec = await recordOf(change, tip);
+    return rec === null || rec.green ? [] : acceptedCriteria(rec, await d.gh.labelEvents(pr));
   }
 
   /** What the comment before the merge says: the commits that came in since the request, and the deployed commit. */

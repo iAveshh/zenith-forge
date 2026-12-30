@@ -62,9 +62,14 @@ describe('loadConfig', () => {
   });
 
   it('the merge line is on unless mergeLine.enabled is false', () => {
-    expect(loadConfig(FIXTURE).mergeLine).toEqual({ enabled: true });
-    expect(loadConfig(writeVariant((o) => { o.mergeLine = { enabled: false }; })).mergeLine).toEqual({ enabled: false });
+    expect(loadConfig(FIXTURE).mergeLine).toEqual({ enabled: true, repairLines: 40 });
+    expect(loadConfig(writeVariant((o) => { o.mergeLine = { enabled: false }; })).mergeLine).toEqual({ enabled: false, repairLines: 40 });
     expect(() => loadConfig(writeVariant((o) => { o.mergeLine = { enable: false }; }))).toThrow(/mergeLine/);
+  });
+
+  it('mergeLine.repairLines is a whole number from 0 to 200', () => {
+    for (const n of [0, 200]) expect(loadConfig(writeVariant((o) => { o.mergeLine = { repairLines: n }; })).mergeLine.repairLines).toBe(n);
+    for (const n of [-1, 201, 1.5, '40']) expect(() => loadConfig(writeVariant((o) => { o.mergeLine = { repairLines: n }; })), String(n)).toThrow(/whole number from 0 to 200/);
   });
 
   it('rejects a misspelled top-level key, naming it', () => {

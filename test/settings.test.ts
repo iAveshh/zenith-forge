@@ -224,6 +224,7 @@ describe('reinstall', () => {
     ['telemetry.optIn', (o) => { o.telemetry = { optIn: true }; }],
     ['branchUpdate.auto', (o) => { o.branchUpdate = { auto: false }; }],
     ['mergeLine.enabled', (o) => { o.mergeLine = { enabled: false }; }],
+    ['mergeLine.repairLines', (o) => { o.mergeLine = { repairLines: 0 }; }],
     ['thirdParty[].name', (o) => { o.thirdParty[0].name = 'x'; }],
     ['thirdParty[].version', (o) => { o.thirdParty[0].version = '1.0.0'; }],
     ['thirdParty[].license', (o) => { o.thirdParty[0].license = 'ISC'; }],

@@ -102,6 +102,17 @@ describe('zforge review restart', () => {
     expect(readFileSync(out, 'utf8')).toBe('');
   });
 
+  it('hands on the verified code, with the mark of a green review', async () => {
+    const calls: string[][] = [];
+    const run = async (a: string[]) => { calls.push(a); return { stdout: '', exitCode: 0 }; };
+    const sig = 'b'.repeat(64);
+    for (const [given, passed] of [[sig, sig], [`${sig}+green`, `${sig}+green`], [`${sig}+red`, null], [`${sig}+green+green`, null], ['+green', null]]) {
+      calls.length = 0;
+      expect(await reviewRestart([...args(), '--verified', given!], run)).toBe(0);
+      expect(calls[0], given!).toEqual(['workflow', 'run', 'zforge.yml', '-f', `change=${ID}`, ...(passed === null ? [] : ['-f', `verified=${passed}`]), '--ref', 'main']);
+    }
+  });
+
   it('fails when the dispatch fails, and refuses bad input', async () => {
     await expect(reviewRestart(args(), async () => ({ stdout: '', exitCode: 1 }))).rejects.toThrow(/gh workflow run failed/);
     for (const over of <Record<string, string>[]>[{ change: '../x' }, { stage: 'nope' }, { outcome: 'skipped' }, { 'iterations-used': 'x' }, { 'out-of-time': 'maybe' }, { ref: '../main' }]) {
