@@ -252,7 +252,8 @@ describe('open questions and their two forms (docStandard 3)', () => {
   });
   it('a list indented as a whole is still a list, and a thematic break is no question', () => {
     expect(forms('  - A? **If you approve:** no\n  - B?')).toEqual(['default', 'none']);
-    expect(forms(`${DEF}\n\n- - -\n\n${NEEDS}`)).toEqual(['default', 'needs-answer']);
+    // A break ends the list, so the default above it answers nothing.
+    expect(forms(`${DEF}\n\n- - -\n\n${NEEDS}`)).toEqual(['none', 'needs-answer']);
   });
   it('reads CRLF and a ## line inside a fence', () => {
     expect(openQuestionList(spec(`${DEF}\n${NEEDS}`).replace(/\n/g, '\r\n')).map((q) => q.form)).toEqual(['default', 'needs-answer']);
@@ -287,4 +288,72 @@ describe('open questions and their two forms (docStandard 3)', () => {
     expect(shown(`${q(1000)}\n${q(999)}`)).toEqual([1, 2]);
     expect(shown(`${q(1000)}\n${q(1000)}\n${DEF}`)).toEqual([1]);
   });
+});
+
+describe('open questions, fail closed (standard 3)', () => {
+  const spec = (body: string): string => `## Open questions\n${body}\n`;
+  const forms = (body: string): string[] => openQuestionList(spec(body)).map((q) => q.form);
+  const Q = '- Keep the address? **If you approve:** yes';
+
+  it('reads "needs an answer" with a colon or a dash anywhere, at a line start after markup, or inside bold', () => {
+    for (const tail of [
+      '\n### Needs an answer: who may read it?', ' Needs an answer: who?', ' also needs an answer - who?', ' needs an answer — who?',
+      ' **needs an answer**: who?', '\n  > Needs an answer', '\n  # Needs an answer', '\n  _Needs an answer_ who', '\n  <b>Needs an answer</b>',
+      '\n  1. needs an answer', '\n  * [ ] Needs an answer', ' **Question 2 needs an answer**', ' __who needs an answer__',
+    ]) expect(forms(`${Q}${tail}`), tail).toEqual(['needs-answer']);
+  });
+
+  it('keeps a default that only mentions it', () => {
+    expect(forms('- Keep it? **If you approve:** yes, nothing needs an answer here.')).toEqual(['default']);
+    expect(forms('- Keep it? **If you approve:** yes, so **nothing** needs an answer **here**.')).toEqual(['default']);
+  });
+
+  it('takes a heading, a break, text after them or after a fence, and look-alike items as text outside the list', () => {
+    for (const tail of [
+      '\n### Who may read it?', '\n\n---', '\n* * *\nWho may read it?', '\n```\ncode\n```\nWho may read it?', '\n  ```\n  code\n  ```\n\nWho may read it?',
+      '\n• Who may read it?', '\n– Who may read it?', '\na) Who may read it?', '\n1.Who may read it?', '\n(2) Who may read it?',
+    ]) {
+      expect(forms(`${Q}${tail}`), tail).toEqual(['none']);
+      expect(questionFormProblems(spec(`${Q}${tail}`)).join(), tail).toContain('text outside the list');
+    }
+    expect(forms('Keep it? **If you approve:** yes\n### Who may read it?')).toEqual(['none']);
+    expect(forms('a) Keep it? **If you approve:** yes\nb) Who may read it?')).toEqual(['none']);
+  });
+
+  it('keeps a wrapped sentence, an indented choice and code in a fence with the question', () => {
+    for (const tail of ['\nand keep it for a year.', '\n1.5 days at most.', '\n  a) or not', '\n  ```\n  # not a heading\n  ```']) {
+      expect(forms(`${Q}${tail}`), tail).toEqual(['default']);
+    }
+  });
+
+  it('refuses an ordered list whose written numbers differ from the count from the top', () => {
+    const b = 'B? **If you approve:** no';
+    expect(questionFormProblems(spec(`1. A? **If you approve:** no\n2. ${b}`))).toEqual([]);
+    expect(questionFormProblems(spec(`2. A? **If you approve:** no\n1. ${b}`))).toEqual([
+      'open question 1 is written as number 2: number the list from 1 in order, or use bullets',
+      'open question 2 is written as number 1: number the list from 1 in order, or use bullets',
+    ]);
+  });
+
+  it('takes more filler after "If you approve" as no answer', () => {
+    for (const a of ['to be decided', 'Unknown.', 'undecided, ask ops', 'decide later (ops)', 'open', 'Open: ops says', '?', '?.']) {
+      expect(forms(`- A? **If you approve:** ${a}`), a).toEqual(['none']);
+    }
+    for (const a of ['open it in a new tab', 'open-source only', 'unknown users see nothing']) expect(forms(`- A? **If you approve:** ${a}`), a).toEqual(['default']);
+  });
+
+  it('reads long hostile text in under a second each', () => {
+    const cases = {
+      blank: `${Q}${'\n'.repeat(5000)}  end`, spaces: `${Q}${'\n '.repeat(5000)}\n  end`,
+      megabyte: `${Q}\n${' '.repeat(1 << 20)}x`, dots: `${Q}\n  ${'.'.repeat(1 << 20)}x`, none: `- ${'. '.repeat(1 << 19)}x`,
+      fences: `${Q}\n${'```a\n'.repeat(100_000)}`, indented: `- x\n${'  ```a\n'.repeat(100_000)}`, breaks: '- x\n```\n'.repeat(50_000),
+      stars: `${Q} ${'*'.repeat(1 << 20)}`, ticks: `${Q} ${Array.from({ length: 1400 }, (_, i) => `${'`'.repeat(i + 1)} a`).join(' ')}`,
+    };
+    for (const [name, body] of Object.entries(cases)) {
+      const from = Date.now();
+      openQuestionList(spec(body));
+      questionFormProblems(spec(body));
+      expect(Date.now() - from, name).toBeLessThan(1000);
+    }
+  }, 60_000);
 });

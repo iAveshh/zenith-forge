@@ -17,7 +17,7 @@ const FILLER = /^(n\/a|na|none|-|tbd|_no response_|(?:\.\s*){3,}|…+)$/;
 
 const isFiller = (body: string): boolean => {
   const t = body.trim().toLowerCase();
-  return t === '' || FILLER.test(t) || FILLER.test(t.replace(/[.!,;:]+$/, '').trim() || t);
+  return t === '' || FILLER.test(t) || FILLER.test(t.replace(/(?<![.!,;:])[.!,;:]+$/, '').trim() || t);
 };
 
 interface Parsed { title: string | null; sections: { name: string; body: string }[] }
@@ -91,24 +91,34 @@ const NEW_BLOCK = /^\s*(?:[-*+]|\d+[.)])\s|^\s*$|^\s*(?:`{3,}|~{3,})/;
 /** Stands for a character of code: no marker is read there, and every position stays where it was. */
 const MASKED = '\u0001';
 
-/** `s` with its inline code spans masked (CommonMark: a run of backticks closes with a run of the same length). */
+/**
+ * `s` with its inline code spans masked (CommonMark: a run of backticks closes with a run of the same length). The runs
+ * are listed first, so a text with many runs that nothing closes is read once, not once per run.
+ */
 function maskSpans(s: string): string {
-  const out = [...s.split('')];
-  const run = (at: number): number => {
-    let n = 0;
-    while (s[at + n] === '`') n++;
-    return n;
-  };
+  const out = s.split('');
+  const runs = new Map<number, number[]>();
+  for (const m of s.matchAll(/`+/g)) {
+    const same = runs.get(m[0].length);
+    if (same === undefined) runs.set(m[0].length, [m.index]);
+    else same.push(m.index);
+  }
+  const next = new Map<number, number>();
   for (let i = 0; i < s.length; i++) {
     if (s[i] === '\\') i++;
     else if (s[i] === '`') {
-      const n = run(i);
-      let j = i + n;
-      while (j < s.length && run(j) !== n) j += Math.max(1, run(j));
-      if (j < s.length) {
-        for (let k = i; k < j + n; k++) if (out[k] !== '\n') out[k] = MASKED;
-        i = j + n - 1;
-      } else i += n - 1;
+      let n = 1;
+      while (s[i + n] === '`') n++;
+      const same = runs.get(n) ?? [];
+      let k = next.get(n) ?? 0;
+      while (k < same.length && same[k]! < i + n) k++;
+      next.set(n, k);
+      const end = same[k];
+      if (end === undefined) i += n - 1;
+      else {
+        for (let j = i; j < end + n; j++) if (out[j] !== '\n') out[j] = MASKED;
+        i = end + n - 1;
+      }
     }
   }
   return out.join('');
@@ -121,17 +131,34 @@ function maskSpans(s: string): string {
 function maskCode(lines: string[]): { masked: string[]; unclosed: Set<number>; fenced: boolean[] } {
   const fenced = lines.map(() => false);
   const unclosed = new Set<number>();
+  // Both are read once from the end, so that many openers that nothing closes do not each search the rest of the text:
+  // the longest closer of each character after a line, and the next line that is indented less than an item's fence.
+  const longest = { '`': new Array<number>(lines.length).fill(0), '~': new Array<number>(lines.length).fill(0) };
+  const dedent = [1, 2, 3].map(() => new Array<number>(lines.length).fill(lines.length));
+  const closer = (l: string): string | undefined => /^ {0,3}(`{3,}|~{3,})\s*$/.exec(l)?.[1];
+  for (let i = lines.length - 2; i >= 0; i--) {
+    const after = lines[i + 1]!;
+    const c = closer(after);
+    for (const ch of ['`', '~'] as const) longest[ch][i] = Math.max(longest[ch][i + 1]!, c?.[0] === ch ? c.length : 0);
+    const at = after.search(/\S/);
+    dedent.forEach((d, k) => (d[i] = at >= 0 && at < k + 1 ? i + 1 : d[i + 1]!));
+  }
   let inList = false;
   for (let i = 0; i < lines.length; i++) {
     inList ||= ITEM_AT.test(lines[i]!);
-    const f = /^( {0,3})(`{3,}|~{3,})(.*)$/.exec(lines[i]!);
+    const f = /^( {0,3})(`{3,}|~{3,})([^]*)$/.exec(lines[i]!);
     if (f === null || (f[2]![0] === '`' && f[3]!.includes('`'))) continue;
     const indent = inList ? f[1]!.length : 0;
-    let end = -1;
-    for (let j = i + 1; j < lines.length && end < 0; j++) {
-      const c = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(lines[j]!);
-      if (lines[j]!.trim() !== '' && lines[j]!.search(/\S/) < indent) end = j - 1;
-      else if (c !== null && c[1]![0] === f[2]![0] && c[1]!.length >= f[2]!.length) end = j;
+    const out = indent === 0 ? lines.length : dedent[indent - 1]![i]!;
+    let end = out < lines.length ? out - 1 : -1;
+    if (longest[f[2]![0] as '`' | '~'][i]! >= f[2]!.length) {
+      for (let j = i + 1; j < Math.min(out, lines.length); j++) {
+        const c = closer(lines[j]!);
+        if (c !== undefined && c[0] === f[2]![0] && c.length >= f[2]!.length) {
+          end = j;
+          break;
+        }
+      }
     }
     if (end < 0) unclosed.add(i);
     else {
@@ -143,7 +170,7 @@ function maskCode(lines: string[]): { masked: string[]; unclosed: Set<number>; f
   for (let from = 0; from < lines.length;) {
     let to = from + 1;
     while (to < lines.length && !fenced[to] && !NEW_BLOCK.test(lines[to]!)) to++;
-    if (!fenced[from]) masked.splice(from, to - from, ...maskSpans(lines.slice(from, to).join('\n')).split('\n'));
+    if (!fenced[from]) maskSpans(lines.slice(from, to).join('\n')).split('\n').forEach((l, k) => (masked[from + k] = l));
     from = to;
   }
   return { masked, unclosed, fenced };
@@ -151,11 +178,24 @@ function maskCode(lines: string[]): { masked: string[]; unclosed: Set<number>; f
 
 /** `**If you approve:**`, the colon inside or outside the bold. */
 const APPROVE_MARK = /(\*\*|__)\s*if\s+you\s+approve\s*(?::\s*\1|\1\s*:)/gi;
-const NEEDS_BOLD = /(?:\*\*|__)needs\s+an\s+answer\b/i;
-/** "Needs an answer" in plain text where the item starts, after its list marker, checkbox and bold. */
-const NEEDS_FIRST = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:\[[ xX]\]\s*)?(?:\*\*|__)?\s*needs\s+an\s+answer\b/i;
-/** The same at the start of a later line (a nested item, a paragraph); only with its colon, so a wrapped sentence does not hold. */
-const NEEDS_LATER = /\n\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:\[[ xX]\]\s*)?(?:\*\*|__)?\s*needs\s+an\s+answer\s*(?:\*\*|__)?\s*:/i;
+/*
+ * "Needs an answer" holds the change however it is written, since passing over it is the worse mistake: before a colon
+ * or a dash anywhere, at the start of a line after any markup, or in bold. No pattern here reaches over lines more than
+ * once from one place (long hostile text).
+ */
+const NEEDS_SAID = /needs\s+an\s+answer(?:\*|_|`|<\/[A-Za-z]{1,10}>)*[ \t]*[:–—-]/i;
+const NEEDS_LINE = /^(?:[ \t#>*_~+-]|<[^<>\n]{0,200}>|\d+[.)]|\[[ xX]?\])*needs\s+an\s+answer/im;
+const NEEDS_OPENED = /(?:\*\*|__)needs\s+an\s+answer\b/i;
+const BOLD = /\*\*[^*]*(?:\*(?!\*)[^*]*)*\*\*|__[^_]*(?:_(?!_)[^_]*)*__/g;
+const needsAnswer = (mask: string): boolean =>
+  NEEDS_SAID.test(mask) || NEEDS_LINE.test(mask) || NEEDS_OPENED.test(mask) || (mask.match(BOLD) ?? []).some((b) => /needs\s+an\s+answer/i.test(b));
+
+/** A heading: it starts something that is no part of the item above. */
+const HEADING = /^ {0,3}(?:#|#{3,6})(?:[ \t]|$)/;
+/** A \`## \` line in the body of a section is one that \`parse\` saw inside a fence: it is code. */
+const SECTION_LINE = /^ {0,3}##(?!#)/;
+/** Looks like a list item and is none in Markdown: what follows may be a question of its own. */
+const LOOKALIKE = /^ ?(?:[•‣◦▪●·–—]|\(?(?:[A-Za-z]|\d{1,2}|[ivx]{2,4})\)|\d+[.)](?=[^\s\d])|-(?=[^\s\d-]))/;
 const ITEM_HEAD = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:\[[ xX]\]\s*)?/;
 const WORD = /[\p{L}\p{N}]/u;
 
@@ -166,14 +206,19 @@ interface Read extends OpenQuestion {
   after: boolean;
   /** A code fence that nothing closes starts in it. */
   unclosed: boolean;
-  /** Text before the first item of a list, or a paragraph after an item that is no part of it. */
+  /** Text before the first item of a list, or text after an item that is no part of it. */
   outside: boolean;
+  /** The number the item carries in an ordered list. */
+  written?: number;
 }
 
-/** What stands after a marker is no answer when it is empty or filler; none, no and nothing are answers. */
+/** Words that put the answer off: the whole answer, or its start before punctuation. */
+const PUT_OFF = /^(?:to be decided|unknown|undecided|decide later|open|\?)(?=$|[.,;:!?()…—–]|[ \t]+[-—–(])/i;
+
+/** What stands after a marker is no answer when it is empty, filler or puts it off; none, no and nothing are answers. */
 const answers = (text: string): boolean => {
   const t = text.replace(/[*_`~>]/g, '').trim();
-  return WORD.test(t) && !/^(?:tbd|n\/a|na|no response)[.!,;:]*$/i.test(t);
+  return WORD.test(t) && !/^(?:tbd|n\/a|na|no response)[.!,;:]*$/i.test(t) && !PUT_OFF.test(t);
 };
 
 function readQuestions(spec: string): Read[] {
@@ -198,16 +243,29 @@ function readQuestions(spec: string): Read[] {
     if (text === '' || saysNone(text)) return;
     const mask = masked.slice(a, b).join('\n');
     const marks = [...mask.matchAll(APPROVE_MARK)];
-    const broken = [...unclosed].some((i) => i >= a && i < b);
-    const needs = NEEDS_BOLD.test(mask) || NEEDS_FIRST.test(mask) || NEEDS_LATER.test(mask);
+    let broken = false;
+    // Text outside the list: a heading, a break, a look-alike item, or a line that is not indented after a blank line or
+    // a fence. A wrapped sentence directly below the item stays part of it.
+    let outside = preamble && from === 0;
+    let fenceEnded = false;
+    for (let i = a; i < b; i++) {
+      const l = lines[i]!;
+      broken ||= unclosed.has(i);
+      if (fenced[i]) fenceEnded = true;
+      else if (SECTION_LINE.test(l)) continue;
+      else if (HEADING.test(l) || THEMATIC_BREAK.test(l)) outside = true;
+      else if (i > a && (LOOKALIKE.test(l) || (/^\S/.test(l) && (fenceEnded || (starts.length > 0 && lines[i - 1]!.trim() === ''))))) outside = true;
+    }
+    const needs = needsAnswer(mask);
     const one = marks.length === 1 ? marks[0]! : undefined;
+    const written = starts.length === 0 ? undefined : /^ {0,3}(\d+)[.)]\s/.exec(text)?.[1];
     const before = one !== undefined && WORD.test(text.slice(0, one.index).replace(ITEM_HEAD, ''));
-    // A paragraph that is not indented ends the list: it is no part of the question above, whose default does not answer it.
-    const loose = starts.length > 0 && lines.slice(a + 1, b).some((l, i) => /^\S/.test(l) && !fenced[a + 1 + i] && lines[a + i]!.trim() === '' && !THEMATIC_BREAK.test(l));
     const after = one !== undefined && answers(text.slice(one.index + one[0].length));
     out.push({
-      n: out.length + 1, text, marks: marks.length, before, after, unclosed: broken, outside: loose || (preamble && from === 0),
-      form: needs ? 'needs-answer' : before && after && !broken && !loose ? 'default' : 'none',
+      n: out.length + 1, text, marks: marks.length, before, after, unclosed: broken, outside,
+      // What is outside the list is not answered by the default above it.
+      form: needs ? 'needs-answer' : before && after && !broken && !outside ? 'default' : 'none',
+      ...(written === undefined ? {} : { written: Number(written) }),
     });
   });
   return out;
@@ -226,6 +284,8 @@ export function questionFormProblems(spec: string): string[] {
   return readQuestions(spec).flatMap((q) => {
     const at = `open question ${q.n}`;
     if (q.outside) return ['open questions: text outside the list; put each question in its own list item'];
+    // The numbers are said to people and to the reviewer as counted from the top.
+    if (q.written !== undefined && q.written !== q.n) return [`${at} is written as number ${q.written}: number the list from 1 in order, or use bullets`];
     if (q.unclosed) return [`${at}: a code fence is not closed`];
     if (q.form === 'needs-answer') return q.marks > 0 ? [`${at} has both forms`] : [];
     if (q.marks === 0) return [`${at} needs one of the forms "**If you approve:** <answer>" or "**Needs an answer:** <question>"`];
@@ -234,6 +294,13 @@ export function questionFormProblems(spec: string): string[] {
     return q.after ? [] : [`${at}: nothing after "If you approve"`];
   });
 }
+
+/**
+ * How a person answers in the file, where no redraft can: one text for every place that says it. The spec must end up
+ * without the question, else the same question holds the change again.
+ */
+export const answerByHand = (spec: string): string =>
+  `Edit ${spec} on the branch: delete the question under "Open questions" and write your answer under "Assumptions". When no question is left, write \`None.\` under "Open questions". Then comment \`/zforge\`.`;
 
 /** The open questions a comment shows: whole ones, while they fit in this many characters. */
 export const QUESTIONS_CAP = 2000;
@@ -264,7 +331,8 @@ export function questionFacts(spec: string): { count: number; needsAnswer: numbe
  * asks nothing (W9). Anything more is a question: "None, but the owner must choose the time" asks for a choice.
  */
 const saysNone = (entry: string): boolean => {
-  const t = entry.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, '').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+  // The look-behind starts the second part only where a run begins, so a long run is read once.
+  const t = entry.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, '').replace(/^[^\p{L}\p{N}]+|(?<![^\p{L}\p{N}])[^\p{L}\p{N}]+$/gu, '');
   return !entry.includes('?') && /^(?:none|no open questions|n\/a)$/i.test(t);
 };
 
