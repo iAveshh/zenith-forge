@@ -15,7 +15,8 @@ The ticket itself runs on GitHub Actions, or on a member's computer if you [choo
 ## You
 
 - **Write a ticket:** a GitHub issue with the label `zforge`.
-- **Approve the spec** (what will be built), for every change.
+- **Approve the spec** (what will be built), for every change. Approving also answers its [open questions](daily-use.md#open-questions-of-a-spec) that say what happens if you approve.
+- **Answer a question of the spec** that nobody can go on without. No approval counts until then.
 - **Approve the plan** (how), for medium and high risk.
 - **Named reviewer:** for high risk, a person listed in `zforge.yaml` approves the pull request.
 - **Approve the deploy:** only if your project has a deploy command.
@@ -50,6 +51,7 @@ The tool and settings that judge a run always come from your default branch, nev
 |---|---|
 | `draft-spec`, `draft-plan` | agent |
 | `await-spec-approval`, `await-plan-approval` | you |
+| `await-spec-answer` | you (a question of the spec needs an answer) |
 | `build`, `verify` | agent |
 | `ai-review`, `ai-fix` | AI reviewer, then builder |
 | `await-decision`, `await-ai-review-help` | you |

@@ -23,6 +23,7 @@ zforge opens a pull request and comments when it waits for you.
 | It waits for | You do |
 |---|---|
 | Spec approval | add `zforge:spec-approved` to the pull request |
+| An answer to a question of the spec | comment `/zforge revise <answer>` (see [open questions](#open-questions-of-a-spec)) |
 | Plan approval (medium and high risk) | add `zforge:plan-approved` |
 | High risk | a reviewer named in `zforge.yaml` approves the pull request, then someone comments `/zforge` |
 | Deploy, if you set one up | approve the run in Actions, or add `zforge:deploy-approved`, as your setup says |
@@ -36,7 +37,39 @@ Approval labels on the issue do nothing. Labels from a bot, or from a person wit
 
 To change a spec or plan, comment `/zforge revise` with what you want. You can also edit the file on the branch. An approval from before your push then no longer counts: zforge removes the label and says so, and you add it again. A label added after the push can stay. zforge compares the time of the label with the time the file last changed. It uses the trusted persisted commit date: a date zforge sets itself when it saves the file.
 
-The spec and plan comments quote "Open questions". Answer them in a comment, then comment `/zforge revise`. Or approve, if they can stay open.
+The plan comment quotes the plan's "Open questions". To answer them, comment `/zforge revise` with your answer. Or approve, if they can stay open.
+
+## Open questions of a spec
+
+Each open question of a spec takes one of two forms:
+
+```
+- Should sick leave count? **If you approve:** no, only holiday counts.
+- **Needs an answer:** which system gets the orders, and how does it receive them?
+```
+
+### If you approve
+
+The text after "If you approve" says what the spec does now. **Approving the spec gives that answer**, and the AI review does not ask the question again. For another answer, comment `/zforge revise` and say it.
+
+- Approve after the comment that asks for the spec approval. Only the questions that it shows whole are answered. It names the ones it left out. The AI review asks those.
+- A question about personal data or security counts as answered only when its text says what is stored or opened, where, for how long and who can read it.
+- The answer closes only that question. A bug, an unmet acceptance criterion or a security fault is still a finding.
+
+**Your own words win.** A comment that you write before the approval, on the pull request or the ticket, goes to the later steps: plan, build, verify and AI review. A plain comment counts too. You need write access. Where your words differ from the spec's answer, your words win.
+
+If your project has no spec approval (`gates`), nothing is answered this way, and the AI review asks each question.
+
+### Needs an answer
+
+This means that nobody can sensibly go on. **The change waits until a person answers**, also in a project without a spec approval. No approval counts, and the label `zforge:spec-approved` does nothing. zforge comments with the heading `Spec: 1 question needs your answer`.
+
+1. Comment `/zforge revise <answer>`. zforge writes the spec again with your answer.
+2. Approve the new spec as usual.
+
+`/zforge revise` works three times for a spec, and not when a plan or code exists. Then edit `zforge-evidence/<id>/spec.md` on the branch: write your answer under Assumptions, remove the question, and comment `/zforge`.
+
+A change that was already running when your project got these two forms keeps the old rules. Approving does not answer its questions.
 
 ## Small tickets
 
@@ -89,7 +122,7 @@ Write the command on the first line of a new comment. You need write, maintain o
 | Comment | What happens |
 |---|---|
 | `/zforge` | runs the current stage again, and resumes a paused AI review |
-| `/zforge revise <what to change>` | redrafts the spec or plan that waits for approval, at most 3 times each |
+| `/zforge revise <what to change>` | redrafts the spec or plan that waits for approval, at most 3 times each. It also answers a [question of the spec that needs an answer](#open-questions-of-a-spec) |
 | `/zforge fix <what to fix>` | one fix run after verification (for a small ticket also when it [turns out larger](#when-the-change-turns-out-larger)), for your text, unresolved review threads and requests for changes. zforge then lists each point as fixed or not fixed |
 | `/zforge update` | merges the default branch into the change now; the code is then verified again |
 | `/zforge update renumber` | an update that may also rename this change's [numbered files](#numbered-files) that were already deployed. An earlier `/zforge merge` no longer counts |

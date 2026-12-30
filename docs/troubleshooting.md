@@ -40,6 +40,7 @@ Start here: run `zforge check` in your clone. It changes nothing and prints the 
 - Add it to the pull request, not the issue.
 - The person needs write access, and bots do not count.
 - The spec, plan or ticket changed after the label. Remove it and add it again.
+- A question of the spec needs an answer. Comment `/zforge revise <answer>`. When that is refused, answer in `spec.md` on the branch and comment `/zforge` ([open questions](daily-use.md#open-questions-of-a-spec)). Then remove the label and add it again if zforge says so.
 - For `zforge:deploy-approved`, the label must come after the latest verification. Remove it and add it again.
 - A high-risk change also needs the reviewer's approval, then a `/zforge` comment.
 
