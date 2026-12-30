@@ -54,3 +54,13 @@ Tests: real git repositories as in test/review-accepted.test.ts; forged trailer;
 ## Task 4: docs
 
 docs/workflow.md (jobs, limits: what is left, namely a force-cancelled workflow where no further job runs, and the seconds of the race), docs/status.md, docs/handoff.md, the master plan's W128 item, the row W128 in acceptance/stress-test.md, CHANGELOG.md, docs/how-it-works.md only if it lists the jobs. Correct every place that says the AI review still runs after a forged record.
+
+## As built
+
+Where the code differs from the tasks above, after two reviews:
+
+- The job's start and the old tip as above, but one page of the activity log. A settle commit that is off the branch again (a rewind or a force push during the job) is doubt: at most 30 commits that the tip does not hold are looked up. `rewind` itself was left alone: every rewind ends its job without success, so `settle` follows and finds the commit; a rewind that wrote commits would no longer leave the branch as it was before the run.
+- A job with no runner counts as never run only when it was cancelled.
+- `deploy.json` goes back after a run job; STOP records stay.
+- The `local` label at the start of the job, a second step that speaks when `settle` fails, and `zforge settle --held` for a run that was working when the settle commit arrived (src/review/settled.ts). It compares with the records of the commit the job started on, and copies nothing from a settle commit.
+- The comment on the pull request says that zforge checks the code again in its next run.
