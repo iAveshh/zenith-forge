@@ -30,13 +30,13 @@ Design: `docs/superpowers/specs/2026-12-24-merge-line-design.md`. Rows to run on
 | ML-22 | The daily run frees a lost turn and says so once; the weekly health job runs on Mondays only | |
 | ML-23 | After the line merges, the GitHub issue is closed as completed | pass (2026-12-26, issues 130 and 132 of `zforge-trial-orders`) |
 | ML-24 | With "dismiss stale approvals" on, the deploy record dismisses the approval of a high-risk change: zforge still counts it, and `/zforge merge` takes the change (what GitHub's own merge rule then answers is recorded here) | pass (2026-12-26, PR 152): zforge took the change into the line and merged it; GitHub allowed the merge, as the branch rule there requires a pull request but no number of approvals |
-| ML-25 | The verify step repairs a few lines in a file outside the conflicts: the change lands without a second `/zforge merge`, and the comment before the merge lists the file and links the lines | |
-| ML-26 | A change accepted with `zforge:ai-review-override` for a criterion nobody can check keeps going after its turn, and the comment before the merge names the criterion | |
-| ML-27 | A person merges a finished change by hand after the default branch moved (by merge commit, squash and rebase, with the branch deleted; one rebase merge of a branch with two parallel lines): one comment names the commits it was not tested with. None after a merge by hand with an unmoved branch, and no such comment appears after `/zforge merge` lands a change | |
-| ML-28 | With `numberedFiles`: two finished changes add a migration with the same number, neither deployed; `/zforge merge` on both: the second gets the next number, one comment names both names, and both land | not run yet |
-| ML-29 | The change with the higher number is finished first while the lower one waits in the line: the lower one lands first | not run yet |
-| ML-30 | A deployed file whose number is taken: the change is held with the question, and the next change gets its turn | not run yet |
-| ML-31 | After that question, the entry renamed by hand and `/zforge update renumber`, then `/zforge merge`: the change lands with the new number | not run yet |
+| ML-25 | The verify step repairs a few lines in a file outside the conflicts: the change lands without a second `/zforge merge`, and the comment before the merge lists the file and links the lines | not seen (2026-12-30, `zforge-trial-orders`): three changes got a small repair of their own tests at their turn (PRs 228, 232, 233). The repairs were right, but each time a person had to comment `/zforge merge` once more, because the review was not one of the same run or was accepted by label. See CM5 |
+| ML-26 | A change accepted with `zforge:ai-review-override` for a criterion nobody can check keeps going after its turn, and the comment before the merge names the criterion | pass (2026-12-30, `zforge-trial-orders`, PR 233): the comment names criterion 7 and says that a person had accepted it by label |
+| ML-27 | A person merges a finished change by hand after the default branch moved (by merge commit, squash and rebase, with the branch deleted; one rebase merge of a branch with two parallel lines): one comment names the commits it was not tested with. None after a merge by hand with an unmoved branch, and no such comment appears after `/zforge merge` lands a change | squash: pass (2026-12-30, `zforge-trial-orders`, PR 232, branch not deleted): one comment names the one commit it was not tested with. No such comment after the four merges by the line. Not run: merge commit, rebase, deleted branch, parallel lines |
+| ML-28 | With `numberedFiles`: two finished changes add a migration with the same number, neither deployed; `/zforge merge` on both: the second gets the next number, one comment names both names, and both land | pass (2026-12-30, `zforge-trial-orders`): PRs 228 and 229 both came with 024; 228 landed with 025, 229 with 026, one comment each with both names |
+| ML-29 | The change with the higher number is finished first while the lower one waits in the line: the lower one lands first | half (2026-12-30, `zforge-trial-orders`): PR 228 (025) was finished and gave way to PR 231 (024) that came into the line later. PR 231 was then taken out by hand for ML-30, so the lower one was not seen to land first |
+| ML-30 | A deployed file whose number is taken: the change is held with the question, and the next change gets its turn | pass (2026-12-30, `zforge-trial-orders`, PR 231): 024 was deployed, main already had 030. The turn ended with the question and the new name 031. No other change was queued at that moment, so the next turn was not seen |
+| ML-31 | After that question, the entry renamed by hand and `/zforge update renumber`, then `/zforge merge`: the change lands with the new number | pass (2026-12-30, `zforge-trial-orders`, PR 231): landed with 031. The sandbox database is new at each deploy, so there was no entry to rename |
 
 ## To confirm on real GitHub
 
@@ -47,3 +47,19 @@ Design: `docs/superpowers/specs/2026-12-24-merge-line-design.md`. Rows to run on
 | MC-3 | Does the job token read the repository activity list, and does the list name who pushed? | |
 | MC-4 | Does a merge made with the job token close the ticket (`Closes #n`)? | no (2026-12-25): the ticket stays open (W53). Since PR 78 the line closes it itself, see ML-23 |
 | MC-5 | Does the `review_dismissed` issue event carry `dismissed_review.dismissal_commit_id` after a push dismissed the review, and not after a person did? | after a push: yes (2026-12-26, PR 152, twice, each time the commit of zforge's own evidence push). After a person: not seen yet |
+
+## The trial of changes that meet (2026-12-30)
+
+Six small tickets on `iAveshh/zforge-trial-orders`, all agents on Haiku 5.5 and a Claude licence. Four add a migration, three of them with the same number, and several change the same answers of the API. Claude played the approver in the owner's name. Four changes landed through the line and one by hand; PR 230 is not merged. Main stayed green: the test run of main after the fifth merge passed.
+
+The recorded cost is 11.39 USD at API prices, above the 10 USD that the owner had agreed to. It was noticed only after the fifth merge; the sixth change was stopped there.
+
+| Row | What the trial showed | State |
+|---|---|---|
+| CM1 | zforge told the agents that only check a change the next free number. In four of four changes with a migration they then took a good number for wrong: a STOP, a question, and two files that got a wrong number. | Repaired: only the agents that plan and build get the number |
+| CM2 | The pull request of `zforge update` did not list the suggested settings, so nobody learned about `numberedFiles`. | Repaired |
+| CM3 | The comment about a plan asked for an approval that the change's tier does not need. | Repaired |
+| CM4 | The agent may delete a file but not rename one with `git mv`. | Open, small |
+| CM5 | A small repair lands without a person only when one run did all of it: tests, review, turn. In three of three cases something came between: a change with a lower number went first, a person had accepted a criterion by label, the review asked a question. This follows the design (part 2), but it leaves most of these stops in place. The schedule of the line cannot remember a tested commit safely, because an agent's job token can write it. | Open |
+| CM6 | A change that gave its place to a lower number tests the same code again at its next turn, about 15 minutes. | Open, cost only |
+| CM7 | A change whose deployed number is taken for sure is told "nothing is needed from you" while it waits; the question comes only at its turn. | Open, small |

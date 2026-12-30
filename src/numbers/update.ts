@@ -7,7 +7,7 @@ import type { ZforgeConfig } from '../config/schema.js';
 import type { RunGit } from '../git/branch-update.js';
 import { APPROVER_ROLES, type GhCliClient } from '../github/client.js';
 import { askedByComment } from '../github/command.js';
-import { ASKED, askNumbersComment, hintNote, problemNumbersComment, renamedNote, shownHash, updateNumbersComment, type Renamed } from './comments.js';
+import { ASKED, askNumbersComment, hintNote, OWN_NOTE, problemNumbersComment, renamedNote, shownHash, updateNumbersComment, type Renamed } from './comments.js';
 import { noNumbers, numberFacts, otherChanges, planInput, planOf, presentFiles, renamedOf, renumberCommit, yesChanges, type NumberFacts } from './git.js';
 import { readNumbered, type AskedBy, type NumberPlan, type Numbered } from './names.js';
 
@@ -164,11 +164,12 @@ export async function numbersNote(
 ): Promise<string> {
   const rules = o.config.numberedFiles;
   if (rules.length === 0) return '';
-  let note = '';
-  if (o.stage === 'draft-plan' || o.stage === 'build' || o.stage === 'verify') {
-    const others = await otherChanges(d.git, d.gh, { self: o.changeId, base: o.base, rules });
-    note += hintNote({ next: nextNumbers(await numberFacts(d.git, { tip: o.tip, base: o.base, changeId: o.changeId, rules, others, askedBy: async () => false })) });
+  const facts = (others: NumberFacts['others']): Promise<NumberFacts> =>
+    numberFacts(d.git, { tip: o.tip, base: o.base, changeId: o.changeId, rules, others, askedBy: async () => false });
+  if (o.stage === 'draft-plan' || o.stage === 'build') {
+    return hintNote({ next: nextNumbers(await facts(await otherChanges(d.git, d.gh, { self: o.changeId, base: o.base, rules }))) });
   }
-  if (o.stage === 'verify' || o.stage === 'ai-review') note += renamedNote(await renamedOf(d.git, { tip: o.tip, base: o.base, changeId: o.changeId }));
-  return note;
+  if (o.stage !== 'verify' && o.stage !== 'ai-review') return '';
+  const own = (await facts([])).own.length > 0 ? OWN_NOTE : '';
+  return own + renamedNote(await renamedOf(d.git, { tip: o.tip, base: o.base, changeId: o.changeId }));
 }

@@ -23,6 +23,7 @@ import { alive } from './helpers/process.js';
 import { jiraClient } from '../src/jira/client.js';
 import { SIGNATURE } from '../src/github/signature.js';
 import { fakeJira, jiraIssueBody } from './helpers/fake-jira.js';
+import { OWN_NOTE } from '../src/numbers/comments.js';
 
 const ID = 'issue-1';
 const BR = `zforge/${ID}`;
@@ -1736,7 +1737,7 @@ git push -q origin ${BR} && git switch -q main`);
     expect(renaming).toContain('zforge: renumber for issue-1');
     expect(renaming).toContain('Zforge-Verified-Code: none\nZforge-Local-Run: zforge run');
     expect(gh.bodies.filter((b) => b.startsWith('<!-- zforge:renumbered '))).toHaveLength(1);
-    expect(readFileSync(join(s.dir, 'args'), 'utf8')).toContain('The next free number in `migrations` is 019.');
+    expect(readFileSync(join(s.dir, 'args'), 'utf8')).toContain('The next free number in `migrations` is 019. Use it for a new file,');
     expect(sh(s.work, 'git status --porcelain')).toBe('');
   }, 90_000);
 
@@ -2099,6 +2100,14 @@ exit \${SL_EXIT:-0} ;; esac
     const cost = (s: Scn): unknown => JSON.parse(s.remoteFile(BR, `${EV}/cost.json`)!);
     const REVIEW_RUNS = (model: string | null) => [{ stage: 'ai-review', model, costUsd: 0.25 }, { stage: 'second-look', model, costUsd: 0.125 }];
     const committed = (s: Scn): { findings: { id: string }[]; verdicts?: unknown; zforge?: { reviewerChangedFiles: boolean; startFinding: { id: string; title: string } | null } } => JSON.parse(s.remoteFile(BR, `${EV}/review-findings.json`)!);
+
+    it('ai-review: a change with numbered files of its own is told that zforge looks after their numbers', async () => {
+      const s = scenario('ai-numbers', REVIEWER, { yaml: (y) => `${AI_YAML(y)}numberedFiles:\n  - files: ['migrations/*.sql']\n` });
+      await verifiedBranch(s, () => '', '&& mkdir -p migrations && echo x > migrations/018_b.sql ');
+      const r = await run(s, {}, fakeGh({ pr: 7, events: approved }), app([]));
+      expect(r.code, r.err).toBe(0);
+      expect(readFileSync(join(s.dir, 'args'), 'utf8')).toContain(OWN_NOTE);
+    });
 
     it('ai-review, second look on: runs it after the reviewer with the app stopped, keeps the reviewer\'s outputs, commits the verdicts in review-findings.json', async () => {
       const s = scenario('ai-second-look', SECOND_LOCAL + REVIEWER, { yaml: SL_YAML });
