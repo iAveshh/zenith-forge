@@ -5,8 +5,9 @@
  */
 import { parseCommand } from '../github/command.js';
 import { isGateRecord } from '../github/identity.js';
-import { isBotLogin, unedited, WORKFLOW_BOT, type BranchPush, type IssueComment, type LabelEvent } from '../github/client.js';
+import { APPROVER_ROLES, isBotLogin, unedited, WORKFLOW_BOT, type BranchPush, type IssueComment, type LabelEvent } from '../github/client.js';
 import type { RunGit } from '../git/branch-update.js';
+import { LOGIN_RE } from '../github/ticket.js';
 import { codeSig, type Git } from '../local/trusted-facts.js';
 import { CRITERIA_UNVERIFIED_ID } from './criteria.js';
 import { isGreen } from './findings.js';
@@ -39,19 +40,21 @@ const couldNot = (rec: ReviewRecord, numbers: number[]): boolean =>
     return of.length > 0 && of.every((c) => c.verdict === 'unverified' && c.evidence.trim() !== '' && c.proofFailed !== true);
   });
 
-/**
- * What needs no call: the label is on, and all that keeps `rec` from green are criteria that the reviewer could not
- * check. `labelAt` is the time of the add.
- */
+/** The criteria that are all that keeps `rec` from green, each one the reviewer could not check; else null. */
+export function onlyUnchecked(rec: ReviewRecord, answered: ReadonlySet<string>): number[] | null {
+  const criteria = unchecked(rec);
+  if (rec.green || criteria.length === 0 || !couldNot(rec, criteria) || (rec.criteria ?? []).some((c) => c.verdict === 'not-met')) return null;
+  return isGreen([...rec.findings, ...rec.bodyOnly].filter((f) => f.id !== CRITERIA_UNVERIFIED_ID), answered) ? criteria : null;
+}
+
+/** What needs no call: the label is on, and `rec` is only unchecked criteria. `labelAt` is the time of the add. */
 export function acceptable(rec: ReviewRecord, answered: ReadonlySet<string>, events: readonly LabelEvent[]): { criteria: number[]; login: string; labelAt: number } | null {
   const last = newestOverride(events);
   const labelAt = ms(last?.createdAt);
   // A record newer than the label: the label added after a record counts by itself, without this.
-  if (last?.action !== 'labeled' || !(ms(rec.at) > labelAt) || rec.green) return null;
-  const criteria = unchecked(rec);
-  if (criteria.length === 0 || !couldNot(rec, criteria) || (rec.criteria ?? []).some((c) => c.verdict === 'not-met')) return null;
-  if (!isGreen([...rec.findings, ...rec.bodyOnly].filter((f) => f.id !== CRITERIA_UNVERIFIED_ID), answered)) return null;
-  return { criteria, login: last.actor, labelAt };
+  if (last?.action !== 'labeled' || !(ms(rec.at) > labelAt)) return null;
+  const criteria = onlyUnchecked(rec, answered);
+  return criteria === null ? null : { criteria, login: last.actor, labelAt };
 }
 
 /**
@@ -141,6 +144,28 @@ export async function stillAccepted(d: {
   } catch (e) {
     return unread((e as Error).message.split('\n', 1)[0]!);
   }
+}
+
+/** stillAccepted with the comments, the pushes and the roles read from GitHub. */
+export async function acceptedOnGitHub(d: {
+  git: RunGit; labelEvents: LabelEvent[]; comments: () => Promise<IssueComment[]>; pushes: () => Promise<BranchPush[]>;
+  role: (login: string) => Promise<string | null>; sleep: (ms: number) => Promise<void>; warn: (m: string) => void;
+}, o: Parameters<typeof stillAccepted>[1]): Promise<number[] | null> {
+  let comments: IssueComment[];
+  try {
+    comments = await d.comments();
+  } catch (e) {
+    d.warn(`what a person accepted could not be checked (${(e as Error).message.split('\n', 1)[0]}); it does not count`);
+    return null;
+  }
+  const roles = new Map<string, Promise<boolean>>();
+  const isPerson = (login: string): Promise<boolean> => {
+    if (!LOGIN_RE.test(login) || isBotLogin(login)) return Promise.resolve(false);
+    const key = login.toLowerCase();
+    if (!roles.has(key)) roles.set(key, d.role(login).then((r) => r !== null && APPROVER_ROLES.has(r)));
+    return roles.get(key)!;
+  };
+  return stillAccepted({ git: d.git, labelEvents: d.labelEvents, comments, pushes: d.pushes, isPerson, sleep: d.sleep, warn: d.warn }, o);
 }
 
 /** For a tip whose record is not green and that goes on because of the label given before it: what nobody checked again. */

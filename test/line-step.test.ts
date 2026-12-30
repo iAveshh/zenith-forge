@@ -4,7 +4,10 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { lineStepCmd, lineWantedCmd } from '../src/cli/line.js';
+import { lineProofCmd, lineStepCmd, lineWantedCmd } from '../src/cli/line.js';
+import { proofNeeded } from '../src/line/proof.js';
+import { codeSig } from '../src/local/trusted-facts.js';
+import type { Tier } from '../src/config/schema.js';
 import { bareGit, type RunGit } from '../src/git/branch-update.js';
 import { GhCliClient, type BranchPull, type BranchPush, type IssueComment, type LabelEvent, type MergeMethod, type Review } from '../src/github/client.js';
 import { loadConfig } from '../src/config/load.js';
@@ -233,7 +236,7 @@ function onChange(id: string, files: Record<string, string>, actor = BOT): strin
   return c;
 }
 /** A run of the change that ended at `done`, successfully. */
-const ended = (id: string, o: Partial<RunEnd> = {}): RunEnd => ({ change: id, token: '', outcome: 'success', stage: 'done', tip: tipOf(`zforge/${id}`), base: tipOf('main'), restarted: false, command: null, limited: false, verified: true, green: false, ...o });
+const ended = (id: string, o: Partial<RunEnd> = {}): RunEnd => ({ change: id, token: '', outcome: 'success', stage: 'done', tip: tipOf(`zforge/${id}`), base: tipOf('main'), restarted: false, command: null, limited: false, verified: true, green: false, accepted: [], ...o });
 function step(r: RunEnd | null): Promise<string[]> {
   return lineStep(
     { gh: hub, git: flaky(bareGit(fresh, { name: 'zforge', email: 'zforge@zforge.invalid' })), store, dispatch: async (c, t) => (dispatched.push([c, t]), dispatchWorks), token: () => String(++tokens).padStart(32, '0'), now: () => new Date(clock), sleep: async (ms) => void slept.push(ms) },
@@ -1646,6 +1649,200 @@ describe('gitLineStore', () => {
   });
 });
 
+describe('lineStep: a repair beside an accepted criterion', () => {
+  const EV = 'zforge-evidence/issue-1';
+  const owed = { id: 'criteria-unverified', severity: 'high', file: 'PR description', title: 'Acceptance criteria without a verdict', body: 'b', status: 'open' };
+  const sigOf = (commit: string): Promise<string> => codeSig(async (a) => execFileSync('git', a, { cwd: work, env: env(), encoding: 'utf8' }), commit, 'issue-1');
+  const record = async (commit: string, at: string, numbers = [2, 3]): Promise<string> => JSON.stringify({
+    round: 1, codeSig: await sigOf(commit), at, depth: 'balanced', restarts: 0, findings: [], bodyOnly: [owed], e2e: { passed: 1, failed: 0 }, green: false, history: [],
+    criteria: numbers.map((criterion) => ({ criterion, verdict: 'unverified', evidence: 'needs a phone' })),
+  });
+  const label = (action: 'labeled' | 'unlabeled', createdAt: string): LabelEvent => ({ label: 'zforge:ai-review-override', actor: 'alice', action, createdAt });
+  beforeEach(() => {
+    cfg = { ...config, aiReview: { ...config.aiReview, enabled: true } };
+  });
+
+  /**
+   * A finished change whose criteria a person accepted and asked to merge; then the turn merged main in, changed `files`
+   * and reviewed again.
+   */
+  async function accepted(files: Record<string, string> = { 'test/x.test.ts': 'x2\n' }, o: { numbers?: number[]; inside?: string; person?: boolean } = {}): Promise<void> {
+    change('issue-1', 1, { 'src/x.ts': o.inside ?? 'x\n', 'test/x.test.ts': 'x\n', 'README.md': 'r\n', 'test/notes.md': 'n\n', 'test/manual.html': 'm0\n', 'tests/README': 'r0\n', 'e2e/prod.yaml': 'a: 0\n', [`${EV}/spec.md`]: 'spec\n' });
+    const built = tipOf('zforge/issue-1');
+    onChange('issue-1', { [`${EV}/ai-review.json`]: await record(built, stamp()) });
+    hub.overrides = [label('labeled', stamp())];
+    ask(1);
+    onMain({ 'm.txt': 'm\n' });
+    run(['fetch', '-q', 'origin']);
+    run(['switch', '-q', '-C', 'zforge/issue-1', 'origin/zforge/issue-1']);
+    const before = run(['rev-parse', 'HEAD']);
+    run(['merge', '-q', '--no-edit', 'origin/main']);
+    run(['push', '-q', 'origin', 'zforge/issue-1']);
+    hub.moved('zforge/issue-1', before);
+    const repair = onChange('issue-1', files, o.person === true ? 'alice' : BOT);
+    onChange('issue-1', { [`${EV}/ai-review.json`]: await record(repair, stamp(), o.numbers) });
+  }
+  const own = (o: Partial<RunEnd> = {}): RunEnd => ended('issue-1', { accepted: [2, 3], ...o });
+  const reason = async (r: RunEnd): Promise<string> => {
+    await step(r);
+    expect(hub.merges).toEqual([]);
+    expect(store.state.entries['issue-1']!.state).toBe('held');
+    return hub.told(1).join();
+  };
+  const unproven = 'zforge did not land this by itself: this run did not test and review this code itself.';
+
+  it('lands a repair of tests and names the criteria and the file', async () => {
+    await accepted();
+    await step(own());
+    expect(hub.merges).toHaveLength(1);
+    expect(hub.told(1)).toHaveLength(1);
+    expect(hub.told(1)[0]).toContain('test/x.test.ts (2 lines)');
+    expect(hub.told(1)[0]).toContain('Nobody checked again: criteria 2 and 3.');
+  });
+
+  it.each([
+    ['product code', { 'src/x.ts': 'x2\n' }, undefined],
+    ['a Markdown file', { 'README.md': 'r2\n' }, undefined],
+    ['a document under a test folder', { 'test/notes.md': 'n2\n' }, undefined],
+    ['a page for a manual test', { 'test/manual.html': 'm\n' }, undefined],
+    ['a README without extension under tests', { 'tests/README': 'r\n' }, undefined],
+    ['a config file under e2e', { 'e2e/prod.yaml': 'a: 1\n' }, undefined],
+    ['a source file with tests inside', { 'src/x.ts': 'x\nimport.meta.vitest\ny\n' }, 'x\nimport.meta.vitest\n'],
+    ['a test and product code', { 'test/x.test.ts': 'x2\n', 'src/x.ts': 'x2\n' }, undefined],
+  ] as const)('holds a repair of %s', async (_n, files, inside) => {
+    await accepted({ ...files }, inside === undefined ? {} : { inside });
+    expect(await reason(own())).toContain('zforge did not land this by itself: a person had accepted a criterion, and the repair touches more than tests.');
+  });
+
+  it('holds when the run job found other criteria than the branch records', async () => {
+    await accepted();
+    expect(await reason(own({ accepted: [2] }))).toContain('zforge did not land this by itself: its AI review left criteria open that no person\'s label covers.');
+  });
+
+  it('holds a forged accepted record without the output of the run', async () => {
+    await accepted();
+    expect(await reason(own({ accepted: [] }))).toContain(unproven);
+  });
+
+  it('holds an accepted record for a run that did not verify', async () => {
+    await accepted();
+    expect(await reason(own({ verified: false }))).toContain(unproven);
+  });
+
+  it.each([
+    ['the label was taken off', () => hub.overrides.push(label('unlabeled', stamp()))],
+    ['the activity list cannot be read', () => (hub.activityDown = true)],
+  ])('holds when %s', async (_n, then) => {
+    await accepted();
+    then();
+    await step(own());
+    expect(hub.merges).toEqual([]);
+  });
+
+  it('holds when a person pushed since the request', async () => {
+    await accepted({ 'test/x.test.ts': 'x2\n' }, { person: true });
+    await step(own());
+    expect(hub.merges).toEqual([]);
+  });
+
+  it('holds when the label events cannot be read', async () => {
+    await accepted();
+    hub.labelEvents = async () => {
+      throw new Error('502');
+    };
+    await step(own());
+    expect(hub.merges).toEqual([]);
+  });
+});
+
+describe('proofNeeded: whether a run should make the missing proof', () => {
+  beforeEach(() => {
+    cfg = { ...config, aiReview: { ...config.aiReview, enabled: true } };
+  });
+  /** A finished change that was asked for, then a turn's repair of src/x.ts. */
+  function repaired(files: Record<string, string> = { 'src/x.ts': 'x2\n' }, path = 'src/x.ts'): void {
+    change('issue-1', 1, { [path]: 'x\n' });
+    ask(1);
+    onChange('issue-1', files);
+  }
+  const ask_ = (o: { tier?: Tier; tip?: string; base?: string; accepted?: boolean } = {}) =>
+    proofNeeded(
+      { gh: hub, git: flaky(bareGit(fresh, { name: 'zforge', email: 'zforge@zforge.invalid' })), sleep: async () => {} },
+      { change: 'issue-1', pr: 1, tier: o.tier ?? 'low', tip: o.tip ?? tipOf('zforge/issue-1'), base: o.base ?? tipOf('main'), protectedPaths: PROTECTED_PATHS, config: cfg, url: 'https://github.com/o/r', ...(o.accepted === undefined ? {} : { accepted: o.accepted }) },
+    );
+
+  it('with a review that is only accepted: no for a repair of product code', async () => {
+    repaired();
+    expect(await ask_({ accepted: true })).toBeNull();
+  });
+
+  it('with a review that is only accepted: yes for a repair of test code', async () => {
+    repaired({ 'test/x.test.ts': 'x2\n' }, 'test/x.test.ts');
+    expect((await ask_({ accepted: true }))?.files).toEqual([{ file: 'test/x.test.ts', lines: 2 }]);
+  });
+
+  it('yes for a small repair, with its files and the link', async () => {
+    repaired();
+    const found = await ask_();
+    expect(found).toEqual({ files: [{ file: 'src/x.ts', lines: 2 }], compare: expect.stringMatching(/^https:\/\/github\.com\/o\/r\/compare\/[0-9a-f]{40}\.\.\.[0-9a-f]{40}$/) });
+    expect(found!.compare.endsWith(tipOf('zforge/issue-1'))).toBe(true);
+  });
+
+  it.each([
+    ['the line is off', () => (cfg = { ...cfg, mergeLine: { enabled: false, repairLines: 40 } })],
+    ['small repairs are off', () => (cfg = { ...cfg, mergeLine: { enabled: true, repairLines: 0 } })],
+    ['the AI review is off', () => (cfg = { ...cfg, aiReview: config.aiReview })],
+    ['the request is taken back', () => void ask(1, '/zforge merge off')],
+    ['the default branch moved', () => void onMain({ 'm.txt': 'm\n' })],
+  ])('no when %s', async (_n, then) => {
+    repaired();
+    then();
+    expect(await ask_()).toBeNull();
+  });
+
+  it('rejects when the comments cannot be read', async () => {
+    repaired();
+    hub.down = true;
+    await expect(ask_()).rejects.toThrow('down');
+  });
+
+  it('no for a high-risk change', async () => {
+    repaired();
+    expect(await ask_({ tier: 'high' })).toBeNull();
+  });
+
+  it('no for a tip that the branch is no longer on, or a base that main is no longer on', async () => {
+    repaired();
+    const tip = tipOf('zforge/issue-1');
+    expect(await ask_({ base: tip })).toBeNull();
+    onChange('issue-1', { 'src/x.ts': 'x3\n' });
+    expect(await ask_({ tip })).toBeNull();
+  });
+
+  it('no when the branch does not hold the default branch', async () => {
+    repaired();
+    onMain({ 'm.txt': 'm\n' });
+    expect(await ask_()).toBeNull();
+  });
+
+  it('no without a repair', async () => {
+    change('issue-1', 1, { 'src/x.ts': 'x\n' });
+    ask(1);
+    expect(await ask_()).toBeNull();
+  });
+
+  it('no for a repair that a person must see', async () => {
+    repaired({ 'new.ts': 'n\n' });
+    expect(await ask_()).toBeNull();
+  });
+
+  it('no when the repair cannot be judged', async () => {
+    repaired();
+    gitFails = { '--attr-source': 99 };
+    expect(await ask_()).toBeNull();
+  });
+});
+
 describe('zforge line', () => {
   const cfg = (extra = ''): string => {
     const p = join(dir, 'zforge.yaml');
@@ -1691,6 +1888,27 @@ describe('zforge line', () => {
     expect(await wanted('')).toBe(`queue ${id}`);
   });
 
+  it('proof: prints proof, or the files and the link, and nothing when a read fails', async () => {
+    change('issue-1', 1, { 'src/x.ts': 'x\n' });
+    ask(1);
+    onChange('issue-1', { 'src/x.ts': 'x2\n' });
+    const withReview = cfg().replace(/$/, '.review');
+    writeFileSync(withReview, readFileSync('test/fixtures/zforge.valid.yaml', 'utf8').replace(/aiReview:\n  enabled: false/, 'aiReview:\n  enabled: true'));
+    const argv = ['--repo', 'o/r', '--pr', '1', '--change', 'issue-1', '--tier', 'low', '--git-dir', fresh, '--tip', tipOf('zforge/issue-1'), '--base', tipOf('main'), '--config', withReview];
+    const printed = async (more: string[], exec = gh): Promise<string> => {
+      out.length = 0;
+      expect(await lineProofCmd([...argv, ...more], exec, (s) => out.push(s), async () => {})).toBe(0);
+      return out.join('');
+    };
+    expect(await printed([])).toBe('proof\n');
+    const files = await printed(['--files']);
+    expect(files.endsWith('}\n')).toBe(true);
+    expect(JSON.parse(files)).toEqual({ files: [{ file: 'src/x.ts', lines: 2 }], compare: expect.stringContaining('/o/r/compare/') });
+    expect(await printed([], async () => ({ stdout: '', exitCode: 1 }))).toBe('');
+    await expect(lineProofCmd([...argv, '--tier', 'none'], gh)).rejects.toThrow(/--tier/);
+    await expect(lineProofCmd([...argv, '--tip', 'main'], gh)).rejects.toThrow(/--tip/);
+  });
+
   it.each([['yes', true], ['no', false], ['', false], ['maybe', false]])('step: --limited %j reaches the step', async (value, limited) => {
     turn();
     store.state.entries = { 'issue-1': { request: 100, state: 'queued' } };
@@ -1721,7 +1939,8 @@ describe('zforge line', () => {
     expect(out.join('')).toBe('the merge line is off (mergeLine.enabled: false)\n');
     expect(calls).toEqual([]);
     await expect(lineStepCmd([...base, '--config', cfg(), '--change', 'issue-1', '--outcome', 'success', '--command', 'yes'], gh)).rejects.toThrow(/--command/);
-    for (const bad of ['+green', `${'a'.repeat(64)}+red`, `${'a'.repeat(64)}+green+green`]) await expect(lineStepCmd([...base, '--config', cfg(), '--change', 'issue-1', '--outcome', 'success', '--verified', bad], gh)).rejects.toThrow(/--verified/);
+    const s64 = 'a'.repeat(64);
+    for (const bad of ['+green', `${s64}+red`, `${s64}+green+green`, `${s64}+accepted:`, `${s64}+accepted:1,`, `${s64}+accepted:1000`, `${s64}+green+accepted:1`, `${s64}+accepted:${Array(21).fill(1).join(',')}`]) await expect(lineStepCmd([...base, '--config', cfg(), '--change', 'issue-1', '--outcome', 'success', '--verified', bad], gh)).rejects.toThrow(/--verified/);
     await expect(lineStepCmd([...base, '--config', cfg(), '--change', 'issue-1', '--outcome', 'done'], gh)).rejects.toThrow(/--outcome/);
     await expect(lineStepCmd([...base, '--config', cfg(), '--change', 'issue-1', '--outcome', 'success', '--tip', 'main'], gh)).rejects.toThrow(/--tip/);
     await expect(lineStepCmd([...base, '--config', cfg(), '--change', '../x', '--outcome', 'success'], gh)).rejects.toThrow(/--change/);

@@ -60,7 +60,7 @@ describe('the merge line in the workflow (6): what a person accepted', { timeout
     expect(rec.at).not.toBe(before.record);
     expect(rec.green).toBe(false);
     expect(rec.criteria.find((c) => c.criterion === 2)?.verdict).toBe('unverified');
-    expect(p.runOut['line_verified']).toMatch(/^[0-9a-f]{64}$/);
+    expect(p.runOut['line_verified']).toMatch(/^[0-9a-f]{64}\+accepted:2$/);
     // The note that the change is ready says it too.
     const told = bodies(p, 2, 'Nobody checked again: criterion').filter((b) => b.includes('zforge is merging'));
     expect(told, t.line).toHaveLength(1);
@@ -77,7 +77,7 @@ describe('the merge line in the workflow (6): what a person accepted', { timeout
     expect(git(p, `show ${tipOfBranch(p, 2)}:src/two.js`)).toContain('// adapted');
     expect(main(p), t.line).toBe(before);
     expect(onMain(p, 'src/two.js')).toBe(false);
-    expect(p.runOut['line_verified'], t.run.out.slice(-3000)).toMatch(/^[0-9a-f]{64}$/);
-    expect(bodies(p, 2, 'this run did not test and review this code itself'), t.line).toHaveLength(1);
+    expect(p.runOut['line_verified'], t.run.out.slice(-3000)).toMatch(/^[0-9a-f]{64}\+accepted:2$/);
+    expect(bodies(p, 2, 'a person had accepted a criterion, and the repair touches more than tests'), t.line).toHaveLength(1);
   });
 });

@@ -413,6 +413,14 @@ if (a[0] === 'api' && /^repos\\/o\\/r\\/branches\\/[^/]+$/.test(a[1])) out({ pro
 // What the AI review's post reads and writes: no review comments, no threads, and every post is accepted.
 if (a[0] === 'api' && /^repos\\/o\\/r\\/pulls\\/\\d+\\/comments$/.test(a[1])) out([[]]);
 if (a[0] === 'api' && a[1] === 'graphql' && k.includes('reviewThreads')) out([{ data: { repository: { pullRequest: { reviewThreads: { nodes: [], pageInfo: { hasNextPage: false } } } } } }]);
+// GH_KEEP_POSTS: zforge's posted comments stay, so that a /decide on one of its questions counts.
+if (process.env.GH_KEEP_POSTS && a[0] === 'api' && a[1] === '-X' && a[2] === 'POST' && /\\/issues\\/\\d+\\/comments$/.test(a[3])) {
+  const body = JSON.parse(fs.readFileSync(flag('--input'), 'utf8')).body;
+  const id = 5000 + S.comments.push(body);
+  (S.commentLog = S.commentLog || []).push({ id, body, user: { login: 'github-actions[bot]' }, created_at: new Date().toISOString() });
+  save();
+  out({ id });
+}
 if (a[0] === 'api' && a[1] === '-X' && a[2] === 'POST' && /\\/(reviews|comments)$/.test(a[3])) out({ id: 1 });
 // The gate job's sign on a comment.
 if (a[0] === 'api' && a[1] === '-X' && a[2] === 'POST' && /^repos\\/o\\/r\\/(issues|pulls)\\/comments\\/\\d+\\/reactions$/.test(a[3])) out({ id: 1 });
@@ -471,6 +479,14 @@ case "$ZFORGE_STAGE" in
     echo '{"findings":[],"load":{"needed":false,"why":"stand-in review"},"criteria":[{"criterion":1,"verdict":"met","by":"code","file":"test.js","line":1,"why":"stand-in review","evidence":"test.js"},{"criterion":2,"verdict":"met","by":"code","file":"test.js","line":1,"why":"stand-in review","evidence":"test.js"}]}' > zforge-work/review/findings.json
     # AGENT_UNVERIFIED: the reviewer cannot check criterion 2.
     if [ -n "\${AGENT_UNVERIFIED:-}" ]; then sed -i 's/"criterion":2,"verdict":"met"/"criterion":2,"verdict":"unverified"/' zforge-work/review/findings.json; fi
+    # AGENT_SETTLE: in an answer round, the reviewer accepts the answer to this question. AGENT_ASK: in a full round,
+    # it asks a question with this id.
+    case "$*" in
+      *"Review facts: Answer round:"*)
+        if [ -n "\${AGENT_SETTLE:-}" ]; then printf '{"findings":[],"answers":[{"id":"%s","verdict":"settled","reason":"stand-in"}]}' "$AGENT_SETTLE" > zforge-work/review/findings.json; fi ;;
+      *)
+        if [ -n "\${AGENT_ASK:-}" ]; then sed -i 's/"findings":\\[\\]/"findings":[{"id":"'"$AGENT_ASK"'","severity":"decision","file":"test.js","title":"Which way is meant by '"$AGENT_ASK"'?","body":"stand-in question","status":"open"}]/' zforge-work/review/findings.json; fi ;;
+    esac
     ;;
   draft-spec)
     git status | head -1 | grep -q "zforge/$ID"

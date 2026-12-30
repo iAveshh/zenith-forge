@@ -1,7 +1,7 @@
 /**
  * `zforge line ...` (trusted, workflow only; docs/superpowers/specs/2026-12-24-merge-line-design.md):
  * - `step --repo R --default-branch B --git-dir <dir> [--protected-file <file>] [--config C] [--change <id> --token <t>
- *   --outcome <success|failure|cancelled> --stage <stage> --tip <sha> --base <sha> --restarted yes|no --command <comment id> --limited yes|no --verified <code sig>[+green]]`:
+ *   --outcome <success|failure|cancelled> --stage <stage> --tip <sha> --base <sha> --restarted yes|no --command <comment id> --limited yes|no --verified <code sig>[+green|+accepted:n,...]]`:
  *   one step of the merge line after a run (without --change: after a closed pull request, or the daily sweep). Prints
  *   what it did. With `--closed-merged true --closed-pr n --closed-ref zforge/<id> --closed-base <branch> --closed-head <sha>
  *   --closed-merge <sha>` (the pull request that was closed), it also says on it what a merge by hand did not test
@@ -9,12 +9,18 @@
  * - `wanted --repo R --pr n --change <id> [--token <t>] --git-dir <dir> [--config C]`: prints `turn <request id>` (this run
  *   has the turn; with ` verify` after it when the code is no longer that of the request), `queue <request id>` (the
  *   request counts) or `no <why>`.
+ * - `proof --repo R --pr n --change <id> --tier <low|medium|high> --git-dir <dir> --tip <sha> --base <sha>
+ *   [--protected-file <file>] [--config C] [--files] [--accepted]`: prints `proof` when this run should verify and review a small
+ *   repair before it finishes (line/proof.ts), with `--files` instead one line of JSON
+ *   `{"files":[{"file","lines"}],"compare":<link>}`; else nothing, also when something cannot be read.
  * `--git-dir`: a bare repository of zforge's own, made here when missing, with the repository as `origin`.
  */
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { GhCliClient, type CommandRunner } from '../github/client.js';
-import { dispatchArgs } from '../review/restart.js';
+import { dispatchArgs, VERIFIED_RE } from '../review/restart.js';
+import type { Tier } from '../config/schema.js';
+import { proofNeeded } from '../line/proof.js';
 import { PROTECTED_PATHS } from '../install/install.js';
 import { byHand, type Closed } from '../line/by-hand.js';
 import { codeAsAsked, lineStep, patient, readAgain, readRequest, type RunEnd } from '../line/step.js';
@@ -40,6 +46,15 @@ const token = (v: Record<string, unknown>): string => matching(v, 'token', /^([0
 const sha = (v: Record<string, unknown>, k: string): string => matching(v, k, /^([0-9a-f]{40})?$/, 'a full commit id');
 const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const yes = (v: Record<string, unknown>, k: string): boolean => matching(v, k, /^(yes|no)?$/, 'yes or no') === 'yes';
+
+/** Without the file: zforge's own list, as a local run takes it. */
+function protectedOf(v: Record<string, unknown>): string[] {
+  const paths = v['protected-file'] === undefined ? [...PROTECTED_PATHS] : readFileSync(required(v, 'protected-file'), 'utf8').split('\0').filter(Boolean);
+  if (paths.length === 0) throw new UsageError('--protected-file lists no path');
+  return paths;
+}
+
+const repoUrl = (repo: string): string => `${process.env['GITHUB_SERVER_URL'] ?? 'https://github.com'}/${repo}`;
 
 /**
  * The merged pull request of a close event; null when the event is none, `elsewhere` when its base is not the default
@@ -78,13 +93,14 @@ export async function lineStepCmd(argv: string[], exec: CommandRunner = spawnRun
   let run: RunEnd | null = null;
   if (v['change'] !== undefined && v['change'] !== '') {
     const outcome = required(v, 'outcome');
-    const signature = matching(v, 'verified', /^([0-9a-f]{64}(\+green)?)?$/, 'a code signature, with `+green` for a green AI review');
+    const signature = matching(v, 'verified', new RegExp(`^$|${VERIFIED_RE.source}`), 'a code signature, with `+green` or `+accepted:<n,...>` for the AI review');
     if (outcome !== 'success' && outcome !== 'failure' && outcome !== 'cancelled') throw new UsageError('--outcome must be success, failure or cancelled');
     run = {
       change: changeId(v), token: token(v), outcome, stage: matching(v, 'stage', /^[a-z-]{0,40}$/, 'a stage'), tip: sha(v, 'tip'), base: sha(v, 'base'),
       restarted: yes(v, 'restarted'), // Anything but yes is no.
       // The trusted shell passes the signature only when it is that of --tip.
       verified: signature !== '', green: signature.endsWith('+green'),
+      accepted: [...new Set(signature.split('+accepted:')[1]?.split(',').map(Number) ?? [])].sort((a, b) => a - b),
       limited: v['limited'] === 'yes', command: Number(matching(v, 'command', /^([1-9][0-9]{0,18})?$/, 'a comment id')) || null,
     };
   }
@@ -93,9 +109,7 @@ export async function lineStepCmd(argv: string[], exec: CommandRunner = spawnRun
     write('the merge line is off (mergeLine.enabled: false)\n');
     return 0;
   }
-  // Without the file: zforge's own list, as a local run takes it.
-  const protectedPaths = v['protected-file'] === undefined ? [...PROTECTED_PATHS] : readFileSync(required(v, 'protected-file'), 'utf8').split('\0').filter(Boolean);
-  if (protectedPaths.length === 0) throw new UsageError('--protected-file lists no path');
+  const protectedPaths = protectedOf(v);
   const git = await ghGit(required(v, 'git-dir'), repo, commitIdentityFrom(v));
   const done = await lineStep(
     {
@@ -106,7 +120,7 @@ export async function lineStepCmd(argv: string[], exec: CommandRunner = spawnRun
       now: () => new Date(),
       sleep,
     },
-    { run, defaultBranch, protectedPaths, config: cfg, url: `${process.env['GITHUB_SERVER_URL'] ?? 'https://github.com'}/${repo}` },
+    { run, defaultBranch, protectedPaths, config: cfg, url: repoUrl(repo) },
   );
   write(done.map((l) => `merge line: ${l}\n`).join(''));
   // After the line's own work, which it cannot stop: `byHand` does not reject.
@@ -141,4 +155,27 @@ export async function lineWantedCmd(argv: string[], exec: CommandRunner = spawnR
     warn(`the merge request could not be read: ${(e as Error).message.split('\n')[0]}`);
     return say('no unreadable');
   }
+}
+
+export async function lineProofCmd(argv: string[], exec: CommandRunner = spawnRunner, write: (s: string) => void = print, sleep = pause): Promise<number> {
+  const v = parse(argv, {
+    repo: { type: 'string' }, pr: { type: 'string' }, change: { type: 'string' }, tier: { type: 'string' }, 'git-dir': { type: 'string' },
+    tip: { type: 'string' }, base: { type: 'string' }, 'protected-file': { type: 'string' }, files: { type: 'boolean' }, accepted: { type: 'boolean' },
+  });
+  const repo = required(v, 'repo');
+  const gh = client(exec, repo);
+  const tier = matching(v, 'tier', /^(low|medium|high)$/, 'low, medium or high') as Tier;
+  const full = (k: string): string => matching(v, k, /^[0-9a-f]{40}$/, 'a full commit id');
+  const [change, pr, tip, base] = [changeId(v), parsePr(required(v, 'pr')), full('tip'), full('base')];
+  const cfg = config(v);
+  const protectedPaths = protectedOf(v);
+  const dir = required(v, 'git-dir');
+  try {
+    const git = await ghGit(dir, repo, commitIdentityFrom(v));
+    const found = await proofNeeded({ gh, git, sleep, warn }, { change, pr, tier, tip, base, protectedPaths, config: cfg, url: repoUrl(repo), accepted: v['accepted'] === true });
+    if (found !== null) write(v['files'] === true ? `${JSON.stringify(found)}\n` : 'proof\n');
+  } catch (e) {
+    warn(`whether the repair needs a proof could not be told: ${(e as Error).message.split('\n')[0]}`);
+  }
+  return 0;
 }

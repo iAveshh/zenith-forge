@@ -221,6 +221,9 @@ export function readDecisions(folder: string): Decisions | null {
   return readIdMap(join(folder, DECISIONS_RECORD), decisionEntry);
 }
 
+/** A decisions record from its parsed JSON; null when it is not one. */
+export const parseDecisions = (raw: unknown): Decisions | null => parseIdMap(raw, decisionEntry);
+
 /**
  * The ids of the decisions answered in `decisions`: an answer counts only when its fingerprint is the current one of
  * its id (`current`, the round's findings), so an id reused for a different decision is unanswered.

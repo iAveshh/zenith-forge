@@ -142,8 +142,9 @@ describe('the merge line in the workflow (3)', { timeout: 900_000 }, () => {
     command(p, 2, '/zforge merge');
     const t = turn(p, { AGENT_VERIFY_EDIT: 'src/two.js', ...(green ? {} : { AGENT_UNVERIFIED: '1' }) });
     ok(t.run);
-    // The job says +green only when its own review of the verified code is green; then the adapted file lands.
-    expect(p.runOut['line_verified'], t.run.out.slice(-3000)).toMatch(green ? /^[0-9a-f]{64}\+green$/ : /^[0-9a-f]{64}$/);
+    // The job says +green only when its own review of the verified code is green; then the adapted file lands. A criterion
+    // nobody could check is handed on too, but nobody had accepted it: held.
+    expect(p.runOut['line_verified'], t.run.out.slice(-3000)).toMatch(green ? /^[0-9a-f]{64}\+green$/ : /^[0-9a-f]{64}\+accepted:2$/);
     expect(onMain(p, 'src/two.js'), t.line).toBe(green);
     if (green) expect(bodies(p, 2, 'src/two.js (1 line)'), t.line).toHaveLength(1);
   });
