@@ -111,6 +111,8 @@ export interface InstallOptions {
     deploy: { command: string; environment: string; approval: 'environment' | 'label'; secrets: string[] } | null;
     reviewers: string[];
     highRisk: string[];
+    /** File patterns of numbered files that zforge gives free numbers; absent or empty: the setting is not written. */
+    numberedFiles?: string[];
   };
 }
 
@@ -661,13 +663,14 @@ export const validEnvironment = (name: string): boolean => name.trim() !== '' &&
 
 /** An answer goes into zforge.yaml as one string on one line; anything else is refused. */
 function checkAnswers(answers: Answers): void {
-  const { stack, deploy, reviewers, highRisk } = answers;
+  const { stack, deploy, reviewers, highRisk, numberedFiles = [] } = answers;
   const values: [string, string | undefined][] = [
     ['stack.testCommand', stack?.testCommand], ['stack.installCommand', stack?.installCommand], ['stack.buildCommand', stack?.buildCommand],
     ['deploy.command', deploy?.command], ['deploy.environment', deploy?.environment],
     ...(deploy?.secrets ?? []).map((v): [string, string] => ['deploy.secrets', v]),
     ...reviewers.map((v): [string, string] => ['reviewers', v]),
     ...highRisk.map((v): [string, string] => ['tiers.rules', v]),
+    ...numberedFiles.map((v): [string, string] => ['numberedFiles.files', v]),
   ];
   for (const [name, value] of values) {
     // Longer than any command, name or path: the check that refuses it later names no field.
@@ -765,6 +768,19 @@ tiers:
 ${rules.map((l) => `  ${l}\n`).join('')}`;
 }
 
+/** `numberedFiles:`, only from an answer. */
+function numberedBlock(answers: Answers | undefined): string {
+  const files = answers?.numberedFiles ?? [];
+  if (files.length === 0) return '';
+  return `# Files that begin with a number, such as migrations: zforge gives a change a free number before its deploy
+# (${DOCS}/daily-use.md#numbered-files). With ask, a file that was deployed is renamed only after a person
+# comments /zforge update renumber.
+numberedFiles:
+  - files: [${files.map(q).join(', ')}]
+    afterDeploy: ask
+`;
+}
+
 function scaffold(client: string, harness: Harness, auth: AuthKind, model: string | undefined, branch: string, entries: ThirdPartyEntry[], stack: DetectedStack | null, answers?: Answers): string {
   const tp = stringifyYaml(entries.map((e) => ({ name: e.name, version: e.version, license: e.license, reviewedAt: e.reviewedAt, source: e.source })), { lineWidth: 0 })
     .trimEnd().split('\n').map((l) => `  ${l}`).join('\n');
@@ -787,7 +803,7 @@ ${model === undefined ? '# model: <model id>   # optional: the model every agent
 ${stackBlock(stack, answers?.stack)}codeHost:
   kind: github
   defaultBranch: ${q(branch)}
-${deployBlock(answers)}${reviewBlock(answers)}advisor:
+${deployBlock(answers)}${reviewBlock(answers)}${numberedBlock(answers)}advisor:
   enabled: true
 ${(REVIEWER_HARNESSES as readonly Harness[]).includes(harness)
     ? `# Guide to the AI reviewer (${DOCS}/guides/ai-review.md).

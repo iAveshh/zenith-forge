@@ -9,7 +9,8 @@ import { join } from 'node:path';
 import picomatch from 'picomatch';
 import { Lexer, parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { ZFORGE_JOB_NAMES, ZFORGE_WORKFLOW_FILES } from '../ci/workflow.js';
-import type { ZforgeConfig } from '../config/schema.js';
+import { MIGRATION_PATTERNS, type ZforgeConfig } from '../config/schema.js';
+import { readNumbered, unsupported } from '../numbers/names.js';
 
 export interface ClientJob { id: string; checkName: string | null; usesCheckout: boolean; conditional: boolean; continueOnError?: boolean }
 /** The `pull_request` filters besides paths. null: an entry that is not a string. */
@@ -476,10 +477,64 @@ function dependabotSuggestion(g: GithubFiles): Suggestion[] {
   }];
 }
 
+/** Under these a numbered file is test data, a document or other people's code, not a migration. */
+const NO_MIGRATIONS = /(^|\/)(node_modules|vendor|test|tests|testdata|fixtures|examples|__tests__|docs)\//i;
+/** Under `meta/`, or a journal, snapshot or checksum file: the migrations name each other. */
+const LINKING = /(^|\/)meta\/|journal|snapshot|\.sum$|\.lock$|(^|\/)migration_lock\.toml$|\.py$/i;
+const ANY_FILE = [{ files: ['**'], afterDeploy: 'ask' as const }];
+
+/**
+ * The `numberedFiles` patterns to propose (`<folder>/*.<ending>`), for migration folders whose files begin with short
+ * numbers. None for date numbers, for names zforge cannot renumber, and where the files name each other: a new file
+ * name would not repair such a link.
+ */
+export function numberedSuggestion(files: readonly string[]): string[] {
+  const migration = picomatch([...MIGRATION_PATTERNS], { dot: true, nocase: true });
+  const folderOf = (f: string): string => f.slice(0, Math.max(0, f.lastIndexOf('/')));
+  const byFolder = new Map<string, string[]>();
+  for (const f of files) {
+    const folder = folderOf(f);
+    const known = byFolder.get(folder);
+    if (known === undefined) byFolder.set(folder, [f]);
+    else known.push(f);
+  }
+  /** Per folder, what stands in it or directly below that speaks against a proposal. */
+  const linked = new Set<string>();
+  for (const f of files) {
+    for (const folder of [folderOf(f), folderOf(folderOf(f))]) {
+      const inside = f.slice(folder === '' ? 0 : folder.length + 1);
+      // A numbered SQL file is a migration, whatever its own name says.
+      if (LINKING.test(inside) && !/^V?\d[^/]*\.sql$/i.test(inside)) linked.add(folder);
+    }
+  }
+  const found: string[] = [];
+  for (const [folder, here] of byFolder) {
+    // A pattern is one line of zforge.yaml.
+    if (linked.has(folder) || folder.length > 200 || /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(folder)) continue;
+    const numbered = here.filter((f) => !NO_MIGRATIONS.test(f) && !/\.md$/i.test(f) && migration(f))
+      .flatMap((f) => readNumbered(f, ANY_FILE) ?? []);
+    if (numbered.some((n) => n.digits.length >= 8) || here.some((f) => unsupported(f, ANY_FILE))) continue;
+    const endings = numbered.filter((n) => n.digits.length <= 6).flatMap((n) => /\.[A-Za-z0-9]+$/.exec(n.rest)?.[0].toLowerCase() ?? []);
+    for (const ending of new Set(endings)) found.push(`${folder === '' ? '' : `${literal(folder)}/`}*${ending}`);
+  }
+  return found.sort().slice(0, TIER_PATHS_MAX);
+}
+
+function numberedFilesSuggestion(config: ZforgeConfig, trackedFiles: readonly string[]): Suggestion[] {
+  if (config.numberedFiles.length > 0) return [];
+  const files = numberedSuggestion(trackedFiles);
+  if (files.length === 0) return [];
+  return [{
+    setting: 'numberedFiles',
+    why: `${clean(files.join(', '), 300)} hold files that begin with a number. With this, zforge gives a change a free number before its deploy. A file that was already deployed is renamed only after a person comments \`/zforge update renumber\`. Leave it out when a tool links these files to each other (${DOCS}/daily-use.md#numbered-files).`,
+    yaml: toYaml({ numberedFiles: [{ files, afterDeploy: 'ask' }] }),
+  }];
+}
+
 /** Settings the project's files suggest and `config` does not have. Printed for a person; never written by zforge. */
 export function githubSuggestions(g: GithubFiles, config: ZforgeConfig, trackedFiles: readonly string[]): Suggestion[] {
   return [
     ...ciSuggestion(g, config), ...titleSuggestion(g, config), ...environmentsSuggestion(g, config),
-    ...tierSuggestion(config, trackedFiles), ...dependabotSuggestion(g),
+    ...tierSuggestion(config, trackedFiles), ...numberedFilesSuggestion(config, trackedFiles), ...dependabotSuggestion(g),
   ];
 }

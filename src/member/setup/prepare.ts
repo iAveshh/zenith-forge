@@ -74,7 +74,7 @@ export function otherContent(x: Context, so: 'nothing was changed' | 'no pull re
   const { repo, defaultBranch } = x.p;
   return new ProjectError(`the branch ${BRANCH} is on GitHub with other content than setup would push now, so ${so}: https://github.com/${repo}/tree/${BRANCH} . `
     + `Delete it with \`gh api -X DELETE repos/${repo}/git/refs/heads/${BRANCH}\` and run this again, or open its pull request by hand with \`gh pr create --repo ${repo} --base ${shellArg(defaultBranch)} --head ${BRANCH} --fill\`. `
-    + 'The same answers can be given by flag: --client, --test, --install, --build, --agents, --deploy, --environment, --deploy-approval label (when a label approves the deploys) or environment (when a reviewer does), --deploy-secret, --owner, --reviewer, --high-risk');
+    + 'The same answers can be given by flag: --client, --test, --install, --build, --agents, --deploy, --environment, --deploy-approval label (when a label approves the deploys) or environment (when a reviewer does), --deploy-secret, --owner, --reviewer, --high-risk, --numbered-files');
 }
 
 export const onTop = (left: Left, sha: string): boolean => left.parents.length === 1 && left.parents[0] === sha;
