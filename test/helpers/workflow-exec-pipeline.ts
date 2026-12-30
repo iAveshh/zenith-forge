@@ -213,6 +213,19 @@ console.log('fmt: formatted');
 `;
 const DEPLOY_JS = `const fs = require('fs'), path = require('path');
 fs.writeFileSync(path.join(__dirname, '..', 'deployed.json'), JSON.stringify({ hasToken: process.env.DEPLOY_TOKEN === 'dep-secret-value', gh: process.env.GH_TOKEN ?? null, sawEvidence: fs.existsSync(path.join(__dirname, 'zforge-evidence')) }));
+// A test's ../DEPLOY_KILL: the job dies while the deploy command runs. Every process up to the step's shell is killed.
+if (fs.existsSync(path.join(__dirname, '..', 'DEPLOY_KILL'))) {
+  const chain = [];
+  let shells = 0; // how far up the chain the step's shell (or its last subshell) stands
+  for (let pid = process.ppid, i = 0; i < 30 && pid > 1; i++) {
+    chain.push(pid);
+    if (fs.readFileSync('/proc/' + pid + '/cmdline', 'utf8').includes('step-deploy.sh')) shells = chain.length;
+    const st = fs.readFileSync('/proc/' + pid + '/stat', 'utf8');
+    pid = Number(st.slice(st.lastIndexOf(')') + 2).split(' ')[1]);
+  }
+  // The top first, so that no shell goes on when its child dies.
+  for (const x of chain.slice(0, shells).reverse()) process.kill(x, 'SIGKILL');
+}
 console.log('deployed with ' + process.env.DEPLOY_TOKEN);
 // A test's ../DEPLOY_FAIL: the deploy fails and says why, as a real one would.
 if (fs.existsSync(path.join(__dirname, '..', 'DEPLOY_FAIL'))) { console.error('release refused: quota used up'); process.exit(3); }
@@ -603,6 +616,8 @@ case "$ZFORGE_STAGE" in
     fi
     ;;
 esac
+# Anything else a test wants the agent to do at a stage (shell words).
+if [ "$ZFORGE_STAGE" = "\${AGENT_DO_AT:-none}" ]; then eval "$AGENT_DO"; fi
 if [ "$ZFORGE_STAGE" = "\${AGENT_SWAP_NODE_AT:-none}" ]; then
   # Replaces the node binary the config step pinned (a rename, as test code could) with a marker-leaving wrapper.
   top="$(cd .. && pwd)"
