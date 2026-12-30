@@ -12,9 +12,7 @@
  * `--git-dir`: a bare repository of zforge's own, made here when missing, with the repository as `origin`.
  */
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { bareGit, type RunGit } from '../git/branch-update.js';
+import { readFileSync } from 'node:fs';
 import { GhCliClient, type CommandRunner } from '../github/client.js';
 import { dispatchArgs } from '../review/restart.js';
 import { PROTECTED_PATHS } from '../install/install.js';
@@ -22,6 +20,7 @@ import { byHand, type Closed } from '../line/by-hand.js';
 import { codeAsAsked, lineStep, patient, readAgain, readRequest, type RunEnd } from '../line/step.js';
 import { gitLineStore } from '../line/store.js';
 import { config, parse, parsePr, required, UsageError, commitIdentityFrom } from './context.js';
+import { ghGit } from './gh-git.js';
 import { spawnRunner } from './runner.js';
 
 const warn = (m: string): void => {
@@ -65,22 +64,6 @@ function client(run: CommandRunner, repo: string): GhCliClient {
   }
 }
 
-/** git in zforge's own bare repository, signing in with gh (the job's token). */
-async function lineGit(v: Record<string, unknown>, repo: string): Promise<RunGit> {
-  const dir = required(v, 'git-dir');
-  if (!dir.startsWith('/')) throw new UsageError('--git-dir must be an absolute path');
-  const as = commitIdentityFrom(v);
-  const bare = bareGit(dir, as.committer, as.author);
-  if (!existsSync(join(dir, 'HEAD'))) {
-    const url = `${process.env['GITHUB_SERVER_URL'] ?? 'https://github.com'}/${repo}.git`;
-    for (const args of [['init', '-q', '--bare', dir], ['remote', 'add', 'origin', url]]) {
-      if ((await bare(args)).code !== 0) throw new Error(`git ${args[0]} failed`);
-    }
-  }
-  const helper = `credential.helper=!"\${ZFORGE_GH:-gh}" auth git-credential`;
-  return (args) => bare(['-c', 'credential.helper=', '-c', helper, ...args]);
-}
-
 export async function lineStepCmd(argv: string[], exec: CommandRunner = spawnRunner, write: (s: string) => void = print, sleep = pause): Promise<number> {
   const v = parse(argv, {
     repo: { type: 'string' }, 'default-branch': { type: 'string' }, 'git-dir': { type: 'string' }, 'protected-file': { type: 'string' },
@@ -113,7 +96,7 @@ export async function lineStepCmd(argv: string[], exec: CommandRunner = spawnRun
   // Without the file: zforge's own list, as a local run takes it.
   const protectedPaths = v['protected-file'] === undefined ? [...PROTECTED_PATHS] : readFileSync(required(v, 'protected-file'), 'utf8').split('\0').filter(Boolean);
   if (protectedPaths.length === 0) throw new UsageError('--protected-file lists no path');
-  const git = await lineGit(v, repo);
+  const git = await ghGit(required(v, 'git-dir'), repo, commitIdentityFrom(v));
   const done = await lineStep(
     {
       gh, git, store: gitLineStore(git, warn, sleep),
@@ -148,7 +131,7 @@ export async function lineWantedCmd(argv: string[], exec: CommandRunner = spawnR
   };
   if (!config(v).mergeLine.enabled) return say('no disabled');
   try {
-    const git = patient(await lineGit(v, repo), sleep);
+    const git = patient(await ghGit(required(v, 'git-dir'), repo, commitIdentityFrom(v)), sleep);
     const { request, tip } = await readAgain(sleep, () => readRequest({ gh, git }, change, pr), (x) => !x.request.counts && x.request.why === 'unreadable');
     if (!request.counts) return say(`no ${request.why}`);
     const { turn } = (await gitLineStore(git, warn, sleep).load()).state;

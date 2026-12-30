@@ -611,9 +611,9 @@ After release 2.2.0 (owner, 2026-12-27: "Cheaper small tickets" first, and a sma
 - [x] May an agent delete a file (W129, SR5)? The owner said yes on 2026-12-28. A plain `git rm <file>` is merged (PR 113) and not yet seen on real GitHub.
 - [x] The cheaper round after an answer (W112), a pull request of its own: built, only tests show it. A real run on GitHub is still to be made.
 - [x] The owner approved the design for changes that meet (W5, W43, W58, W59, W61, W67) on 2026-12-27, all four parts: `superpowers/specs/2026-12-27-changes-that-meet-design.md`.
-- [ ] Changes that meet, pull request 1: small repairs at a turn and accepted criteria (plan `2026-12-28-changes-that-meet-repairs.md`); built, waits for the owner's yes to the merge.
-- [ ] Changes that meet, pull request 2: numbered files.
-- [ ] Changes that meet, pull request 3: the comment after a merge by hand (plan `2026-12-30-changes-that-meet-by-hand.md`); built (2026-12-30), tested against stand-ins only, not merged yet.
+- [x] Changes that meet, pull request 1: small repairs at a turn and accepted criteria (plan `2026-12-28-changes-that-meet-repairs.md`); in main since 2026-12-30 (PR 114), tested against stand-ins only.
+- [ ] Changes that meet, pull request 2: numbered files (plan `2026-12-30-changes-that-meet-numbers.md`); built (2026-12-30), reviewed twice, tested against stand-ins only, waits for the owner's yes to the merge.
+- [x] Changes that meet, pull request 3: the comment after a merge by hand (plan `2026-12-30-changes-that-meet-by-hand.md`); in main since 2026-12-30 (PR 116), tested against stand-ins only.
 - [ ] Then a trial of changes that meet on real GitHub; the owner is asked before it.
 - [x] Learning from zforge's own runs: designed, see "Repeated mistakes" below.
 

@@ -470,6 +470,16 @@ describe('settle_only, the run job\'s reading of a settle commit', () => {
     expect(only(Array<string>(n).fill(real))).toBe(false);
     expect(only(['Zforge-Verified-Code: none', ...Array<string>(n).fill(real)])).toBe(false);
   });
+
+  it('leaves out what is under a commit it is told to leave out (the marker merge of a solved conflict)', () => {
+    before();
+    const from = git('rev-parse', 'HEAD');
+    expect(only([real])).toBe(false);
+    const marker = git('rev-parse', 'HEAD');
+    expect(only(['Zforge-Verified-Code: none'])).toBe(true);
+    expect(sh(`settle_only ${from} HEAD`).status).not.toBe(0);
+    expect(sh(`settle_only ${from} HEAD ${marker}`).status).toBe(0);
+  });
 });
 
 describe('settled_record, the run job\'s side of the race', () => {

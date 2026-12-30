@@ -56,13 +56,13 @@ export function acceptable(rec: ReviewRecord, answered: ReadonlySet<string>, eve
 
 /**
  * The commands after the label: the time of the first unedited `/zforge merge`, or null when there is none or a later
- * `/zforge fix`, `revise` or `merge off` ended the acceptance. Rejects when `isPerson` cannot tell.
+ * `/zforge fix`, `revise`, `update renumber` or `merge off` ended the acceptance. Rejects when `isPerson` cannot tell.
  */
 export async function mergeAsked(comments: readonly IssueComment[], labelAt: number, isPerson: (login: string) => Promise<boolean>): Promise<number | null> {
   const commands = comments
     .flatMap((c) => {
-      const kind = c.bot === true || isBotLogin(c.login) ? undefined : parseCommand(c.body)?.kind;
-      // `/zforge update renumber` ends it too once it exists (part 1 of the design).
+      const p = c.bot === true || isBotLogin(c.login) ? null : parseCommand(c.body);
+      const kind = p?.renumber === true ? 'fix' : p?.kind;
       return kind === 'merge' || kind === 'merge-off' || kind === 'fix' || kind === 'revise' ? [{ c, kind, t: ms(c.at) }] : [];
     })
     .filter((x) => !(x.t < labelAt))

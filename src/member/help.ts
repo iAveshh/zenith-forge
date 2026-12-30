@@ -32,6 +32,8 @@ People
                                            at most six (default: asked)
   --high-risk <path|none>                  every change there needs a person's approval;
                                            repeatable (default: suggested from your files)
+  --numbered-files <yes|none>              give migrations that begin with a number a free one
+                                           (default: asked, where zforge finds such folders)
 
 How it runs
   --yes                                    take the suggested answer of each question
@@ -113,7 +115,7 @@ export const helpFor = (command: string): string | undefined => (Object.hasOwn(H
 
 /** Options whose next word is their value, so that a `--help` there asks for nothing. */
 const TAKES_VALUE = new Set(['--repo', '--client', '--test', '--install', '--build', '--agents', '--deploy', '--environment', '--deploy-approval',
-  '--deploy-secret', '--owner', '--reviewer', '--high-risk', '--version', '--replace', '--expect', '--model', '--harness', '--issue', '--timeout',
+  '--deploy-secret', '--owner', '--reviewer', '--high-risk', '--numbered-files', '--version', '--replace', '--expect', '--model', '--harness', '--issue', '--timeout',
   '--name', '--key-file', '--client-id']);
 
 export function wantsHelp(args: string[]): boolean {

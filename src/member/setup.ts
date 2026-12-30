@@ -21,7 +21,7 @@ import { installedZforge, judge, say } from './rewrite.js';
 import { apply, goAhead, nothingDone, sayFailed, type Done } from './setup/apply.js';
 import { DOCS, FORM, LOGIN, MAX_REVIEWERS, NOTE, parse, TITLE, writing, type Answers, type Context, type Flags, type SetupDeps } from './setup/context.js';
 import { branchHead, installInto, leftCommit, onTop, otherContent, prepare, sameAsBranch, type Left } from './setup/prepare.js';
-import { commands, deployCommand, DEPLOY_PASSWORD, hasPassword, highRisk, LABEL_WARNING, labelApproval, lacks, noReviewerPlan, NONE, NOT_A_COMMAND, notPlain, reviewers, RUNS, unattended, whoRuns } from './setup/questions.js';
+import { commands, deployCommand, DEPLOY_PASSWORD, hasPassword, highRisk, numberedFiles, LABEL_WARNING, labelApproval, lacks, noReviewerPlan, NONE, NOT_A_COMMAND, notPlain, reviewers, RUNS, unattended, whoRuns } from './setup/questions.js';
 import { agentsLine, finish, missingSecrets, notSet, pullText, sayTicket, scheduled, sharedForms, stops, UNTESTED, unreadSecrets, untested } from './setup/text.js';
 
 export { SETUP_USAGE, type SetupDeps } from './setup/context.js';
@@ -107,6 +107,7 @@ async function first(x: Context): Promise<number> {
   if (command === undefined && flags.environment !== undefined) throw new WrongUse('--environment needs a deploy: add --deploy <command>, or leave it out');
   if (command === undefined && secrets.length > 0) throw new WrongUse('--deploy-secret needs a deploy: add --deploy <command>, or leave it out');
   const paths = await highRisk(x, files);
+  const numbered = await numberedFiles(x, files, command !== undefined);
   const who = await reviewers(x, me, runs, command !== undefined, paths);
   const owner = flags.owner ?? `@${me}`;
   const answers: Answers = {
@@ -114,6 +115,7 @@ async function first(x: Context): Promise<number> {
     runs,
     deploy: command === undefined ? null : { command, environment, approval: 'environment', secrets },
     ...who,
+    ...(numbered.length === 0 ? {} : { numberedFiles: numbered }),
   };
   if (answers.deploy !== null && flags['deploy-approval'] === 'label') {
     say(`\nDeploys are approved with the label zforge:deploy-approved. ${LABEL_WARNING}`);
@@ -239,7 +241,7 @@ async function first(x: Context): Promise<number> {
 }
 
 /** The flags that say something about the project, which only a first run writes. */
-const PROJECT_FLAGS = ['client', 'test', 'install', 'build', 'agents', 'deploy', 'environment', 'deploy-approval', 'deploy-secret', 'owner', 'reviewer', 'high-risk'] as const;
+const PROJECT_FLAGS = ['client', 'test', 'install', 'build', 'agents', 'deploy', 'environment', 'deploy-approval', 'deploy-secret', 'owner', 'reviewer', 'high-risk', 'numbered-files'] as const;
 
 /** zforge is on the default branch: only what GitHub still lacks, then the branch rule. zforge.yaml stays. */
 async function again(x: Context): Promise<number> {
@@ -344,6 +346,8 @@ function checkFlags(v: Flags): boolean {
   if (v.environment !== undefined && !validEnvironment(v.environment)) throw new WrongUse('--environment takes a name of one line, without ${{');
   const risky = v['high-risk'] ?? [];
   if (risky.some((f) => NONE.test(f)) && risky.some((f) => !NONE.test(f))) throw new WrongUse('--high-risk takes none or paths, not both');
+  const numberedFlag = v['numbered-files'];
+  if (numberedFlag !== undefined && numberedFlag !== 'yes' && !NONE.test(numberedFlag)) throw new WrongUse('--numbered-files takes yes or none');
   return true;
 }
 

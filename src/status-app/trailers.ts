@@ -22,9 +22,11 @@ type RawCommit = { sha: string; commit: { message: string; committer: { date: st
 
 const EVIDENCE_SUBJECT = 'zforge: evidence for';
 const ROAD_SUBJECT = 'zforge: road for ';
+/** The record that a deploy began (numbered files). zforge's renaming commit changes code and is none. */
+const DEPLOY_SUBJECT = 'zforge: deploy for ';
 
 /** A commit of zforge that holds records only: it changes no code. */
-export const isRecord = (c: Pick<EvidenceCommit, 'subject'>): boolean => c.subject.startsWith(EVIDENCE_SUBJECT) || c.subject.startsWith(ROAD_SUBJECT);
+export const isRecord = (c: Pick<EvidenceCommit, 'subject'>): boolean => c.subject.startsWith(EVIDENCE_SUBJECT) || c.subject.startsWith(ROAD_SUBJECT) || c.subject.startsWith(DEPLOY_SUBJECT);
 
 /** The commits of `/pulls/{n}/commits`, in the order the API returns them (oldest first). */
 export function parseCommits(commits: RawCommit[]): EvidenceCommit[] {

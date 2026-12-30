@@ -16,14 +16,16 @@ import { ConfigError, parseConfig } from '../config/load.js';
 import { approverWords, capital, OPENCODE_REMOVED, specPlanApprovers, type ZforgeConfig, type Harness, type Tier } from '../config/schema.js';
 import { stackCommandPrefixes } from '../ci/prefixes.js';
 import { requiredGates, type Stage } from '../gates/gates.js';
-import { identityOf, isZforgeAuthorEmail, WORKFLOW_BOT, type Identity } from '../github/identity.js';
-import { approvalsFromEvents, type ChecksClient, type CommandRunner, type LocalGithubClient } from '../github/client.js';
+import { identityOf, isGateRecord, isZforgeAuthorEmail, WORKFLOW_BOT, type Identity } from '../github/identity.js';
+import { APPROVER_ROLES, approvalsFromEvents, isBotLogin, type ChecksClient, type CommandRunner, type LocalGithubClient } from '../github/client.js';
 import { changedComment, changeSummary, deliveredStop, parentUnreadStop, terminalStop, readTicket, recordHasParent, snapshotRecord, TICKET_HEADER, ticketFile, ticketName, type TicketSnapshot } from '../github/ticket.js';
 import { compareVersions, getAdapter, localVersionOk, REVIEWER_HARNESSES } from '../harness/index.js';
 import { modelNeeds } from '../harness/model-needs.js';
 import { limitLine } from '../harness/usage-limit.js';
 import type { HarnessAdapter } from '../harness/types.js';
 import { cleanLine, createProgressWriter, pruneProgress } from './progress.js';
+import { renumberedComment, type Renamed } from '../numbers/comments.js';
+import { askedByOf, askedOf, editedYesOf, numbersNote, numbersStep, type NumbersStep } from '../numbers/update.js';
 import { pendingSpend } from './spend.js';
 import { projectCommandsText, stagePrompt, type CommandNoteKind } from './prompt.js';
 import { blockingStops, dropCheckpoint, loadCheckpoints, requiredCheckpointsBefore, saveCheckpoints, stopsInForce } from '../checkpoints/checkpoints.js';
@@ -349,26 +351,56 @@ async function issueNotice(gh: RunDeps['gh'], n: number, text: string): Promise<
 }
 
 /**
+ * git on the member's repository as numbered files read it: no replace ref or signature output changes what is read, and
+ * the branches of other changes that were fetched are dropped afterwards.
+ */
+async function withMemberGit<T>(rg: RunGit, use: (git: RunGit) => Promise<T>): Promise<T> {
+  const git: RunGit = (args) => rg(['--no-replace-objects', '-c', 'log.showSignature=false', '-c', 'fetch.recurseSubmodules=false', ...args]);
+  try {
+    return await use(git);
+  } finally {
+    for (const ref of (await git(['for-each-ref', '--format=%(refname)', 'refs/zforge-numbers'])).stdout.split('\n').filter(Boolean)) await git(['update-ref', '-d', ref]);
+  }
+}
+
+/**
  * Item 8, as CI's branch_update: the default branch merged into zforge/<id> before the agent (a pending /zforge update,
  * or automatically: protected paths that differ, or a stage that drafts the plan, builds or verifies while behind), with
  * the same functions; the member pushes the merge as a fast-forward. Resolves to the merge commit, or null when nothing
- * was merged; conflicts and refusals stop the run (one comment each, as CI).
+ * was merged; conflicts and refusals stop the run (one comment each, as CI). With numberedFiles, numbered files get free
+ * numbers first, as CI's `update plan`: the renaming is made on an index of its own, never the member's.
  */
 async function localUpdate(o: {
   gh: RunDeps['gh']; rg: RunGit; wt: Git; pr: number; id: string; branch: string; defaultBranch: string; baseSha: string; start: string; stage: Stage;
   command: number | null; verified: boolean; out: (l: string) => void; err: (l: string) => void;
   /** c3: branchUpdate.auto. */
   auto: boolean;
+  config: ZforgeConfig;
+  /** git on the worktree with the index at `file`. */
+  withIndex: (file: string) => RunGit;
   /** I2: records an answer to the command (`update <id>`) in a trusted commit, as CI's claim. */
   claim: (line: string) => Promise<void>;
 }): Promise<string | null> {
   const answered = async (): Promise<void> => {
     if (o.command !== null) await o.claim(`update ${o.command}`);
   };
+  /** In a local run zforge posts as the member: the workflow's bot, or a person with write access. */
+  const ours = async (c: { login: string; bot?: boolean | undefined }): Promise<boolean> => {
+    if (isGateRecord(c)) return true;
+    if (c.bot === true || isBotLogin(c.login)) return false;
+    const role = await o.gh.permissionStrict(c.login);
+    return role !== null && APPROVER_ROLES.has(role);
+  };
+  /** Once by its first line; an answer to a command once for that command. */
   const say = async (text: string): Promise<void> => {
-    const marker = text.split('\n')[0]!;
+    const [marker = '', second = ''] = text.split('\n');
+    const command = second.startsWith('<!-- zforge:command-handled ') ? second : '';
     try {
-      if (!(await o.gh.issueComments(o.pr)).some((c) => c.body.includes(marker))) await o.gh.comment(o.pr, text);
+      let there = false;
+      for (const c of await o.gh.issueComments(o.pr)) {
+        if (c.body.includes(marker) && c.body.includes(command) && (!marker.startsWith('<!-- zforge:numbers-') || (await ours(c)))) there = true;
+      }
+      if (!there) await o.gh.comment(o.pr, text);
     } catch (e) {
       o.err(`warning: the comment could not be posted on #${o.pr}: ${firstLine(e)}`);
     }
@@ -396,7 +428,57 @@ async function localUpdate(o: {
     o.err(`warning: ${o.branch} could not be measured against ${o.defaultBranch}: ${firstLine(e)}; not updated`);
     return null;
   }
-  const reason = updateReason(f, o.stage, o.command !== null, o.auto);
+  let reason: ReturnType<typeof updateReason> | 'numbers' = updateReason(f, o.stage, o.command !== null, o.auto);
+  // Where the merge is measured from: the branch's tip, or zforge's renaming of numbered files on top of it.
+  let from = o.start;
+  const atStart = f;
+  let renames: Renamed[] = [];
+  if (o.config.numberedFiles.length > 0) {
+    let step: NumbersStep;
+    const index = mkdtempSync(join(osTmpdir(), 'zforge-numbers-'));
+    try {
+      step = await withMemberGit(o.rg, (git) => numbersStep({ git, gh: o.gh, askedBy: askedByOf(o.gh, o.pr), asked: askedOf(o.gh, o.pr, ours), edited: editedYesOf(o.gh, o.pr), commitIn: o.withIndex(join(index, 'index')) }, {
+        tip: o.start, base: o.baseSha, changeId: o.id, stage: o.stage, config: o.config, protectedPaths: PROTECTED_PATHS, merging: reason !== null,
+        due: o.command !== null || (o.auto && (o.stage === 'draft-plan' || o.stage === 'build' || o.stage === 'verify')),
+        ...(o.command === null ? {} : { handled: o.command, renumber: o.command }), localRun: true, pr: o.pr, defaultBranch: o.defaultBranch,
+      }));
+      if (step.kind === 'go' && step.from !== o.start) {
+        from = step.from;
+        renames = step.renames;
+        f = await measure(o.rg, from, o.baseSha, PROTECTED_PATHS);
+        if (f.behind > 0) reason ??= 'numbers';
+      }
+    } catch (e) {
+      if (o.command !== null) await say(failedUpdateComment({ changeId: o.id, defaultBranch: o.defaultBranch, id: o.command }));
+      await answered();
+      o.err(`warning: the numbered files of ${o.branch} could not be checked: ${firstLine(e)}; not updated`);
+      return null;
+    } finally {
+      rmSync(index, { recursive: true, force: true });
+    }
+    if (step.kind === 'stop') {
+      await say(step.text);
+      await answered();
+      throw new Stop(`${o.branch} has numbered files that need a person. Nothing was run (await-numbers): do what the comment on #${o.pr} asks, and run again.`, 0, true);
+    }
+  }
+  const push = async (c: string, what: string): Promise<void> => {
+    try {
+      await o.wt(['-c', 'core.hooksPath=/dev/null', 'push', '--quiet', '--no-verify', 'origin', `${c}:refs/heads/${o.branch}`]);
+    } catch (e) {
+      throw new Stop(`${what} could not be pushed (${firstLine(e)}); nothing was run. Run again.`);
+    }
+    await o.wt(['reset', '-q', '--hard', c]);
+  };
+  const renamed = (commit: string, merge?: { defaultBranch: string; behind: number }): string =>
+    renumberedComment({ changeId: o.id, commit, renames, verified: o.verified, ...(merge === undefined ? {} : { merge }) });
+  // Nothing to merge: the renaming alone.
+  if (from !== o.start && f.behind === 0) {
+    await push(from, 'the renaming of numbered files');
+    await say(renamed(from));
+    o.out(`Renamed numbered files on ${o.branch} (commit ${from}).`);
+    return from;
+  }
   if (reason === null && !o.auto && f.protectedDiffer && f.behind > 0) {
     await say(autoOffComment({ changeId: o.id, defaultBranch: o.defaultBranch, tip: o.start, base: o.baseSha, pr: o.pr }));
     throw new Stop(`the protected files on ${o.branch} differ from ${o.defaultBranch} and automatic updates are off (branchUpdate.auto: false); nothing was run. Comment /zforge update on #${o.pr} and run again.`);
@@ -408,24 +490,21 @@ async function localUpdate(o: {
   }
   const command = o.command === null ? {} : { command: { id: o.command } };
   if (f.conflicts.length > 0) {
-    await say(conflictComment({ changeId: o.id, defaultBranch: o.defaultBranch, tip: o.start, base: o.baseSha, facts: f, ...command }));
+    await say(conflictComment({ changeId: o.id, defaultBranch: o.defaultBranch, tip: o.start, base: o.baseSha, facts: atStart.conflicts.length > 0 ? atStart : f, ...command }));
     await answered();
     throw new Stop(`${o.branch} is ${f.behind} commits behind ${o.defaultBranch}, and merging it conflicts in ${fileList(f.conflicts, 10)}. Nothing was run (await-conflict-help): merge ${o.defaultBranch} into ${o.branch}, resolve the conflicts, push, and run again.`, 0, true);
   }
-  const problem = await mergeProblem(o.rg, f, o.start, o.baseSha, PROTECTED_PATHS).catch((e: unknown) => `the merge could not be checked (${firstLine(e)})`);
+  const problem = await mergeProblem(o.rg, f, from, o.baseSha, PROTECTED_PATHS).catch((e: unknown) => `the merge could not be checked (${firstLine(e)})`);
   if (problem !== null) {
     await say(refusedComment({ changeId: o.id, defaultBranch: o.defaultBranch, tip: o.start, base: o.baseSha, why: problem, ...command }));
     await answered();
     throw new Stop(`${o.branch} was not updated with ${o.defaultBranch}: ${problem}; nothing was run`);
   }
-  const c = await mergeCommit(o.rg, { tree: f.tree!, tip: o.start, base: o.baseSha, changeId: o.id, defaultBranch: o.defaultBranch, localRun: true, ...(o.command === null ? {} : { handled: o.command }) });
-  try {
-    await o.wt(['-c', 'core.hooksPath=/dev/null', 'push', '--quiet', '--no-verify', 'origin', `${c}:refs/heads/${o.branch}`]);
-  } catch (e) {
-    throw new Stop(`the merge of ${o.defaultBranch} into ${o.branch} could not be pushed (${firstLine(e)}); nothing was run. Run again.`);
-  }
-  await o.wt(['reset', '-q', '--hard', c]);
-  if (reason !== 'behind' || o.verified) await say(updatedComment({ changeId: o.id, defaultBranch: o.defaultBranch, commit: c, reason, behind: f.behind, verified: o.verified }));
+  // A renaming carries the command itself.
+  const c = await mergeCommit(o.rg, { tree: f.tree!, tip: from, base: o.baseSha, changeId: o.id, defaultBranch: o.defaultBranch, localRun: true, ...(o.command === null || from !== o.start ? {} : { handled: o.command }) });
+  await push(c, `the merge of ${o.defaultBranch} into ${o.branch}`);
+  if (renames.length > 0) await say(renamed(c, { defaultBranch: o.defaultBranch, behind: f.behind }));
+  else if (reason !== 'numbers' && (reason !== 'behind' || o.verified)) await say(updatedComment({ changeId: o.id, defaultBranch: o.defaultBranch, commit: c, reason, behind: f.behind, verified: o.verified }));
   o.out(`Merged ${o.defaultBranch} into ${o.branch} (commit ${c}).`);
   return c;
 }
@@ -1019,7 +1098,8 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
       if (pr !== null && pass < 2 && !updateWaits && (update !== null || (!updated && !atStop))) {
         if (update !== null) out(`Answering /zforge update (comment ${update}) on #${pr}.`);
         const merged = await localUpdate({
-          gh: d.gh, rg, wt, pr, id, branch, defaultBranch, baseSha, start, stage: st.stage, command: update, verified: st.facts.verified === true, out, err, auto: config.branchUpdate.auto, claim: claimLine,
+          gh: d.gh, rg, wt, pr, id, branch, defaultBranch, baseSha, start, stage: st.stage, command: update, verified: st.facts.verified === true, out, err, auto: config.branchUpdate.auto, claim: claimLine, config,
+          withIndex: (file) => spawnGit({ ...env, GIT_INDEX_FILE: file }, path),
         });
         if (update === null) updated = true;
         if (merged !== null) {
@@ -1234,7 +1314,16 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
     const prefixes = stackCommandPrefixes(config);
     // Code already on the branch before a build: an earlier run, or a person's push.
     const earlier = stage === 'build' && (await wt(['diff', '--name-only', `${baseSha}...${start}`, '--', '.', ':(exclude)zforge-evidence'])).trim() !== '';
-    const prompt = stagePrompt({ minutes: o.timeoutMinutes ?? 30, earlier, skill, changeId: id, stage: stage, pr, tier: st.tier, facts: st.facts, projectCommands: projectCommandsText(prefixes), local: true, format: config.stack.formatCommand !== undefined, envNames, ...(command === null ? {} : { command: command.kind }), ...(command?.result.ids === undefined ? {} : { findingIds: command.result.ids }), ...(ciResults ? { ciResults } : {}), roadNote }) + planMovedSentence;
+    // As CI's numbers_note: the next free number and what zforge renamed.
+    let numbers = '';
+    if (config.numberedFiles.length > 0) {
+      try {
+        numbers = await withMemberGit(rg, (git) => numbersNote({ git, gh: d.gh }, { tip: start, base: baseSha, changeId: id, stage, config }));
+      } catch (e) {
+        err(`warning: the numbered files could not be read for the prompt (${firstLine(e)})`);
+      }
+    }
+    const prompt = stagePrompt({ minutes: o.timeoutMinutes ?? 30, earlier, skill, changeId: id, stage: stage, pr, tier: st.tier, facts: st.facts, projectCommands: projectCommandsText(prefixes), local: true, format: config.stack.formatCommand !== undefined, envNames, ...(command === null ? {} : { command: command.kind }), ...(command?.result.ids === undefined ? {} : { findingIds: command.result.ids }), ...(ciResults ? { ciResults } : {}), roadNote }) + planMovedSentence + numbers;
     // The reviewer's command comes from the same builder as CI's (harness-args), never from the builder's allowance.
     const buildCommand = (p: string, second = false): ReturnType<typeof adapter.headless> => reviewing
       ? reviewerCommand(config, adapter.id, { prompt: p, cwd: path, local: true, tier: st.tier, browser: playwright !== null && e2e?.use.includes('browser') === true, ...(second ? { secondLook: true } : {}), ...(second ? (secondModel === undefined ? {} : { model: secondModel }) : (model === undefined ? {} : { model })) })

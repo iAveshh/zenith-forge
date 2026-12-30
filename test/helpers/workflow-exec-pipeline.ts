@@ -40,7 +40,8 @@ export function usePipelineBundle(): void {
     if (r.status !== 0) throw new Error(`bundle failed: ${r.stderr}`);
   }, 120_000);
   afterAll(() => {
-    spawnSync('chmod', ['-R', 'u+w', root]);
+    // A killed job leaves a folder that nobody may read: read and search too, not only write.
+    spawnSync('chmod', ['-R', 'u+rwX', root]);
     rmSync(root, { recursive: true, force: true });
   }, 120_000); // every job's workspace, runner temp and system temp live under root
 }
@@ -213,6 +214,19 @@ console.log('fmt: formatted');
 `;
 const DEPLOY_JS = `const fs = require('fs'), path = require('path');
 fs.writeFileSync(path.join(__dirname, '..', 'deployed.json'), JSON.stringify({ hasToken: process.env.DEPLOY_TOKEN === 'dep-secret-value', gh: process.env.GH_TOKEN ?? null, sawEvidence: fs.existsSync(path.join(__dirname, 'zforge-evidence')) }));
+// A test's ../DEPLOY_KILL: the job dies while the deploy command runs. Every process up to the step's shell is killed.
+if (fs.existsSync(path.join(__dirname, '..', 'DEPLOY_KILL'))) {
+  const chain = [];
+  let shells = 0; // how far up the chain the step's shell (or its last subshell) stands
+  for (let pid = process.ppid, i = 0; i < 30 && pid > 1; i++) {
+    chain.push(pid);
+    if (fs.readFileSync('/proc/' + pid + '/cmdline', 'utf8').includes('step-deploy.sh')) shells = chain.length;
+    const st = fs.readFileSync('/proc/' + pid + '/stat', 'utf8');
+    pid = Number(st.slice(st.lastIndexOf(')') + 2).split(' ')[1]);
+  }
+  // The top first, so that no shell goes on when its child dies.
+  for (const x of chain.slice(0, shells).reverse()) process.kill(x, 'SIGKILL');
+}
 console.log('deployed with ' + process.env.DEPLOY_TOKEN);
 // A test's ../DEPLOY_FAIL: the deploy fails and says why, as a real one would.
 if (fs.existsSync(path.join(__dirname, '..', 'DEPLOY_FAIL'))) { console.error('release refused: quota used up'); process.exit(3); }
@@ -262,7 +276,7 @@ if (a[0] === 'api' && /^repos\\/o\\/r\\/activity\\?ref=/.test(a[1])) {
   const file = process.env.ORIGIN_PATH + '.activity';
   out([(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '').split('\\n').filter(Boolean).map((l) => JSON.parse(l)).filter((e) => e.ref === ref).reverse().slice(Number(process.env.GH_LAG_ACTIVITY || 0))]);
 }
-if (a[0] === 'api' && /^repos\\/o\\/r\\/pulls\\?head=o%3A/.test(a[1])) out([S.pr ? [{ number: S.pr, state: S.merged ? 'closed' : 'open', merged_at: S.merged ? '2026-01-03T00:00:00Z' : null, head: { sha: git('rev-parse', 'refs/heads/' + BRANCH), repo: { full_name: 'o/r' } }, base: { ref: 'main' } }] : []]);
+if (a[0] === 'api' && /^repos\\/o\\/r\\/pulls\\?head=o%3A/.test(a[1])) out([S.pr ? [{ number: S.pr, state: S.merged || S.closed ? 'closed' : 'open', merged_at: S.merged ? '2026-01-03T00:00:00Z' : null, head: { sha: git('rev-parse', 'refs/heads/' + BRANCH), repo: { full_name: 'o/r' } }, base: { ref: 'main' } }] : []]);
 if (k === 'api repos/o/r') out({ allow_merge_commit: true, allow_squash_merge: true, allow_rebase_merge: true });
 if (a[0] === 'api' && a[1] === '-X' && a[2] === 'PUT' && /^repos\\/o\\/r\\/pulls\\/\\d+\\/merge$/.test(a[3])) {
   const o = JSON.parse(fs.readFileSync(flag('--input'), 'utf8'));
@@ -325,6 +339,11 @@ if (a[0] === 'pr' && a[1] === 'comment') {
   save(); process.exit(0);
 }
 if (a[0] === 'api' && /\\/issues\\/\\d+\\/comments$/.test(a[1])) out([S.commentLog || []]);
+// The open pull requests (numbered files): each change's, unless merged or closed (S.closed).
+if (a[0] === 'api' && a[1] === 'repos/o/r/pulls?state=open&per_page=100') {
+  const lanes = fs.readdirSync(require('path').dirname(MAIN)).flatMap((f) => { const b = require('path').basename(MAIN); const m = f.startsWith(b + '.issue-') && /^\\.issue-(\\d+)$/.exec(f.slice(b.length)); return m ? [Number(m[1])] : []; });
+  out([[1, ...lanes].flatMap((n) => { const s = n === N ? S : JSON.parse(fs.readFileSync(laneFile(n), 'utf8')); return s.pr && !s.merged && !s.closed ? [{ number: s.pr, head: { ref: 'zforge/issue-' + n, sha: git('rev-parse', 'refs/heads/zforge/issue-' + n), repo: { full_name: 'o/r' } }, base: { ref: 'main' } }] : []; })]);
+}
 if (a[0] === 'api' && /^repos\\/o\\/r\\/pulls\\/\\d+\\/comments$/.test(a[1])) out([[]]);
 // The comment that started a comment run (zforge command classify reads it by id): alice's bare /zforge unless set.
 if (a[0] === 'api' && /^repos\\/o\\/r\\/issues\\/comments\\/\\d+$/.test(a[1])) {
@@ -470,6 +489,8 @@ case "$ZFORGE_STAGE" in
     printf '%b\\n' "\${AGENT_CONTENT:-module.exports = 1;}" > "$AGENT_FILE"
     npm test > /dev/null
     git add "$AGENT_FILE"
+    # AGENT_ALSO: a second file of the same build, with AGENT_ALSO_CONTENT.
+    if [ -n "\${AGENT_ALSO:-}" ]; then mkdir -p "$(dirname "$AGENT_ALSO")" && printf '%b\\n' "\${AGENT_ALSO_CONTENT:-// also}" > "$AGENT_ALSO" && git add "$AGENT_ALSO"; fi
     git commit -qm "feat: implement"
     git push -q origin HEAD
     if [ -n "\${AGENT_COMMIT_WORK:-}" ]; then echo x > zforge-work/x.md && git add -f zforge-work/x.md && git commit -qm "chore: work file" && git push -q origin HEAD; fi
@@ -599,6 +620,8 @@ case "$ZFORGE_STAGE" in
     fi
     ;;
 esac
+# Anything else a test wants the agent to do at a stage (shell words).
+if [ "$ZFORGE_STAGE" = "\${AGENT_DO_AT:-none}" ]; then eval "$AGENT_DO"; fi
 if [ "$ZFORGE_STAGE" = "\${AGENT_SWAP_NODE_AT:-none}" ]; then
   # Replaces the node binary the config step pinned (a rename, as test code could) with a marker-leaving wrapper.
   top="$(cd .. && pwd)"

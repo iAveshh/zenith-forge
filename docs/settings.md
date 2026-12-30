@@ -242,6 +242,8 @@ stack:
 | `branchUpdate.auto` | zforge merges the default branch into the branch of a change by itself when it falls behind. | true | no |
 | `mergeLine.enabled` | After a person comments `/zforge merge` on a finished change, zforge lands such changes one after another; `false` leaves every merge to a person. | true | yes |
 | `mergeLine.repairLines` | At a turn of the merge line, zforge also lands its own tested and reviewed repair without a second `/zforge merge`, up to this many added and removed lines (0 to 200, and 100 characters for each); `0` always asks. | 40 | no |
+| `numberedFiles[].files` | File patterns of files whose name begins with a number, such as migrations, which zforge gives a free number in each folder before a deploy; leave it out when a tool links these files to each other. Example: `["migrations/*.sql"]`. | not set | no |
+| `numberedFiles[].afterDeploy` | What happens when a file that was already deployed needs a new number: `ask` waits for a person, `renumber` renames it, for a test database that is built anew at each deploy. Example: `renumber`. | not set (ask) | no |
 | `telemetry.optIn` | Reserved: nothing reads it today. | false | no |
 | `thirdParty[].name` | The name of a reviewed third-party component, which `validate-config` checks. Example: `image:postgres`. | not set | no |
 | `thirdParty[].version` | Its exact version. | not set | no |

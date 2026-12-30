@@ -432,3 +432,7 @@ process.exit(9);
     expect(gate(args, { seen: [{ body: `${marker}\nx`, login: 'other[bot]', id: 7 }] }).out).toBe(`${kind}: posted\n`);
   });
 });
+
+it('a question about numbered files is a record a gate reads: the job token writes it', () => {
+  expect(isGateBody(`<!-- zforge:numbers-ask ${'a'.repeat(40)} ${'0'.repeat(16)} -->\nquestion`)).toBe(true);
+});

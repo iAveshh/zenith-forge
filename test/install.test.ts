@@ -2145,6 +2145,18 @@ describe('installZforge: a first zforge.yaml from a person’s answers', () => {
     }
   }
 
+  it('writes numberedFiles from the answer, and nothing without one', () => {
+    const { cfg, text } = first(answers({ numberedFiles: ['migrations/*.sql', 'db/migrate/*.rb'] }));
+    expect(cfg.numberedFiles).toEqual([{ files: ['migrations/*.sql', 'db/migrate/*.rb'], afterDeploy: 'ask' }]);
+    expect(text).toContain('/zforge update renumber');
+    expect(validateConfigProblems(cfg)).toEqual([]);
+    for (const none of [first(answers()), first(answers({ numberedFiles: [] }))]) {
+      expect(none.cfg.numberedFiles).toEqual([]);
+      expect(none.text).not.toContain('numberedFiles');
+    }
+    expect(() => first(answers({ numberedFiles: ['a\nb'] }))).toThrow('numberedFiles.files must be one line');
+  });
+
   it('writes how the agents sign in', () => {
     expect(first(answers()).cfg.agents).toEqual([{ harness: 'claude-code', auth: 'anthropic-key' }]);
     expect(first(answers({ runs: 'licence' })).cfg.agents).toEqual([{ harness: 'claude-code', auth: 'claude-licence' }]);

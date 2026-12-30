@@ -6,7 +6,7 @@ import picomatch from 'picomatch';
 import { parse } from 'yaml';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { zforgeConfigSchema, type ZforgeConfig } from '../src/config/schema.js';
-import { githubRunWarnings, githubSuggestions, githubWarnings, readGithubFiles, type Suggestion } from '../src/install/github-files.js';
+import { githubRunWarnings, githubSuggestions, numberedSuggestion, githubWarnings, readGithubFiles, type Suggestion } from '../src/install/github-files.js';
 import { installZforge } from '../src/install/install.js';
 import { freshRegistry } from './helpers/fresh-fixture.js';
 
@@ -422,8 +422,8 @@ jobs:
   it('tiers.rules: nothing when covered, high by default, or absent; capped in a big repository', () => {
     const g = read({});
     const covered = mk({ tiers: { rules: [{ tier: 'high', paths: ['**/migrations/**', ''] }] }, reviewers: ['a'] });
-    expect(githubSuggestions(g, covered, ['db/migrations/1.sql'])).toEqual([]);
-    expect(githubSuggestions(g, mk({ tiers: { default: 'high' } }), ['db/migrations/1.sql'])).toEqual([]);
+    expect(by(githubSuggestions(g, covered, ['db/migrations/1.sql']), 'tiers.rules')).toBeUndefined();
+    expect(by(githubSuggestions(g, mk({ tiers: { default: 'high' } }), ['db/migrations/1.sql']), 'tiers.rules')).toBeUndefined();
     expect(githubSuggestions(g, mk(), ['src/migrations', 'models/a.sql', 'templates/x', 'a\nb/c.tf'])).toEqual([]);
     const many = Array.from({ length: 500 }, (_, i) => [`c${i}/Chart.yaml`, `c${i}/templates/a.yaml`]).flat();
     const s = by(githubSuggestions(g, mk(), many), 'tiers.rules')!;
@@ -465,7 +465,7 @@ describe('install and validate-config use them', () => {
     const r = installZforge({ target: d, harness: 'claude-code', client: 'acme', cliPath: cli, registryPath: registry, defaultBranch: 'main' });
     expect(r.warnings.join('\n')).toContain("organisation's default forms");
     expect(r.warnings.join('\n')).toContain('actions/stale');
-    expect(r.suggestions.map((s) => s.setting)).toEqual(['tiers.rules']);
+    expect(r.suggestions.map((s) => s.setting)).toEqual(['tiers.rules', 'numberedFiles']);
     expect(r.suggestions[0]!.yaml).not.toContain('tf');
   });
 
@@ -482,5 +482,51 @@ describe('install and validate-config use them', () => {
     const v = run(['validate-config', '--config', 'c.yaml']);
     expect(v.stderr).toContain('warning: stale.yml: actions/stale');
     expect(v.stderr).not.toContain('default forms');
+  });
+});
+
+describe('numberedSuggestion', () => {
+  it('proposes one pattern for each migration folder with short numbers, and each ending', () => {
+    expect(numberedSuggestion(['migrations/001_init.sql', 'migrations/002_add_tax.up.sql', 'migrations/002_add_tax.down.sql', 'migrations/README.md'])).toEqual(['migrations/*.sql']);
+    expect(numberedSuggestion(['db/migrate/000001_init.rb', 'src/main/resources/db/migration/V1__init.sql', 'sql/1_a.sql', '001_top.sql', 'sql/migrations/1.js', 'sql/migrations/2.ts']))
+      .toEqual(['*.sql', 'db/migrate/*.rb', 'sql/*.sql', 'sql/migrations/*.js', 'sql/migrations/*.ts', 'src/main/resources/db/migration/*.sql']);
+  });
+
+  it('keeps the glob characters of a folder name literal', () => {
+    const [pattern] = numberedSuggestion(['app/(api)/[id]/migrations/001_a.sql']);
+    expect(picomatch.isMatch('app/(api)/[id]/migrations/002_b.sql', pattern!, { dot: true, nocase: true })).toBe(true);
+  });
+
+  it('a migration whose own name says snapshot or journal is a migration', () => {
+    expect(numberedSuggestion(['migrations/001_init.sql', 'migrations/002_add_journal.sql', 'migrations/003_snapshot_table.sql'])).toEqual(['migrations/*.sql']);
+  });
+
+  it.each([
+    ['a date number', ['migrations/20261227101500_x.sql']],
+    ['a date number among short ones', ['migrations/001_init.sql', 'migrations/20261227_x.sql']],
+    ['a number of 7 digits only', ['migrations/1234567_x.sql']],
+    ['a date written in parts', ['migrations/001_init.sql', 'migrations/2024_01_15_add.sql']],
+    ['a version in parts', ['migrations/V1__a.sql', 'migrations/V1.2__x.sql']],
+    ['Django', ['app/migrations/0001_initial.py', 'app/migrations/0002_more.sql']],
+    ['a journal below', ['drizzle/migrations/0000_a.sql', 'drizzle/migrations/meta/_journal.json']],
+    ['a checksum file', ['migrations/001_a.sql', 'migrations/atlas.sum']],
+    ['a lock file', ['migrations/001_a.sql', 'migrations/Migration_Lock.TOML']],
+    ['a snapshot file', ['migrations/001_a.sql', 'migrations/AppModelSnapshot.cs']],
+    ['a snapshot folder', ['migrations/001_a.sql', 'migrations/snapshots/a.json']],
+    ['no number', ['migrations/init.sql']],
+    ['test data and documents', ['test/fixtures/001_a.sql', 'docs/migration/01-intro.sql', 'docs/migrations/02_b.sql', 'migration/01-guide.md']],
+    ['another folder', ['src/pages/001_a.tsx']],
+  ])('proposes nothing for %s', (_what, files) => {
+    expect(numberedSuggestion(files)).toEqual([]);
+  });
+
+  it('is a suggestion for a project that has zforge already, until the setting is there', () => {
+    const by = (s: Suggestion[]) => s.find((x) => x.setting === 'numberedFiles');
+    const s = by(githubSuggestions(read({}), mk(), ['migrations/001_init.sql']))!;
+    expect(parse(s.yaml!)).toEqual({ numberedFiles: [{ files: ['migrations/*.sql'], afterDeploy: 'ask' }] });
+    expect(s.why).toContain('/zforge update renumber');
+    expect(zforgeConfigSchema.safeParse(merged(scaffold(), s)).success).toBe(true);
+    expect(by(githubSuggestions(read({}), mk({ numberedFiles: [{ files: ['x/*.sql'] }] }), ['migrations/001_init.sql']))).toBeUndefined();
+    expect(by(githubSuggestions(read({}), mk(), ['src/a.ts']))).toBeUndefined();
   });
 });

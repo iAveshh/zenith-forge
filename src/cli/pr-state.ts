@@ -99,6 +99,8 @@ export function stateBox(state: PrState, config: ZforgeConfig, facts: StateFacts
       return config.deploy.approval === 'environment'
         ? you(`**Your turn: approve the deploy.** Open the waiting workflow run in the Actions tab, choose "Review deployments" and approve \`${config.deploy.environment}\`.${done()}\nA comment says when the deploy is done. Then you can merge. ${STOPPED}`)
         : `**The deploy comes next.** Nothing is needed from you, unless the GitHub environment asks for an approval. ${NEWEST} says so.${done()} A comment says when the deploy is done. Then you can merge. ${STOPPED}`;
+    case 'await-numbers':
+      return stopText({ why: "this change's number needs a person", todo: `read ${NEWEST.toLowerCase()} and do what it asks.` });
     case 'await-conflict-help':
       return stopText({ why: `the branch conflicts with \`${main}\``, todo: `read ${NEWEST.toLowerCase()} and solve the conflicts as it says.` });
     case 'done': {

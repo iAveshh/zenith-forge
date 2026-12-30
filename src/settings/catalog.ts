@@ -170,6 +170,8 @@ export const SETTINGS: readonly Setting[] = [
     ['branchUpdate.auto', 'true', 'zforge merges the default branch into the branch of a change by itself when it falls behind.'],
     ['mergeLine.enabled', 'true', 'After a person comments `/zforge merge` on a finished change, zforge lands such changes one after another; `false` leaves every merge to a person.', R],
     ['mergeLine.repairLines', '40', 'At a turn of the merge line, zforge also lands its own tested and reviewed repair without a second `/zforge merge`, up to this many added and removed lines (0 to 200, and 100 characters for each); `0` always asks.'],
+    ['numberedFiles[].files', 'not set', 'File patterns of files whose name begins with a number, such as migrations, which zforge gives a free number in each folder before a deploy; leave it out when a tool links these files to each other.', { example: '["migrations/*.sql"]' }],
+    ['numberedFiles[].afterDeploy', 'not set (ask)', 'What happens when a file that was already deployed needs a new number: `ask` waits for a person, `renumber` renames it, for a test database that is built anew at each deploy.', { example: 'renumber' }],
     ['telemetry.optIn', 'false', 'Reserved: nothing reads it today.'],
     ['thirdParty[].name', 'not set', 'The name of a reviewed third-party component, which `validate-config` checks.', { example: 'image:postgres' }],
     ['thirdParty[].version', 'not set', 'Its exact version.'],

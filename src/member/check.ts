@@ -15,6 +15,7 @@ import { appLogin, hasCiAgent, type ZforgeConfig } from '../config/schema.js';
 import { GhCliClient, inParallel, isNotFound, type Tri } from '../github/client.js';
 import { compareVersions } from '../harness/index.js';
 import { CODEOWNERS_PATHS, onlyRefsDiffer, PROTECTED_OWNED_PATHS } from '../install/install.js';
+import { unsupported } from '../numbers/names.js';
 import { catalogEntry } from '../settings/edit.js';
 import { ZFORGE_VERSION } from '../version.js';
 import { ownRule, ruleName } from './github-setup.js';
@@ -92,7 +93,7 @@ export function manifestOf(text: string | undefined): Manifest | undefined {
 }
 
 /** The text of a file of the default branch, or undefined when it is not there; rejects when it cannot be read. */
-type Read = ((path: string) => Promise<string | undefined>) & { workflows: string[] };
+type Read = ((path: string) => Promise<string | undefined>) & { workflows: string[]; paths: string[]; cut: boolean };
 
 /** One request for the whole tree, then one for each file asked for. */
 async function reader(p: Project, run: Runner): Promise<Read> {
@@ -114,7 +115,7 @@ async function reader(p: Project, run: Runner): Promise<Read> {
     return Buffer.from(blob.content, 'base64').toString('utf8');
   };
   // The workflow files the list shows (a very large repository's cut list may miss some).
-  return Object.assign(read, { workflows: [...blobs.keys()].filter((path) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(path)) });
+  return Object.assign(read, { workflows: [...blobs.keys()].filter((path) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(path)), paths: [...blobs.keys()], cut: listed.truncated === true });
 }
 
 interface Installed {
@@ -255,6 +256,28 @@ function settingsOf(p: Project, yaml: string, other: boolean, now: Date, set: (n
   if (lines.length === 0) lines.push({ group: 'Settings', mark: 'ok', what: 'zforge.yaml is valid' });
   for (const w of effortWarnings(cfg)) lines.push({ group: 'Settings', mark: 'warning', what: w.what, fix: `correct or remove ${w.setting} in zforge.yaml on ${p.defaultBranch}` });
   return { cfg, lines };
+}
+
+/** `numberedFiles`: files zforge cannot renumber, and patterns that match no file. No run stops for either. */
+function numberLines(p: Project, cfg: ZforgeConfig, read: Read): CheckLine[] {
+  const rules = cfg.numberedFiles;
+  if (rules.length === 0) return [];
+  const five = (all: string[]): string => `${all.slice(0, 5).join(', ')}${all.length > 5 ? ` and ${all.length - 5} more` : ''}`;
+  const line = (what: string, fix: string): CheckLine => ({ group: 'Settings', mark: 'warning', what, fix });
+  const lines: CheckLine[] = [];
+  const bad = read.paths.filter((path) => unsupported(path, rules));
+  if (bad.length > 0) {
+    lines.push(line(`zforge cannot give these numbered files a new number (a version or date in parts, or too many digits): ${five(bad)}`,
+      'name new files with one number, such as 017_add_tax.sql, or narrow numberedFiles in zforge.yaml'));
+  }
+  // A cut list may miss the files of a pattern.
+  const patterns = read.cut ? [] : rules.flatMap((r) => r.files).filter((pattern) => {
+    // As the rules of src/numbers/names.ts match.
+    const matches = picomatch(pattern, { dot: true, nocase: true });
+    return !read.paths.some((path) => matches(path));
+  });
+  if (patterns.length > 0) lines.push(line(`numberedFiles matches no file with ${five(patterns)}`, `correct the pattern in zforge.yaml on ${p.defaultBranch}, or leave it when such files are still to come`));
+  return lines;
 }
 
 /** Whether `zforge setup` makes what is missing: it only adds, and makes no environment with nobody to approve. */
@@ -500,6 +523,7 @@ export async function inspect(p: Project, run: Runner, now: Date, own: string | 
   const lines: CheckLine[] = [
     ...(i === undefined ? [unread('Files', files === 'admin' ? `the files of ${p.defaultBranch} could not be read` : `the files of ${p.defaultBranch}`, files)] : fileLines(p, i, settings.cfg, own, zforge)),
     ...settings.lines,
+    ...(i !== undefined && settings.cfg !== undefined ? numberLines(p, settings.cfg, i.read) : []),
     ...await needLines(p, settings.cfg, gh, watch.take, repository, setup),
     ...await appLines(settings.cfg, watch.run, watch.take),
     ...await branchLines(p, watch.run, gh, watch.take, files, i?.read, zforge, repository?.admin === true ? setup : undefined),

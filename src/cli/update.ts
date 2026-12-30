@@ -9,6 +9,9 @@
  *   answers are posted here (each once: marker); the shell only pushes.
  *   With --turn, text conflicts the builder may solve print `resolve <commit> turn <behind>` instead: the merge with its
  *   markers, in the fresh repository; --conflicts-out gets the builder's conflicts.md.
+ *   With numberedFiles (src/numbers/update.ts), numbered files get free numbers first: the merge stands on that renaming
+ *   commit, and --renamed-out gets the names. With nothing to merge the line is `merged <renaming> numbers 0`; `numbers`:
+ *   a person is needed (said here). --numbers-only never merges, and prints `none` at once without numberedFiles.
  * - `resolve-check --git-dir <dir> --marker <sha> --tip <sha> --base <sha> --result <sha> --failed yes|no|limit|unread
  *   --change <id> --default-branch <b> --repo R --pr n`: `ok`, or a comment and `back` (put the branch back to --tip) or
  *   `keep`. `unread`: what was pushed could not be read, so `keep`. `limit`: the run stopped at a usage limit; as `yes`,
@@ -17,12 +20,14 @@
  *   with conflicts that a dead run left on the branch: `none`, or a comment and `keep` (the branch is never moved).
  * - `merged-note --git-dir <dir> --tip <sha> --base <sha> --change <id>`: the sentence about changes merged in, or nothing.
  * - `road-note` (the flags of merged-note and `--road-diff <file>`): the whole note of the AI reviewer on the short road.
- * - `done --repo R --pr n --change <id> --default-branch <b> --commit <sha> --reason <r> --behind <n> --verified yes|no`:
- *   after the push, the "merged" comment (for a command, a protected-paths update or a change that was verified).
+ * - `done --repo R --pr n --change <id> --default-branch <b> --commit <sha> --reason <r> --behind <n> --verified yes|no
+ *   [--renamed <file>]`: after the push, the "merged" comment (for a command, a protected-paths update or a change that
+ *   was verified); when the file holds renamed files, the comment that names them instead.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { GhCliClient, WORKFLOW_BOT, type BranchPush } from '../github/client.js';
-import { voiceFromEnv } from '../github/voice.js';
+import { isGateBody, voiceFromEnv } from '../github/voice.js';
+import { identityOf, isGateRecord, isZforge } from '../github/identity.js';
 import { stopText } from '../github/layout.js';
 import { readAgain } from '../line/step.js';
 import {
@@ -30,6 +35,9 @@ import {
   workflowsComment, type BaseFacts,
 } from '../git/branch-update.js';
 import { PROTECTED_PATHS } from '../install/install.js';
+import { renumberedComment, type Renamed } from '../numbers/comments.js';
+import { askedByOf, askedOf, editedYesOf, numbersStep, type NumbersStep } from '../numbers/update.js';
+import { ghGit } from './gh-git.js';
 import { measureChange } from '../road/road.js';
 import { shortRoadNote } from '../road/texts.js';
 import { secretValuesFrom } from '../evidence/secrets.js';
@@ -65,12 +73,16 @@ function client(repo: string): GhCliClient {
   }
 }
 
-/** Posts `text` on the pull request unless a comment there already carries its first line (its marker). True when posted. */
-async function once(gh: GhCliClient, pr: number | null, text: string): Promise<boolean> {
+/**
+ * Posts `text` on the pull request unless a comment there already carries its first line (its marker); an answer to a
+ * command is posted once for that command. `counts`: whose comment can carry it. True when posted.
+ */
+async function once(gh: GhCliClient, pr: number | null, text: string, counts: (c: { login: string; authorId?: number | undefined }) => boolean = () => true): Promise<boolean> {
   if (pr === null) return false;
   try {
-    const marker = text.split('\n')[0]!;
-    if ((await gh.issueComments(pr)).some((c) => c.body.includes(marker))) return false;
+    const [marker = '', second = ''] = text.split('\n');
+    const command = second.startsWith('<!-- zforge:command-handled ') ? second : '';
+    if ((await gh.issueComments(pr)).some((c) => counts(c) && c.body.includes(marker) && c.body.includes(command))) return false;
     await gh.comment(pr, text);
     return true;
   } catch (e) {
@@ -83,10 +95,13 @@ export async function updatePlan(argv: string[]): Promise<number> {
   const v = parse(argv, {
     'git-dir': { type: 'string' }, tip: { type: 'string' }, base: { type: 'string' }, change: { type: 'string' }, stage: { type: 'string' },
     'default-branch': { type: 'string' }, 'protected-file': { type: 'string' }, repo: { type: 'string' }, pr: { type: 'string' }, command: { type: 'string' },
-    config: { type: 'string' }, turn: { type: 'boolean' }, 'conflicts-out': { type: 'string' },
+    config: { type: 'string' }, turn: { type: 'boolean' }, 'conflicts-out': { type: 'string' }, 'numbers-only': { type: 'boolean' }, 'renamed-out': { type: 'string' },
   });
   // c3: branchUpdate.auto from the trusted config (default on when no config is given).
-  const auto = typeof v['config'] === 'string' ? config(v).branchUpdate.auto : true;
+  const cfg = typeof v['config'] === 'string' ? config(v) : null;
+  const auto = cfg?.branchUpdate.auto ?? true;
+  const numbered = cfg !== null && cfg.numberedFiles.length > 0;
+  const numbersOnly = v['numbers-only'] === true;
   const [tip, base, id, defaultBranch] = [sha(v, 'tip'), sha(v, 'base'), changeId(v), branchName(v)];
   const stage = required(v, 'stage');
   const gitDir = required(v, 'git-dir');
@@ -100,12 +115,14 @@ export async function updatePlan(argv: string[]): Promise<number> {
     if (!/^[1-9][0-9]{0,18}$/.test(v['command'])) throw new UsageError('--command must be a comment id');
     cmd = Number(v['command']);
   }
-  const as = commitIdentityFrom(v);
-  const git = bareGit(gitDir, as.committer, as.author);
   const say = (line: string): number => {
     process.stdout.write(`${line}\n`);
     return 0;
   };
+  if (numbersOnly && !numbered) return say('none');
+  const as = commitIdentityFrom(v);
+  // Numbered files read the branches of the other changes, from GitHub.
+  const git = numbered ? await ghGit(gitDir, required(v, 'repo'), as) : bareGit(gitDir, as.committer, as.author);
   let f: BaseFacts;
   try {
     f = await measure(git, tip, base, protectedPaths);
@@ -114,7 +131,49 @@ export async function updatePlan(argv: string[]): Promise<number> {
     if (cmd !== null) await once(gh, pr, failedUpdateComment({ changeId: id, defaultBranch, id: cmd }));
     return say('failed');
   }
-  const reason = updateReason(f, stage, cmd !== null, auto, v['turn'] === true);
+  const turn = v['turn'] === true;
+  let reason: ReturnType<typeof updateReason> | 'numbers' = numbersOnly ? null : updateReason(f, stage, cmd !== null, auto, turn);
+  // Where the merge is measured from: the tip, or zforge's renaming of numbered files on top of it.
+  let from = tip;
+  const atTip = f;
+  let renamed: (() => void) | null = null;
+  if (numbered) {
+    let step: NumbersStep;
+    try {
+      step = await numbersStep({ git, gh, askedBy: askedByOf(gh, pr), asked: askedOf(gh, pr, isGateRecord), edited: editedYesOf(gh, pr) }, {
+        tip, base, changeId: id, stage, config: cfg, protectedPaths, turn, merging: reason !== null, pr, defaultBranch,
+        due: cmd !== null || turn || (auto && (stage === 'draft-plan' || stage === 'build' || stage === 'verify')),
+        ...(cmd === null ? {} : { handled: cmd, renumber: cmd }),
+      });
+      if (step.kind === 'go' && step.from !== tip) {
+        const names = step.renames;
+        const out = v['renamed-out'];
+        renamed = () => {
+          if (typeof out === 'string') writeFileSync(out, JSON.stringify(names));
+        };
+        from = step.from;
+        if (!numbersOnly) {
+          f = await measure(git, from, base, protectedPaths);
+          if (f.behind > 0) reason ??= 'numbers';
+        }
+        if (numbersOnly || f.behind === 0) {
+          renamed();
+          return say(`merged ${from} numbers 0`);
+        }
+      }
+    } catch (e) {
+      warn(`the numbered files of zforge/${id} could not be checked: ${(e as Error).message}`);
+      if (cmd !== null) await once(gh, pr, failedUpdateComment({ changeId: id, defaultBranch, id: cmd }));
+      return say('failed');
+    }
+    if (step.kind === 'stop') {
+      const who = identityOf(cfg!);
+      // The question is a record that a gate reads: a stranger's comment with its marker hides nothing.
+      await once(gh, pr, step.text, (c) => (isGateBody(step.text) ? isGateRecord(c) : isZforge(c, who)));
+      return say('numbers');
+    }
+  }
+  if (numbersOnly) return say('none');
   if (reason === null && !auto && f.protectedDiffer && f.behind > 0) {
     return say((await once(gh, pr, autoOffComment({ changeId: id, defaultBranch, tip, base, pr }))) ? 'refused posted' : 'refused');
   }
@@ -130,21 +189,23 @@ export async function updatePlan(argv: string[]): Promise<number> {
     // A turn in the merge line: text conflicts go to the builder, when nothing else stands in the merge's way.
     if (v['turn'] === true && typeof v['conflicts-out'] === 'string') {
       try {
-        if ((await solvable(git, f, protectedPaths)) && (await mergeProblem(git, { ...f, conflicts: [] }, tip, base, protectedPaths)) === null && !(await touchesWorkflows(git, tip, f.tree!))) {
-          const c = await markerMerge(git, { f, tip, base, changeId: id, defaultBranch });
-          writeFileSync(v['conflicts-out'], await conflictsFile(git, { tip, base, mergeBase: f.mergeBase, files: f.conflicts, changeId: id }));
+        if ((await solvable(git, f, protectedPaths)) && (await mergeProblem(git, { ...f, conflicts: [] }, from, base, protectedPaths)) === null && !(await touchesWorkflows(git, from, f.tree!))) {
+          const c = await markerMerge(git, { f, tip: from, base, changeId: id, defaultBranch });
+          writeFileSync(v['conflicts-out'], await conflictsFile(git, { tip: from, base, mergeBase: f.mergeBase, files: f.conflicts, changeId: id }));
+          renamed?.();
           return say(`resolve ${c} ${reason} ${f.behind}`);
         }
       } catch (e) {
         warn(`the conflicts could not be prepared for the builder: ${(e as Error).message}`);
       }
     }
-    await once(gh, pr, conflictComment({ changeId: id, defaultBranch, tip, base, facts: f, ...command }));
+    // A renaming is dropped with a merge that waits for a person, so the files named are the branch's own.
+    await once(gh, pr, conflictComment({ changeId: id, defaultBranch, tip, base, facts: atTip.conflicts.length > 0 ? atTip : f, ...command }));
     return say('conflicts');
   }
   let problem: string | null;
   try {
-    problem = await mergeProblem(git, f, tip, base, protectedPaths);
+    problem = await mergeProblem(git, f, from, base, protectedPaths);
   } catch (e) {
     problem = `the merge could not be checked (${(e as Error).message})`;
   }
@@ -154,7 +215,7 @@ export async function updatePlan(argv: string[]): Promise<number> {
   // c1: a merge that changes workflow files cannot be pushed with the job token: no push is tried.
   let workflows: boolean;
   try {
-    workflows = await touchesWorkflows(git, tip, f.tree!);
+    workflows = await touchesWorkflows(git, from, f.tree!);
   } catch {
     workflows = true;
   }
@@ -162,7 +223,9 @@ export async function updatePlan(argv: string[]): Promise<number> {
     return say((await once(gh, pr, workflowsComment({ changeId: id, defaultBranch, base, pr, ...command }))) ? 'refused posted' : 'refused');
   }
   try {
-    const c = await mergeCommit(git, { tree: f.tree!, tip, base, changeId: id, defaultBranch, ...(cmd === null ? {} : { handled: cmd }) });
+    // A renaming carries the command itself.
+    const c = await mergeCommit(git, { tree: f.tree!, tip: from, base, changeId: id, defaultBranch, ...(cmd === null || from !== tip ? {} : { handled: cmd }) });
+    renamed?.();
     return say(`merged ${c} ${reason} ${f.behind}`);
   } catch (e) {
     warn(`the update merge could not be committed: ${(e as Error).message}`);
@@ -198,6 +261,21 @@ async function onlyBotSince(gh: GhCliClient, branch: string, tip: string, reache
   return false;
 }
 
+/** The first side of the marker merge when it is `tip` or zforge's renaming commit directly on it, else null. */
+async function mergeStart(git: RunGit, marker: string, tip: string, id: string): Promise<string | null> {
+  const read = async (commit: string): Promise<{ parents: string[]; subject: string }> => {
+    const r = await git(['log', '-1', '--format=%P%n%s', commit]);
+    if (r.code !== 0) throw new Error('git log failed');
+    const [parents = '', subject = ''] = r.stdout.split('\n');
+    return { parents: parents.split(' ').filter(Boolean), subject };
+  };
+  const first = (await read(marker)).parents[0];
+  if (first === undefined) return null;
+  if (first === tip) return tip;
+  const c = await read(first);
+  return c.subject === `zforge: renumber for ${id}` && c.parents.length === 1 && c.parents[0] === tip ? first : null;
+}
+
 export async function updateResolveCheck(argv: string[]): Promise<number> {
   const v = parse(argv, {
     'git-dir': { type: 'string' }, marker: { type: 'string' }, tip: { type: 'string' }, base: { type: 'string' }, result: { type: 'string' }, failed: { type: 'string' },
@@ -210,11 +288,21 @@ export async function updateResolveCheck(argv: string[]): Promise<number> {
   let facts: BaseFacts | null = null;
   let why: string | null;
   const failed = required(v, 'failed');
+  /** The builder's solution, measured from the merge's own first side: --tip, or zforge's renaming directly on it. */
+  const solutionProblem = async (at: BaseFacts): Promise<string | null> => {
+    if (result === tip) return 'the builder pushed no solution';
+    const from = await mergeStart(git, marker, tip, id);
+    if (from === null) return 'the merge that the builder was given does not start at this change';
+    const given = from === tip ? at : await measure(git, from, base, []);
+    // What to tell a person when the change alone merges cleanly: the files the builder was given.
+    if (at.conflicts.length === 0) facts = { ...at, conflicts: given.conflicts };
+    return resolveProblem(git, { marker, tip: from, base, result, files: given.conflicts, changeId: id, protectedPaths: PROTECTED_PATHS });
+  };
   try {
     facts = await measure(git, tip, base, []);
     why = failed === 'unread' ? 'the branch could not be read after the builder ran'
       : failed === 'limit' ? 'the builder run stopped at a usage limit'
-      : failed === 'yes' ? 'the builder run failed' : await resolveProblem(git, { marker, tip, base, result, files: facts.conflicts, changeId: id, protectedPaths: PROTECTED_PATHS });
+      : failed === 'yes' ? 'the builder run failed' : await solutionProblem(facts);
   } catch (e) {
     warn(`what the builder pushed could not be checked: ${(e as Error).message}`);
     why = 'what the builder pushed could not be checked';
@@ -288,19 +376,35 @@ export async function updateRoadNote(argv: string[]): Promise<number> {
   return 0;
 }
 
+/** The renamed files that `update plan` wrote; none without the file. */
+function renamedIn(file: string | boolean | undefined): Renamed[] {
+  if (typeof file !== 'string' || !existsSync(file)) return [];
+  const list = JSON.parse(readFileSync(file, 'utf8')) as Renamed[];
+  if (!Array.isArray(list) || !list.every((r) => typeof r?.from === 'string' && (typeof r.to === 'string' || r.to === null))) throw new UsageError('--renamed holds no list of renamed files');
+  return list;
+}
+
 export async function updateDone(argv: string[]): Promise<number> {
   const v = parse(argv, {
     repo: { type: 'string' }, pr: { type: 'string' }, change: { type: 'string' }, 'default-branch': { type: 'string' }, commit: { type: 'string' },
-    reason: { type: 'string' }, behind: { type: 'string' }, verified: { type: 'string' },
+    reason: { type: 'string' }, behind: { type: 'string' }, verified: { type: 'string' }, renamed: { type: 'string' },
   });
   const [commit, id, defaultBranch] = [sha(v, 'commit'), changeId(v), branchName(v)];
   const reason = required(v, 'reason');
-  if (reason !== 'command' && reason !== 'turn' && reason !== 'protected' && reason !== 'behind') throw new UsageError('--reason must be command, turn, protected or behind');
+  if (reason !== 'command' && reason !== 'turn' && reason !== 'protected' && reason !== 'behind' && reason !== 'numbers') throw new UsageError('--reason must be command, turn, protected, behind or numbers');
   const behind = required(v, 'behind');
-  if (!/^[1-9][0-9]{0,8}$/.test(behind)) throw new UsageError('--behind must be a count');
+  const renames = renamedIn(v['renamed']);
+  // Nothing was merged: a renaming alone.
+  if (!/^[1-9][0-9]{0,8}$/.test(behind) && !(behind === '0' && renames.length > 0)) throw new UsageError('--behind must be a count');
   const verified = required(v, 'verified') === 'yes';
-  if (reason === 'behind' && !verified) return 0;
+  let text: string;
+  if (renames.length > 0) {
+    text = renumberedComment({ changeId: id, commit, renames, verified, ...(behind === '0' ? {} : { merge: { defaultBranch, behind: Number(behind) } }) });
+  } else {
+    if (reason === 'numbers' || (reason === 'behind' && !verified)) return 0;
+    text = updatedComment({ changeId: id, defaultBranch, commit, reason, behind: Number(behind), verified });
+  }
   const pr = parsePr(required(v, 'pr'));
-  await once(client(required(v, 'repo')), pr, updatedComment({ changeId: id, defaultBranch, commit, reason, behind: Number(behind), verified }));
+  await once(client(required(v, 'repo')), pr, text);
   return 0;
 }
