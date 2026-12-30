@@ -4,7 +4,7 @@ import { appInUse, type App } from '../github/app.js';
 import { configVoice, harnessVoice, resolveAuthor, resolveVoice, ticketVoice, withAuthor } from './voice-shell.js';
 import type { CiAuth, HarnessAdapter } from '../harness/types.js';
 import {
-  CONFIG_SCRIPT, DEPLOY_CHECK_SCRIPT, EARLY_FAILURE_SCRIPT, HEALTH_SCRIPT, JIRA_CHECK_SCRIPT, JIRA_REPORT_SCRIPT, LINE_FAILED_SCRIPT, LINE_SCRIPT, PROMPT_PLACEHOLDER, restartScript, REVIEW_TOOLS_SCRIPT, STALE_SCRIPT, TICKET_SCRIPT, ticketScript, agentSecretCheck,
+  CONFIG_SCRIPT, DEPLOY_CHECK_SCRIPT, EARLY_FAILURE_SCRIPT, HEALTH_SCRIPT, JIRA_CHECK_SCRIPT, JIRA_REPORT_SCRIPT, LINE_FAILED_SCRIPT, LINE_SCRIPT, PROMPT_PLACEHOLDER, restartScript, SETTLE_SCRIPT, REVIEW_TOOLS_SCRIPT, STALE_SCRIPT, TICKET_SCRIPT, ticketScript, agentSecretCheck,
   STEP_SHELL, stackToolsScript, type AiReviewRender, type LoopMode, deployHarnessScript, restoreStepScript, deployStepScript, depsScript, harnessCommand, EFFORT_PLACEHOLDER, MODEL_PLACEHOLDER, predeployScript, gateScript,
   resolveScript, runHarnessScript, PRELUDE_CORE, PRELUDE_LOADER, PRELUDE_SHA256, envStartScript, netSetupScript,
 } from './script.js';
@@ -485,9 +485,11 @@ const TRUSTED_ENV = (ci = false): Record<string, string> => ({
  */
 function restartJob(config: ZforgeConfig): Record<string, unknown> {
   const line = config.mergeLine.enabled;
+  // No next run on records that could not be taken back (W128).
+  const settle = hasCiAgent(config);
   return {
-    needs: 'run',
-    if: "always() && needs.run.outputs.ai_stage != ''",
+    needs: settle ? ['run', 'settle'] : 'run',
+    if: `always() && needs.run.outputs.ai_stage != ''${settle ? " && needs.settle.result != 'failure'" : ''}`,
     permissions: { contents: 'read', actions: 'write' },
     'runs-on': 'ubuntu-latest',
     'timeout-minutes': 5,
@@ -510,6 +512,35 @@ function restartJob(config: ZforgeConfig): Record<string, unknown> {
           ...(line ? { ZFORGE_TURN: TURN_INPUT, ZFORGE_VERIFIED_SIG: '${{ needs.run.outputs.line_verified }}' } : {}),
         },
         run: restartScript(line),
+      },
+    ],
+  };
+}
+
+/**
+ * A settle job (W128), rendered twice where an agent runs in CI: after `run` and after `deploy`, when that job did not end
+ * with success. An agent holds the job token, so in a killed job what it pushed is never checked: this job takes the
+ * verification record and the trusted records back (src/cli/settle.ts). No agent, no secret, only the default branch's
+ * CLI. No concurrency group: it must not wait behind the change's next run.
+ */
+function settleJob(config: ZforgeConfig, after: 'run' | 'deploy'): Record<string, unknown> {
+  return {
+    needs: ['gate', after],
+    if: `always() && needs.gate.outputs.change != '' && needs.${after}.result != 'success' && needs.${after}.result != 'skipped'`,
+    permissions: { contents: 'write', actions: 'read', 'pull-requests': 'write' },
+    'runs-on': 'ubuntu-latest',
+    'timeout-minutes': 5,
+    steps: [
+      checkout('${{ github.event.repository.default_branch }}'), setupNode(),
+      {
+        id: 'config', name: 'Take zforge.yaml from the default branch',
+        env: { DEFAULT_BRANCH: '${{ github.event.repository.default_branch }}', GH_TOKEN: '${{ github.token }}', ZFORGE_COMMANDS: commandsFingerprint(config) },
+        run: CONFIG_SCRIPT,
+      },
+      {
+        id: 'settle', name: 'Take back what the job left unchecked (trusted)',
+        env: { GH_TOKEN: '${{ github.token }}', DEFAULT_BRANCH: '${{ github.event.repository.default_branch }}', CHANGE: '${{ needs.gate.outputs.change }}', JOB: after },
+        run: SETTLE_SCRIPT,
       },
     ],
   };
@@ -604,7 +635,7 @@ function lineJob(config: ZforgeConfig, restart: boolean): Record<string, unknown
   const closed = "(github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository" +
     " && startsWith(github.event.pull_request.head.ref, 'zforge/'))";
   return {
-    needs: ['gate', 'run', 'deploy', ...(restart ? ['restart'] : [])],
+    needs: ['gate', 'run', 'deploy', ...(restart ? ['restart'] : []), ...(hasCiAgent(config) ? ['settle', 'settle-deploy'] : [])],
     if: `always() && (github.event_name == 'schedule' || ${closed} || github.event.inputs.turn != '' || needs.run.outputs.line != '')`,
     concurrency: { group: 'zforge-line', 'cancel-in-progress': false, queue: 'max' },
     permissions: { contents: 'write', 'pull-requests': 'write', issues: 'write', actions: 'write' },
@@ -642,7 +673,7 @@ function lineJob(config: ZforgeConfig, restart: boolean): Record<string, unknown
  * Every job key the render can produce. `ci.requiredChecks` may not name one of these (a job of any workflow with the same
  * name would otherwise count as the client's check). A test renders the widest config and checks each key is here.
  */
-export const ZFORGE_JOB_NAMES: readonly string[] = ['gate', 'run', 'deploy-check', 'deploy', 'restart', 'jira-report', 'jira-report-deploy', 'line', 'health'];
+export const ZFORGE_JOB_NAMES: readonly string[] = ['gate', 'run', 'deploy-check', 'deploy', 'settle', 'settle-deploy', 'restart', 'jira-report', 'jira-report-deploy', 'line', 'health'];
 
 /** zforge's own workflow file names (never counted as the client's). */
 export const ZFORGE_WORKFLOW_FILES: readonly string[] = ['zforge.yml', 'zforge.yaml'];
@@ -839,6 +870,7 @@ function renderDoc(config: ZforgeConfig, adapter: HarnessAdapter, ship: (script:
           artifactStep(),
         ],
       },
+      ...(auth === null ? {} : { settle: settleJob(config, 'run'), 'settle-deploy': settleJob(config, 'deploy') }),
       ...(ai === null ? {} : { restart: restartJob(config) }),
       ...(jiraTicketsKey(config) === undefined ? {} : { 'jira-report': jiraReportJob(config, 'run'), 'jira-report-deploy': jiraReportJob(config, 'deploy') }),
       ...(config.mergeLine.enabled ? { line: lineJob(config, ai !== null) } : {}),

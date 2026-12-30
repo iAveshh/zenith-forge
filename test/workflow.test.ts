@@ -183,6 +183,31 @@ describe('secrets', () => {
     expect(wf['env']).toBeUndefined();
     for (const j of Object.values(wf['jobs'] as Obj)) expect(j['env']).toBeUndefined();
   });
+  it('a settle job after the run and the deploy job, when it did not end with success (W128)', () => {
+    for (const [name, after] of [['settle', 'run'], ['settle-deploy', 'deploy']] as const) {
+      const j = wf['jobs'][name];
+      expect(j['needs']).toEqual(['gate', after]);
+      expect(j['if']).toBe(`always() && needs.gate.outputs.change != '' && needs.${after}.result != 'success' && needs.${after}.result != 'skipped'`);
+      expect(j['permissions']).toEqual({ contents: 'write', actions: 'read', 'pull-requests': 'write' });
+      expect(j['concurrency']).toBeUndefined();
+      expect(j['timeout-minutes']).toBe(5);
+      expect((j.steps as Obj[])[0]!['with']['ref']).toBe('${{ github.event.repository.default_branch }}');
+      expect((j.steps as Obj[]).filter((s) => s['run'] !== undefined).map((s) => s['id'])).toEqual(['config', 'settle']);
+      expect((j.steps as Obj[]).find((s) => s['id'] === 'settle')!['env']['JOB']).toBe(after);
+      expect(JSON.stringify(j)).not.toContain('secrets.');
+    }
+    const script = runOf(wf, 'settle', 'settle');
+    expect(script).toContain('zforge-trusted.mjs settle --change "$CHANGE"');
+    expect(script).toContain('--force-with-lease="refs/heads/zforge/$CHANGE:$TIP"');
+    expect(script).toContain('comment \\`/zforge\\` to go on');
+  });
+
+  it('no settle job where no agent runs in CI (agents: [])', () => {
+    const jobs = (parse(renderWorkflow(zforgeConfigSchema.parse({ client: 'c', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' }, agents: [], localHarnesses: ['claude-code'] }), adapter)) as Obj)['jobs'];
+    expect(Object.keys(jobs)).not.toContain('settle');
+    expect(Object.keys(jobs)).not.toContain('settle-deploy');
+  });
+
   it('GH_TOKEN only in the named steps that call gh', () => {
     const where: string[] = [];
     for (const [job, j] of Object.entries(wf['jobs'] as Obj))
@@ -191,7 +216,7 @@ describe('secrets', () => {
         where.push(`${job}:${s['id'] ?? s['name']}`);
       }
     // predeploy and deploy are the trusted deploy-job steps (A5): they read PR labels/events and persist deploy.json.
-    expect(where.sort()).toEqual(['deploy-check:check', 'deploy-check:config', 'deploy:config', 'deploy:deploy', 'deploy:early', 'deploy:harness', 'deploy:predeploy', 'deploy:resolve', 'deploy:restore', 'deploy:ticket', 'gate:gate', 'line:config', 'line:line', 'line:line-failed', 'run:config', 'run:early', 'run:harness', 'run:resolve', 'run:stale', 'run:ticket']);
+    expect(where.sort()).toEqual(['deploy-check:check', 'deploy-check:config', 'deploy:config', 'deploy:deploy', 'deploy:early', 'deploy:harness', 'deploy:predeploy', 'deploy:resolve', 'deploy:restore', 'deploy:ticket', 'gate:gate', 'line:config', 'line:line', 'line:line-failed', 'run:config', 'run:early', 'run:harness', 'run:resolve', 'run:stale', 'run:ticket', 'settle-deploy:config', 'settle-deploy:settle', 'settle:config', 'settle:settle']);
   });
   it('renders no secret values', () => {
     expect(renderWorkflow(config, adapter)).not.toMatch(/sk-ant|ghp_/);
@@ -762,7 +787,7 @@ describe('pinned actions', () => {
 describe('no dependency cache', () => {
   it('every setup-node step turns automatic caching off and asks for none', () => {
     const found = Object.values(wf['jobs'] as Obj).flatMap((j: Obj) => (j.steps as Obj[]).filter((s) => String(s['uses']).startsWith('actions/setup-node@')));
-    expect(found).toHaveLength(5);
+    expect(found).toHaveLength(7);
     for (const s of found) expect(s['with']).toEqual({ 'node-version': 22, 'package-manager-cache': false });
     expect(renderWorkflow(config, adapter)).not.toMatch(/actions\/cache@/);
   });
@@ -1479,6 +1504,7 @@ describe('AI review in the workflow', () => {
   const sha = (s: string): string => execFileSync('sha256sum', { input: s, encoding: 'utf8' }).split(' ')[0]!;
 
   it('on, default: the render is the one before round 2, byte for byte', () => {
+    // Re-pinned 2026-12-30 (W128): the settle jobs, the needs of restart and line, and the prelude's sha256 (settled_record); render diff checked: nothing else.
     // Re-pinned 2026-12-28 (the agents may delete a file): only the harness allow and deny lists differ (`git rm`); render diff checked.
     // Re-pinned 2026-12-30 (a flag after a file name is denied too): only `Bash(git rm * -*)` differs; all old pins pass with it taken out.
     // Re-pinned 2026-12-25 (W39: branch_update reads the default branch again for /zforge update; only that block differs, render diff checked).
@@ -1585,9 +1611,9 @@ describe('AI review in the workflow', () => {
     // review_record); the old pins pass with the added lines and words taken out.
     // Re-pinned the same day (answer round review): --answer-round="..." in review_prompt, the empty findings.json in review_record.
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', 'e40ffb4ef26c82bfa765c494f4207d7701453da9407c472419cd57fcfea63b49'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '4a6940dc27e7d80a294ec17f4ff1ac9bec19209a979332e1ac724c7d79820482'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '100863750661a1944bec685d7b33c5f5d0a0754d05bfcd6927afb4612a4b4d83'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '421ae017d220af89ca2dbea53ce077a3a01a510da4b96be76bcfb224cfe2f2c9'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '2f844c6381ceda1dd1bad73dc946b2acde968a9db32923711deaa4d2f3db725f'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '3f16aa86e79b53af11551baa8b6e30d06d5d74dc63a8c1b6ffa5a1b49eb6b6d7'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -1597,6 +1623,7 @@ describe('AI review in the workflow', () => {
   // The same day: the recorded answers (Zforge-Fix-Answer) in fix_done and in the refused trailers (render diff checked).
   // Re-pinned 2026-12-26 (a retried /zforge fix is compared with the code before its first try): earlier_fix and cmd_done.
   it('off: equals the workflow rendered before the AI reviewer, byte for byte', () => {
+    // Re-pinned 2026-12-30 (W128): the settle jobs, the needs of restart and line, and the prelude's sha256 (settled_record); render diff checked: nothing else.
     // Re-pinned 2026-12-28 (the agents may delete a file): only the harness allow and deny lists differ (`git rm`); render diff checked.
     // Re-pinned 2026-12-30 (a flag after a file name is denied too): only `Bash(git rm * -*)` differs; all old pins pass with it taken out.
     // Re-pinned 2026-12-25 (W39: branch_update reads the default branch again for /zforge update; only that block differs, render diff checked).
@@ -1754,9 +1781,9 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-28 (road line in the pull request text: pr_text passes the facts): only the prelude's sha256 changed
     // (diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '888390f2f355d12bad44d72aa235b54793967cad17e12c3e970c33ffda795c69'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '5c867749a8fb650c0efa4ffef64933dc7046d89220191a8f79a09dc4a6e5944c'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '2319096369b39bfd70c5664f454cec1c0def41a25f4b5b25151d506646964f66'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', 'bbc36f6b0d89b63f79faefa67596aa74433ce8202cc315869639d359373796c5'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '208210c4bcce3b94f0d57d25151137e0aff02dab20cefe4452336f8f2d6fedb7'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '741a5cb2469a3d73ca07a299aed79a583c7b35a5287b272eab85ae4e2fc2e7a3'],
     ];
     for (const [c, h, want] of cases) {
       const a = getAdapter(h as never);
@@ -2052,7 +2079,8 @@ describe('AI review in the workflow', () => {
     expect(text.match(/actions: write/g)).toHaveLength(2);
     const restart = on['jobs']['restart'];
     expect(restart['permissions']).toEqual({ contents: 'read', actions: 'write' });
-    expect(restart['needs']).toBe('run');
+    expect(restart['needs']).toEqual(['run', 'settle']);
+    expect(restart['if']).toContain("needs.settle.result != 'failure'");
     expect(restart['if']).toContain('always()');
     expect(restart['if']).toContain('needs.run.outputs.ai_stage');
     expect(typeof restart['timeout-minutes']).toBe('number');
@@ -2216,10 +2244,11 @@ describe('shared prelude: loaded from .zforge/prelude.sh by its sha256, not carr
 
   // Raised from 250,000 on 2026-12-24: the merge line adds a job and its part of the run loop, about 24,000 bytes. GitHub's limit is 500 KB.
   // Raised from 275,000 on 2026-12-27: the short road for small tickets adds its calls to the run loop and the deploy job.
-  it('frees room: with everything on, the workflow is under 280,000 bytes', () => {
+  // Raised from 280,000 on 2026-12-30: the two settle jobs (W128) add about 26,000 bytes, most of it their config step.
+  it('frees room: with everything on, the workflow is under 310,000 bytes', () => {
     for (const a of [adapter, getAdapter('copilot')]) {
       const c = a === adapter ? FULL_ON : zforgeConfigSchema.parse({ ...FULL_ON, agents: undefined, harness: 'copilot', harnessVersion: '1.2.3' });
-      expect(Buffer.byteLength(renderWorkflow(c, a))).toBeLessThan(280_000);
+      expect(Buffer.byteLength(renderWorkflow(c, a))).toBeLessThan(310_000);
     }
   });
 
@@ -2297,10 +2326,10 @@ describe('off render pin (Batch B, network limits)', () => {
   // review_record); the old pins pass with the added lines and words taken out.
   // Re-pinned the same day (answer round review): --answer-round="..." in review_prompt, the empty findings.json in review_record.
   const PINNED: Record<string, string> = {
-    'anthropic-key': '49967f7b416c28d9cdd33c3e308a1c7a5709c4243cb13d13434c99fd59821534',
-    'claude-licence': 'd7a39dba45fc6338571491ec3ae1b08cc53d49830f7b93dd00e6a3044341cfe0',
-    'openrouter-key': '9905bba9562956498b2271d3de38fcfcdca1bc229e619f7685435c9c91b3014a',
-    'copilot-licence': 'df51da0efa67f36e0f559cc489bb0d4faca752627ee625526a131a95fdc3e074',
+    'anthropic-key': '6ff000e43dfdf3c04349a29d27dfa403395f8c7199ac7ca35c237329a0662bf0',
+    'claude-licence': '425842612131b116ba9cd8d6fdd3031c9b2f58ee842e91fb771afdb4e68c07b7',
+    'openrouter-key': '9d22268785955f2f0f74c657d743092f9298372a70540d79f34bcd34cc705559',
+    'copilot-licence': '445e74467209b5240a1d4733ba14179ac1e131dc52b515350be46c67219964f3',
   };
   // Re-pinned 2026-12-24 (the builder's runs get 120 steps), here and above: only `--max-turns 60` became 120 on the builder's
   // command line in the claude-code renders (render diff against the commit before checked). copilot-licence did not move.
@@ -2346,6 +2375,7 @@ describe('off render pin (Batch B, network limits)', () => {
 // Re-pinned 2026-12-26 (W83, W84): the verify and deploy stop comments come from the CLI (verify-note, deploy-note), and the
 // concurrent-push note moved into the prelude (raced_note) to keep the size limit.
 it('off render, prelude hash aside, is the render before Batch B', () => {
+  // Re-pinned 2026-12-30 (W128): the settle jobs, the needs of restart and line, and the prelude's sha256 (settled_record); render diff checked: nothing else.
     // Re-pinned 2026-12-28 (the agents may delete a file): only the harness allow and deny lists differ (`git rm`); render diff checked.
     // Re-pinned 2026-12-30 (a flag after a file name is denied too): only `Bash(git rm * -*)` differs; all old pins pass with it taken out.
     // Re-pinned 2026-12-27 (the short road's workflow): the road-stop comment goes through the CLI, the road's prompt notes, waits and deploy record, and the prelude's sha256 (render diff checked).
@@ -2808,7 +2838,7 @@ describe('network limits in the workflow (Phase 3, Tasks 11 and 12)', () => {
   // $RUNNER_TEMP/zforge-trusted.mjs is one fixed, writable file with no checksum. Every use of it therefore comes before
   // anything that runs code of the pull request or an agent (later steps make their own checked copy).
   it('uses the fixed-path CLI copy only before any step that runs PR code or an agent', () => {
-    const trusted = /^(uses:actions\/(checkout|setup-[a-z]+)|tool-[a-z]+|stack-tools|config|harness-setup|review-tools|env-start|resolve|early|ticket|stale|restart|report|check|line|Validate zforge config|Check the Jira token)$/;
+    const trusted = /^(uses:actions\/(checkout|setup-[a-z]+)|tool-[a-z]+|stack-tools|config|harness-setup|review-tools|env-start|resolve|early|ticket|stale|restart|report|check|line|settle|Validate zforge config|Check the Jira token)$/;
     for (const net of [undefined, NET]) {
       const o = w(net, { ci: { enabled: true }, stack: { ...WIDE.stack, tools: { node: '22', python: '3.12' } } }, true);
       for (const [job, j] of Object.entries(o['jobs'] as Obj)) {
@@ -3275,7 +3305,7 @@ describe('the merge line in the workflow', () => {
   });
 
   it('on: one line at a time, after every job whatever its result, only for a turn, a line output, a closed zforge pull request or the weekly run', () => {
-    for (const [o, needs] of [[on, ['gate', 'run', 'deploy']], [onAi, ['gate', 'run', 'deploy', 'restart']]] as const) {
+    for (const [o, needs] of [[on, ['gate', 'run', 'deploy', 'settle', 'settle-deploy']], [onAi, ['gate', 'run', 'deploy', 'restart', 'settle', 'settle-deploy']]] as const) {
       const job = o['jobs']['line'];
       expect(job['needs']).toEqual(needs);
       expect(job['concurrency']).toEqual({ group: 'zforge-line', 'cancel-in-progress': false, queue: 'max' });
@@ -3336,6 +3366,7 @@ esac
 
   // The pins above turn the line off; this one is the default render, line on. Moved only after reading the diff.
   it('on: the default render is pinned', () => {
+    // Re-pinned 2026-12-30 (W128): the settle jobs, the needs of restart and line, and the prelude's sha256 (settled_record); render diff checked: nothing else.
     // Re-pinned 2026-12-28 (the agents may delete a file): only the harness allow and deny lists differ (`git rm`); render diff checked.
     // Re-pinned 2026-12-30 (a flag after a file name is denied too): only `Bash(git rm * -*)` differs; all old pins pass with it taken out.
     // Re-pinned 2026-12-25 (W39: branch_update reads the default branch again for /zforge update; only that block differs, render diff checked).
@@ -3367,7 +3398,7 @@ esac
     // Re-pinned 2026-12-28 (changes that meet, part 2): line_verified says when this run's own AI review was green, and a restart hands that on.
     // Re-pinned 2026-12-28 (changes that meet, part 2): the resolve note lets the builder adapt files that one of the two changes had changed.
     const text = renderWorkflow(zforgeConfigSchema.parse({ client: 'c', harness: 'claude-code', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' } }), adapter);
-    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('c706da1ab2c35b352b87d19d15d426685b3a8b6230cc069638e99b3a6181b495');
+    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('3cf92db18e3c43ebcf0271a816d638e0d2c64a66b08e9f1add962a83787a8c64');
   });
 
   it('a small repair lands only after this job\'s own full review: a round that checked only answers is not one', () => {

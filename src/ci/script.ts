@@ -1549,6 +1549,20 @@ records_save() {
     if [ -f "$EV/$n" ] && [ ! -L "$EV/$n" ]; then cp -- "$EV/$n" "$REC_HOLD/$n" || return 1; fi
   done
 }
+# A settle commit (W128) that came while this job worked took the review record back. The copy this job holds from before,
+# the one with the time of the record as it was under that commit, is not saved again. $1: the branch's tip.
+settled_record() {
+  local s f="$EV/ai-review.json"
+  [ -f "$f" ] && [ ! -L "$f" ] || return 0
+  s="$(fgit log -E --topo-order -1 --format=%H --grep="^zforge: settle for $ID\\$" "$1" --not "$BASE_SHA" 2> /dev/null || true)"
+  [ -n "$s" ] || return 0
+  fgit cat-file blob "$s^:$f" > "$RUNS/settle-was" 2> /dev/null || return 0
+  fgit cat-file blob "$s:$f" > "$RUNS/settle-now" 2> /dev/null || : > "$RUNS/settle-now"
+  if node -e 'const [a,b,c]=process.argv.slice(1).map((p)=>{const t=require("fs").readFileSync(p,"utf8");try{return String(JSON.parse(t).at??t)}catch{return t}});process.exit(a===b&&c!==b?0:1)' "$f" "$RUNS/settle-was" "$RUNS/settle-now"; then
+    echo "::warning::zforge took the AI review record back while this job worked; this job's copy is not saved"
+    rm -f -- "$f"
+  fi
+}
 records_restore() {
   local n
   [ -n "$REC_HOLD" ] || return 0
@@ -2421,6 +2435,7 @@ persist_evidence() {
     # BASE_SHA's history: the trailer scans read only this change's own commits (M1).
     base_full || return 1
     base="$tip"
+    settled_record "$base" || return 1
     ev_follow "$base" || return 1
   else
     fetch_base || return 1
@@ -5212,6 +5227,52 @@ ${SIGNATURE}
 ${box('IMPORTANT', '**Your turn: comment \\`/zforge merge\\` again.**')}
 
 Nothing is known to be lost."
+`;
+
+/**
+ * Step `settle` of the two settle jobs (W128): after a run or deploy job that did not end with success, the trusted CLI
+ * makes one commit that takes back what that job could have made count as verified or reviewed (src/cli/settle.ts), and
+ * it is pushed with a lease on the tip it was made on; again when the branch moved. A pushed commit gets one comment on the
+ * pull request. No agent, no secret, nothing of the change is checked out. env: GH_TOKEN, DEFAULT_BRANCH, CHANGE, JOB.
+ */
+export const SETTLE_SCRIPT = `set -euo pipefail
+${TRUSTED_TOOLS}export GH_REPO="$GITHUB_REPOSITORY"
+export GH_CONFIG_DIR="$(mktemp -d "$RUNNER_TEMP/gh.XXXXXX")"
+fail() {
+  echo "::error::zforge could not settle zforge/$CHANGE: $1. Do not count on its verification or AI review: run this job again, or push a change of the code."
+  exit 1
+}
+[[ "$CHANGE" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || fail "that is no change id"
+# A repository of its own; nothing here was touched by an agent, so this is all the shutting off it needs.
+fgit() {
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null git --git-dir="$FR" -c core.hooksPath=/dev/null -c credential.helper= -c 'credential.helper=!"$ZFORGE_GH" auth git-credential' -c gc.auto=0 "$@"
+}
+ORIGIN_URL="$(git config --get remote.origin.url)"
+BASE="$(git rev-parse "origin/$DEFAULT_BRANCH")"
+for attempt in 1 2 3 4 5; do
+  FR="$(mktemp -d "$RUNNER_TEMP/settle.XXXXXX")"
+  fgit init -q --bare "$FR"
+  if ! { REFS="$(fgit ls-remote "$ORIGIN_URL" "refs/heads/zforge/$CHANGE")" && { [ -z "$REFS" ] || fgit fetch -q --no-tags "$ORIGIN_URL" "+refs/heads/zforge/$CHANGE:refs/remotes/tip" "$BASE"; }; }; then
+    [ "$attempt" != 5 ] || fail "the branch could not be read"
+    sleep "$((attempt * 5))"
+    continue
+  fi
+  [ -n "$REFS" ] || exit 0
+  TIP="$(fgit rev-parse refs/remotes/tip)"
+  COMMIT="$(${CLI} settle --change "$CHANGE" --job "$JOB" --repo "$GITHUB_REPOSITORY" --run "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" --git-dir "$FR" --tip "$TIP" --base "$BASE")" || fail "the commit could not be made"
+  [ -n "$COMMIT" ] || exit 0
+  if fgit push -q --force-with-lease="refs/heads/zforge/$CHANGE:$TIP" "$ORIGIN_URL" "$COMMIT:refs/heads/zforge/$CHANGE"; then break; fi
+  [ "$attempt" != 5 ] || fail "the branch kept moving, or the push was refused"
+done
+PR="$(${prOfHead('"zforge/$CHANGE"')} || true)"
+[ -n "$PR" ] || exit 0
+AGAIN=""
+if grep -q '^Zforge-Evidence-Changed:' <<< "$(fgit log -1 --format=%B "$COMMIT")"; then AGAIN=" An approval of the spec or the plan given before may have to be given again."; fi
+gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "${SIGNATURE}
+
+**The run ended early, so zforge checks this code again.** What was pushed while it ran does not count as verified or reviewed; the work stays.$AGAIN
+
+${box('IMPORTANT', '**Your turn:** comment \\`/zforge\\` to go on. If a run is already waiting or going, there is nothing to do.')}" > /dev/null || echo "::warning::could not post the comment"
 `;
 
 /**
