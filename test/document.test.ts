@@ -250,6 +250,11 @@ describe('open questions and their two forms (docStandard 3)', () => {
     expect(forms(`**Needs an answer:** which system?\n\n${DEF}`)).toEqual(['needs-answer', 'default']);
     expect(questionFormProblems(spec(`Which system?\n\n${DEF}`))).toEqual(['open questions: text outside the list; put each question in its own list item']);
   });
+  it('two paragraphs without a list: the default of the first does not answer the second', () => {
+    const t = spec('Which colour? **If you approve:** blue.\n\nWho may read the addresses?');
+    expect(openQuestionList(t).map((q) => q.form)).toEqual(['none']);
+    expect(questionFormProblems(t)).toEqual(['open questions: text outside the list; put each question in its own list item']);
+  });
   it('a list indented as a whole is still a list, and a thematic break is no question', () => {
     expect(forms('  - A? **If you approve:** no\n  - B?')).toEqual(['default', 'none']);
     // A break ends the list, so the default above it answers nothing.

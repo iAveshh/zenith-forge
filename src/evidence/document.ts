@@ -229,7 +229,7 @@ function readQuestions(spec: string): Read[] {
   const indents = lines.map((l, i) => (fenced[i] || THEMATIC_BREAK.test(l) ? undefined : ITEM_AT.exec(l)?.[1]!.length));
   const first = indents.find((n) => n !== undefined);
   const starts = indents.flatMap((n, i) => (n !== undefined && n <= Math.max(1, first!) ? [i] : []));
-  // No list: the paragraph is one question. Else unfenced text before the first item is one of its own.
+  // No list: one paragraph is one question, more are none that a default answers. Else unfenced text before the first item is one of its own.
   const preamble = starts.length > 0 && lines.slice(0, starts[0]).some((l, i) => !fenced[i] && l.trim() !== '' && !THEMATIC_BREAK.test(l));
   const cuts = starts.length === 0 || preamble ? [0, ...starts] : starts;
   const out: Read[] = [];
@@ -254,7 +254,7 @@ function readQuestions(spec: string): Read[] {
       if (fenced[i]) fenceEnded = true;
       else if (SECTION_LINE.test(l)) continue;
       else if (HEADING.test(l) || THEMATIC_BREAK.test(l)) outside = true;
-      else if (i > a && (LOOKALIKE.test(l) || (/^\S/.test(l) && (fenceEnded || (starts.length > 0 && lines[i - 1]!.trim() === ''))))) outside = true;
+      else if (i > a && (LOOKALIKE.test(l) || (/^\S/.test(l) && (fenceEnded || lines[i - 1]!.trim() === '')))) outside = true;
     }
     const needs = needsAnswer(mask);
     const one = marks.length === 1 ? marks[0]! : undefined;
