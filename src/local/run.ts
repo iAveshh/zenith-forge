@@ -25,7 +25,7 @@ import { limitLine } from '../harness/usage-limit.js';
 import type { HarnessAdapter } from '../harness/types.js';
 import { cleanLine, createProgressWriter, pruneProgress } from './progress.js';
 import { renumberedComment, type Renamed } from '../numbers/comments.js';
-import { askedByOf, askedOf, numbersNote, numbersStep, type NumbersStep } from '../numbers/update.js';
+import { askedByOf, askedOf, editedYesOf, numbersNote, numbersStep, type NumbersStep } from '../numbers/update.js';
 import { pendingSpend } from './spend.js';
 import { projectCommandsText, stagePrompt, type CommandNoteKind } from './prompt.js';
 import { blockingStops, dropCheckpoint, loadCheckpoints, requiredCheckpointsBefore, saveCheckpoints, stopsInForce } from '../checkpoints/checkpoints.js';
@@ -437,7 +437,7 @@ async function localUpdate(o: {
     let step: NumbersStep;
     const index = mkdtempSync(join(osTmpdir(), 'zforge-numbers-'));
     try {
-      step = await withMemberGit(o.rg, (git) => numbersStep({ git, gh: o.gh, askedBy: askedByOf(o.gh, o.pr), asked: askedOf(o.gh, o.pr, ours), commitIn: o.withIndex(join(index, 'index')) }, {
+      step = await withMemberGit(o.rg, (git) => numbersStep({ git, gh: o.gh, askedBy: askedByOf(o.gh, o.pr), asked: askedOf(o.gh, o.pr, ours), edited: editedYesOf(o.gh, o.pr), commitIn: o.withIndex(join(index, 'index')) }, {
         tip: o.start, base: o.baseSha, changeId: o.id, stage: o.stage, config: o.config, protectedPaths: PROTECTED_PATHS, merging: reason !== null,
         due: o.command !== null || (o.auto && (o.stage === 'draft-plan' || o.stage === 'build' || o.stage === 'verify')),
         ...(o.command === null ? {} : { handled: o.command, renumber: o.command }), localRun: true, pr: o.pr, defaultBranch: o.defaultBranch,

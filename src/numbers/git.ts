@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { RunGit } from '../git/branch-update.js';
 import type { GhCliClient } from '../github/client.js';
+import { HANDLED_RE } from '../github/command.js';
 import { planNumbers, readNumbered, replaceNames, type AskedBy, type NumberPlan, type NumberRule, type Numbered, type Rename } from './names.js';
 
 /** `now`: its name after the recorded renamings; null: recorded as gone. */
@@ -27,6 +28,8 @@ export interface NumberFacts {
   /** Numbered files of the default branch that the change had added itself, and has with another text. */
   replaced: string[];
   taken: string[];
+  /** The comments whose yes renamed a deployed file on this branch: what was asked before one of them is answered. */
+  yeses: number[];
 }
 
 const SHA = /^[0-9a-f]{40}$/;
@@ -168,25 +171,42 @@ function records(c: Commit, changeId: string): Line[] {
 }
 
 /**
+ * Whether a commit that answered comment `id` could be older than `c`: one that is neither `c` nor after it. A yes that
+ * zforge answered without renaming is claimed by such a commit, so a later line that names it allows nothing.
+ */
+function answeredBefore(commits: readonly Commit[], c: Commit, id: number): boolean {
+  const after = new Set([c.sha]);
+  for (const other of commits) if (other.parents.some((p) => after.has(p))) after.add(other.sha);
+  return commits.some((other) => !after.has(other.sha) && other.lines.some((l) => HANDLED_RE.exec(l)?.[2] === String(id)));
+}
+
+/**
  * The files whose deploy began, followed through the renamings recorded after it. `askedBy` undefined: every record
  * counts (another change, of which only caution follows). Else a record counts where the rule renumbers deployed files,
- * or with a person's yes in the oldest commit that carries it.
+ * or with a person's yes in the oldest commit that carries it, which no earlier commit answered. `yeses`: those that
+ * counted.
  */
 async function deployedFiles(
   git: RunGit, o: { tip: string; base: string; changeId: string; rules: readonly NumberRule[]; askedBy?: AskedBy; unrelated?: boolean },
-): Promise<{ files: DeployedFile[]; blobs: Map<string, string>; renamed: Map<string, string> }> {
+): Promise<{ files: DeployedFile[]; blobs: Map<string, string>; renamed: Map<string, string>; yeses: number[] }> {
   const commits = await history(git, o.tip, o.base);
   const oldest = new Map<number, string>();
   for (const c of commits) {
     for (const r of records(c, o.changeId)) if (r.by !== undefined && !oldest.has(r.by)) oldest.set(r.by, c.sha);
   }
   const asked = new Map<number, boolean>();
-  const counts = async (r: Line, c: Commit): Promise<boolean> => {
-    if (o.askedBy === undefined || readNumbered(r.from, o.rules)?.afterDeploy === 'renumber') return true;
-    if (r.by === undefined || oldest.get(r.by) !== c.sha) return false;
+  const yeses = new Set<number>();
+  const allowed = async (r: Line, c: Commit): Promise<boolean> => {
+    if (r.by === undefined || oldest.get(r.by) !== c.sha || answeredBefore(commits, c, r.by)) return false;
     let yes = asked.get(r.by);
-    if (yes === undefined) asked.set(r.by, (yes = await o.askedBy(r.by)));
+    if (yes === undefined) asked.set(r.by, (yes = await o.askedBy!(r.by)));
+    if (yes) yeses.add(r.by);
     return yes;
+  };
+  const counts = async (r: Line, c: Commit): Promise<boolean> => {
+    if (o.askedBy === undefined) return true;
+    const yes = await allowed(r, c);
+    return yes || readNumbered(r.from, o.rules)?.afterDeploy === 'renumber';
   };
   const found = new Map<string, DeployedFile>();
   /** By the present name: the text that was deployed, and when a renaming that counts gave the name. */
@@ -220,7 +240,7 @@ async function deployedFiles(
       if (known === undefined || at < known.at) found.set(key, { path: file.path, now, at });
     }
   }
-  return { files: [...found.values()], blobs, renamed };
+  return { files: [...found.values()], blobs, renamed, yeses: [...yeses] };
 }
 
 const BATCH = 50;
@@ -297,7 +317,7 @@ export async function numberFacts(git: RunGit, o: { tip: string; base: string; c
   const replaced = await addedByChange(git, o.tip, o.base, changed.map((f) => f.entry.path));
   return {
     rules: o.rules, tip: o.tip, base: o.base, own, main: numberedOf(atBase, o.rules).map((f) => f.file), others: o.others, deployed,
-    lost, replaced,
+    lost, replaced, yeses: found.yeses,
     taken: [...new Set([...atTip, ...atBase].map((e) => e.path))],
   };
 }

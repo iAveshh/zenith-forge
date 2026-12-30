@@ -21,31 +21,38 @@ export function askedByOf(gh: Pick<GhCliClient, 'issueComments' | 'permissionStr
   return async (id) => (pr === null ? false : askedByComment(await (comments ??= gh.issueComments(pr)), isPerson)(id));
 }
 
-/** The newest question zforge posted before a comment: its hash, and whether no renaming was said after it. */
-export type Asked = (commentId: number) => Promise<{ hash: string; open: boolean } | null>;
+/** Whether the comment is a person's `/zforge update renumber` that does not count because it was edited. */
+export function editedYesOf(gh: Pick<GhCliClient, 'issueComments' | 'permissionStrict'>, pr: number | null): AskedBy {
+  return async (id) => {
+    if (pr === null) return false;
+    const comments = await gh.issueComments(pr);
+    const c = comments.find((x) => x.id === id);
+    if (c === undefined || c.updatedAt === undefined || c.updatedAt === c.at) return false;
+    return askedByOf({ issueComments: async () => [{ ...c, updatedAt: c.at }], permissionStrict: (login) => gh.permissionStrict(login) }, pr)(id);
+  };
+}
+
+/**
+ * The newest question zforge posted before a comment: its hash, and whether none of `yeses` (the comments whose yes
+ * renamed something on the branch) was written after it.
+ */
+export type Asked = (commentId: number, yeses: readonly number[]) => Promise<{ hash: string; open: boolean } | null>;
 
 type Comment = Awaited<ReturnType<GhCliClient['issueComments']>>[number];
 
-/**
- * `question`: whether zforge wrote a comment as its question (in CI the job token only); `said`: any other comment of
- * zforge. Rejects when GitHub cannot say.
- */
-export function askedOf(
-  gh: Pick<GhCliClient, 'issueComments'>, pr: number | null,
-  question: (c: Comment) => boolean | Promise<boolean>, said: (c: Comment) => boolean | Promise<boolean> = question,
-): Asked {
+/** `question`: whether zforge wrote a comment as its question (in CI the job token only). Rejects when GitHub cannot say. */
+export function askedOf(gh: Pick<GhCliClient, 'issueComments'>, pr: number | null, question: (c: Comment) => boolean | Promise<boolean>): Asked {
   const after = (a: Comment, b: Comment): number => Date.parse(a.at) - Date.parse(b.at) || (a.id ?? 0) - (b.id ?? 0);
-  return async (commentId) => {
+  return async (commentId, yeses) => {
     if (pr === null) return null;
     const comments = await gh.issueComments(pr);
     const command = comments.find((c) => c.id === commentId);
     if (command === undefined) return null;
     const before = comments.filter((c) => after(c, command) < 0).sort((a, b) => after(b, a));
-    let open = true;
     for (const c of before) {
       const hash = ASKED.exec(c.body)?.[1];
-      if (hash !== undefined && (await question(c))) return { hash, open };
-      if (c.body.startsWith('<!-- zforge:renumbered ') && (await said(c))) open = false;
+      if (hash === undefined || !(await question(c))) continue;
+      return { hash, open: !comments.some((y) => y.id !== undefined && yeses.includes(y.id) && after(y, c) > 0) };
     }
     return null;
   };
@@ -56,7 +63,7 @@ export type NumbersStep = { kind: 'go'; from: string; renames: Renamed[] } | { k
 
 export async function numbersStep(
   d: {
-    git: RunGit; gh: Pick<GhCliClient, 'openPullRequests'>; askedBy: AskedBy; asked: Asked;
+    git: RunGit; gh: Pick<GhCliClient, 'openPullRequests'>; askedBy: AskedBy; asked: Asked; edited: AskedBy;
     /** Where the renaming commit is made, when not in `git` (a local run keeps the member's index). */
     commitIn?: RunGit;
   },
@@ -91,9 +98,9 @@ export async function numbersStep(
   // The yes is for the names zforge showed. Other names, or none shown yet: nothing is renamed, and zforge asks.
   const changes = yes ? yesChanges(facts) : null;
   if (changes !== null && !('problem' in changes)) {
-    const shown = await d.asked(o.renumber!);
-    const hash = shownHash(changes.changes);
-    const differs = changes.asks ? shown?.hash !== hash : shown !== null && shown.open && shown.hash !== hash;
+    const shown = await d.asked(o.renumber!, facts.yeses);
+    // With nothing left to ask about, the question that answers an open one lists no file: the next yes is for that.
+    const differs = changes.asks ? shown?.hash !== shownHash(changes.changes) : shown !== null && shown.open && shown.hash !== shownHash([]);
     if (differs) {
       const again = shown === null ? 'first' : 'changed';
       return { kind: 'stop', text: askNumbersComment({ ...question, files: changes.asks ? changes.changes : [], again }) };
@@ -128,9 +135,10 @@ export async function numbersStep(
     plan = { kind: 'problem', why: made.problem };
   }
   if (!(o.turn === true || o.handled !== undefined || o.merging || atDeploy)) return go;
+  const edited = plan.kind === 'ask' && o.renumber !== undefined && !yes && (await d.edited(o.renumber));
   const text = plan.kind === 'ask'
-    ? askNumbersComment({ ...question, files: plan.files.map(({ path, ...f }) => ({ from: path, ...f })) })
-    : problemNumbersComment({ changeId: o.changeId, tip: o.tip, defaultBranch: o.defaultBranch, why: plan.why, ...command });
+    ? askNumbersComment({ ...question, files: plan.files.map(({ path, ...f }) => ({ from: path, ...f })), ...(edited ? { again: 'edited' as const } : {}) })
+    : problemNumbersComment({ changeId: o.changeId, tip: o.tip, defaultBranch: o.defaultBranch, why: plan.why, replaced: facts.replaced.length > 0, ...command });
   return { kind: 'stop', text };
 }
 

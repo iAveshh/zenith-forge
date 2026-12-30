@@ -55,25 +55,27 @@ const shown = (f: Renamed): string => {
 
 /**
  * A deployed file needs a new number: the question to a person. `again`: a `/zforge update renumber` renamed nothing,
- * because zforge had not asked yet or the names are no longer those it asked about. No files: none needs a new name now.
+ * because zforge had not asked yet, the names are no longer those it asked about, or the comment was edited. No files:
+ * none needs a yes now.
  */
 export function askNumbersComment(o: {
   changeId: string; tip: string; defaultBranch: string; files: readonly Renamed[]; environment: string; inTurn: boolean; mergeLine: boolean; command?: number;
-  again?: 'first' | 'changed';
+  again?: 'first' | 'changed' | 'edited';
 }): string {
   const env = `\`${o.environment}\``;
   const head = marker('numbers-ask', `${o.tip} ${shownHash(o.files)}`, o.command);
   if (o.files.length === 0) {
     return [head, stopText({
-      why: 'nothing was renamed: No deployed file needs a new name any more',
+      why: 'nothing was renamed: no deployed file needs your yes any more',
       todo: `if you already changed an entry in the migration table of ${env}, change it back. Then comment \`/zforge update renumber\`.`,
       more: 'The names that zforge asked about before no longer count.',
     })].join('\n');
   }
-  const again = o.again === undefined ? []
-    : [o.again === 'first'
-      ? 'Nothing was renamed: zforge asks before it renames a deployed file. Check the names, then comment `/zforge update renumber` again.'
-      : 'Nothing was renamed: the names have changed since zforge asked. Use the names below, then comment `/zforge update renumber` again.'];
+  const again = o.again === undefined ? [] : [{
+    first: 'Nothing was renamed: zforge asks before it renames a deployed file. Check the names, then comment `/zforge update renumber` again.',
+    changed: 'Nothing was renamed: the names have changed since zforge asked. Use the names below, then comment `/zforge update renumber` again.',
+    edited: 'Nothing was renamed: your comment was edited after you wrote it, so it does not count as a yes. Write a new comment `/zforge update renumber`.',
+  }[o.again]];
   return [
     head,
     stopText({
@@ -102,13 +104,21 @@ export function updateNumbersComment(o: { changeId: string; tip: string; default
   ].join('\n');
 }
 
-/** zforge cannot rename: a person has to. */
-export function problemNumbersComment(o: { changeId: string; tip: string; defaultBranch: string; why: string; command?: number }): string {
+/** zforge cannot rename: a person has to. `replaced`: the change has another text in a numbered file of the default branch. */
+export function problemNumbersComment(o: { changeId: string; tip: string; defaultBranch: string; why: string; command?: number; replaced?: boolean }): string {
+  const branch = `\`zforge/${o.changeId}\``;
   return [
     marker('numbers-problem', o.tip, o.command),
     stopText({
-      why: 'zforge cannot give a numbered file of this change a free number',
-      todo: `rename the file by hand on \`zforge/${o.changeId}\`, to a number higher than what ${o.defaultBranch} has, and push. Then comment \`/zforge\`.`,
+      ...(o.replaced
+        ? {
+            why: `this change has another text in a numbered file of ${o.defaultBranch}`,
+            todo: `put ${o.defaultBranch}'s text back, or give the change's file its own name (a number higher than what ${o.defaultBranch} has), on ${branch} and push. Then comment \`/zforge\`.`,
+          }
+        : {
+            why: 'zforge cannot give a numbered file of this change a free number',
+            todo: `rename the file by hand on ${branch}, to a number higher than what ${o.defaultBranch} has, and push. Then comment \`/zforge\`.`,
+          }),
       more: `Why:\n\n${fenced([o.why])}\n\nNothing was merged or deployed.`,
     }),
   ].join('\n');

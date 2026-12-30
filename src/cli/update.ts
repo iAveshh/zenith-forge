@@ -36,7 +36,7 @@ import {
 } from '../git/branch-update.js';
 import { PROTECTED_PATHS } from '../install/install.js';
 import { renumberedComment, type Renamed } from '../numbers/comments.js';
-import { askedByOf, askedOf, numbersStep, type NumbersStep } from '../numbers/update.js';
+import { askedByOf, askedOf, editedYesOf, numbersStep, type NumbersStep } from '../numbers/update.js';
 import { ghGit } from './gh-git.js';
 import { measureChange } from '../road/road.js';
 import { shortRoadNote } from '../road/texts.js';
@@ -140,8 +140,7 @@ export async function updatePlan(argv: string[]): Promise<number> {
   if (numbered) {
     let step: NumbersStep;
     try {
-      const who = identityOf(cfg);
-      step = await numbersStep({ git, gh, askedBy: askedByOf(gh, pr), asked: askedOf(gh, pr, isGateRecord, (c) => isZforge(c, who)) }, {
+      step = await numbersStep({ git, gh, askedBy: askedByOf(gh, pr), asked: askedOf(gh, pr, isGateRecord), edited: editedYesOf(gh, pr) }, {
         tip, base, changeId: id, stage, config: cfg, protectedPaths, turn, merging: reason !== null, pr, defaultBranch,
         due: cmd !== null || turn || (auto && (stage === 'draft-plan' || stage === 'build' || stage === 'verify')),
         ...(cmd === null ? {} : { handled: cmd, renumber: cmd }),

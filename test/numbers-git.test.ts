@@ -182,6 +182,36 @@ describe('numberFacts', () => {
     expect(paths(f.lost)).toEqual(['migrations/017_b.sql']);
   });
 
+  const claim = (id: number): void => void commit({}, `zforge: command for issue-1\n\nZforge-Command-Handled: update ${id}`);
+
+  it('refuses a yes that an earlier commit already answered, also from a line on another side', async () => {
+    on('zforge/issue-1');
+    began(commit({ 'migrations/017_b.sql': 'b\n' }));
+    move('migrations/017_b.sql', 'migrations/019_b.sql');
+    const before = run(['rev-parse', 'HEAD']);
+    claim(9);
+    const claimed = run(['rev-parse', 'HEAD']);
+    renumbered([{ from: 'migrations/017_b.sql', to: 'migrations/019_b.sql', by: 9 }]);
+    expect(paths((await facts('issue-1', { askedBy: async () => true })).lost)).toEqual(['migrations/017_b.sql']);
+
+    run(['switch', '-q', '--detach', before]);
+    renumbered([{ from: 'migrations/017_b.sql', to: 'migrations/019_b.sql', by: 9 }]);
+    const side = run(['rev-parse', 'HEAD']);
+    run(['switch', '-q', '-C', 'zforge/issue-1', claimed]);
+    run(['merge', '-q', '--no-ff', '-m', 'side', side]);
+    expect(paths((await facts('issue-1', { askedBy: async () => true })).lost)).toEqual(['migrations/017_b.sql']);
+  });
+
+  it("counts zforge's own renaming, which carries the yes and its handled line", async () => {
+    on('zforge/issue-1');
+    began(commit({ 'migrations/017_b.sql': 'b\n' }));
+    move('migrations/017_b.sql', 'migrations/019_b.sql');
+    commit({}, 'zforge: renumber for issue-1\n\nZforge-Renumbered: {"from":"migrations/017_b.sql","to":"migrations/019_b.sql","by":9}\nZforge-Command-Handled: update 9');
+    const f = await facts('issue-1', { askedBy: async () => true });
+    expect(f.lost).toEqual([]);
+    expect(f.yeses).toEqual([9]);
+  });
+
   it('takes a renaming as recorded by none where the rule renumbers deployed files', async () => {
     on('zforge/issue-1');
     began(commit({ 'migrations/017_b.sql': 'b\n' }));

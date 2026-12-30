@@ -6,6 +6,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { numbersNoteCommand } from '../src/cli/numbers.js';
 import { updateDone, updatePlan, updateResolveCheck } from '../src/cli/update.js';
+import { askedOf } from '../src/numbers/update.js';
 import { askNumbersComment, hintNote, problemNumbersComment, renamedNote, renumberedComment, updateNumbersComment } from '../src/numbers/comments.js';
 import { freshFixture } from './helpers/fresh-fixture.js';
 
@@ -322,6 +323,7 @@ describe('/zforge update renumber', { timeout: 60_000 }, () => {
     expect((await plan({ command: 9 })).line).toBe('numbers');
     expect(said().at(-1)).toContain('<!-- zforge:command-handled 9 -->');
     expect(said().at(-1)).toContain('would become');
+    expect(said().at(-1)!.includes('your comment was edited')).toBe('edited' in how);
   });
 });
 
@@ -379,9 +381,57 @@ describe('the yes is bound to the names shown', { timeout: 60_000 }, () => {
     gh('pulls.json', []);
     person(2001, '/zforge update renumber');
     expect((await plan({ command: 2001 })).line).toBe('numbers');
-    expect(questions().at(-1)).toContain('No deployed file needs a new name');
+    expect(questions().at(-1)).toContain('no deployed file needs your yes any more');
     person(2002, '/zforge update renumber');
     expect((await plan({ command: 2002 })).line).toBe('uptodate');
+  });
+
+  it('the file that asks is no longer due, another deployed one is: one more answer, then the merge goes through', async () => {
+    const rules = `numberedFiles:\n  - files: ['migrations/*.sql']\n  - files: ['other/*.sql']\n    afterDeploy: renumber\n`;
+    commit({ 'other/001_a.sql': 'a\n' });
+    on('zforge/issue-2');
+    commit({ 'migrations/017_o.sql': 'o\n' });
+    began();
+    on('zforge/issue-1');
+    commit({ 'migrations/017_b.sql': 'b\n', 'other/002_c.sql': 'c\n' });
+    began();
+    run(['switch', '-q', 'main']);
+    commit({ 'other/003_m.sql': 'm\n' });
+    run(['switch', '-q', 'zforge/issue-1']);
+    gh('pulls.json', [otherPr('zforge/issue-2')]);
+    expect((await plan({ rules, stage: 'done', turn: true })).line).toBe('numbers');
+    gh('pulls.json', []);
+    person(2001, '/zforge update renumber');
+    expect((await plan({ rules, command: 2001 })).line).toBe('numbers');
+    expect(questions().at(-1)).toContain('no deployed file needs your yes any more');
+    person(2002, '/zforge update renumber');
+    const r = await plan({ rules, command: 2002 });
+    expect(r.words[0]).toBe('merged');
+    expect(r.renamed).toEqual([{ from: 'other/002_c.sql', to: 'other/004_c.sql' }]);
+  });
+
+  it('a yes that renamed closes the question, also when no comment says so', async () => {
+    deployedAndLate();
+    expect(await turn()).toBe('numbers');
+    person(2001, '/zforge update renumber');
+    const r = await plan({ command: 2001 });
+    // As pushed by a local run, or by CI whose comment could not be posted: only the branch tells.
+    run(['fetch', '-q', fr, r.words[1]!]);
+    run(['merge', '-q', '--ff-only', r.words[1]!]);
+    person(2002, '/zforge update renumber');
+    expect((await plan({ command: 2002 })).line).toBe('uptodate');
+    expect(questions()).toHaveLength(1);
+  });
+
+  it('a change that replaced a file of main gets the advice that fits', async () => {
+    on('zforge/issue-1');
+    commit({ 'migrations/016_a.sql': null });
+    commit({ 'migrations/016_a.sql': 'other\n' });
+    person(9, '/zforge update');
+    expect((await plan({ command: 9 })).line).toBe('numbers');
+    const [head] = said().at(-1)!.split('Why:');
+    expect(head).toContain("put main's text back");
+    expect(head).not.toContain('rename the file by hand');
   });
 
   it('a plain /zforge update with the question open is answered', async () => {
@@ -541,5 +591,19 @@ describe('the texts of numbered files', () => {
     expect(texts[1]).toContain('/zforge update renumber');
     expect(texts[1]).toContain('/zforge merge off');
     expect(texts[2]).not.toContain('/zforge merge');
+  });
+});
+
+describe('whether a question is still open', () => {
+  const at = (id: number, body: string, login = 'alice'): { id: number; body: string; login: string; at: string } => ({ id, body, login, at: `2026-01-0${id}T00:00:00Z` });
+  const question = at(2, `<!-- zforge:numbers-ask ${'a'.repeat(40)} ${'b'.repeat(16)} -->`, 'github-actions[bot]');
+  const comments = [at(1, '/zforge update renumber'), question, at(3, '/zforge update renumber'), at(4, '<!-- zforge:renumbered x -->'), at(5, '/zforge update renumber')];
+  const asked = askedOf({ issueComments: async () => comments }, 7, (c) => c.login === 'github-actions[bot]');
+
+  it('is what the yeses of the branch say, not what a comment says', async () => {
+    expect((await asked(5, []))?.open).toBe(true);
+    expect((await asked(5, [3]))?.open).toBe(false);
+    // A yes from before the question answered an earlier one.
+    expect((await asked(5, [1]))?.open).toBe(true);
   });
 });
