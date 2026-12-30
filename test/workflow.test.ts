@@ -2303,10 +2303,10 @@ describe('off render pin (Batch B, network limits)', () => {
   // Re-pinned 2026-12-30 (numbered files), here and in the pins above: numbers_note in run_harness, the numbers lines of
   // branch_update and of the loop, and the prelude's sha256 (render diff checked: only those lines).
   const PINNED: Record<string, string> = {
-    'anthropic-key': 'ffb4c7c43d077f360dfcc8a59bd2c5de38be8a035b5be65175af8e558aa4b40f',
-    'claude-licence': 'fa617bfdbe727e0db45aef2f141bec877d490dfb52f7588c96cf5d2cc9e35f92',
-    'openrouter-key': '07f3e7ab191568e1040fd45f9e38fbeb033981f1d23fe9d5f7640fa400bad4c0',
-    'copilot-licence': '9380a9df5b06655b5060a701c010ecad9130d458747316a342330110ff7c55c4',
+    'anthropic-key': '52523b6e8715196268ddd240a3efd5fb09fe5830caa4794083bed82f407c4fd5',
+    'claude-licence': '3211fc1d3cc707acd62252a50f09ecd5ce782dd5a103795fb9d8c903da928ce8',
+    'openrouter-key': '0ab7b19a830ce24eee031bd4395de32d3ac9ff61b800aa77c2366ebff33f72b7',
+    'copilot-licence': '20fdda9eca529b4d9148e5f53763697c8004de4e3adf7f72adeb1cd59b72324c',
   };
   // Re-pinned 2026-12-24 (the builder's runs get 120 steps), here and above: only `--max-turns 60` became 120 on the builder's
   // command line in the claude-code renders (render diff against the commit before checked). copilot-licence did not move.
