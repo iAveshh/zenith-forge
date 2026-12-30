@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { fenced } from '../git/branch-update.js';
+import type { Proof } from '../line/proof.js';
 import { sliceSafe, unmention } from '../github/safe-text.js';
 import { isZforge, type Identity } from '../github/identity.js';
 import { box, cell, fold, stopText, tameFences } from '../github/layout.js';
@@ -1176,7 +1178,7 @@ const waitingKeyMarker = (f: Finding): string =>
 const plain = (s: string): string => s.replace(/[\\[]/g, '\\$&').replace(/:\/\//g, ':\u200b//').replace(/\bwww\./gi, 'www\u200b.');
 
 /** The comment of a change that waits for decisions: the unanswered questions (cleaned again) and how to answer. */
-export function waitingComment(rec: ReviewRecord, decisions: Decisions, local = false): string {
+export function waitingComment(rec: ReviewRecord, decisions: Decisions, local = false, repair?: Proof): string {
   const open = unanswered(rec, decisions);
   const n = open.length;
   const entries = open.map((f) => {
@@ -1191,7 +1193,10 @@ export function waitingComment(rec: ReviewRecord, decisions: Decisions, local = 
     : `answer each question with its own new comment, for example ${how}. ${local ? `After the last answer, ${next.replace('then ', '')}` : 'zforge goes on by itself after the last answer, so no `/zforge` is needed.'}`;
   const head = [`**zforge waits for ${n} ${n === 1 ? 'answer' : 'answers'}.** Nothing more happens on this change until a person with write access answers.`,
     '', box('IMPORTANT', `**To answer:** ${todo}`), ''];
-  const tail = ['', WAITING_MARKER, ...open.map(waitingKeyMarker)];
+  const held = repair === undefined ? [] : ['', 'This change also holds these small repairs, which came after your `/zforge merge` comment:', '',
+    fenced(repair.files.map((f) => `${f.file} (${f.lines} line${f.lines === 1 ? '' : 's'})`)), '', `[Compare the code](${repair.compare})`, '',
+    'zforge tests and reviews them once more after your answer. If you have read them and do not want to wait, comment `/zforge merge` when zforge says that the change is ready.'];
+  const tail = [...held, '', WAITING_MARKER, ...open.map(waitingKeyMarker)];
   return capped(head, entries, tail, '\n');
 }
 
@@ -1199,12 +1204,12 @@ export function waitingComment(rec: ReviewRecord, decisions: Decisions, local = 
  * Posts the waiting comment, which lists all unanswered questions, only when at least one of them is in no earlier
  * comment of zforge's own, unedited. `mention` as in postPaused. True when it posted.
  */
-export async function postWaiting(gh: ReviewClient, pr: number, rec: ReviewRecord, decisions: Decisions, log: PostedLog = new PostedLog({}), mention: string[] = [], local = false): Promise<boolean> {
+export async function postWaiting(gh: ReviewClient, pr: number, rec: ReviewRecord, decisions: Decisions, log: PostedLog = new PostedLog({}), mention: string[] = [], local = false, repair?: Proof): Promise<boolean> {
   const open = unanswered(rec, decisions);
   if (open.length === 0) return false;
   const own = (await gh.issueComments(pr)).filter((c) => c.body.includes(WAITING_MARKER) && log.isIssueComment(c));
   if (open.every((f) => own.some((c) => c.body.includes(waitingKeyMarker(f))))) return false;
-  const body = signed(`${waitingComment(rec, decisions, local)}${ccLine(mention)}`);
+  const body = signed(`${waitingComment(rec, decisions, local, repair)}${ccLine(mention)}`);
   log.issueComment(await gh.postComment(pr, body), body);
   return true;
 }

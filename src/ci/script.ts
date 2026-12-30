@@ -4307,7 +4307,10 @@ ai_wait() {
   # The change waits for decisions and no new answer was read: a comment when an open question is in none yet.
   if [ "$STAGE" = await-decision ] && [ "$before" = "$(cat -- "$EV/ai-review-decisions.json" 2> /dev/null || true)" ]; then
     posts="$(ai_post_sig)"
-    tcli review waiting --change "$ID" --pr "$PR" --repo "$GITHUB_REPOSITORY" \${REQUESTERS:+--mention "$REQUESTERS"} \${LOCAL_MODE:+--local} --config "$ZFORGE_CONFIG" || rc=$?
+${line ? `    # A small repair the change holds is named in that comment.
+    local PROOF_OUT=""
+    [ -n "$LOCAL_MODE" ] || line_proof --files
+` : ''}    tcli review waiting --change "$ID" --pr "$PR" --repo "$GITHUB_REPOSITORY" \${REQUESTERS:+--mention "$REQUESTERS"} \${LOCAL_MODE:+--local}${line ? ' ${PROOF_OUT:+--repair "$PROOF_OUT"}' : ''} --config "$ZFORGE_CONFIG" || rc=$?
     ai_persist_posts "$posts" || return 1
     [ "$rc" -eq 0 ] || return 1
   fi

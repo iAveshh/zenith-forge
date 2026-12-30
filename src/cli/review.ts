@@ -36,6 +36,7 @@ import { signed } from '../github/signature.js';
 import { TRUSTED_FINDING_IDS } from '../review/prompt-facts.js';
 import { dispatchArgs, shouldRestart, VERIFIED_RE, type JobOutcome } from '../review/restart.js';
 import { onlyUnchecked } from '../review/accepted.js';
+import type { Proof } from '../line/proof.js';
 import { STAGES, type Stage } from '../gates/gates.js';
 import { spawnRunner } from './runner.js';
 import type { CommandRunner } from '../github/client.js';
@@ -719,11 +720,12 @@ export async function reviewPaused(argv: string[], gh?: ReviewClient): Promise<n
 }
 
 /**
- * `zforge review waiting --change id --pr n [--local]`: at await-decision, posts a comment with the unanswered
- * questions and how to answer, when one of them is in no earlier comment. `gh` is for tests.
+ * `zforge review waiting --change id --pr n [--local] [--repair <line proof --files>]`: at await-decision, posts a comment
+ * with the unanswered questions and how to answer, when one of them is in no earlier comment; `--repair` adds the small
+ * repair the change holds. `gh` is for tests.
  */
 export async function reviewWaiting(argv: string[], gh?: ReviewClient): Promise<number> {
-  const v = parse(argv, { ...COMMON_OPTS, pr: { type: 'string' }, repo: { type: 'string' }, mention: { type: 'string' }, local: { type: 'boolean' } });
+  const v = parse(argv, { ...COMMON_OPTS, pr: { type: 'string' }, repo: { type: 'string' }, mention: { type: 'string' }, local: { type: 'boolean' }, repair: { type: 'string' } });
   const folder = folderFor(v);
   const pr = parsePr(required(v, 'pr'));
   // --mention: the requester's logins (space-separated), mentioned after zforge's text.
@@ -731,9 +733,20 @@ export async function reviewWaiting(argv: string[], gh?: ReviewClient): Promise<
   requireInitialised(folder);
   const rec = latestRecord(folder);
   if (rec === null) throw new Blocked(`no ${REVIEW_RECORD}: nothing to report`, [`no ${REVIEW_RECORD}: nothing to report`]);
-  const done = await postWaiting(gh ?? ghClient(v), pr, rec, decisions(folder), postedLog(folder, v), mention, v['local'] === true);
+  const done = await postWaiting(gh ?? ghClient(v), pr, rec, decisions(folder), postedLog(folder, v), mention, v['local'] === true, repairOf(v['repair']));
   process.stdout.write(done ? 'waiting comment posted\n' : 'waiting comment not needed\n');
   return 0;
+}
+
+/** What `line proof --files` printed; anything else: no repair is named. */
+function repairOf(text: unknown): Proof | undefined {
+  try {
+    const { files, compare } = JSON.parse(String(text)) as Proof;
+    const ok = /^\w+:\/\/[^\s()]+$/.test(compare) && files.length > 0 && files.every((f) => typeof f.file === 'string' && Number.isInteger(f.lines));
+    return ok ? { files, compare } : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 const intFlag = (v: Record<string, unknown>, name: string): number => {

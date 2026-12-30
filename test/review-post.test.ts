@@ -1075,6 +1075,20 @@ describe('zforge review post', () => {
     expect(local.issue[0]!.body).toContain('ready to run on your computer');
   });
 
+  it('zforge review waiting --repair takes what line proof --files printed, and nothing else', async () => {
+    const p = join(ev, ID, 'ai-review.json');
+    mkdirSync(dirname(p), { recursive: true });
+    writeFileSync(p, JSON.stringify(record({ findings: [f({ id: 'd1', severity: 'decision', title: 'Which API?' })] })));
+    const { reviewWaiting } = await import('../src/cli/review.js');
+    const said = async (repair: string): Promise<string> => {
+      const gh = new FakePr();
+      expect(await reviewWaiting([...common(), '--pr', '7', '--repair', repair], gh)).toBe(0);
+      return gh.issue[0]!.body;
+    };
+    expect(await said('{"files":[{"file":"src/b.ts","lines":2}],"compare":"https://github.com/o/r/compare/a...b"}')).toContain('src/b.ts (2 lines)');
+    for (const bad of ['proof', '{}', '{"files":[],"compare":"https://x/y"}', '{"files":[{"file":"a","lines":1}],"compare":"https://x/y) [z](u"}']) expect(await said(bad), bad).not.toContain('small repairs');
+  });
+
   it('reviews the commit given with --head', async () => {
     const p = join(ev, ID, 'ai-review.json');
     mkdirSync(dirname(p), { recursive: true });
@@ -2054,6 +2068,26 @@ describe('the comment that says the change waits for a decision (T8)', () => {
     expect(await waiting(gh, record())).toBe(false);
     expect(await waiting(gh, record({ findings: [d('d1')] }), { d1: answer('d1') })).toBe(false);
     expect(gh.issue).toHaveLength(0);
+  });
+
+  it('names a small repair the change holds, its files fenced, and how not to wait for the proof', () => {
+    const repair = { files: [{ file: 'test/a ```@bob.ts', lines: 1 }, { file: 'src/b.ts', lines: 3 }], compare: 'https://github.com/o/r/compare/a...b' };
+    const body = waitingComment(record({ findings: [d('d1')] }), {}, false, repair);
+    expect(body).toContain([
+      'This change also holds these small repairs, which came after your `/zforge merge` comment:',
+      '',
+      '````text',
+      'test/a ```@bob.ts (1 line)',
+      'src/b.ts (3 lines)',
+      '````',
+      '',
+      '[Compare the code](https://github.com/o/r/compare/a...b)',
+      '',
+      'zforge tests and reviews them once more after your answer. If you have read them and do not want to wait, comment `/zforge merge` when zforge says that the change is ready.',
+      '',
+      WAITING_MARKER,
+    ].join('\n'));
+    expect(waitingComment(record({ findings: [d('d1')] }), {})).not.toContain('small repairs');
   });
 
   it('a title with @someone, a marker or a newline mentions nobody and stays on its line', () => {

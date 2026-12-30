@@ -484,8 +484,9 @@ async function attempt(d: LineDeps, o: StepInput, log: (m: string) => void): Pro
       // An accepted criterion was looked at by a person: only tests may differ from what that person saw.
       if (repaired !== null && !r.green) {
         // isTestPath counts whatever lies under a test folder, so documents are left out here.
-        if (!repaired.every((f) => isTestPath(f.file) && !DOCUMENT.test(f.file))) refused = 'a person had accepted a criterion, and the repair touches more than tests';
-        else if (!(await stillHolds(change, r, v.pull.number))) refused = 'this run did not test and review this code itself';
+        // Asked first: without a person's acceptance the reason must not claim one.
+        if (!(await stillHolds(change, r, v.pull.number))) refused = 'this run did not test and review this code itself';
+        else if (!repaired.every((f) => isTestPath(f.file) && !DOCUMENT.test(f.file))) refused = 'a person had accepted a criterion, and the repair touches more than tests';
         if (refused !== undefined) repaired = null;
       }
       if (!scope.ok && repaired === null) return await hold(scopeComment({ ...key, files: scope.extra, ...(scope.marked === undefined ? {} : { marked: scope.marked }), ...(scope.guarded === undefined ? {} : { guarded: scope.guarded }), ...(refused === undefined ? {} : { why: refused }), ...(scope.renumbered === undefined ? {} : { renumbered: scope.renumbered }), defaultBranch: o.defaultBranch }));

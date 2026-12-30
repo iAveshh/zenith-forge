@@ -615,7 +615,7 @@ After release 2.2.0 (owner, 2026-12-27: "Cheaper small tickets" first, and a sma
 - [x] Changes that meet, pull request 2: numbered files (plan `2026-12-30-changes-that-meet-numbers.md`); in main since 2026-12-30 (PR 117).
 - [x] Changes that meet, pull request 3: the comment after a merge by hand (plan `2026-12-30-changes-that-meet-by-hand.md`); in main since 2026-12-30 (PR 116), tested against stand-ins only.
 - [x] A trial of changes that meet on real GitHub with six small tickets (2026-12-30, `acceptance/merge-line.md`, ML-25 to ML-31 and CM1 to CM7): new numbers, the question about a deployed number and the comment after a merge by hand worked. Three faults are repaired (PR 119).
-- [ ] Small repairs at a turn still asked a person in three of three cases (CM5). The owner asked for a design on 2026-12-30: `superpowers/specs/2026-12-30-repairs-without-asking-design.md`; it waits for the owner's yes.
+- [ ] Small repairs at a turn still asked a person in three of three cases (CM5). The owner asked for a design on 2026-12-30: `superpowers/specs/2026-12-30-repairs-without-asking-design.md`; approved by the owner that day and built (plan `2026-12-30-repairs-without-asking.md`): the run that finishes makes the missing proof; tested against stand-ins only, open: ML-25 on real GitHub.
 - [x] Learning from zforge's own runs: designed, see "Repeated mistakes" below.
 
 Repeated mistakes (the owner picked changes that meet on a card on 2026-12-27; its text said that this design follows):

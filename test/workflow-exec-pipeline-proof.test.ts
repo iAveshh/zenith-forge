@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { approve, bodies, branchOf, command, dispatched, finish, git, main, ok, onMain, onMainNow, prOf, read, say, stateOf, tick, turn, verifyRuns, write } from './helpers/merge-line.js';
+import { approve, bodies, branchOf, command, dispatched, finish, git, main, ok, onMain, onMainNow, patch, prOf, read, say, stateOf, tick, turn, verifyRuns, write } from './helpers/merge-line.js';
 import { pipeline, usePipelineBundle, type Pipe } from './helpers/workflow-exec-pipeline.js';
 
 usePipelineBundle();
@@ -23,12 +23,17 @@ function turnOfTwo(name: string, o: Parameters<typeof finish>[3] = {}): Pipe {
 }
 
 /** The turn's verify step repairs src/two.js (unless `edit` is off), and its reviewer asks question d1. */
-function asked(p: Pipe, o: { edit?: string | false; env?: NodeJS.ProcessEnv } = {}): void {
+function asked(p: Pipe, o: { edit?: string | false; env?: NodeJS.ProcessEnv; stage?: string } = {}): string {
   const edit = o.edit ?? 'src/two.js';
-  const t = turn(p, { AGENT_ASK: 'd1', ...(edit === false ? {} : { AGENT_VERIFY_EDIT: edit }), ...o.env });
-  ok(t.run);
-  expect(t.run.out).toContain('stage await-decision');
-  expect(t.run.out).not.toContain(PROOF);
+  const d = dispatched(p).at(-1)!;
+  const event = { EVENT_NAME: 'workflow_dispatch', GITHUB_EVENT_NAME: 'workflow_dispatch', DISPATCH_CHANGE: d.change, INPUT_TURN: d.turn };
+  // The stand-in GitHub does not keep this comment: what the step hands to it is printed.
+  const run = ok(p.job('run', event, { AGENT_FILE: 'src/unused.js', AGENT_ASK: 'd1', ...(edit === false ? {} : { AGENT_VERIFY_EDIT: edit }), ...o.env },
+    patch('    tcli review waiting --change', (f) => `    echo "REPAIR=$PROOF_OUT"\n${f}`)));
+  ok(p.job('line', event));
+  expect(run.out).toContain(`stage ${o.stage ?? 'await-decision'}`);
+  expect(run.out).not.toContain(PROOF);
+  return run.out;
 }
 
 /** A person's `/decide d1` on change 2, the run it starts, and the job `line` when GitHub would run it. */
@@ -52,7 +57,7 @@ function accept(p: Pipe): void {
 describe('the merge line in the workflow: the run makes the missing proof of a small repair', { timeout: 900_000 }, () => {
   it('after an answered question it verifies and reviews again, and the change lands with one note of the repair', () => {
     const p = turnOfTwo('proof-answer');
-    asked(p);
+    expect(asked(p)).toContain('REPAIR={"files":[{"file":"src/two.js","lines":1}],"compare":');
     const before = runs(p);
     const r = decide(p);
     expect(r.out).toContain(PROOF);
@@ -100,7 +105,7 @@ describe('the merge line in the workflow: the run makes the missing proof of a s
 
   it('an accepted criterion with a repair of a test lands, also after an answered question', () => {
     const p = acceptedTurn('proof-accepted');
-    asked(p, { edit: 'test/two.test.js', env: { AGENT_UNVERIFIED: '1' } });
+    asked(p, { edit: 'test/two.test.js', env: { AGENT_UNVERIFIED: '1' }, stage: 'await-ai-review-help' });
     const before = runs(p);
     // With a criterion unchecked the answer is read by a full review: only the verification is missing.
     const r = decide(p, { AGENT_UNVERIFIED: '1' });
