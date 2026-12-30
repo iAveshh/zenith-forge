@@ -29,9 +29,9 @@ import {
   roundFindings, type Decisions, type PostedIds, type Replies, type ReviewRecord, descriptionRepaired, prSha, inputsSha } from '../review/records.js';
 import { Blocked, COMMON_OPTS, config, folderFor, identityFrom, parse, parsePr, required, requireInitialised, tierFlag, UsageError } from './context.js';
 import { ghClient } from './stage.js';
-import type { ReviewClient } from '../github/client.js';
+import type { IssueComment, ReviewClient } from '../github/client.js';
 import { nextReadTo, PostedLog, postDecideNotes, postPaused, postReview, postWaiting, readDecide } from '../review/post.js';
-import { dismissReply, readDismissals } from '../review/dismiss.js';
+import { alreadyAnswered, dismissReply, readDismissals } from '../review/dismiss.js';
 import { signed } from '../github/signature.js';
 import { TRUSTED_FINDING_IDS } from '../review/prompt-facts.js';
 import { dispatchArgs, shouldRestart, type JobOutcome } from '../review/restart.js';
@@ -584,8 +584,10 @@ export async function reviewAnswers(argv: string[], gh?: ReviewClient): Promise<
   posted(folder);
   const secrets = secretValuesFrom();
   let read: Awaited<ReturnType<typeof readDismissals>>;
+  let comments: IssueComment[] = [];
   try {
-    read = await readDismissals(api(), pr, rec, identityFrom(v), secrets);
+    const source = api();
+    read = await readDismissals({ issueComments: async (n) => (comments = await source.issueComments(n)), permissionStrict: (l) => source.permissionStrict(l) }, pr, rec, identityFrom(v), secrets);
   } catch (e) {
     const why = scrubSecrets((e as Error).message).split('\n')[0]!.slice(0, 200);
     process.stderr.write(`dismissals could not be read: ${why}; the next run reads them again\n`);
@@ -596,7 +598,7 @@ export async function reviewAnswers(argv: string[], gh?: ReviewClient): Promise<
   const log = postedLog(folder, v);
   for (const o of read.outcomes) {
     const reply = dismissReply(o, read.rec);
-    if (reply === null) continue;
+    if (reply === null || alreadyAnswered(comments, o, identityFrom(v))) continue;
     const body = signed(reply);
     try {
       log.issueComment(await api().postComment(pr, body), body);
