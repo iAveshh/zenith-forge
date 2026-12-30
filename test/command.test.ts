@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { commandPeople } from '../src/cli/command.js';
 import type { CommandRunner } from '../src/github/client.js';
 import {
-  classifyComment, commandDone, decide, FEEDBACK_HEADER, feedbackFile, FINDINGS_HEADER, FIX_THREADS_MAX, handledFromLog, humanFindings, isResume, newestCommand,
+  askedByComment, classifyComment, commandDone, decide, FEEDBACK_HEADER, feedbackFile, FINDINGS_HEADER, FIX_THREADS_MAX, handledFromLog, humanFindings, isResume, newestCommand,
   COMMANDS_HELP, newerAnswerRun, parseCommand, pendingCommand, runKind, REVISE_CAP, wasVerified, peopleFile, peopleFor, PEOPLE_HEADER, FEEDBACK_CAP, type CommandClient, type CommandComment, type ReviewBody,
 } from '../src/github/command.js';
 import { GhCliClient, type IssueComment, type ReviewComment, type ReviewThread } from '../src/github/client.js';
@@ -38,6 +38,42 @@ describe('parseCommand (M4: one strict parser)', () => {
   it('only the bare form is a resume', () => {
     expect(isResume('/zforge')).toBe(true);
     for (const b of ['/zforge revise', '/zforge fix', '/zforge update', '/zforge go']) expect(isResume(b), b).toBe(false);
+  });
+});
+
+describe('/zforge update renumber: the parser', () => {
+  it('is an update with renumber set only when that word alone follows update on the first line', () => {
+    for (const b of ['/zforge update renumber', '/zforge update renumber  ', '/zforge  update\trenumber', '/zforge update renumber\r\nI renamed the entry']) {
+      expect(parseCommand(b), b).toMatchObject({ kind: 'update', renumber: true });
+    }
+    for (const b of ['/zforge update', '/zforge update renumber please', '/zforge update\nrenumber', '/zforge update Renumber', '/zforge update renumbered', '/zforge fix renumber', '/zforge revise renumber']) {
+      expect(parseCommand(b), b).not.toHaveProperty('renumber');
+    }
+    expect(parseCommand('/zforge update renumber please')?.kind).toBe('update');
+    expect(parseCommand('/zforge update\nrenumber')?.kind).toBe('update');
+    expect(parseCommand('/zforge renumber')?.kind).toBe('unknown');
+  });
+  it('is named in the help, also with the merge line off', () => {
+    expect(COMMANDS_HELP).toContain('| `/zforge update renumber` |');
+  });
+});
+
+describe('askedByComment: the comment that allowed a renaming', () => {
+  const at = '2026-12-30T10:00:00Z';
+  const yes = (id: number, more: Partial<IssueComment> = {}, login = 'alice'): IssueComment => ({ id, login, body: '/zforge update renumber', at, updatedAt: at, ...more });
+  it('counts an unedited /zforge update renumber of a person with write access, and nothing else', async () => {
+    const asked = askedByComment([
+      yes(1), yes(2, { updatedAt: '2026-12-30T10:05:00Z' }), yes(3, { bot: true }), yes(4, {}, 'github-actions[bot]'), yes(5, {}, 'tri'),
+      yes(6, { body: '/zforge update' }), yes(7, { body: 'please /zforge update renumber' }), { id: 8, login: 'alice', body: '/zforge update renumber', at },
+      yes(9, {}, 'bob'),
+    ], isPerson);
+    expect(await asked(1)).toBe(true);
+    expect(await asked(9)).toBe(true);
+    for (const id of [2, 3, 4, 5, 6, 7, 8, 999]) expect(await asked(id), String(id)).toBe(false);
+  });
+  it('rejects when the permission lookup does', async () => {
+    const asked = askedByComment([yes(1)], async () => { throw new Error('no answer'); });
+    await expect(asked(1)).rejects.toThrow('no answer');
   });
 });
 
@@ -434,6 +470,24 @@ describe('/zforge update (item 8)', () => {
     expect((await pendingCommand(gh, { ...ctx, stage: 'build', facts: F, local: { mention: [] } })).line).toBe('none');
     expect(gh.posted[0]).toContain('**GitHub did not run the `/zforge update` of @bob:**')
     expect(gh.posted[0]).toContain('That run answers the command (comment 21).');
+  });
+});
+
+describe('/zforge update renumber: pending', () => {
+  const ctx = { pr: 7, issue: 1, changeId: 'issue-1', log: '', who: {} };
+  const F = { specDrafted: true, specApproved: true, planDrafted: true, planApproved: true, built: true, verified: true } as never;
+  const renumber = ic(41, 'alice', '/zforge update renumber', '2026-12-30T10:00:00Z');
+  it('is pending once, at every stage, and not again after its trailer', async () => {
+    for (const stage of ['build', 'done', 'deploy', 'await-deploy-approval'] as const) {
+      const gh = client({ comments: [renumber] });
+      expect((await pendingCommand(gh, { ...ctx, stage, facts: F })).line, stage).toBe('update 41');
+      expect(gh.posted).toEqual([]);
+    }
+    expect((await pendingCommand(client({ comments: [renumber] }), { ...ctx, stage: 'deploy', facts: F, log: 'Zforge-Command-Handled: update 41\n' })).line).toBe('none');
+  });
+  it('a newer plain update takes its place', async () => {
+    const comments = [renumber, ic(42, 'bob', '/zforge update', '2026-12-30T10:01:00Z')];
+    expect((await pendingCommand(client({ comments }), { ...ctx, stage: 'done', facts: F })).line).toBe('update 42');
   });
 });
 

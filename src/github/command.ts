@@ -1,6 +1,6 @@
 /**
  * People commands on a zforge pull request (items 4 and 6 of the workflow gaps; M4 to M7): one strict parser for
- * `/zforge`, `/zforge revise [text]`, `/zforge fix [text]`, `/zforge update` and `/zforge merge [off]`, the "pending command" rule, and the
+ * `/zforge`, `/zforge revise [text]`, `/zforge fix [text]`, `/zforge update [renumber]` and `/zforge merge [off]`, the "pending command" rule, and the
  * untrusted inputs the redraft and the fix runs read (`feedback.md`, `human-findings.json`). CI (`zforge command`) and a
  * local run (`zforge run`) use these same functions.
  *
@@ -9,6 +9,7 @@
  * against LOGIN_RE), commit ids and fixed sentences. Authority is a permission lookup (write, maintain, admin), never
  * the author association alone (M4).
  */
+import type { AskedBy } from '../numbers/names.js';
 import { bySize } from '../road/road.js';
 import { createHash } from 'node:crypto';
 import { isZforge, type Identity } from './identity.js';
@@ -24,12 +25,15 @@ export interface ParsedCommand {
   kind: CommandKind;
   /** The text after the subcommand (first line) and the following lines, trimmed; '' for none. */
   text: string;
+  /** `/zforge update renumber`: the update may also rename this change's numbered files that were deployed. */
+  renumber?: true;
 }
 
 /**
  * The one parser (M4). Null when the body does not start with `/zforge` (the workflow's trigger). The first line is
  * `/zforge`, optionally followed by one word: none is a resume (the bare form), `revise`, `fix`, `update` or `merge`
- * that command (`merge off` is `merge-off`; nothing else may follow `merge` on the line), anything else (another word, `/zforgex`, a capitalised subcommand) an unknown command.
+ * that command (`merge off` is `merge-off`; nothing else may follow `merge` on the line; `update` with exactly `renumber` after it
+ * on the line also sets `renumber`), anything else (another word, `/zforgex`, a capitalised subcommand) an unknown command.
  */
 export function parseCommand(body: string): ParsedCommand | null {
   const b = body.replace(/\r\n?/g, '\n');
@@ -43,6 +47,7 @@ export function parseCommand(body: string): ParsedCommand | null {
   // Leading blank lines go; the indentation of the first line stays, so the items of a list stay at one level.
   const text = `${m[2] ?? ''}\n${rest}`.replace(/^(?:[ \t]*\n)+/, '').trimEnd();
   if (word === undefined) return { kind: 'resume', text: rest.trim() };
+  if (word === 'update' && m[2] === 'renumber') return { kind: word, text, renumber: true };
   if (word === 'revise' || word === 'fix' || word === 'update') return { kind: word, text };
   if (word === 'merge') {
     const arg = (m[2] ?? '').trim();
@@ -117,6 +122,7 @@ const HELP = [
   '| `/zforge revise [what to change]` | Writes the spec or plan that waits for approval again, using this comment and the comments since it was written. |',
   '| `/zforge fix` | After the change is verified: one fix run for the unresolved review threads and change requests of people with write access. |',
   "| `/zforge update` | Merges the main branch into the change's branch now. The code is verified again afterwards. |",
+  "| `/zforge update renumber` | An update that may also rename this change's numbered files that were already deployed. An earlier request to merge no longer counts. |",
   '| `/zforge merge` | Once the change is finished, puts it in the merge line: zforge tests it with everything before it and merges it. |',
   '| `/zforge merge off` | Takes the change out of the merge line. |',
 ];
@@ -180,6 +186,18 @@ const personOf = (permission: (l: string) => Promise<string | null>): IsPerson =
   const check = approverCheck(permission);
   return (l) => (LOGIN_RE.test(l) ? check(l) : Promise.resolve(false));
 };
+
+/**
+ * Whether comment `commentId` allowed a renaming: it is there, not a bot's, unedited, reads `/zforge update renumber`
+ * and `isPerson` says its author has write access. Rejects when `isPerson` does.
+ */
+export function askedByComment(comments: readonly IssueComment[], isPerson: IsPerson): AskedBy {
+  return async (commentId) => {
+    const c = comments.find((x) => x.id === commentId);
+    if (c === undefined || c.bot === true || isBotLogin(c.login) || !unedited(c) || parseCommand(c.body)?.renumber !== true) return false;
+    return isPerson(c.login);
+  };
+}
 
 /**
  * The newest `/zforge revise` or `/zforge fix` of a person with write access (permission looked up for at most

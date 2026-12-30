@@ -119,6 +119,14 @@ describe('stillAccepted', () => {
     expect(await held(s)).toEqual([3]);
   });
 
+  it('is ended by /zforge update renumber after the label, not by a plain update', async () => {
+    const s = await story();
+    s.comments.push(say(11, 'bob', 270, '/zforge update'), say(12, 'mallory', 271, '/zforge update renumber'));
+    expect(await held(s)).toEqual([2, 3]);
+    s.comments.push(say(13, 'bob', 280, '/zforge update renumber'));
+    expect(await held(s)).toBeNull();
+  });
+
   const breaks: [string, Turn, (s: Story) => void][] = [
     ['another finding is open', { now: { bodyOnly: [owed, { ...owed, id: 'f-1', severity: 'medium' }] } }, () => {}],
     ['a criterion is not met', { now: { criteria: [met, unverified(2), { criterion: 3, verdict: 'not-met', evidence: 'x' }] } }, () => {}],
