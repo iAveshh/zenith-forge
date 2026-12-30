@@ -1333,6 +1333,7 @@ describe('the paused comment (await-ai-review-help)', () => {
     expect(body).toContain('- Comment `/zforge` to run the reviewer again.');
     // The label counts at later turns of the merge line only for a `/zforge merge` that came after it.
     expect(body).toContain('With the merge line, comment `/zforge merge` (again) after you add the label');
+    expect(body).toContain('to accept the change as it is (it does not count on the short road).');
     expect(pausedComment(record({ findings: [f()], bodyOnly: [] }), {}, CODE)).not.toContain('/zforge merge');
     // With an entry that has no usable verdict too, or unreadable findings, the line says that as well.
     const both = [...criteria, { criterion: 3, verdict: 'unverified' as const, evidence: '' }];

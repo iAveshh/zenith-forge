@@ -130,7 +130,7 @@ The command counts only from a person with write access, on an unedited comment.
 
 - at most 40 added and removed lines (`mergeLine.repairLines`; `0` asks you every time)
 - only files that this change or the default branch had already changed; no protected, package, lock or Docker file, nothing under `.github/`, and no file in any folder that steers the agents or zforge (`CLAUDE.md`, `AGENTS.md`, `.claude/`, `.mcp.json`, `.gitattributes`, `zforge.yaml`)
-- no file is removed, no test is removed and no skip marker is added, and no line of a test that the default branch has is changed. Only the AI review looks for other ways to switch a test off
+- no file is removed, no test that zforge can recognise is removed and no skip marker is added, and no line of a test that the default branch has is changed. Only the AI review looks for other ways to switch a test off
 - no migration or high-risk file, once the change was deployed
 
 For anything else zforge does not merge: it lists the files, says which limit was passed and asks you to look. A new `/zforge merge` accepts exactly that code, and lands at once if the default branch has not moved. Conflict markers that are left in, or protected files that differ, are changed and verified (`/zforge`) first.
