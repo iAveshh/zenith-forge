@@ -216,12 +216,15 @@ fs.writeFileSync(path.join(__dirname, '..', 'deployed.json'), JSON.stringify({ h
 // A test's ../DEPLOY_KILL: the job dies while the deploy command runs. Every process up to the step's shell is killed.
 if (fs.existsSync(path.join(__dirname, '..', 'DEPLOY_KILL'))) {
   const chain = [];
+  let shells = 0; // how far up the chain the step's shell (or its last subshell) stands
   for (let pid = process.ppid, i = 0; i < 30 && pid > 1; i++) {
     chain.push(pid);
-    if (fs.readFileSync('/proc/' + pid + '/cmdline', 'utf8').includes('step-deploy.sh')) { for (const x of chain) process.kill(x, 'SIGKILL'); break; }
+    if (fs.readFileSync('/proc/' + pid + '/cmdline', 'utf8').includes('step-deploy.sh')) shells = chain.length;
     const st = fs.readFileSync('/proc/' + pid + '/stat', 'utf8');
     pid = Number(st.slice(st.lastIndexOf(')') + 2).split(' ')[1]);
   }
+  // The top first, so that no shell goes on when its child dies.
+  for (const x of chain.slice(0, shells).reverse()) process.kill(x, 'SIGKILL');
 }
 console.log('deployed with ' + process.env.DEPLOY_TOKEN);
 // A test's ../DEPLOY_FAIL: the deploy fails and says why, as a real one would.
