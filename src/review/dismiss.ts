@@ -105,6 +105,13 @@ export async function readDismissals(gh: Pick<ReviewClient, 'issueComments' | 'p
 }
 
 export const dismissAnsweredMarker = (comment: number): string => `<!-- zforge:dismiss-answered ${comment} -->`;
+/**
+ * Whether zforge's answer to this comment is on the pull request already: the comments are read again when the mark of
+ * what was read is taken away (W128). A dismissal that applies now is told even after an earlier refusal.
+ */
+export function alreadyAnswered(comments: IssueComment[], o: DismissOutcome, who: Identity): boolean {
+  return comments.some((c) => isZforge(c, who) && c.body.includes(dismissAnsweredMarker(o.comment)) && (o.result !== 'dismissed' || c.body.includes('is dismissed by @')));
+}
 export const DISMISS_HELP = 'To dismiss a finding of the AI reviewer, a person with write access writes `/dismiss <id> <reason>` as a new comment on the pull request, one finding per comment. The id is shown under each finding.';
 
 /** zforge's answer to one handled `/dismiss` comment (spec S6); null for an ignored author. */

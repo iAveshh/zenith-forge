@@ -85,7 +85,7 @@ describe('after a run that was killed, its records do not count (W128)', { timeo
     expect(git(p, `rev-parse ${BR}^`)).toBe(tip);
     expect(git(p, `log -1 --format=%B ${BR}`)).toContain('Zforge-Verified-Code: none');
     expect(review(p)['at']).not.toBe(FORGED_AT);
-    expect(p.gh()['issueComments'].concat(p.gh()['comments']).map(String).join('\n')).toContain('so zforge checks this code again');
+    expect(p.gh()['issueComments'].concat(p.gh()['comments']).map(String).join('\n')).toContain('zforge checks this code again in its next run');
     const next = ok(p.job('run', LABELED));
     expect(next.out).toContain('stage verify');
     expect(next.out).toContain('stage ai-review');
@@ -112,6 +112,40 @@ git --git-dir="$FR" push -q "${p.origin}" "$C:${BR}"
     expect(review(p)['at'], next.out).not.toBe(FORGED_AT);
     // Nor what the job held from before the settle commit: the forged answer is gone from the branch.
     expect(git(p, `grep -c forged ${BR} -- ${EV}/ai-review-decisions.json || true`), next.out).toBe('');
+  });
+
+  it('a settle commit that the run\'s rewind drops again: the run\'s own settle job still takes trust away', () => {
+    const p = reviewed('settle-dropped');
+    const dead = deadRun(p, false);
+    const forged = p.tip();
+    const hook = join(p.dir, 'drop.sh');
+    writeFileSync(hook, `set -e
+FR="$(mktemp -d)"
+git init -q --bare "$FR"
+git --git-dir="$FR" fetch -q "${p.origin}" "+${BR}:refs/remotes/tip" "+refs/heads/main:refs/remotes/main"
+TIP="$(git --git-dir="$FR" rev-parse refs/remotes/tip)"
+C="$(node "$RUNNER_TEMP/zforge-trusted.mjs" settle --change issue-1 --job run --repo o/r --run ${dead.runId} --attempt 1 --git-dir "$FR" --tip "$TIP" --base "$(git --git-dir="$FR" rev-parse refs/remotes/main)")"
+test -n "$C"
+git --git-dir="$FR" push -q "${p.origin}" "$C:${BR}"
+git fetch -q "${p.origin}" "${BR}"
+git reset -q --hard FETCH_HEAD
+# A line only zforge writes fails the persist: the run puts the branch back to what it began on.
+git commit -q --allow-empty -m y -m "Zforge-Road: full"
+git push -q origin HEAD
+`);
+    sh(p.dir, 'sleep 1.1');
+    const began = new Date().toISOString();
+    // The hook's settle run is the dead job's: the job list still names that job's start.
+    const failed = p.job('run', LABELED, {}, agentAt('verify', hook));
+    expect(failed.rc, failed.out).not.toBe(0);
+    expect(p.tip(), failed.out).toBe(forged);
+    p.setGh((s) => {
+      s.jobs = [{ name: 'run', runner_id: 1, started_at: began, steps: [{}] }];
+    });
+    const settled = ok(p.job('settle', LABELED, { JOB: 'run', GITHUB_RUN_ID: String(p.n), GITHUB_RUN_ATTEMPT: '1' }));
+    expect(git(p, `log -1 --format=%s ${BR}`), settled.out).toBe('zforge: settle for issue-1');
+    expect(git(p, `ls-tree ${BR} -- ${EV}/ai-review.json`), settled.out).toBe('');
+    expect(git(p, `log -1 --format=%B ${BR}`)).toContain('Zforge-Evidence-Changed: spec.md plan.md ticket.md');
   });
 
   it('a settle commit of the agent\'s own takes no record away: the rounds stay, and nothing is called forged', () => {

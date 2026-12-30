@@ -230,8 +230,7 @@ function postedId(out: string): number {
 export interface LocalGithubClient extends GithubClient, TicketClient {
   /** As permission, but a lookup that fails rejects: the road of a small ticket is never picked on a guess. */
   permissionStrict(login: string): Promise<string | null>;
-  /** Every push to the branch, newest first; rejects when it cannot be read. */
-  /** \`onePage\`: the newest 100 entries only. */
+  /** Every push to the branch, newest first; rejects when it cannot be read. `onePage`: the newest 100 entries only. */
   branchActivity(branch: string, onePage?: boolean): Promise<BranchPush[]>;
   /** The blob of a file at a commit; '' when it is not there. */
   fileSha(path: string, ref: string): Promise<string>;

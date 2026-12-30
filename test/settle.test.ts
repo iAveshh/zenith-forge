@@ -1,10 +1,11 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { spawnRunner } from '../src/cli/runner.js';
 import { settleCmd } from '../src/cli/settle.js';
+import { RECORD_FUNCTIONS } from '../src/ci/script.js';
 import { bareGit } from '../src/git/branch-update.js';
 import type { CommandRunner } from '../src/github/client.js';
 import { codeSig, type Git } from '../src/local/trusted-facts.js';
@@ -24,8 +25,9 @@ let pushes: { after: string; before: string; timestamp: string }[];
 let jobs: unknown;
 let activityFails: boolean;
 let jobsFail: boolean;
-/** The run's review history (environment approvals). */
-let approvals: unknown;
+/** The commits GitHub was asked for. */
+let lookups: string[];
+let lookupFails: boolean;
 /** The git commands settle started. */
 let gitCalls: string[][];
 
@@ -75,7 +77,11 @@ const run: CommandRunner = async (cmd, args) => {
     const all = pushes.map((p) => ({ ...p, actor: { login: 'x' } }));
     return { stdout: JSON.stringify(args.includes('--paginate') ? [all] : all.slice(0, 100)), exitCode: 0 };
   }
-  if (path === 'repos/o/r/actions/runs/7/approvals') return { stdout: JSON.stringify(approvals), exitCode: 0 };
+  const sha = /^repos\/o\/r\/git\/commits\/([0-9a-f]{40})$/.exec(path)?.[1];
+  if (sha !== undefined) {
+    lookups.push(sha);
+    return lookupFails ? { stdout: '', exitCode: 1 } : { stdout: JSON.stringify({ sha, message: message(sha) }), exitCode: 0 };
+  }
   if (/^repos\/o\/r\/actions\/runs\/7\/attempts\/[12]\/jobs\?per_page=100$/.test(path)) return jobsFail ? { stdout: '', exitCode: 1 } : { stdout: JSON.stringify(jobs), exitCode: 0 };
   return { stdout: '', exitCode: 1 };
 };
@@ -116,7 +122,8 @@ beforeEach(() => {
   pushes = [];
   activityFails = false;
   jobsFail = false;
-  approvals = [];
+  lookups = [];
+  lookupFails = false;
   gitCalls = [];
   jobs = { jobs: [{ name: 'gate', runner_id: 1, started_at: at(0), steps: [{}] }, { name: 'run', runner_id: 1, started_at: at(START), steps: [{}] }, { name: 'deploy', runner_id: 1, started_at: at(START), steps: [{}] }] };
 });
@@ -344,23 +351,165 @@ describe('zforge settle: what an agent makes large or hides', () => {
   };
 
   it.each([
-    ['failed', 'run', 'failure', []],
-    ['a deploy job that failed with no rejection', 'deploy', 'failure', []],
-    ['a run job, though an environment was rejected', 'run', 'failure', [{ state: 'rejected' }]],
-  ] as const)('a job with no runner that was not cancelled is doubt (%s)', async (_n, job, conclusion, reviews) => {
+    ['failed run job', 'run'],
+    ['deploy job that failed, as when its environment is rejected', 'deploy'],
+  ] as const)('a job with no runner that was not cancelled is doubt (%s)', async (_n, job) => {
     await forgedBefore();
-    noRunner(job, conclusion);
-    approvals = reviews;
+    noRunner(job, 'failure');
     expect(message(await settle(job, '1'))).toContain('Zforge-Verified-Code: none');
   });
+});
 
-  it('a deploy job whose environment a person rejected never ran', async () => {
-    await forgedBefore();
-    noRunner('deploy', 'failure');
-    approvals = [{ state: 'rejected', environments: [{ name: 'sandbox' }] }];
-    expect(await settle('deploy', '1')).toBe('');
-    // The review history is of the whole run: after a re-run a rejection may be an earlier attempt's.
-    expect(message(await settle('deploy', '2'))).toContain('Zforge-Verified-Code: none');
+/** Pushes made after \`from\` and taken off the branch again; the branch ends at \`from\`, as after a rewind. */
+function dropped(from: string, subjects: string[], s = 150): string[] {
+  const shas = subjects.map((m) => {
+    commit({}, m);
+    return push(s);
+  });
+  git('reset', '-q', '--hard', from);
+  push(s + 1);
+  return shas;
+}
+
+describe('zforge settle: a settle commit that is dropped again', () => {
+  /** A job that started on the records of a dead job, which nothing has settled yet. */
+  async function forgedTip(): Promise<string> {
+    before({ [`${EV}/ai-review.json`]: 'forged green', [`${EV}/checkpoints.json`]: '[]' });
+    commit({}, trailer(await sig('HEAD')));
+    return push(20);
+  }
+  const SETTLE = `zforge: settle for ${ID}\n\nZforge-Verified-Code: none`;
+  const doubted = (out: string): void => {
+    expect(message(out)).toContain('Zforge-Evidence-Changed: spec.md plan.md ticket.md\n');
+    expect(message(out)).toContain('Zforge-Verified-Code: none');
+    expect(show(out, 'ai-review.json')).toBeNull();
+  };
+
+  it('rewound away, so that the tip is what the job began on: doubt', async () => {
+    const f = await forgedTip();
+    dropped(f, [SETTLE]);
+    doubted(await settle());
+  });
+
+  it('dropped, and the branch went on from there: doubt', async () => {
+    const f = await forgedTip();
+    dropped(f, [SETTLE, 'agent']);
+    commit({ 'note.txt': 'x' });
+    push(170);
+    doubted(await settle());
+  });
+
+  it('an ordinary failed run whose pushes were rewound keeps the trust it had, with one lookup for each', async () => {
+    const f = await forgedTip();
+    dropped(f, ['one', 'two', `zforge: settle for ${ID} and more`]);
+    expect(await settle()).toBe('');
+    expect(lookups).toHaveLength(3);
+  });
+
+  it('pushes that are still on the branch cost no lookup', async () => {
+    await forgedTip();
+    commit({ [`${EV}/review.md`]: 'x' });
+    push(150);
+    commit({ [`${EV}/review.md`]: 'y' });
+    push(151);
+    expect(await settle()).toBe('');
+    expect(lookups).toEqual([]);
+  });
+
+  it('a commit that cannot be read is doubt', async () => {
+    const f = await forgedTip();
+    dropped(f, ['one']);
+    lookupFails = true;
+    doubted(await settle());
+  });
+
+  it('looks up at most 30 dropped commits, newest first; more is doubt', async () => {
+    const f = await forgedTip();
+    dropped(f, Array.from({ length: 30 }, (_, i) => `c${i}`));
+    expect(await settle()).toBe('');
+    expect(lookups).toHaveLength(30);
+    lookups = [];
+    const newest = dropped(f, ['more']);
+    doubted(await settle());
+    expect(lookups).toHaveLength(30);
+    expect(lookups[0]).toBe(newest[0]);
+  });
+
+  it('pushes from before the job are not looked at', async () => {
+    const f = await forgedTip();
+    dropped(f, [SETTLE], 40);
+    expect(await settle()).toBe('');
+    expect(lookups).toEqual([]);
+  });
+});
+
+/** Runs shell functions of the run job's script on the test repository; \`body\` comes after their definitions. */
+function sh(body: string, env_: Record<string, string> = {}): { status: number | null; stderr: string } {
+  const script = `set -euo pipefail\nfgit() { git "$@"; }\nID=${ID}\nBASE_SHA=${base}\n${RECORD_FUNCTIONS}\n${body}\n`;
+  const r = spawnSync('bash', ['-c', script], { cwd: work, env: { ...env, ...env_ }, encoding: 'utf8' });
+  return { status: r.status, stderr: r.stderr };
+}
+
+describe('settle_only, the run job\'s reading of a settle commit', () => {
+  const only = (lines: string[]): boolean => {
+    const from = git('rev-parse', 'HEAD');
+    write({});
+    execFileSync('git', ['commit', '-q', '--allow-empty', '-F', '-'], { cwd: work, env, input: `zforge: settle for ${ID}\n\n${lines.join('\n')}\n` });
+    return sh(`settle_only ${from} HEAD`).status === 0;
+  };
+  const real = `Zforge-Verified-Code: ${'a'.repeat(64)}`;
+
+  it('accepts only lines that take trust away', () => {
+    before();
+    expect(only(['Zforge-Verified-Code: none'])).toBe(true);
+    expect(only([real])).toBe(false);
+  });
+
+  it.each([1, 5000])('refuses %d forged lines', (n) => {
+    before();
+    expect(only(Array<string>(n).fill(real))).toBe(false);
+    expect(only(['Zforge-Verified-Code: none', ...Array<string>(n).fill(real)])).toBe(false);
+  });
+});
+
+describe('settled_record, the run job\'s side of the race', () => {
+  /** Runs it with a stub for \`settle --held\` that notes what it was given; returns the status and those notes. */
+  function record(since: string, more = ''): { status: number | null; given: string[] } {
+    const dir = mkdtempSync(join(tmpdir(), 'rec-'));
+    writeFileSync(join(dir, 'ai-review.json'), 'held');
+    const r = sh(`EV="${dir}" RUNS="${dir}"
+tcli() { local was="" left=""; while [ $# -gt 0 ]; do case "$1" in --was) was="$2" ;; --left) left="$2" ;; esac; shift; done
+  printf '%s|%s\\n' "$(cat "$was")" "$(cat "$left" 2> /dev/null || echo -)" >> "${dir}/log"; }
+${more}
+mkdir -p "${EV}" && printf held > "${EV}/ai-review.json" && EV="${EV}"
+settled_record HEAD || exit 1`, { ZFORGE_START_TIP: since });
+    const log = existsSync(join(dir, 'log')) ? readFileSync(join(dir, 'log'), 'utf8').split('\n').filter(Boolean) : [];
+    rmSync(dir, { recursive: true, force: true });
+    return { status: r.status, given: log };
+  }
+  const at_ = (v: string, m = 'c'): string => commit({ [`${EV}/ai-review.json`]: v }, m);
+
+  it('compares with the record at the commit the job started on, not with the parent of the settle commit', () => {
+    const start = at_('at start');
+    at_('put there by the agent');
+    at_('left', `zforge: settle for ${ID}`);
+    expect(record(start)).toEqual({ status: 0, given: ['at start|left'] });
+  });
+
+  it.each(['', 'f'.repeat(40)])('a start tip that is not known (\'%s\'): the held record counts as removed by it', (since) => {
+    at_('at start');
+    at_('left', `zforge: settle for ${ID}`);
+    expect(record(since)).toEqual({ status: 0, given: ['held|-'] });
+  });
+
+  it('no settle commit since the start: nothing is done', () => {
+    at_('left', `zforge: settle for ${ID}`);
+    expect(record(at_('at start'))).toEqual({ status: 0, given: [] });
+  });
+
+  it('a git log that fails fails the persist', () => {
+    const start = at_('at start');
+    expect(record(start, 'fgit() { [ "$1" != log ] || return 128; git "$@"; }').status).toBe(1);
   });
 });
 
@@ -419,10 +568,14 @@ describe('zforge settle --held: the records a job holds from before a settle com
     const trusted = { id: 'e', status: 'accepted', closedBy: 'reply' };
     const rec = { at: at(1), codeSig: 's', green: true, restarts: 0, history: [1, 2], findings: [open, fixed, dismissed], bodyOnly: [rejected, trusted], dismissReadTo: 9 };
     const left = { at: at(0), restarts: 2, findings: [], bodyOnly: [trusted], dismissReadTo: 4 };
-    expect(await held('ai-review.json', rec, rec, left)).toEqual({
-      ...rec, codeSig: 'none', green: false, restarts: 2, dismissReadTo: 4,
+    const { dismissReadTo: _read, ...unread } = rec;
+    // Nothing is taken from what was left (restarts, the mark of the comments read): anyone can write such a commit.
+    expect(await held('ai-review.json', rec, rec, left)).toStrictEqual({
+      ...unread, codeSig: 'none', green: false,
       findings: [open, fixed, { id: 'c', status: 'open' }], bodyOnly: [{ id: 'd', status: 'open' }, trusted],
     });
+    // Nothing opened again: the comments that were read stay read.
+    expect(await held('ai-review.json', { ...rec, findings: [open], bodyOnly: [] }, rec, left)).toMatchObject({ dismissReadTo: 9, restarts: 0 });
     // Removed by the settle commit: the same, with nothing to lean on.
     const gone = (await held('ai-review.json', rec, rec, null)) as Record<string, unknown>;
     expect(gone).toMatchObject({ green: false, codeSig: 'none', history: [1, 2], restarts: 0 });

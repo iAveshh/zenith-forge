@@ -6,7 +6,8 @@
  * `started_at`: neither can be written by an agent). The `Zforge-Verified-Code` trailer stays only when the old tip
  * already held it for the present code, the trusted records go back to those of the old tip, and spec.md, plan.md and
  * ticket.md stay, named in Zforge-Evidence-Changed when they differ. In doubt (no old tip): not verified, not reviewed,
- * every text named. A run job's deploy.json goes back too. env: GH_TOKEN.
+ * every text named; so too when a settle commit pushed since the job
+ * began is off the branch again. A run job's deploy.json goes back too. env: GH_TOKEN.
  * `zforge settle --held <file> --was <file> --left <file>` is the run job's side of the race: see src/review/settled.ts.
  */
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -33,6 +34,8 @@ const CHECKPOINTS = 'checkpoints.json';
 /** As the run job's persist: a larger evidence file is not saved, so none is read. */
 const READ_MAX = 5 * 1024 * 1024;
 const SHA = /^[0-9a-f]{40}$/;
+/** How many commits off the branch are looked up for a dropped settle commit. */
+const DROPPED_LOOKUPS = 30;
 
 interface Job { name?: unknown; started_at?: unknown; runner_id?: unknown; steps?: unknown; conclusion?: unknown }
 
@@ -57,14 +60,6 @@ export async function settleCmd(argv: string[], run: CommandRunner = spawnRunner
   };
   const read: Git = (args) => out(args);
 
-  /** A rejection in the run's review history. It is of the whole run, so it says something only of a first attempt. */
-  const rejected = async (): Promise<boolean> => {
-    if (attempt !== '1') return false;
-    const r = await run('gh', ['api', `repos/${repo}/actions/runs/${runId}/approvals`]);
-    if (r.exitCode !== 0) throw new Error('gh api failed');
-    return (JSON.parse(r.stdout) as { state?: unknown }[]).some((a) => a.state === 'rejected');
-  };
-
   /** When the job began, in whole seconds; 'never' when no runner took it (no agent ran); undefined: not known. */
   const jobStart = async (): Promise<number | 'never' | undefined> => {
     try {
@@ -72,12 +67,9 @@ export async function settleCmd(argv: string[], run: CommandRunner = spawnRunner
       if (r.exitCode !== 0) throw new Error('gh api failed');
       const found = (JSON.parse(r.stdout) as { jobs: Job[] }).jobs.find((j) => j.name === job);
       if (found === undefined) return undefined;
-      // No runner took it. Cancelled while it waited (its "start" can be long before the runs ahead of it ended), or a
-      // person rejected the deploy's environment: no agent ran. Any other such job may have run: doubt.
-      if (!found.runner_id && (!Array.isArray(found.steps) || found.steps.length === 0)) {
-        if (found.conclusion === 'cancelled') return 'never';
-        return job === 'deploy' && found.conclusion === 'failure' && (await rejected()) ? 'never' : undefined;
-      }
+      // No runner took it. Cancelled while it waited (its "start" can be long before the runs ahead of it ended): no
+      // agent ran. Any other such job may have run: doubt.
+      if (!found.runner_id && (!Array.isArray(found.steps) || found.steps.length === 0)) return found.conclusion === 'cancelled' ? 'never' : undefined;
       const at = typeof found.started_at === 'string' ? Date.parse(found.started_at) : NaN;
       return Number.isNaN(at) ? undefined : Math.floor(at / 1000);
     } catch (e) {
@@ -88,6 +80,30 @@ export async function settleCmd(argv: string[], run: CommandRunner = spawnRunner
   const start = await jobStart();
   if (start === 'never') return 0;
 
+  const inTip = async (commit: string): Promise<boolean> => (await git(['merge-base', '--is-ancestor', commit, tip])).exitCode === 0;
+
+  /**
+   * Whether a settle commit was pushed since the job began and is off the branch again (a rewind to what the job began
+   * on, or a force push): the job may have started on a dead job's records, and nothing on the branch says so. The
+   * pushes' commits that the tip does not hold are looked up, newest first; one that cannot be read, or more than
+   * DROPPED_LOOKUPS of them, is doubt. A run whose agent pushes were rewound costs one lookup for each such push.
+   */
+  const droppedSettle = async (since: string[]): Promise<boolean> => {
+    let lookups = 0;
+    for (const sha of new Set(since)) {
+      // A branch that was deleted.
+      if (/^0{40}$/.test(sha)) continue;
+      if (!SHA.test(sha)) return true;
+      if (await inTip(sha)) continue;
+      if (++lookups > DROPPED_LOOKUPS) return true;
+      const r = await run('gh', ['api', `repos/${repo}/git/commits/${sha}`]);
+      if (r.exitCode !== 0) return true;
+      const message = (JSON.parse(r.stdout) as { message?: unknown }).message;
+      if (typeof message !== 'string' || message.split('\n', 1)[0] === `zforge: settle for ${id}`) return true;
+    }
+    return false;
+  };
+
   /** The branch's tip when the job began; null when it cannot be told. */
   const tipAt = async (seconds: number): Promise<string | null> => {
     try {
@@ -96,9 +112,10 @@ export async function settleCmd(argv: string[], run: CommandRunner = spawnRunner
       // push without end, and an old tip that is further back than that is not known.
       const pushes = await readAgain(sleep, () => gh.branchActivity(`zforge/${id}`, true), (p) => p[0]?.after !== tip);
       // Newest first. Whole seconds: an entry in the job's first second counts as made during it.
-      const after = pushes.find((p) => Math.floor(Date.parse(p.at) / 1000) < seconds)?.after;
-      if (after === undefined || !SHA.test(after)) return null;
-      return (await git(['merge-base', '--is-ancestor', after, tip])).exitCode === 0 ? after : null;
+      const first = pushes.findIndex((p) => Math.floor(Date.parse(p.at) / 1000) < seconds);
+      const after = pushes[first]?.after;
+      if (after === undefined || !SHA.test(after) || !(await inTip(after))) return null;
+      return (await droppedSettle(pushes.slice(0, first).map((p) => p.after))) ? null : after;
     } catch (e) {
       warn(`the activity log of zforge/${id} could not be read: ${(e as Error).message.split('\n', 1)[0]}`);
       return null;

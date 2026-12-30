@@ -1,7 +1,8 @@
 /**
  * The records a run job holds from before a settle commit (W128) that came while it worked, before the job saves them
  * again. A commit's subject cannot be told from an agent's own, so nothing is ever taken FROM what the commit left:
- * what stood under the commit (`was`) and settle did not leave is taken out of what the job holds (`held`). An agent's
+ * what stood at the commit the job started on (`was`) and settle did not leave is taken out of what the job holds
+ * (`held`). An agent's
  * own "settle" commit can then only take trust away. Every result holds at most what `held` held.
  */
 import { basename } from 'node:path';
@@ -25,7 +26,8 @@ const kept = (mine: unknown[], was: unknown, left: unknown): unknown[] => {
 /** A finding closed on somebody's word, which keeps the reviewer from raising it again: a forged one must not stay. */
 const bySomebody = (f: Item): boolean => f['dismissed'] !== undefined || f['status'] === 'accepted' || f['closedBy'] === 'dismissed' || f['closedBy'] === 'not-confirmed';
 
-/** The review record: not green and for no code, so a full review is due; history, open findings and restarts stay. */
+/** The review record: not green and for no code, so a full review is due; history, open findings and restarts stay.
+ * `left` only says which closings stand: no value is copied from it, as anyone can write a settle commit. */
 function review(held: Item, left: unknown): Item {
   const l = isObject(left) ? left : {};
   let reopened = false;
@@ -40,18 +42,14 @@ function review(held: Item, left: unknown): Item {
     });
   };
   const out: Item = { ...held, codeSig: 'none', green: false, findings: findings('findings'), bodyOnly: findings('bodyOnly') };
-  if (typeof l['restarts'] === 'number' && l['restarts'] > Number(held['restarts'] ?? 0)) out['restarts'] = l['restarts'];
-  // A dismissal that was undone is read from the pull request again.
-  if (reopened) {
-    if (l['dismissReadTo'] === undefined) delete out['dismissReadTo'];
-    else out['dismissReadTo'] = l['dismissReadTo'];
-  }
+  // A dismissal that was undone is read from the pull request again, from the first comment on.
+  if (reopened) delete out['dismissReadTo'];
   return out;
 }
 
 /**
- * What the job saves of the record at `file`: `held` as text, or null to remove it. `was` is the record under the settle
- * commit, `left` the one in it (null: none).
+ * What the job saves of the record at `file`: `held` as text, or null to remove it. `was` is the record at the commit the job
+ * started on, `left` the one in the settle commit (null: none).
  */
 export function heldAfterSettle(file: string, held: string, was: string, left: string | null): string | null {
   if (held === left) return held;

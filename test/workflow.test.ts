@@ -207,7 +207,7 @@ describe('secrets', () => {
     // zforge's own comment about the job's end already says what to do.
     expect(script).not.toContain('Your turn');
     expect(script).not.toContain('ended early');
-    expect(script).toContain('does not count as verified or reviewed, so zforge checks this code again');
+    expect(script).toContain('does not count as verified or reviewed. zforge checks this code again in its next run');
   });
 
   it('no settle job where no agent runs in CI (agents: [])', () => {
@@ -1515,6 +1515,7 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-30 (W128): the settle jobs, the needs of restart and line, and the prelude's sha256 (settled_record, settle_only); render diff checked: nothing else.
     // Re-pinned 2026-12-30 (W128, review repairs): the jobs' `local` output and ZFORGE_START_TIP in resolve, the settle jobs' second
     // step, `if`, timeout and comment, restart's `if`, and the prelude's sha256 (settled_record, persist's forged check); render diff checked.
+    // Re-pinned 2026-12-30 (W128, last repairs): the settle comment's text and the prelude's sha256 (settled_record compares with the start tip; settle_only without a pipe); render diff read: nothing else.
     // Re-pinned 2026-12-28 (the agents may delete a file): only the harness allow and deny lists differ (`git rm`); render diff checked.
     // Re-pinned 2026-12-30 (a flag after a file name is denied too): only `Bash(git rm * -*)` differs; all old pins pass with it taken out.
     // Re-pinned 2026-12-25 (W39: branch_update reads the default branch again for /zforge update; only that block differs, render diff checked).
@@ -1621,9 +1622,9 @@ describe('AI review in the workflow', () => {
     // review_record); the old pins pass with the added lines and words taken out.
     // Re-pinned the same day (answer round review): --answer-round="..." in review_prompt, the empty findings.json in review_record.
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', 'd9e0e7d39c7ce189dd1d6fef2bdff7c6aa10e4092054bd82d24351d90e881d70'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '2eba5f16695ec7d99911d88b72b6d652f40c19f8a253ba7337a3f35cf5ee1ecf'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '100950bb51f568c00841d7b3a0e320e1d14f02e592be633710938ae0de87b381'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '93dd541afcf1fa82ec043ada128299dc4685b850bd8dc2763b2797379f59a310'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '9a9f2cebd8972e7df7ebb05ff87459fa71d64abd82d60c2a0ac610f5477f019e'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', 'bf936bae163e4cf75a601604136e5edeb1055779be41714e121829761993ecce'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -1636,6 +1637,7 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-30 (W128): the settle jobs, the needs of restart and line, and the prelude's sha256 (settled_record, settle_only); render diff checked: nothing else.
     // Re-pinned 2026-12-30 (W128, review repairs): the jobs' `local` output and ZFORGE_START_TIP in resolve, the settle jobs' second
     // step, `if`, timeout and comment, restart's `if`, and the prelude's sha256 (settled_record, persist's forged check); render diff checked.
+    // Re-pinned 2026-12-30 (W128, last repairs): the settle comment's text and the prelude's sha256 (settled_record compares with the start tip; settle_only without a pipe); render diff read: nothing else.
     // Re-pinned 2026-12-28 (the agents may delete a file): only the harness allow and deny lists differ (`git rm`); render diff checked.
     // Re-pinned 2026-12-30 (a flag after a file name is denied too): only `Bash(git rm * -*)` differs; all old pins pass with it taken out.
     // Re-pinned 2026-12-25 (W39: branch_update reads the default branch again for /zforge update; only that block differs, render diff checked).
@@ -1793,9 +1795,9 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-28 (road line in the pull request text: pr_text passes the facts): only the prelude's sha256 changed
     // (diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', 'df01858e87e6b62fadd63898db4c4f1755f0331ab014ea9c37bdf116250de8ff'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '384ac5c80e19f72908bf03376509b1555313d153fc72a73dc83d3e8f6cfa1034'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '1484e2f84d53eeb1ca78f4c162b73645cb7239b97576d5cf69140156e7e47cb8'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '163488bb3f4876137a406b68f2f3e107c06a6794ef48175fb13df95b870f110f'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '6b92a3410dfe373c86d62504e8683cfbcd38b81bc9f036559302cc1abde979cc'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '26e2dc850440384cc4ac6e3aea5279efac1edf050ef8df2f059b674c3f4bbe6b'],
     ];
     for (const [c, h, want] of cases) {
       const a = getAdapter(h as never);
@@ -2339,10 +2341,10 @@ describe('off render pin (Batch B, network limits)', () => {
   // review_record); the old pins pass with the added lines and words taken out.
   // Re-pinned the same day (answer round review): --answer-round="..." in review_prompt, the empty findings.json in review_record.
   const PINNED: Record<string, string> = {
-    'anthropic-key': 'fcdeb04972933e1670448fd9b51228bda2d5d94a563db117d53e9f053b41035a',
-    'claude-licence': '7770cac84a6bdb69f77b9a19ab09a8b81a45d59bca60d18347d08e35ee401c4a',
-    'openrouter-key': 'af1481f171fb89c182d539bc7846255332f1b16041290f9f8b3cb029024b69db',
-    'copilot-licence': 'd0613696671c2810504ad80ef20c37e2b57f9192b51d78c370a702c133bf1ddd',
+    'anthropic-key': '68fcd0b6a37118444e5f7e4c87098875f891fbf092095cf20283e201030e43c9',
+    'claude-licence': '50175deefdcb21dff53d7ebbbd9f718b712db012ba6ceda2b8e09166a2dc883e',
+    'openrouter-key': '942c3c94efacabe10126e0fd1ac6b055cf9a4e89398d940affb5e3d19591e743',
+    'copilot-licence': '624cc71ce38949b747ee98a6cb1bf87dc72e2ea4a8d76a577833495cae97a56d',
   };
   // Re-pinned 2026-12-24 (the builder's runs get 120 steps), here and above: only `--max-turns 60` became 120 on the builder's
   // command line in the claude-code renders (render diff against the commit before checked). copilot-licence did not move.
@@ -2391,6 +2393,7 @@ it('off render, prelude hash aside, is the render before Batch B', () => {
   // Re-pinned 2026-12-30 (W128): the settle jobs, the needs of restart and line, and the prelude's sha256 (settled_record, settle_only); render diff checked: nothing else.
   // Re-pinned 2026-12-30 (W128, review repairs): the jobs' `local` output and ZFORGE_START_TIP in resolve, the settle jobs' second
   // step, `if`, timeout and comment, restart's `if`, and the prelude's sha256 (settled_record, persist's forged check); render diff checked.
+  // Re-pinned 2026-12-30 (W128, last repairs): the settle comment's text and the prelude's sha256 (settled_record compares with the start tip; settle_only without a pipe); render diff read: nothing else.
     // Re-pinned 2026-12-28 (the agents may delete a file): only the harness allow and deny lists differ (`git rm`); render diff checked.
     // Re-pinned 2026-12-30 (a flag after a file name is denied too): only `Bash(git rm * -*)` differs; all old pins pass with it taken out.
     // Re-pinned 2026-12-27 (the short road's workflow): the road-stop comment goes through the CLI, the road's prompt notes, waits and deploy record, and the prelude's sha256 (render diff checked).
@@ -3384,6 +3387,7 @@ esac
     // Re-pinned 2026-12-30 (W128): the settle jobs, the needs of restart and line, and the prelude's sha256 (settled_record, settle_only); render diff checked: nothing else.
     // Re-pinned 2026-12-30 (W128, review repairs): the jobs' `local` output and ZFORGE_START_TIP in resolve, the settle jobs' second
     // step, `if`, timeout and comment, restart's `if`, and the prelude's sha256 (settled_record, persist's forged check); render diff checked.
+    // Re-pinned 2026-12-30 (W128, last repairs): the settle comment's text and the prelude's sha256 (settled_record compares with the start tip; settle_only without a pipe); render diff read: nothing else.
     // Re-pinned 2026-12-28 (the agents may delete a file): only the harness allow and deny lists differ (`git rm`); render diff checked.
     // Re-pinned 2026-12-30 (a flag after a file name is denied too): only `Bash(git rm * -*)` differs; all old pins pass with it taken out.
     // Re-pinned 2026-12-25 (W39: branch_update reads the default branch again for /zforge update; only that block differs, render diff checked).
@@ -3415,7 +3419,7 @@ esac
     // Re-pinned 2026-12-28 (changes that meet, part 2): line_verified says when this run's own AI review was green, and a restart hands that on.
     // Re-pinned 2026-12-28 (changes that meet, part 2): the resolve note lets the builder adapt files that one of the two changes had changed.
     const text = renderWorkflow(zforgeConfigSchema.parse({ client: 'c', harness: 'claude-code', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' } }), adapter);
-    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('8ca7b3cfb68b3f1ed762505feb0521f86b6e3fc0c69cf52f7c591f12ba5f0d80');
+    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('a4f5cd3324a954b727c37b5fc7a962c4089a5b4654704339cb42aee29e98827a');
   });
 
   it('a small repair lands only after this job\'s own full review: a round that checked only answers is not one', () => {
