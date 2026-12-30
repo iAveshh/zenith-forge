@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { checkDocument, hasJiraId, criteriaCount, docOpts, missingCriteria, specTitle, SPEC_HEADINGS, PR_HEADINGS, openQuestionList, questionFacts, questionFormProblems } from '../src/evidence/document.js';
+import { checkDocument, hasJiraId, criteriaCount, docOpts, missingCriteria, specTitle, SPEC_HEADINGS, PR_HEADINGS, openQuestionList, questionFacts, questionFormProblems, shownQuestions } from '../src/evidence/document.js';
 import { GOOD_PR, GOOD_SPEC } from './helpers/docs.js';
 
 const build = (title: string, headings: readonly string[], bodies: Record<string, string> = {}): string =>
@@ -271,5 +271,20 @@ describe('open questions and their two forms (docStandard 3)', () => {
   it('questionFacts: the count and the numbers that need an answer, nothing settled', () => {
     expect(questionFacts(spec(`${DEF}\n${NEEDS}\n- C?`))).toEqual({ count: 3, needsAnswer: [2], settled: [] });
     expect(questionFacts(spec('None.'))).toEqual({ count: 0, needsAnswer: [], settled: [] });
+  });
+  it('a paragraph after an item is no part of it, so the default above does not answer it', () => {
+    const t = spec(`${DEF}\n\nAnd who can read the file?\n\n${DEF}`);
+    expect(openQuestionList(t).map((q) => q.form)).toEqual(['none', 'default']);
+    expect(questionFormProblems(t)).toEqual(['open questions: text outside the list; put each question in its own list item']);
+    expect(forms(`${DEF}\n\n  More about it.\nwrapped`)).toEqual(['default']);
+  });
+  it('shownQuestions: whole questions while they fit, none after the first that does not', () => {
+    const q = (n: number): string => `- ${'x'.repeat(n - 25)}? **If you approve:** y`;
+    expect(q(100)).toHaveLength(100);
+    const shown = (body: string): number[] => shownQuestions(spec(body)).map((x) => x.n);
+    expect(shown(q(2000))).toEqual([1]);
+    expect(shown(q(2001))).toEqual([]);
+    expect(shown(`${q(1000)}\n${q(999)}`)).toEqual([1, 2]);
+    expect(shown(`${q(1000)}\n${q(1000)}\n${DEF}`)).toEqual([1]);
   });
 });

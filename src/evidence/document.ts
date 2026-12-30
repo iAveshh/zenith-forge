@@ -166,7 +166,7 @@ interface Read extends OpenQuestion {
   after: boolean;
   /** A code fence that nothing closes starts in it. */
   unclosed: boolean;
-  /** Text before the first item of a list. */
+  /** Text before the first item of a list, or a paragraph after an item that is no part of it. */
   outside: boolean;
 }
 
@@ -202,10 +202,12 @@ function readQuestions(spec: string): Read[] {
     const needs = NEEDS_BOLD.test(mask) || NEEDS_FIRST.test(mask) || NEEDS_LATER.test(mask);
     const one = marks.length === 1 ? marks[0]! : undefined;
     const before = one !== undefined && WORD.test(text.slice(0, one.index).replace(ITEM_HEAD, ''));
+    // A paragraph that is not indented ends the list: it is no part of the question above, whose default does not answer it.
+    const loose = starts.length > 0 && lines.slice(a + 1, b).some((l, i) => /^\S/.test(l) && !fenced[a + 1 + i] && lines[a + i]!.trim() === '' && !THEMATIC_BREAK.test(l));
     const after = one !== undefined && answers(text.slice(one.index + one[0].length));
     out.push({
-      n: out.length + 1, text, marks: marks.length, before, after, unclosed: broken, outside: preamble && from === 0,
-      form: needs ? 'needs-answer' : before && after && !broken ? 'default' : 'none',
+      n: out.length + 1, text, marks: marks.length, before, after, unclosed: broken, outside: loose || (preamble && from === 0),
+      form: needs ? 'needs-answer' : before && after && !broken && !loose ? 'default' : 'none',
     });
   });
   return out;
@@ -231,6 +233,24 @@ export function questionFormProblems(spec: string): string[] {
     if (!q.before) return [`${at}: nothing before "If you approve"`];
     return q.after ? [] : [`${at}: nothing after "If you approve"`];
   });
+}
+
+/** The open questions a comment shows: whole ones, while they fit in this many characters. */
+export const QUESTIONS_CAP = 2000;
+
+/**
+ * The questions the "Spec ready" comment shows in full: in order, while their raw text fits QUESTIONS_CAP; none after
+ * the first that does not fit. One rule for the comment and for what an approval settles.
+ */
+export function shownQuestions(spec: string): OpenQuestion[] {
+  const out: OpenQuestion[] = [];
+  let used = 0;
+  for (const q of openQuestionList(spec)) {
+    used += q.text.length + (out.length === 0 ? 0 : 1);
+    if (used > QUESTIONS_CAP) break;
+    out.push(q);
+  }
+  return out;
 }
 
 /** What the facts say of the spec's questions before any approval is looked at: nothing is settled. */

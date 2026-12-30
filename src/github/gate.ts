@@ -11,7 +11,7 @@ import { approverWords, capital } from '../config/schema.js';
 import { DOCS } from '../docs-url.js';
 import { LOGIN_RE, PEOPLE_MAX } from './ticket.js';
 import { STAGES } from '../gates/gates.js';
-import { openQuestionCount, sectionOf } from '../evidence/document.js';
+import { openQuestionCount, QUESTIONS_CAP, sectionOf } from '../evidence/document.js';
 import { box, fold, stopText, tameFences } from './layout.js';
 import { defang, sliceSafe, unmention } from '../cli/pr-body.js';
 import { scrubSecrets } from '../evidence/scrub.js';
@@ -110,8 +110,7 @@ export interface GateInput {
  */
 export const REVIEW_REQUEST_MAX = 15;
 
-/** The open-questions quote: at most this many characters of the section. */
-export const QUESTIONS_CAP = 2000;
+export { QUESTIONS_CAP };
 
 /**
  * Item 4 (S2): the document's "Open questions" section for the spec- and plan-ready comments, as zforge-built text: the
