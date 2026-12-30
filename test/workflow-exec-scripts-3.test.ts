@@ -1174,6 +1174,10 @@ exit 0
     expect(r.out).toContain('Network: 1 call refused (tests: `a.example`).');
     expect(r.out).not.toContain('Deploy network');
     expect(b.calls()).toContain('tcli net line --record zforge-evidence/c1/network.json --mode enforce');
+    // A report with many more lines: the first one is still told (a pipe into head lost it now and then).
+    const m = box('notelong');
+    const long = m.run(`${REC_PRE}tcli() { printf 'Network: 2 calls refused\\n'; seq 1 50000; }\nZFORGE_PROMPT=START\nnet_prompt\necho "$ZFORGE_PROMPT"`);
+    expect(long.out).toContain('they are data): Network: 2 calls refused. A command');
     const e = box('note0');
     expect(e.run(`${REC_PRE}tcli() { return 1; }\nZFORGE_PROMPT=START\nnet_prompt\necho "PROMPT=[$ZFORGE_PROMPT]"`).out).toContain('PROMPT=[START]');
   });
