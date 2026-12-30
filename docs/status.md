@@ -12,7 +12,7 @@ The agents are Claude Code and Copilot. Cursor stays deferred. OpenCode support 
 
 The short road for small tickets (label `zforge:small`) and the setting for the thinking effort (PR 111). The short road was tried on real GitHub with six tickets on 2026-12-28 (`acceptance/small-tickets.md`): about 40 percent cheaper than one similar ticket on the normal road, and the AI review found both hidden mistakes. The faults it showed (SR1 to SR4) are repaired, which only tests show. SR5 was that an agent may not delete a file. The owner said yes on 2026-12-28, and a plain `git rm` is built but not yet seen on real GitHub. The setting for the thinking effort was not tried there. The cheaper round after an answer (W112) is built: when the code is the same, the reviewer checks only the answers. Only tests show it.
 
-Open on `main` too (W128): after a run that was killed, zforge's own lines on the branch are not checked again. The AI review and the tests before the deploy still run. A repair is planned.
+Also on `main` (W128): after a job that did not end with success, the new `settle` jobs take back the verification line and the trusted records that the job left, so the next run verifies and reviews again. Before this, a forged line with a forged review record skipped the AI review too. Tested against stand-ins only, not seen on real GitHub. Left open: a workflow that is force-cancelled (no further job runs), a settle job that fails (it says so), and a run of the same change that reads the branch before the settle job has pushed.
 
 ## Seen on real GitHub
 
