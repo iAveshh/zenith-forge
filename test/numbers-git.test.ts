@@ -271,6 +271,17 @@ describe('otherChanges', () => {
     await expect(read(pulls, dead)).rejects.toThrow();
   }, 60_000);
 
+  it('counts what the default branch does not have for a change with no common history, and rejects a failed merge-base', async () => {
+    run(['switch', '-q', '--orphan', 'zforge/issue-2']);
+    commit({ 'migrations/016_a.sql': 'other\n', 'migrations/017_o.sql': 'o\n' });
+    commit({}, `zforge: deploy for issue-2\n\nZforge-Deploy-Began: ${tip('zforge/issue-2')}`);
+    sync();
+    const found = await read([pull(2, 'zforge/issue-2')]);
+    expect(found.map((o) => [o.change, paths(o.files), o.deployed.map((d) => d.file.path)])).toEqual([['issue-2', ['migrations/017_o.sql'], ['migrations/017_o.sql']]]);
+    const failing: RunGit = async (args) => (args[0] === 'merge-base' ? { stdout: '', code: 128 } : git(args));
+    await expect(read([pull(2, 'zforge/issue-2')], failing)).rejects.toThrow();
+  });
+
   it('asks for nothing when there is no other change, and rejects when GitHub cannot say', async () => {
     const spy = counted();
     sync();

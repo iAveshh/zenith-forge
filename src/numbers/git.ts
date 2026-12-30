@@ -77,9 +77,12 @@ const numberedOf = (entries: readonly Entry[], rules: readonly NumberRule[]): { 
 
 const PAIR = /^(.*)\.(up|down)\./s;
 
-/** The numbered files that `commit` added since its common start with `base`; not the other half of a pair from there. */
-async function added(git: RunGit, commit: string, base: string, rules: readonly NumberRule[]): Promise<{ entry: Entry; file: Numbered }[]> {
-  const start = await mergeBaseOf(git, commit, base);
+/**
+ * The numbered files that `commit` added since its common start with `base`; not the other half of a pair from there.
+ * `unrelated`: where the two have no common history (merge-base exit 1), what `base` does not have counts as added.
+ */
+async function added(git: RunGit, commit: string, base: string, rules: readonly NumberRule[], unrelated = false): Promise<{ entry: Entry; file: Numbered }[]> {
+  const start = unrelated && (await git(['merge-base', commit, base])).code === 1 ? base : await mergeBaseOf(git, commit, base);
   const found = numberedOf((await diff(git, start, commit)).filter((e) => e.status === 'A'), rules);
   const folders = new Map<string, string[]>();
   const inStart = async (folder: string): Promise<string[]> => {
@@ -168,7 +171,7 @@ function records(c: Commit, changeId: string): Line[] {
  * counts (another change, of which only caution follows). Else a record counts where the rule renumbers deployed files,
  * or with a person's yes in the oldest commit that carries it.
  */
-async function deployedFiles(git: RunGit, o: { tip: string; base: string; changeId: string; rules: readonly NumberRule[]; askedBy?: AskedBy }): Promise<DeployedFile[]> {
+async function deployedFiles(git: RunGit, o: { tip: string; base: string; changeId: string; rules: readonly NumberRule[]; askedBy?: AskedBy; unrelated?: boolean }): Promise<DeployedFile[]> {
   const commits = await history(git, o.tip, o.base);
   const oldest = new Map<number, string>();
   for (const c of commits) {
@@ -186,7 +189,7 @@ async function deployedFiles(git: RunGit, o: { tip: string; base: string; change
   for (const [deployed, at] of await deploys(git, commits, o.tip, o.base, o.changeId)) {
     const after = new Set([deployed]);
     const later = commits.filter((c) => c.parents.some((p) => after.has(p)) && after.add(c.sha) !== undefined);
-    for (const { file } of await added(git, deployed, o.base, o.rules)) {
+    for (const { file } of await added(git, deployed, o.base, o.rules, o.unrelated)) {
       let now: string | null = file.path;
       for (const c of later) {
         // One commit renames all its files at once.
@@ -230,8 +233,8 @@ export async function otherChanges(git: RunGit, gh: Pick<GhCliClient, 'openPullR
   for (let i = 0; i < ids.length; i += BATCH) {
     for (const change of await fetchChanges(git, ids.slice(i, i + BATCH))) {
       const tip = (await out(git, ['rev-parse', `refs/zforge-numbers/${change}^{commit}`])).trim();
-      const files = (await added(git, tip, o.base, o.rules)).map((f) => f.file);
-      const deployed = (await deployedFiles(git, { tip, base: o.base, changeId: change, rules: o.rules })).flatMap((d) => {
+      const files = (await added(git, tip, o.base, o.rules, true)).map((f) => f.file);
+      const deployed = (await deployedFiles(git, { tip, base: o.base, changeId: change, rules: o.rules, unrelated: true })).flatMap((d) => {
         const file = d.now === null ? null : readNumbered(d.now, o.rules);
         return file === null ? [] : [{ file, at: d.at }];
       });
