@@ -46,4 +46,4 @@ The first pass is everything from the start to the first request for the deploy,
 | SR2 | Each short-road change got one comment with only the logo line, right after zforge's own tests: the text named a step that was not set there. | Repaired after the trial; only tests show it. An empty text is never posted now |
 | SR3 | The description of the pull request said that the agent that verified the change wrote it, where none had verified it. | Repaired after the trial; only tests show it |
 | SR4 | One build agent believed that its test lines count toward the 25. It kept its tests, but another might cut them. | Repaired after the trial in the agents' instructions |
-| SR5 | An agent may not delete a file, so `/zforge fix` cannot leave out a whole file. That is the usual way to make a change small again. | Open: the repair gives agents one more right, so the owner decides. `docs/daily-use.md` names the way around |
+| SR5 | An agent may not delete a file, so `/zforge fix` cannot leave out a whole file. That is the usual way to make a change small again. | Repaired; only tests show it. The owner said yes on 2026-12-28: a plain `git rm <file>` is allowed |
