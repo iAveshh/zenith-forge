@@ -1512,6 +1512,7 @@ describe('AI review in the workflow', () => {
   const sha = (s: string): string => execFileSync('sha256sum', { input: s, encoding: 'utf8' }).split(' ')[0]!;
 
   it('on, default: the render is the one before round 2, byte for byte', () => {
+    // Re-pinned 2026-12-30 (small repairs without asking): the run makes the missing proof before stage done; with the line off only one line of review_open and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-30 (W128): the settle jobs, the needs of restart and line, and the prelude's sha256 (settled_record, settle_only); render diff checked: nothing else.
     // Re-pinned 2026-12-30 (W128, review repairs): the jobs' `local` output and ZFORGE_CHANGE_START_TIP in resolve, the settle jobs' second
     // step, `if`, timeout and comment, restart's `if`, and the prelude's sha256 (settled_record, persist's forged check); render diff checked.
@@ -1628,9 +1629,9 @@ describe('AI review in the workflow', () => {
     // prelude's sha256 (render diff checked: only those lines).
     // Re-pinned 2026-12-30 (numbered files before a deploy): numbers_begin in the deploy step, --config for deploy-check, the loop looks again at await-deploy-approval, and the prelude's sha256 (render diff checked: only those lines).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '373e8415be7bb6cd4c8adbb28be577e7d17b84cdc07715cc90ac6d0a3a45c7aa'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', 'ec94af1e1553bab9bc97288f2d2448f61958dee9b7472cd4815b02ca6d5efa81'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', 'e08872bdd30516b3ad5e9afa0019b30b2237faa9fcbd354a58e68d700070c4cc'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', 'd6afc57fed776b2e8b65c37447fffa13d58730a39e22c5649a23d0484714cac9'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '0d2d67437076b78dbe2d52daf7d7431c19d4ae1aa1bd8d9ed9215183652cbfff'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', 'bb0df74a94d5c6661ecd2e56b2c12af32b3899a894241aacc91028992e2c43c3'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -1640,6 +1641,7 @@ describe('AI review in the workflow', () => {
   // The same day: the recorded answers (Zforge-Fix-Answer) in fix_done and in the refused trailers (render diff checked).
   // Re-pinned 2026-12-26 (a retried /zforge fix is compared with the code before its first try): earlier_fix and cmd_done.
   it('off: equals the workflow rendered before the AI reviewer, byte for byte', () => {
+    // Re-pinned 2026-12-30 (small repairs without asking): the run makes the missing proof before stage done; with the line off only one line of review_open and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-30 (W128): the settle jobs, the needs of restart and line, and the prelude's sha256 (settled_record, settle_only); render diff checked: nothing else.
     // Re-pinned 2026-12-30 (W128, review repairs): the jobs' `local` output and ZFORGE_CHANGE_START_TIP in resolve, the settle jobs' second
     // step, `if`, timeout and comment, restart's `if`, and the prelude's sha256 (settled_record, persist's forged check); render diff checked.
@@ -1807,9 +1809,9 @@ describe('AI review in the workflow', () => {
     // prelude's sha256 (render diff checked: only those lines).
     // Re-pinned 2026-12-30 (numbered files before a deploy): numbers_begin in the deploy step, --config for deploy-check, the loop looks again at await-deploy-approval, and the prelude's sha256 (render diff checked: only those lines).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '244d7f9c699bdff4afea2b8b13a0ef92b3e9cbfa879d6d536ff5dcf3fd36afa3'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '56c98bc717413cb5cc340c5830524f638de43fd14991195402831576e1de0615'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '36d733420569426dbaf4f0fdaac07ee1cee55dc9f68a7d27587145952c332d56'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', 'd390624e05fcd54f4819f27103619bcab10df2e776d1d845f79468540c4db293'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '4aabb051638faf584f205056b9609efb3fca4ace80540591a777f65442707402'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '9596e8a78d618bda2841e5c7c088670c7e1e37632590866ce2feefb3ca69e2e5'],
     ];
     for (const [c, h, want] of cases) {
       const a = getAdapter(h as never);
@@ -2356,9 +2358,9 @@ describe('off render pin (Batch B, network limits)', () => {
   // branch_update and of the loop, and the prelude's sha256 (render diff checked: only those lines).
   // Re-pinned 2026-12-30 (numbered files before a deploy): numbers_begin in the deploy step, --config for deploy-check, the loop looks again at await-deploy-approval, and the prelude's sha256 (render diff checked: only those lines).
   const PINNED: Record<string, string> = {
-    'anthropic-key': '2e53dbdc7e8f138eaf0f81c69e9d0082b940dcc0f2ef24348fa8fa35774af364',
-    'claude-licence': '611391d3a99173f6503db30149f5f9a9dbf1e772d5e633363eff5772659cd46a',
-    'openrouter-key': 'c19cf997bf9318f5934dbd5441729cb4bb20372573d3bead0ded9330c3d9d831',
+    'anthropic-key': '0c15b6e3d2ae61ac41eb795e8b8af5c91d97c72968982fac7241553b9337f5cb',
+    'claude-licence': 'd20797ff66b8ecd3816e2c4262e73b2eade22fee47190f8fa8afcf0429d0277e',
+    'openrouter-key': '99fa60c9e443d4f9cab6369a501cfc0223861768ae51f849a367a0eec9dde08b',
     'copilot-licence': '22a161cfcad5daee81f6566e025a5ff2cad9fc706a54f7f1a5e288ea4d04539d',
   };
   // Re-pinned 2026-12-24 (the builder's runs get 120 steps), here and above: only `--max-turns 60` became 120 on the builder's
@@ -2405,6 +2407,7 @@ describe('off render pin (Batch B, network limits)', () => {
 // Re-pinned 2026-12-26 (W83, W84): the verify and deploy stop comments come from the CLI (verify-note, deploy-note), and the
 // concurrent-push note moved into the prelude (raced_note) to keep the size limit.
 it('off render, prelude hash aside, is the render before Batch B', () => {
+  // Re-pinned 2026-12-30 (small repairs without asking): the run makes the missing proof before stage done; with the line off only one line of review_open and the prelude's sha256 (render diff checked).
   // Re-pinned 2026-12-30 (W128): the settle jobs, the needs of restart and line, and the prelude's sha256 (settled_record, settle_only); render diff checked: nothing else.
   // Re-pinned 2026-12-30 (W128, review repairs): the jobs' `local` output and ZFORGE_CHANGE_START_TIP in resolve, the settle jobs' second
   // step, `if`, timeout and comment, restart's `if`, and the prelude's sha256 (settled_record, persist's forged check); render diff checked.
@@ -3412,6 +3415,7 @@ esac
 
   // The pins above turn the line off; this one is the default render, line on. Moved only after reading the diff.
   it('on: the default render is pinned', () => {
+    // Re-pinned 2026-12-30 (small repairs without asking): the run makes the missing proof before stage done; with the line off only one line of review_open and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-30 (W128): the settle jobs, the needs of restart and line, and the prelude's sha256 (settled_record, settle_only); render diff checked: nothing else.
     // Re-pinned 2026-12-30 (W128, review repairs): the jobs' `local` output and ZFORGE_CHANGE_START_TIP in resolve, the settle jobs' second
     // step, `if`, timeout and comment, restart's `if`, and the prelude's sha256 (settled_record, persist's forged check); render diff checked.
@@ -3449,20 +3453,114 @@ esac
     // Re-pinned 2026-12-30 (a word after a merge by hand): the job line hands the closed pull request to its step; the prelude is unchanged.
     // Re-pinned 2026-12-30 (numbered files before a deploy): numbers_begin in the deploy step, --config for deploy-check, the loop looks again at await-deploy-approval, and the prelude's sha256 (render diff checked: only those lines).
     const text = renderWorkflow(zforgeConfigSchema.parse({ client: 'c', harness: 'claude-code', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' } }), adapter);
-    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('15b181d1d80f6158d14c8913ae2e632767c655cc3cc715385b633aedb00dc564');
+    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('d662a48ab8072c5539273ef723b837f56ba35faef60e0af60911a9f40951b8e1');
   });
 
-  it('a small repair lands only after this job\'s own full review: a round that checked only answers is not one', () => {
+  /** A shell function of the merge line as the run step carries it. */
+  const lineFn = (name: string): string => {
     const text = JSON.stringify(render(mk({ aiReview: { enabled: true } })));
-    const fn = /^own_green\(\) \{\n[\s\S]*?\n\}$/m.exec(JSON.parse(`"${/own_green\(\) \{\\n.*?\\n\}/.exec(text)![0]}"`) as string)![0];
-    const dir = mkdtempSync(join(tmpdir(), 'zf-own-green-'));
-    const own = (rec: Obj): string => {
-      writeFileSync(join(dir, 'ai-review.json'), JSON.stringify(rec));
-      return execFileSync('bash', ['-c', `${fn}\nTIP_CODE=abc\nEV="$1"\nown_green\nprintf %s "$OWN_GREEN"`, 'x', dir], { encoding: 'utf8' });
+    return JSON.parse(`"${new RegExp(`${name}\\(\\) \\{\\\\n.*?\\\\n\\}`).exec(text)![0]}"`) as string;
+  };
+  const bash = (script: string, env: NodeJS.ProcessEnv = {}): string =>
+    execFileSync('bash', ['-c', `set -euo pipefail\n${script}`], { encoding: 'utf8', env: { PATH: process.env['PATH'], ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const SIG = 'a'.repeat(64);
+
+  it('a job counts its own full review only: a round that checked only answers is not one', () => {
+    const own = (answers: string, said: string, rc = 0): string => bash(`${lineFn('own_review')}
+tcli() { echo "\${SAID}"; return ${rc}; }
+TIP_CODE=abc EV=ev REVIEW_ANSWERS="$A" OWN_REVIEWED="" OWN_REVIEW=""
+own_review
+printf '%s|%s' "$OWN_REVIEWED" "$OWN_REVIEW"`, { A: answers, SAID: said });
+    expect(own('', 'green')).toBe('abc|green');
+    expect(own('', 'accepted:7,9')).toBe('abc|accepted:7,9');
+    // A red round is a full review too.
+    expect(own('', '')).toBe('abc|');
+    expect(own('', 'green', 1)).toBe('abc|');
+    expect(own('d1', 'green')).toBe('|');
+  });
+
+  it('a restarted run takes over what was verified and reviewed for exactly this code, in the exact form only', () => {
+    const taken = (v: string): string => bash(`${lineFn('handed_on')}
+OWN_VERIFIED="" OWN_REVIEWED="" OWN_REVIEW=""
+handed_on
+printf '%s|%s|%s' "$OWN_VERIFIED" "$OWN_REVIEWED" "$OWN_REVIEW"`, { TIP_CODE: SIG, ZFORGE_VERIFIED_SIG: v });
+    expect(taken(SIG)).toBe(`${SIG}||`);
+    expect(taken(`${SIG}+green`)).toBe(`${SIG}|${SIG}|green`);
+    expect(taken(`${SIG}+accepted:7,9`)).toBe(`${SIG}|${SIG}|accepted:7,9`);
+    for (const bad of ['', 'b'.repeat(64), `${SIG}+`, `${SIG}+red`, `${SIG}+accepted:`, `${SIG}+accepted:1,`, `${SIG}+accepted:1000`, `${SIG}+green+green`, `${SIG}+accepted:${Array(21).fill(1).join(',')}`, `${SIG}\nx`]) expect(taken(bad), bad).toBe('||');
+  });
+
+  describe('the proof of a small repair before stage done', () => {
+    const green = JSON.stringify({ aiReview: { green: true } });
+    const ask = (o: NodeJS.ProcessEnv = {}): { out: string; asked: boolean; said: string; waited: string } => {
+      const dir = mkdtempSync(join(tmpdir(), 'zf-proof-'));
+      const out = bash(`${lineFn('only_accepted')}
+${lineFn('line_proof')}
+${lineFn('proof_wanted')}
+tcli() { echo "$*" > "$RUNNER_TEMP/asked"; echo "$SAYS"; return "$RC"; }
+fetch_tip() { RTIP=tip; return "$FETCH"; }
+base_full() { BASE_SHA=base; }
+PROTECTED=(a b) i="$I" PROOF_DONE="$DONE_BEFORE" NEEDS_VERIFY="" NEEDS_REVIEW="" GITHUB_REPOSITORY=o/r ID=issue-1 TIER=low ZFORGE_CONFIG=c
+rc=0; proof_wanted > /dev/null || rc=$?
+printf '%s' "\${CI_WAITED:-}" > "$RUNNER_TEMP/waited"
+printf '%s|%s|%s|%s' "$rc" "$NEEDS_VERIFY" "$NEEDS_REVIEW" "$PROOF_DONE"`, {
+        RUNNER_TEMP: dir, SAYS: 'proof', RC: '0', FETCH: '0', I: '2', DONE_BEFORE: '', PR: '7', MERGE_RUN: '', LOCAL_MODE: '', TIP_CODE: SIG,
+        OWN_VERIFIED: '', OWN_REVIEWED: '', AI_TIME_BUDGET: '1800', FACTS: green, ...o,
+      });
+      const asked = existsSync(join(dir, 'asked'));
+      return { out, asked, said: asked ? readFileSync(join(dir, 'asked'), 'utf8') : '', waited: readFileSync(join(dir, 'waited'), 'utf8') };
     };
-    expect(own({ green: true, codeSig: 'abc' })).toBe('abc');
-    expect(own({ green: true, codeSig: 'other' })).toBe('');
-    expect(own({ green: true, codeSig: 'abc', answerRound: { from: 1, answers: [] } })).toBe('');
+
+    it('makes what this job lacks, and only that', () => {
+      expect(ask()).toMatchObject({ out: '0|1|1|1', asked: true });
+      expect(ask({ OWN_VERIFIED: SIG }).out).toBe('0||1|1');
+      expect(ask({ OWN_REVIEWED: SIG }).out).toBe('0|1||1');
+      expect(ask({ FACTS: JSON.stringify({ aiReview: { accepted: { criteria: [2] } } }) }).out).toBe('0|1|1|1');
+    });
+
+    it('says --accepted to line proof when the review is only accepted', () => {
+      const said = (aiReview: Obj): string => ask({ FACTS: JSON.stringify({ aiReview }) }).said;
+      expect(said({ accepted: { criteria: [2] } })).toMatch(/ --accepted\n$/);
+      expect(said({ green: true, accepted: { criteria: [2] } })).not.toContain('--accepted');
+    });
+
+    it('leaves a missing review alone to a restarted run when no time or round is left', () => {
+      expect(ask({ OWN_VERIFIED: SIG, AI_TIME_BUDGET: '0' }).out).toBe('0||1|1');
+      expect(ask({ OWN_VERIFIED: SIG, I: '6' }).out).toBe('0||1|1');
+    });
+
+    it('lets the CI be waited for again after the proof', () => {
+      expect(ask({ CI_WAITED: 'yes' }).waited).toBe('no');
+      expect(ask({ CI_WAITED: 'yes', SAYS: '' }).waited).toBe('yes');
+    });
+
+    it.each([
+      ['both made by this job', { OWN_VERIFIED: SIG, OWN_REVIEWED: SIG }],
+      ['asked before', { DONE_BEFORE: '1' }],
+      ['a /zforge merge run', { MERGE_RUN: '1' }],
+      ['a local change', { LOCAL_MODE: '1' }],
+      ['no pull request', { PR: '' }],
+      ['no time left', { AI_TIME_BUDGET: '0' }],
+      ['no round left for the verification', { I: '6' }],
+      ['a label newer than the review', { FACTS: JSON.stringify({ aiReview: { green: false, overridden: true } }) }],
+    ])('asks nothing: %s', (_, env) => {
+      expect(ask(env)).toMatchObject({ asked: false, out: expect.stringMatching(/^1\|\|\|/) });
+    });
+
+    it.each([
+      ['there is nothing to make', { SAYS: '' }],
+      ['line proof fails', { RC: '1' }],
+      ['the branch cannot be read', { FETCH: '1' }],
+    ])('the change stays finished when %s', (_, env) => {
+      expect(ask(env).out).toBe('1|||1');
+    });
+  });
+
+  it('the run asks for the proof before stage done only with the AI review and the merge line on', () => {
+    const has = (o: Obj): boolean => JSON.stringify(render(mk(o))).includes('proof_wanted; then');
+    expect(has({ aiReview: { enabled: true } })).toBe(true);
+    expect(has({ aiReview: { enabled: false } })).toBe(false);
+    expect(has({ aiReview: { enabled: true }, mergeLine: { enabled: false } })).toBe(false);
   });
 
   it('on: every script parses, and the widest render stays under 460,000 bytes', () => {

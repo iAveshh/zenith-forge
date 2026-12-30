@@ -16,7 +16,7 @@ import { hookPreDeploy, hookStop } from './hook.js';
 import { evidenceInit, evidenceRaiseTier, evidenceVerify, evidenceWrite } from './evidence.js';
 import { prBodyCmd } from './pr-body.js';
 import { harnessArgsCmd } from './harness-args.js';
-import { reviewAnswerRound, reviewAnswers, reviewBurst, reviewDecisions, reviewE2e, reviewFacts, reviewFixNoop, reviewHttp, reviewIntegrity, reviewPaused, reviewPost, reviewRecord, reviewReplies, reviewRestart, reviewScreenshot, reviewSecondLook, reviewWaiting } from './review.js';
+import { reviewAnswerRound, reviewAnswers, reviewBurst, reviewDecisions, reviewE2e, reviewFacts, reviewFixNoop, reviewHttp, reviewIntegrity, reviewOwn, reviewPaused, reviewPost, reviewRecord, reviewReplies, reviewRestart, reviewScreenshot, reviewSecondLook, reviewWaiting } from './review.js';
 import { runCmd } from './run.js';
 import { runFormatCmd } from './run-format.js';
 import { runTestsCmd } from './run-tests.js';
@@ -29,7 +29,7 @@ import { commandClassify, commandDoneCmd, commandPending, commandPeople } from '
 import { numbersDeployCommand, numbersNoteCommand } from './numbers.js';
 import { updateDone, updateMergedNote, updateRoadNote, updatePlan, updateResolveCheck, updateResolveLeft } from './update.js';
 import { jiraCheck, jiraReport } from './jira.js';
-import { lineStepCmd, lineWantedCmd } from './line.js';
+import { lineProofCmd, lineStepCmd, lineWantedCmd } from './line.js';
 import { ciResultsCmd, ciWaitCmd } from './ci.js';
 import { netLine, netOwn, netProxy, netReport, netSelfcheck } from './net.js';
 import { settingsCmd } from './settings.js';
@@ -92,6 +92,7 @@ const HANDLERS: Record<(typeof SUBCOMMANDS)[number], Handler> = {
   'review paused': (argv: string[]) => reviewPaused(argv),
   'review waiting': (argv: string[]) => reviewWaiting(argv),
   'review restart': (argv: string[]) => reviewRestart(argv),
+  'review own': reviewOwn,
   'review answers': (argv: string[]) => reviewAnswers(argv),
   'review fix-noop': reviewFixNoop,
   'review facts': reviewFacts,
@@ -118,6 +119,7 @@ const HANDLERS: Record<(typeof SUBCOMMANDS)[number], Handler> = {
   'numbers deploy': numbersDeployCommand,
   'line step': (argv: string[]) => lineStepCmd(argv),
   'line wanted': (argv: string[]) => lineWantedCmd(argv),
+  'line proof': (argv: string[]) => lineProofCmd(argv),
   'jira report': (argv: string[]) => jiraReport(argv),
   'jira check': (argv: string[]) => jiraCheck(argv),
   'ci wait': (argv: string[]) => ciWaitCmd(argv),

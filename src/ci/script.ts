@@ -1703,6 +1703,7 @@ review_open() {
   # The same code, and only answers are new: the reviewer checks only those. Decided before anything of the change runs.
   REVIEW_ANSWERS="$(tcli review answer-round --change "$ID" --code "$TIP_CODE" --config "$ZFORGE_CONFIG"${tier})" || REVIEW_ANSWERS=""
   [[ "$REVIEW_ANSWERS" =~ $re ]] || REVIEW_ANSWERS=""
+  [ -z "\${NEEDS_REVIEW:-}" ] || [ "$TIP_CODE" = "\${OWN_REVIEWED:-}" ] || REVIEW_ANSWERS=""
   j="$(tcli harness-args --stage ai-review --harness ${ai.harness} --config "$ZFORGE_CONFIG"${tier} \${ZFORGE_CREDENTIAL_ENV:+--secret-env "$ZFORGE_CREDENTIAL_ENV"})" || return 1
   REVIEW_HARNESS="$j"
   REVIEW_APP_STARTED=yes
@@ -2423,7 +2424,8 @@ compute_facts() {
   if [ -n "\${VERIFIED_AT:-}" ]; then args+=(--code-verified-at "$VERIFIED_AT"); fi
   if [ -n "\${TICKET_CHANGED_AT:-}" ]; then args+=(--ticket-changed-at "$TICKET_CHANGED_AT"); fi
   # The tip's CODE SIG: an AI review record counts only for the code it reviewed (AI review on: FX_AI).
-  if [ -n "$FX_AI" ] && [[ "$TIP_CODE" =~ ^[0-9a-f]{64}$ ]]; then args+=(--code "$TIP_CODE"); fi
+  # Without --code nothing counts as reviewed: so a review this job still owes (NEEDS_REVIEW) runs, over the whole change.
+  if [ -n "$FX_AI" ] && [[ "$TIP_CODE" =~ ^[0-9a-f]{64}$ ]] && { [ -z "\${NEEDS_REVIEW:-}" ] || [ "$TIP_CODE" = "\${OWN_REVIEWED:-}" ]; }; then args+=(--code "$TIP_CODE"); fi
   # The branch for what a person accepted (stillAccepted); fetched again when a push since emptied the fresh repo.
   if [ -n "$FX_AI" ] && [ -n "\${TIP_SHA:-}" ]; then
     fgit cat-file -e "$TIP_SHA^{commit}" 2> /dev/null || { base_full && fgit fetch -q --no-tags "$ORIGIN_URL" "$TIP_SHA"; } 2> /dev/null || true
@@ -4305,7 +4307,10 @@ ai_wait() {
   # The change waits for decisions and no new answer was read: a comment when an open question is in none yet.
   if [ "$STAGE" = await-decision ] && [ "$before" = "$(cat -- "$EV/ai-review-decisions.json" 2> /dev/null || true)" ]; then
     posts="$(ai_post_sig)"
-    tcli review waiting --change "$ID" --pr "$PR" --repo "$GITHUB_REPOSITORY" \${REQUESTERS:+--mention "$REQUESTERS"} \${LOCAL_MODE:+--local} --config "$ZFORGE_CONFIG" || rc=$?
+${line ? `    # A small repair the change holds is named in that comment.
+    local PROOF_OUT=""
+    [ -n "$LOCAL_MODE" ] || line_proof --files \$(! only_accepted || echo --accepted)
+` : ''}    tcli review waiting --change "$ID" --pr "$PR" --repo "$GITHUB_REPOSITORY" \${REQUESTERS:+--mention "$REQUESTERS"} \${LOCAL_MODE:+--local}${line ? ' ${PROOF_OUT:+--repair "$PROOF_OUT"}' : ''} --config "$ZFORGE_CONFIG" || rc=$?
     ai_persist_posts "$posts" || return 1
     [ "$rc" -eq 0 ] || return 1
   fi
@@ -4875,7 +4880,8 @@ ${line ? LINE_LOCAL_TURN : ''}  if [ -z "$LOCAL_MODE" ] && [ -n "$PR" ] && { [ "
     build) if ckpt_blocked build; then DONE=1; break; fi ;;
     await-review | await-deploy-approval | deploy | done) if ckpt_blocked done; then DONE=1; break; fi ;;
   esac
-  case "$STAGE" in
+${line && ai !== null ? `  if [ "$STAGE" = done ] && proof_wanted; then LAST=""; continue; fi
+` : ''}  case "$STAGE" in
     draft-spec) SKILL=zforge-intake ;;
     draft-plan) SKILL=zforge-plan ;;
     build) SKILL=zforge-build ;;
@@ -5034,7 +5040,7 @@ ${ci ? `  # The fix round of the client's CI (ci-fix) ran as the stage ai-fix wi
   # The records the round was computed with (before the post reads new answers).
   if [ "$STAGE" = ai-review ]; then AI_REVIEWED="$(ai_answers_sig)"; fi
   # Persisted above; now the round goes on the pull request.
-  if [ "$STAGE" = ai-review ]; then ${line ? 'own_green; ' : ''}ai_post || { FAILED=1; break; }; fi
+  if [ "$STAGE" = ai-review ]; then ${line ? 'own_review; ' : ''}ai_post || { FAILED=1; break; }; fi
 `}  if [ "$STAGE" = draft-spec ] && [ -z "$PR" ]; then open_pr || { echo "::error::could not open the pull request"; FAILED=1; break; }; fi
   [ ! -s "$CKPT_NOTE" ] || comment "$(cat -- "$CKPT_NOTE")"
   # A STOP or a verification without its checkpoint ends the job here: a person reads why, /zforge goes on.
@@ -5103,12 +5109,58 @@ UNSTAMPED=""
 # verification found on the branch is not enough to merge: a run that was killed may have left a forged one.
 OWN_VERIFIED=""
 NEEDS_VERIFY=""
-# The CODE SIG this job's own AI review, as just recorded, is green for. The merge job lands a small repair only then.
-# A round that checked only answers does not count: its verdicts are those of an earlier job, taken from the branch.
-OWN_GREEN=""
-own_green() {
-  OWN_GREEN=""
-  if node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); process.exit(r.green === true && r.answerRound === undefined && r.codeSig === process.argv[2] ? 0 : 1)' "$EV/ai-review.json" "\${TIP_CODE:-}" 2> /dev/null; then OWN_GREEN="$TIP_CODE"; fi
+# OWN_REVIEWED: the CODE SIG of this job's newest full AI review, or that of the run it restarts from. OWN_REVIEW: what it
+# found, when the merge job may count it: green, or accepted:<n,...> (only criteria the reviewer could not check). A round
+# that checked only answers is not one: its verdicts are those of an earlier job, taken from the branch.
+OWN_REVIEWED=""
+OWN_REVIEW=""
+NEEDS_REVIEW=""
+PROOF_DONE=""
+own_review() {
+  [ -z "$REVIEW_ANSWERS" ] || return 0
+  OWN_REVIEWED="$TIP_CODE"
+  OWN_REVIEW="$(tcli review own --record "$EV/ai-review.json" --code "$TIP_CODE")" || OWN_REVIEW=""
+}
+# The run a restarted one goes on from hands on what it verified and what its review found: for exactly this code.
+handed_on() {
+  local re='^([0-9a-f]{64})(\\+(green|accepted:[0-9]{1,3}(,[0-9]{1,3}){0,19}))?$'
+  [[ "\${ZFORGE_VERIFIED_SIG:-}" =~ $re ]] && [ "\${BASH_REMATCH[1]}" = "$TIP_CODE" ] || return 0
+  OWN_VERIFIED="$TIP_CODE"
+  [ -z "\${BASH_REMATCH[3]}" ] || { OWN_REVIEWED="$TIP_CODE"; OWN_REVIEW="\${BASH_REMATCH[3]}"; }
+}
+# line proof for the branch and the default branch as they are now, into PROOF_OUT (empty when anything fails); "$@":
+# further arguments. No command substitution around fetch_tip: it makes $FR anew.
+line_proof() {
+  local d
+  PROOF_OUT=""
+  d="$(mktemp -d "$RUNNER_TEMP/proof.XXXXXX")" && printf '%s\\0' "\${PROTECTED[@]}" > "$d/protected" && fetch_tip && base_full \\
+    && PROOF_OUT="$(tcli line proof --repo "$GITHUB_REPOSITORY" --pr "$PR" --change "$ID" --tier "$TIER" --git-dir "$d/git" --tip "$RTIP" --base "$BASE_SHA" --protected-file "$d/protected" --config "$ZFORGE_CONFIG" "$@")" \\
+    || PROOF_OUT=""
+}
+# Whether the review in FACTS is not green, only accepted by a person.
+only_accepted() {
+  node -e 'const a = JSON.parse(process.argv[1]).aiReview || {}; process.exit(a.green !== true && a.accepted ? 0 : 1)' "$FACTS"
+}
+# A finished change with a small repair lands only when this job verified and reviewed its code. Before stage done, once per
+# job, what is missing is made (line proof). Asking the question cannot fail the run; what the proof finds counts as ever.
+proof_wanted() {
+  [ -z "$PROOF_DONE$MERGE_RUN$LOCAL_MODE" ] && [ -n "$PR" ] || return 1
+  [ "$TIP_CODE" != "$OWN_VERIFIED" ] || [ "$TIP_CODE" != "$OWN_REVIEWED" ] || return 1
+  # A verification is started only while the job has time and a round for it, else a person is asked. A review alone is
+  # always started: without time the restarted run makes it.
+  [ "$TIP_CODE" = "$OWN_VERIFIED" ] || { [ "$SECONDS" -lt "$AI_TIME_BUDGET" ] && [ "$i" -lt ${MAX_ITERATIONS} ]; } || return 1
+  # Green, or accepted by a person before this review: a label given after it would be lost to a new one.
+  node -e 'const a = JSON.parse(process.argv[1]).aiReview || {}; process.exit(a.green === true || a.accepted ? 0 : 1)' "$FACTS" || return 1
+  PROOF_DONE=1
+  local only=""
+  ! only_accepted || only=1
+  line_proof \${only:+--accepted}
+  [ "$PROOF_OUT" = proof ] || return 1
+  [ "$TIP_CODE" = "$OWN_VERIFIED" ] || NEEDS_VERIFY=1
+  [ "$TIP_CODE" = "$OWN_REVIEWED" ] || NEEDS_REVIEW=1
+  # The proof pushes a new commit, whose checks may still run: they are waited for again (ci.enabled).
+  CI_WAITED=no
+  echo "::notice::the change holds a small repair: this run tests and reviews it before it finishes"
 }
 own_verified() {
   OWN_VERIFIED=""
@@ -5199,12 +5251,12 @@ line_wanted() {
 line_out() {
   local line="" verified=""
   # For the job line, and for the restart job to hand on: what this job verified, when that is the code of line_tip,
-  # empty otherwise; +green when its own AI review of that code was green too. A record found on the branch never counts,
+  # empty otherwise; with +green or +accepted:<n,...> for what its own AI review of that code found. A record found on the branch never counts,
   # also not of a locally run change. Written last and
   # always, so an earlier line in the output file never stands.
   if [[ "\${TIP_CODE:-}" =~ ^[0-9a-f]{64}$ ]] && [ "$TIP_CODE" = "$OWN_VERIFIED" ]; then
     verified="$TIP_CODE"
-    [ "$TIP_CODE" != "$OWN_GREEN" ] || verified+=+green
+    [ "$TIP_CODE" != "$OWN_REVIEWED" ] || [ -z "$OWN_REVIEW" ] || verified+="+$OWN_REVIEW"
   fi
   # A change held by a STOP is not finished: the merge line must not merge it.
   [ "\${STAGE:-}" != done ] || ! ckpt_blocked done || STAGE=stopped
@@ -5236,12 +5288,7 @@ const LINE_HEAD = `  if [ "$i" = 1 ] && [ -n "$MERGE_RUN" ]; then
     DONE=1
     break
   fi
-  # A restarted AI review hands on what its run verified (+green: and reviewed); it counts for exactly the code that is here.
-  V="\${ZFORGE_VERIFIED_SIG:-}"
-  if [ "$i" = 1 ] && [ "\${GITHUB_EVENT_NAME:-}" = workflow_dispatch ] && [[ "$TIP_CODE" =~ ^[0-9a-f]{64}$ ]] && [ "\${V%+green}" = "$TIP_CODE" ]; then
-    OWN_VERIFIED="$TIP_CODE"
-    [ "$V" = "$TIP_CODE" ] || OWN_GREEN="$TIP_CODE"
-  fi
+  if [ "$i" = 1 ] && [ "\${GITHUB_EVENT_NAME:-}" = workflow_dispatch ]; then handed_on; fi
   if [ "$i" = 1 ] && [ -n "$TURN" ] && [ -n "$PR" ]; then
     case "$(line_wanted)" in
       "turn "*" verify")

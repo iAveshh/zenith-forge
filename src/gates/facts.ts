@@ -6,10 +6,9 @@ import { folderDocStandard, type EvidenceFolder } from '../evidence/folder.js';
 import { verifyEvidence } from '../evidence/verify.js';
 import { readCi } from '../checks/read.js';
 import type { CiCommit } from '../checks/state.js';
-import { approvalsFromEvents, approverCheck, APPROVER_ROLES, isBotLogin, reviewApproved, WORKFLOW_BOT, type BranchPush, type ChecksClient, type GithubClient, type IssueComment, type LabelEvent, type Review, type ReviewClient } from '../github/client.js';
+import { approvalsFromEvents, approverCheck, reviewApproved, WORKFLOW_BOT, type BranchPush, type ChecksClient, type GithubClient, type IssueComment, type LabelEvent, type Review, type ReviewClient } from '../github/client.js';
 import type { RunGit } from '../git/branch-update.js';
-import { LOGIN_RE } from '../github/ticket.js';
-import { acceptable, AI_REVIEW_OVERRIDE, newestOverride, stillAccepted } from '../review/accepted.js';
+import { acceptable, acceptedOnGitHub, AI_REVIEW_OVERRIDE, newestOverride } from '../review/accepted.js';
 import { changeRequesters } from '../line/reviews.js';
 import { answeredIds, descriptionRepaired, readDecisions, readReplies, readReviewRecord, reviewerOwed, startBlocked, waitingFindings, REVIEWER_OWED_IDS, type Decisions, type Replies, type ReviewRecord } from '../review/records.js';
 import { fingerprint, noProgress } from '../review/findings.js';
@@ -190,23 +189,14 @@ async function acceptedFor(o: FactsInput, rec: ReviewRecord, events: LabelEvent[
   if (acceptable(rec, answered, events) === null) return null;
   const warn = branch.warn ?? ((m: string): void => void process.stderr.write(`::warning::${m}\n`));
   const gh = review.gh as GithubClient & Partial<Pick<ReviewClient, 'permissionStrict' | 'issueComments'> & { branchActivity(branch: string): Promise<BranchPush[]> }>;
-  let comments: IssueComment[];
-  try {
-    if (gh.issueComments === undefined || gh.branchActivity === undefined) throw new Error('not readable here');
-    comments = await gh.issueComments(review.pr);
-  } catch (e) {
-    warn(`what a person accepted could not be checked (${(e as Error).message.split('\n', 1)[0]}); it does not count`);
-    return null;
-  }
-  const roles = new Map<string, Promise<boolean>>();
-  const isPerson = (login: string): Promise<boolean> => {
-    if (!LOGIN_RE.test(login) || isBotLogin(login)) return Promise.resolve(false);
-    const key = login.toLowerCase();
-    if (!roles.has(key)) roles.set(key, (gh.permissionStrict === undefined ? gh.permission(login) : gh.permissionStrict(login)).then((r) => r !== null && APPROVER_ROLES.has(r)));
-    return roles.get(key)!;
-  };
-  return stillAccepted(
-    { git: branch.git, labelEvents: events, comments, pushes: () => gh.branchActivity!(`zforge/${o.folder.changeId}`), isPerson, sleep: branch.sleep ?? ((t) => new Promise((r) => setTimeout(r, t))), warn },
+  const unreadable = (): Promise<never> => Promise.reject(new Error('not readable here'));
+  return acceptedOnGitHub(
+    {
+      git: branch.git, labelEvents: events, warn, sleep: branch.sleep ?? ((t) => new Promise((r) => setTimeout(r, t))),
+      comments: async () => (gh.issueComments === undefined || gh.branchActivity === undefined ? unreadable() : gh.issueComments(review.pr)),
+      pushes: () => gh.branchActivity!(`zforge/${o.folder.changeId}`),
+      role: (login) => (gh.permissionStrict === undefined ? gh.permission(login) : gh.permissionStrict(login)),
+    },
     { rec, answered, tip: branch.tip, changeId: o.folder.changeId },
   );
 }
