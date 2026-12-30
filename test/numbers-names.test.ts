@@ -22,6 +22,15 @@ describe('readNumbered and unsupported', () => {
     expect(unsupported(`migrations/${name}`, rules)).toBe(true);
   });
 
+  it.each(['2024_01_15_add.sql', '2024-01-15-add.sql', '2024.01.15.sql', '2024-01-15.sql', 'V2024-01-15__add.sql'])('%s begins with a date in parts: not supported', (name) => {
+    expect(readNumbered(`migrations/${name}`, rules)).toBeNull();
+    expect(unsupported(`migrations/${name}`, rules)).toBe(true);
+  });
+
+  it.each(['2024-01-add.sql', '2024-add.sql', '2024_01_155.sql', '20240115_add.sql'])('%s is an ordinary number', (name) => {
+    expect(readNumbered(`migrations/${name}`, rules)).not.toBeNull();
+  });
+
   it.each(['R__view.sql', 'v17__x.sql', 'x_017.sql'])('%s has no number and is not complained about', (name) => {
     expect(readNumbered(`migrations/${name}`, rules)).toBeNull();
     expect(unsupported(`migrations/${name}`, rules)).toBe(false);
@@ -205,6 +214,21 @@ describe('replaceNames', () => {
     expect(replaceNames('a/017_x.sql b/017_x.sql 017_x.sql ./017_x', r)).toBe('a/018_x.sql b/030_x.sql 017_x.sql ./017_x');
   });
 
+  it('compares the whole written path with the folder of the renamed file', () => {
+    const r = [{ from: 'a/migrations/017_x.sql', to: 'a/migrations/018_x.sql' }];
+    for (const before of ['', '/', 'migrations/', 'a/migrations/', './a/migrations/', '../migrations/', '../../a/migrations/', '/app/a/migrations/', 'src/a/migrations/', 'file:///srv/a/migrations/', 'x="a/migrations/', '(a//migrations/']) {
+      expect(replaceNames(`${before}017_x.sql`, r), before).toBe(`${before}018_x.sql`);
+    }
+    for (const before of ['b/migrations/', '/app/b/migrations/', '../b/migrations/', 'xa/migrations/', '@a/migrations/', 'a/old/', 'a/migrations/../', 'migrations/a/']) {
+      expect(replaceNames(`${before}017_x.sql`, r), before).toBe(`${before}017_x.sql`);
+    }
+  });
+
+  it('counts only an empty path for a file at the root', () => {
+    const r = [{ from: '017_x.sql', to: '018_x.sql' }];
+    expect(replaceNames('./017_x.sql ../017_x.sql b/017_x.sql', r)).toBe('./018_x.sql ../018_x.sql b/017_x.sql');
+  });
+
   it('keeps a new name as text', () => {
     expect(replaceNames('017_$&.sql', [{ from: 'm/017_$&.sql', to: 'm/018_$&.sql' }])).toBe('018_$&.sql');
     expect(replaceNames('017_(a+)+.sql', [{ from: 'm/017_(a+)+.sql', to: 'm/018_(a+)+.sql' }])).toBe('018_(a+)+.sql');
@@ -217,6 +241,7 @@ describe('replaceNames', () => {
     const start = Date.now();
     expect(replaceNames(line, r)).toBe(line);
     replaceNames(`${'m/'.repeat(100_000)}${'017_a '.repeat(50_000)}`, r);
+    replaceNames(`${'x'.repeat(200_000)}/017_a ${'017_a/'.repeat(50_000)}${'/'.repeat(100_000)}017_a`, r);
     expect(Date.now() - start).toBeLessThan(5000);
   });
 });

@@ -23,6 +23,8 @@ const MAX_DIGITS = 15;
 const NAME = /^(V?)(\d+)(.*)$/s;
 /** `1.2__x` and `1_2__x`: a version in several parts, of which the first number alone says nothing. */
 const IN_PARTS = /^(?:\.\d|(?:_\d+)+__)/;
+/** `2024_01_15`: a date written in parts, of which the year alone says nothing. */
+const DATE_IN_PARTS = /^V?\d{4}[_.-]\d{2}[_.-]\d{2}(?!\d)/;
 
 interface Read { folder: string; name: string; rule: NumberRule; parts: RegExpExecArray | null; supported: boolean }
 
@@ -34,7 +36,7 @@ function read(path: string, rules: readonly NumberRule[]): Read | null {
   const cut = path.lastIndexOf('/');
   const name = path.slice(cut + 1);
   const parts = NAME.exec(name);
-  const supported = parts !== null && parts[2]!.length <= MAX_DIGITS && !IN_PARTS.test(parts[3]!);
+  const supported = parts !== null && parts[2]!.length <= MAX_DIGITS && !IN_PARTS.test(parts[3]!) && !DATE_IN_PARTS.test(name);
   return { folder: cut < 0 ? '' : path.slice(0, cut), name, rule, parts, supported };
 }
 
@@ -183,7 +185,7 @@ export function planNumbers(o: NumberFacts & {
 const WORD = '\\p{L}\\p{N}\\p{M}_';
 const escape = (s: string): string => s.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
 
-interface Target { to: string; folder: string; cut: boolean }
+interface Target { to: string; folder: readonly string[]; cut: boolean }
 
 /** Every way to name a renamed file, with what it becomes: the name, and the name cut at each dot from the right. */
 function variants(renames: readonly Rename[]): Map<string, Target[]> {
@@ -191,8 +193,7 @@ function variants(renames: readonly Rename[]): Map<string, Target[]> {
   for (const r of renames) {
     const from = r.from.slice(r.from.lastIndexOf('/') + 1).split('.');
     const to = r.to.slice(r.to.lastIndexOf('/') + 1).split('.');
-    const folders = r.from.split('/');
-    const folder = folders.length > 1 ? folders[folders.length - 2]! : '';
+    const folder = r.from.split('/').slice(0, -1);
     for (let parts = from.length; parts > 0; parts--) {
       const name = from.slice(0, parts).join('.');
       // A number alone names no file.
@@ -206,11 +207,40 @@ function variants(renames: readonly Rename[]): Map<string, Target[]> {
   return found;
 }
 
-/** Whether `text` has the path segment `segment` right before the `/` at `slash`. */
-function after(text: string, slash: number, segment: string): boolean {
-  const start = slash - segment.length;
-  if (segment === '' || start < 0 || !text.startsWith(segment, start)) return false;
-  return !new RegExp(`[${WORD}.-]$`, 'u').test(text.slice(Math.max(0, start - 2), start));
+/** What a folder name in a written path is made of. */
+const SEGMENT = new RegExp(`^[${WORD}.@+~$%-]$`, 'u');
+/** How far back a written path is read: bounded, so a hostile text costs no more than a pass per hit. */
+const MAX_SEGMENTS = 10;
+const MAX_WRITTEN = 2000;
+
+/** The folders written before the `/` at `slash`, without leading `.` and `..`; null when they are too long to read. */
+function written(text: string, slash: number): string[] | null {
+  const found: string[] = [];
+  let end = slash;
+  let at = slash;
+  while (found.length < MAX_SEGMENTS) {
+    if (slash - at > MAX_WRITTEN) return null;
+    // A letter outside the first 65,536 is two units long.
+    const low = text.charCodeAt(at - 1);
+    const width = low >= 0xdc00 && low <= 0xdfff ? 2 : 1;
+    if (at > 0 && SEGMENT.test(text.slice(Math.max(0, at - width), at))) {
+      at -= width;
+      continue;
+    }
+    found.unshift(text.slice(at, end));
+    if (at === 0 || text[at - 1] !== '/') break;
+    end = --at;
+  }
+  const first = found.findIndex((s) => s !== '' && s !== '.' && s !== '..');
+  return first < 0 ? [] : found.slice(first).filter((s) => s !== '');
+}
+
+/** Whether the written folders can be those of a file in `folder`: one ends with the other, whole segments. */
+function samePlace(path: readonly string[], folder: readonly string[]): boolean {
+  if (path.length === 0) return true;
+  if (folder.length === 0) return false;
+  const shared = Math.min(path.length, folder.length);
+  return path.slice(-shared).join('/') === folder.slice(-shared).join('/');
 }
 
 /** `text` with the old names of renamed files replaced by the new ones, in one pass. */
@@ -223,9 +253,10 @@ export function replaceNames(text: string, renames: readonly Rename[]): string {
   const re = new RegExp(`(?<![${WORD}-])(?:${any.join('|')})(?![${WORD}-])`, 'gu');
   return text.replace(re, (hit: string, at: number) => {
     let targets = names.get(hit)!;
-    // After a folder the name is that of a file in that folder.
-    if (text[at - 1] === '/' && !after(text, at - 1, '.') && !after(text, at - 1, '..')) {
-      targets = targets.filter((t) => after(text, at - 1, t.folder));
+    // After a path the name is that of a file at that path.
+    if (text[at - 1] === '/') {
+      const path = written(text, at - 1);
+      targets = path === null ? [] : targets.filter((t) => samePlace(path, t.folder));
     }
     const to = new Set(targets.map((t) => t.to));
     return to.size === 1 ? targets[0]!.to : hit;
