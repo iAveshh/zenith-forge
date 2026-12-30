@@ -213,6 +213,16 @@ console.log('fmt: formatted');
 `;
 const DEPLOY_JS = `const fs = require('fs'), path = require('path');
 fs.writeFileSync(path.join(__dirname, '..', 'deployed.json'), JSON.stringify({ hasToken: process.env.DEPLOY_TOKEN === 'dep-secret-value', gh: process.env.GH_TOKEN ?? null, sawEvidence: fs.existsSync(path.join(__dirname, 'zforge-evidence')) }));
+// A test's ../DEPLOY_KILL: the job dies while the deploy command runs. Every process up to the step's shell is killed.
+if (fs.existsSync(path.join(__dirname, '..', 'DEPLOY_KILL'))) {
+  const chain = [];
+  for (let pid = process.ppid, i = 0; i < 30 && pid > 1; i++) {
+    chain.push(pid);
+    if (fs.readFileSync('/proc/' + pid + '/cmdline', 'utf8').includes('step-deploy.sh')) { for (const x of chain) process.kill(x, 'SIGKILL'); break; }
+    const st = fs.readFileSync('/proc/' + pid + '/stat', 'utf8');
+    pid = Number(st.slice(st.lastIndexOf(')') + 2).split(' ')[1]);
+  }
+}
 console.log('deployed with ' + process.env.DEPLOY_TOKEN);
 // A test's ../DEPLOY_FAIL: the deploy fails and says why, as a real one would.
 if (fs.existsSync(path.join(__dirname, '..', 'DEPLOY_FAIL'))) { console.error('release refused: quota used up'); process.exit(3); }
@@ -322,8 +332,11 @@ if (a[0] === 'pr' && a[1] === 'comment') {
   save(); process.exit(0);
 }
 if (a[0] === 'api' && /\\/issues\\/\\d+\\/comments$/.test(a[1])) out([S.commentLog || []]);
-// The other open pull requests (numbered files): none.
-if (a[0] === 'api' && a[1] === 'repos/o/r/pulls?state=open&per_page=100') out([[]]);
+// The other open pull requests (numbered files): those of the changes that have a state file.
+if (a[0] === 'api' && a[1] === 'repos/o/r/pulls?state=open&per_page=100') out([[1, 2, 3, 4].filter((n) => fs.existsSync(laneFile(n))).flatMap((n) => {
+  const s = JSON.parse(fs.readFileSync(laneFile(n), 'utf8'));
+  return s.pr && !s.merged ? [{ number: s.pr, head: { ref: 'zforge/issue-' + n, sha: git('rev-parse', 'refs/heads/zforge/issue-' + n), repo: { full_name: 'o/r' } }, base: { ref: 'main' } }] : [];
+})]);
 if (a[0] === 'api' && /^repos\\/o\\/r\\/pulls\\/\\d+\\/comments$/.test(a[1])) out([[]]);
 // The comment that started a comment run (zforge command classify reads it by id): alice's bare /zforge unless set.
 if (a[0] === 'api' && /^repos\\/o\\/r\\/issues\\/comments\\/\\d+$/.test(a[1])) {
@@ -598,6 +611,8 @@ case "$ZFORGE_STAGE" in
     fi
     ;;
 esac
+# Anything else a test wants the agent to do at a stage (shell words).
+if [ "$ZFORGE_STAGE" = "\${AGENT_DO_AT:-none}" ]; then eval "$AGENT_DO"; fi
 if [ "$ZFORGE_STAGE" = "\${AGENT_SWAP_NODE_AT:-none}" ]; then
   # Replaces the node binary the config step pinned (a rename, as test code could) with a marker-leaving wrapper.
   top="$(cd .. && pwd)"
