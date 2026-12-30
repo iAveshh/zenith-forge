@@ -5,6 +5,8 @@
  */
 import { specPlanApprovers, type Tier, type ZforgeConfig } from '../config/schema.js';
 import { shownQuestions } from '../evidence/document.js';
+import { scrubSecrets } from '../evidence/scrub.js';
+import { secretValuesFrom } from '../evidence/secrets.js';
 import { approvalsFromEvents, type GithubClient, type IssueComment, type ReviewComment } from '../github/client.js';
 import { saidInWindow, type ReviewBody } from '../github/command.js';
 import { identityOf, isZforge, WORKFLOW_BOT } from '../github/identity.js';
@@ -49,7 +51,9 @@ export async function settleQuestions(o: {
     return none;
   }
   const unread: SpecQuestions = { ...none, approved, settled: [] };
-  const defaults = shownQuestions(o.spec).filter((q) => q.form === 'default').map((q) => q.n);
+  // The comment scrubs secrets, so a question that holds one was not shown as it is written.
+  const secrets = secretValuesFrom();
+  const defaults = shownQuestions(o.spec).filter((q) => q.form === 'default' && scrubSecrets(q.text, secrets) === q.text).map((q) => q.n);
   if (defaults.length === 0) return unread;
   try {
     const comments = await gh.issueComments(pr);

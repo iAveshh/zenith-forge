@@ -160,6 +160,11 @@ describe('what an approval settles', () => {
   };
   const approved = { by: 'alice', at: '2026-01-02T05:00:00.000Z', since: '2026-01-02T01:00:00.000Z', words: false };
 
+  it('a question whose text the comment hid as a secret is not settled', async () => {
+    const text = spec.replace('**If you approve:**', '(header `Authorization: Bearer abcdefghijklmnop1234567890`) **If you approve:**');
+    expect(text).not.toBe(spec);
+    expect((await settle({}, { text })).settled).toEqual([3]);
+  });
   it('the defaults that "Spec ready" showed are settled; a question without a form is not', async () => {
     expect(await settle({})).toEqual({ count: 3, needsAnswer: [], approved, settled: [1, 3] });
   });
