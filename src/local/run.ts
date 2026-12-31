@@ -39,7 +39,7 @@ import { serverUrl } from '../cli/jira.js';
 import { ANSWERS_MAX, answerLines, commandDone, judgeFix, pendingCommand, peopleFor, UNANSWERED_RETRIES, type FixJudged, type PendingResult } from '../github/command.js';
 import { changedConfig, changedHooks, disposeSnapshot, replaceRefs, snapshotGitConfig, snapshotHooks, type GitSnapshot } from './hardened-git.js';
 import type { RoadFacts } from '../road/road.js';
-import { buildPrText, deployedCodeSig, PR_SOURCES, READ_MAX } from '../cli/pr-body.js';
+import { buildPrText, deployedCodeSig, scanOfTip, PR_SOURCES, READ_MAX } from '../cli/pr-body.js';
 import { integrityCounts, testIntegrity } from '../evidence/test-integrity.js';
 import { featureContext, postOnce, relationLines, type FeatureContext, type RelationsClient } from '../github/relations.js';
 import {
@@ -351,11 +351,14 @@ async function prText(git: Git, worktree: string, baseSha: string, tip: string, 
   const commit = (await git(['rev-parse', `${tip}^{commit}`]).catch(() => '')).trim();
   const sig = await codeSig(git, tip, id).catch(() => undefined);
   const deployedCode = await deployedCodeSig(git, files['deploy.json'] ?? null, id);
+  const common = (await git(['rev-parse', '--git-common-dir']).catch(() => '')).trim();
+  const scan = common === '' || commit === '' ? undefined : await scanOfTip(git, resolve(worktree, common), commit, id);
   return buildPrText({
     id, evidenceDir: join(worktree, 'zforge-evidence', id), numstat, config, secrets: secretValuesFrom(env), files,
     ...(sig === undefined ? {} : { code: sig }), ...(deployedCode === undefined ? {} : { deployedCode }),
     ...(more.repo === undefined ? {} : { repo: more.repo }),
     road: more.road,
+    ...(scan === undefined ? {} : { scan }),
     ...(more.stage === undefined ? {} : { state: { stage: more.stage, failed: false, tip: commit } }),
     integrity: testIntegrity(patch !== null && Buffer.byteLength(patch) < READ_MAX ? patch : null),
     ...(more.relations === undefined ? {} : { relations: more.relations }), ...(line === undefined ? {} : { baseLine: line }),

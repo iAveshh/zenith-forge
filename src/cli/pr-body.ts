@@ -28,6 +28,9 @@ import { spawnRunner } from './runner.js';
 import { isJiraChange, issueNumberOf } from '../change-id.js';
 import { networkFactLine, networkRecordSchema } from '../net/report.js';
 import { spendText } from '../evidence/spend.js';
+import { scanCovered } from '../scan/covered.js';
+import { parseScanRecord } from '../scan/record.js';
+import { scanSection } from '../scan/table.js';
 import { INTEGRITY_LINE_MAX, integrityLines, testIntegrity, type TestIntegrity } from '../evidence/test-integrity.js';
 
 /** GitHub's limit on a pull request body, in characters. */
@@ -183,6 +186,19 @@ function cutText(text: string, max: number): string {
 /** "**Why:** text", with the text on its own lines when it starts as a block. */
 const why = (text: string): string => (/^(?:[-*+>#|]|\d+[.)]|`{3}|~{3}|\s)/.test(text) ? `**Why:**\n\n${text}` : `**Why:** ${text}`);
 
+function scanOf(scan: { text: string | null; covered: boolean }, config: ZforgeConfig, secrets: string[]): ReturnType<typeof scanSection> {
+  const record = scan.text === null ? null : parseScanRecord(scan.text);
+  const why = scan.text === null ? undefined : record === null ? 'the scan record could not be read' : scan.covered ? undefined : 'the newest commits have not been scanned yet';
+  return scanSection(record, config, { secrets, ...(why === undefined ? {} : { why }) });
+}
+
+/** The scan's record of `tip` and whether it covers that commit, read in the repository `gitDir`. */
+export async function scanOfTip(git: (args: string[]) => Promise<string | null>, gitDir: string, tip: string, id: string): Promise<{ text: string | null; covered: boolean }> {
+  const text = await git(['cat-file', 'blob', `${tip}:zforge-evidence/${id}/security-scan.json`]).catch(() => null);
+  const record = text === null ? null : parseScanRecord(text);
+  return { text, covered: record !== null && await scanCovered(record, { gitDir, tip, change: id }) };
+}
+
 /**
  * `files`, when given, are the evidence files' texts (null: absent) and `evidenceDir` is not read: a local run reads
  * them from the committed tip.
@@ -208,6 +224,8 @@ export function buildPrText(o: {
   repo?: string;
   /** The road of a small ticket (the `road` fact). */
   road?: RoadFacts | undefined;
+  /** security-scan.json of the tip (null: none) and whether it covers the tip. Absent: nothing is said about the scan. */
+  scan?: { text: string | null; covered: boolean };
 }): { title: string; body: string; ready: boolean } {
   const read = (n: (typeof PR_SOURCES)[number]): string | null => (o.files ? (o.files[n] ?? null)?.slice(0, READ_MAX) ?? null : readText(join(o.evidenceDir, n)));
   const clean = (s: string): string => unmention(scrubSecrets(s, o.secrets));
@@ -266,11 +284,13 @@ export function buildPrText(o: {
   const existing = integrity === null ? null
     : integrity.startsWith('Test integrity:') ? 'None removed, renamed or skipped'
       : `⚠️ ${capital(integrity.replace(/^Warning: test integrity: /, ''))}`;
+  const scanned = o.scan === undefined ? null : scanOf(o.scan, o.config, o.secrets);
   const rows: [string, string][] = [
     ['Risk level', tier === 'unknown' ? 'Not known' : capital(tier)],
     ['Tests and build', tests],
     ...(o.config.aiReview.enabled && o.code !== undefined ? reviewRows(read('ai-review.json') !== null, record, read('ai-review-decisions.json'), o.code) : []),
     ...(existing === null ? [] : [['Existing tests', sliceSafe(clean(existing), INTEGRITY_LINE_MAX)] as [string, string]]),
+    ...(scanned === null ? [] : [scanned.row]),
     ['Size', size(o.numstat)],
     ...(baseRed ? [['Before this change', `⚠️ The tests already failed on the branch (exit code ${String(base['exitCode'])}), so not every failure is this change's`] as [string, string]] : []),
     ...(conflicts ? [['Branch', `⚠️ ${clean(behind!)}`] as [string, string]] : []),
@@ -304,7 +324,7 @@ export function buildPrText(o: {
     after: facts.tested && reviewed ? `${what} ran.` : `${what} still apply.`,
   }) : null;
   // The measured facts come first: reviewers see them before the agent's text, and nothing in it can hide them.
-  const head = [...(state === '' ? [] : [state]), table(['Is it safe?', 'Measured by zforge'], rows), ...(skipped === null ? [] : [skipped]), ...(ticket.length === 0 ? [] : [clean(ticket.join('\n'))])];
+  const head = [...(state === '' ? [] : [state]), table(['Is it safe?', 'Measured by zforge'], rows), ...(scanned === null || scanned.block === '' ? [] : [scanned.block]), ...(skipped === null ? [] : [skipped]), ...(ticket.length === 0 ? [] : [clean(ticket.join('\n'))])];
 
   const conventional = o.config.pullRequest?.titleStyle === 'conventional';
   if (!ready) {
@@ -499,6 +519,14 @@ export async function prBodyCmd(argv: string[]): Promise<number> {
     const rules = await (async () => new GhCliClient(spawnRunner, v['repo'] as string).requiredChecks(cfg.codeHost.defaultBranch))().catch(() => null);
     if (rules !== null) checksOn = cfg.codeHost.defaultBranch;
   }
+  let scan: { text: string | null; covered: boolean } | undefined;
+  if (typeof gitDir === 'string' && gitDir.startsWith('/') && typeof tip === 'string' && /^[0-9a-f]{40}$/.test(tip)) {
+    const git = bareGit(gitDir);
+    scan = await scanOfTip(async (args) => {
+      const out = await git(args);
+      return out.code === 0 ? out.stdout : null;
+    }, gitDir, tip, folder.changeId);
+  }
   const state: PrState = {
     ...(checksOn === undefined ? {} : { checksOn }),
     stage: typeof v['stage'] === 'string' ? v['stage'] : '', failed: v['failed'] === true,
@@ -514,6 +542,7 @@ export async function prBodyCmd(argv: string[]): Promise<number> {
     ...(relations === undefined ? {} : { relations }), ...(line === undefined ? {} : { baseLine: line }),
     ...(typeof v['patch-file'] === 'string' ? { integrity: testIntegrity(readPatch(v['patch-file'])) } : {}),
     ...(network.length > 0 ? { network } : {}),
+    ...(scan === undefined ? {} : { scan }),
   });
   writeFileSync(titleOut, r.title);
   writeFileSync(bodyOut, r.body);

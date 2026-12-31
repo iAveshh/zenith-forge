@@ -3467,6 +3467,16 @@ echo "$ZFORGE_SCAN_PROGRAM|$ZFORGE_SCAN_MODE" > "$DIR/scan-env"`;
     noValue(s, r);
   });
 
+  const real = process.env['ZFORGE_BETTERLEAKS'] ?? '';
+  it.skipIf(!real)('finds the key with the real program, in the linked worktree of the run', async () => {
+    const s = keyed('real');
+    const r = await run(s, {}, fakeGh(), { ...scanning(s, ''), installScan: async () => ({ ok: true, path: real }) });
+    expect(r.code, r.err + r.out).toBe(1);
+    expect(r.out).toContain('"mail.ts", line 1');
+    expect(s.remoteTip(`zforge/${ID}`)).toBeNull();
+    noValue(s, r);
+  });
+
   it('pushes on "no", and says that GitHub holds the change', async () => {
     const s = keyed('nokey');
     const r = await run(s, {}, fakeGh(), scanning(s, 'n'));
@@ -3474,6 +3484,14 @@ echo "$ZFORGE_SCAN_PROGRAM|$ZFORGE_SCAN_MODE" > "$DIR/scan-env"`;
     expect(s.remoteTip(`zforge/${ID}`)).not.toBeNull();
     expect(r.out).toMatch(/GitHub will hold the change until someone comments `\/zforge allow leak-[0-9a-f]{6} <reason>`/);
     noValue(s, r);
+  });
+
+  it('the description of the pull request shows the scan', async () => {
+    const s = keyed('body');
+    const gh = fakeGh();
+    await run(s, {}, gh, scanning(s, 'n'));
+    expect(gh.bodies.join('\n')).toContain('| **Security scan** | gave no result |');
+    expect(gh.bodies.join('\n')).toContain('no scan of this change has run yet');
   });
 
   it('gives the agent the program and the setting of the default branch', async () => {
