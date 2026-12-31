@@ -110,6 +110,8 @@ export interface GateInput {
   local?: boolean;
   /** scan: the key scan record. */
   scan?: ScanRecord;
+  /** scan: the facts say that the newest commits were not scanned. */
+  unscanned?: boolean;
   /** ci: what the trusted shell read again just now (`readCi`), the fix rounds used, the config's wait, and local mode. */
   ci?: { state: CiState; checks: CiCheck[]; rounds: number; waitMinutes: number; local: boolean; /** The run has too little job time left to start a fix round: the next run fixes. */ noTime?: boolean; /** No commit of the pull request carries the verified code: no check can count. */ noCommits?: boolean };
 }
@@ -687,10 +689,10 @@ export async function postGate(gh: GateClient, g: GateInput, warn: (m: string) =
       ].join('\n\n'));
     }
     case 'scan': {
-      if (g.scan === undefined) return 'skipped';
-      const { mark, text } = waitComment(g.scan, g.secrets ?? []);
-      // A scan that could not run is said again to a person who asks.
-      return has(mark) && !(g.asked === true && g.scan.failed !== null) ? 'skipped' : post(text);
+      if (g.scan === undefined && g.unscanned !== true) return 'skipped';
+      const { mark, text } = waitComment(g.scan ?? null, g.secrets ?? [], g.unscanned === true);
+      // A scan that could not run, or is missing, is said again to a person who asks.
+      return has(mark) && !(g.asked === true && (g.unscanned === true || g.scan?.failed != null)) ? 'skipped' : post(text);
     }
     case 'ci': {
       const ci = g.ci;

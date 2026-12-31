@@ -19,7 +19,7 @@ import { GhCliClient, type CommandRunner } from '../github/client.js';
 import { readAgain } from '../line/step.js';
 import { codeSig, verifiedTrailer, type Git } from '../local/trusted-facts.js';
 import { heldAfterSettle } from '../review/settled.js';
-import { parseScanRecord, recordText, SCAN_RECORD_MAX, type ScanRecord } from '../scan/record.js';
+import { parseScanRecord, recordText, SCAN_FIX_ROUNDS, SCAN_RECORD_MAX, type ScanRecord } from '../scan/record.js';
 import { parseChangeId, required, UsageError } from './context.js';
 import { spawnRunner } from './runner.js';
 import { gitDirRunner } from './stamp.js';
@@ -37,6 +37,8 @@ const SCAN = 'security-scan.json';
 /** As the run job's persist: a larger evidence file is not saved, so none is read. */
 const READ_MAX = 5 * 1024 * 1024;
 const SHA = /^[0-9a-f]{40}$/;
+/** More versions of the scan record than this are not read one by one. */
+const VERSIONS_MAX = 500;
 /** How many commits off the branch are looked up for a dropped settle commit. */
 const DROPPED_LOOKUPS = 30;
 
@@ -151,22 +153,37 @@ export async function settleCmd(argv: string[], run: CommandRunner = spawnRunner
     }
   };
 
-  /** The key scan record of a commit; null when there is none that can be read. */
+  /** A key scan record; null when the blob is none that can be read. */
+  const scanBlob = async (sha: string): Promise<ScanRecord | null> =>
+    Number(await out(['cat-file', '-s', sha])) > SCAN_RECORD_MAX ? null : parseScanRecord(await out(['cat-file', 'blob', sha]));
   const scanRecord = async (commit: string): Promise<ScanRecord | null> => {
     const b = blob(await entry(commit, SCAN));
-    if (b === undefined || Number(await out(['cat-file', '-s', b.sha])) > SCAN_RECORD_MAX) return null;
-    return parseScanRecord(await out(['cat-file', 'blob', b.sha]));
+    return b === undefined ? null : scanBlob(b.sha);
+  };
+  /**
+   * The highest count of fix rounds that any version of the record held since the old tip (all of the change when that
+   * is not known): a later commit of the agent cannot take a round back. Too many versions to read: all rounds are spent.
+   */
+  const roundsSince = async (): Promise<number> => {
+    const raw = await out(['log', '--full-history', '-m', '--format=', '--raw', '--no-abbrev', '--no-renames', `${old ?? base}..${tip}`, '--', path(SCAN)]);
+    // ":<mode> <mode> <blob> <blob> <status>\t<path>"
+    const blobs = [...new Set(raw.split('\n').flatMap((l) => (/^:\d+ 100(?:644|755) [0-9a-f]{40} ([0-9a-f]{40}) /.exec(l)?.slice(1) ?? [])))];
+    let most = (await scanRecord(tip))?.fixRounds ?? 0;
+    if (blobs.length > VERSIONS_MAX) return Math.max(most, SCAN_FIX_ROUNDS);
+    for (const b of blobs) most = Math.max(most, (await scanBlob(b))?.fixRounds ?? 0);
+    return most;
   };
   /**
    * The record to put back when the dead job spent fix rounds: what was there before with the higher count, or, with
    * none before, an empty one that no tip is covered by, so the change is scanned again. null: as the others.
    */
   const scanWithRounds = async (before: { sha: string } | undefined): Promise<ScanRecord | null> => {
-    const now = await scanRecord(tip);
-    if (now === null || now.fixRounds === 0) return null;
-    if (before === undefined) return { version: 1, scannedTip: now.base, base: now.base, commits: 0, failed: 'not finished', fixRounds: now.fixRounds, keys: [], readTo: 0 };
-    const was = await scanRecord(trusted!);
-    return was === null || was.fixRounds >= now.fixRounds ? null : { ...was, fixRounds: now.fixRounds };
+    const rounds = await roundsSince();
+    if (rounds === 0) return null;
+    const from = (await scanRecord(tip))?.base ?? base;
+    if (before === undefined) return { version: 1, scannedTip: from, base: from, commits: 0, failed: 'not finished', fixRounds: rounds, keys: [], readTo: 0 };
+    const was = await scanBlob(before.sha);
+    return was === null || was.fixRounds >= rounds ? null : { ...was, fixRounds: rounds };
   };
 
   const tmp = mkdtempSync(join(tmpdir(), 'zforge-settle-'));

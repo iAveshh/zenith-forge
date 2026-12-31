@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { scanCoveredCmd, scanInstall, scanRun, scanStartFix } from '../src/cli/scan.js';
 import { BOT_EMAIL } from '../src/bot.js';
 import { parseScanRecord, recordText, type ScanRecord } from '../src/scan/record.js';
-import { fakeToken, newRepo, standIn, type Repo } from './helpers/scan.js';
+import { fakeToken, lookingStandIn, newRepo, standIn, type Repo } from './helpers/scan.js';
 
 const json = (findings: unknown[]): string => `cat > "$out" <<'JSON'\n${JSON.stringify({ scan: { state: 'complete' }, findings })}\nJSON`;
 /** The history scan gives the findings; the scan of the files at the tip (in the folder `files`) gives none. */
@@ -203,5 +203,27 @@ describe('scan install --github-env', () => {
     expect((await capture(() => scanInstall(['--dir', join(off.dir, 'd'), '--config', off.config, '--github-env']))).code).toBe(0);
     expect(readFileSync(envFile, 'utf8')).toBe('');
     vi.unstubAllEnvs();
+  });
+});
+
+describe('zforge scan start-fix --undo', () => {
+  it('takes a round back', async () => {
+    const f = fixture();
+    writeFileSync(f.record, recordText({ version: 1, scannedTip: f.tip, base: f.base, commits: 1, failed: null, fixRounds: 2, keys: [], readTo: 0 }));
+    expect((await capture(() => scanStartFix(['--record', f.record, '--undo']))).code).toBe(0);
+    expect(parseScanRecord(readFileSync(f.record, 'utf8'))?.fixRounds).toBe(1);
+  });
+});
+
+describe('the scan program is checked before it starts', () => {
+  const run = (f: Fixture, program: string) => capture(() => scanRun(['--change', 'c1', '--git-dir', join(f.repo.dir, '.git'), '--base', f.base, '--tip', f.tip, '--record', f.record, '--program', program, '--config', f.config]));
+  it('a program that was written over gives a failed scan, not a clean one, and does not run', async () => {
+    const f = fixture();
+    const program = lookingStandIn(join(f.dir, 'bin'));
+    const ran = join(f.dir, 'ran');
+    writeFileSync(program, `#!/bin/sh\n: > "${ran}"\n`);
+    expect((await run(f, program)).out).toBe('changed');
+    expect(parseScanRecord(readFileSync(f.record, 'utf8'))?.failed).toBe('the scan program was changed');
+    expect(existsSync(ran)).toBe(false);
   });
 });

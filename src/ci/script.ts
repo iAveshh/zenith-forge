@@ -1321,7 +1321,8 @@ const CKPT_FUNCTIONS = `# A reviewer's STOP in checkpoints.json (checkpoint stop
 # its comment posted once; 1 when none holds. A person's /dismiss stop read here is persisted. A failed check holds back
 # and is not run again (CKPT_FAILED); PR_AT then names no state.
 ckpt_blocked() {
-  local was note tip rc=0
+  local was note tip rc=0 as=await-decision
+  [ -z "\${DEPLOY_JOB:-}" ] || as=deploy
   [ -z "\${CKPT_FAILED:-}" ] || { PR_AT=none; return 0; }
   grep -q '"stop"' "$EV/checkpoints.json" 2> /dev/null || return 1
   was="$(sha256sum < "$EV/checkpoints.json")"
@@ -1329,7 +1330,7 @@ ckpt_blocked() {
   tcli checkpoint stops --change "$ID" --code "\${TIP_CODE:-unknown}" --before "$1" --note-out "$note" \${PR:+--pr "$PR" --repo "$GITHUB_REPOSITORY"} --config "$ZFORGE_CONFIG" >&2 || rc=$?
   if [ "$was" != "$(sha256sum < "$EV/checkpoints.json")" ]; then
     TESTS_RAN=""
-    if tip="$(own_sha)" && persist_evidence await-decision "$tip"; then evidence_times; else echo "::warning::the STOP records could not be persisted"; fi
+    if tip="$(own_sha)" && persist_evidence "$as" "$tip"; then evidence_times; else echo "::warning::the STOP records could not be persisted"; fi
   fi
   case "$rc" in
     0) return 1 ;;
@@ -1569,7 +1570,7 @@ settled_record() {
   [ -n "$list" ] || return 0
   if [ -z "$SETTLE_SINCE" ] || [ "$(wc -l <<< "$list")" -gt 5 ]; then list=all; fi
   for s in $list; do
-    for n in ai-review.json ai-review-replies.json ai-review-decisions.json ai-review-posted.json baseline.json network.json checkpoints.json; do
+    for n in ai-review.json ai-review-replies.json ai-review-decisions.json ai-review-posted.json baseline.json network.json security-scan.json checkpoints.json; do
       f="$EV/$n"
       [ -f "$f" ] && [ ! -L "$f" ] || continue
       was="$RUNS/settle-was/$n"
@@ -1579,7 +1580,8 @@ settled_record() {
       if [ "$s" = all ]; then
         cp -- "$f" "$was" || return 1
       else
-        fgit cat-file blob "$SETTLE_SINCE:$f" > "$was" 2> /dev/null || continue
+        # A scan record that is new in this job is still not one a scan of the settled tip may rest on.
+        fgit cat-file blob "$SETTLE_SINCE:$f" > "$was" 2> /dev/null || { [ "$n" = security-scan.json ] && echo '{}' > "$was"; } || continue
         fgit cat-file blob "$s:$f" > "$left" 2> /dev/null || rm -f -- "$left"
       fi
       tcli settle --held "$f" --was "$was" --left "$left" || return 1
@@ -3394,24 +3396,53 @@ scan_branch() {
     tip) SCAN_WAITS=1 ;;
   esac
 }
-# The run ends: the last pushed commits are scanned, and the record is on the branch for the deploy job and the merge line.
+# The run ends: what is not scanned yet is, also a commit of this job itself, and the record is on the branch for the deploy
+# job and the merge line. A merge command's run pushes nothing. When the tip moved, the stage was the old one's: a change
+# the scan now holds says await-scan, and a finished one that somebody pushed to keeps its old tip (the line: moved).
 scan_end() {
-  [ "$FAILED" -eq 0 ] || return 0
-  if [ "$(own_sha || true)" != "\${TIP_SHA:-}" ]; then
+  local told="\${TIP_SHA:-}" was="\${STAGE:-}" pushed=""
+  [ "$FAILED" -eq 0 ] && [ -z "\${MERGE_RUN:-}" ] || return 0
+  if [ "$(own_sha || true)" != "$told" ]; then
     pr_gone && return 0
-    extract_trusted && evidence_times && scan_branch || { FAILED=1; return 0; }
+    extract_trusted && evidence_times || { FAILED=1; return 0; }
+    pushed=1
   fi
+  scan_branch || { FAILED=1; return 0; }
   [ -z "$SCAN_WAITS" ] || scan_persist || echo "::warning::the record of the key scan could not be saved; a later run scans again"
+  # An unfinished review round goes on in a new run, which scans first.
+  [ "$DONE" -eq 1 ] && [ "\${TIP_SHA:-}" != "$told" ] || return 0
+  compute_facts
+  compute_stage
+  case "$STAGE" in
+    scan-fix | await-scan) STAGE=await-scan; scan_wait ;;
+    *) STAGE="$was"; [ -z "$pushed" ] || [ "$was" != done ] || TIP_SHA="$told" ;;
+  esac
+}
+scan_wait() { gate scan --record "$EV/security-scan.json" --facts "$FACTS" \${ZFORGE_ASKED:+--asked}; }
+# The deploy job does not scan: it says how to get a run that does.
+scan_holds() {
+  case "$STAGE" in scan-fix | await-scan) ${stopCall('the scan for leaked keys holds this change, so nothing was deployed', 'comment `/zforge`.', 'That run scans the newest commits and says what is left to do.')} ;; esac
+}
+# A fix round that a usage limit stopped is given back: it is counted in the scan record, not by a commit.
+scan_round_back() {
+  tcli scan start-fix --undo --record "$EV/security-scan.json" && scan_persist || return 1
+  LIMIT_FREED=1
 }
 # The stages scan-fix and await-scan. 1: the loop ends here (DONE or FAILED).
 scan_arm() {
   if [ "$STAGE" = await-scan ]; then
-    gate scan --record "$EV/security-scan.json" \${ZFORGE_ASKED:+--asked}
+    scan_wait
     DONE=1
     return 1
   fi
   # A local change: the member's next zforge run does the round (local_stage says so).
   [ -z "$LOCAL_MODE" ] || return 0
+  # As ci-fix: no round starts that the job has no time for, and none is counted.
+  if [ "$SECONDS" -ge 2100 ]; then
+    ${stopCall('this run has too little time left to take a leaked key out of the change', 'comment `/zforge`.', 'No fix round was used.')}
+    DONE=1
+    return 1
+  fi
   # One round of the builder, counted on the branch before the agent starts. It runs as ci-fix does.
   CMD_IN="$(mktemp -d "$RUNNER_TEMP/scan.XXXXXX")" && tcli scan start-fix --record "$EV/security-scan.json" --out "$CMD_IN" && scan_persist || { FAILED=1; return 1; }
   STAGE=ai-fix HUMAN_FIX=1 CMD_NOTE=${shellQuote(COMMAND_NOTES['scan-fix'])} CI_FIX_RUN=scan-fix LAST="" SKILL=zforge-build
@@ -3530,6 +3561,7 @@ side_comment() {
 # A stop at a usage limit costs nothing: the claim of this run, a CI fix round or a person's /zforge command, is given back.
 limit_free() {
   local line
+  [ "\${CI_FIX_RUN:-}" != scan-fix ] || { scan_round_back; return; }
   if [ "\${CI_FIX_RUN:-}" = ci-fix ]; then
     [[ "\${CI_CLAIM:-}" =~ ^[0-9a-f]{40}$ ]] || return 1
     line="ci-fix $CI_CLAIM"
@@ -3819,7 +3851,7 @@ ${line ? '  [ "$stage" != verify ] || own_verified\n' : ''}  # A verify run whos
   fi
   if [ "$bad" -ne 0 ]; then
     if [ -z "$LIMIT_TEXT" ]; then
-      why="the run failed while $(step_words "$stage")" known=""
+      why="the run failed while $(step_words "\${CI_FIX_RUN:-$stage}")" known=""
       if [ "$stopped" = steps ]; then
         why="$why: the agent reached its limit of steps before it finished"
         # A CI fix round (ai-fix) runs because the client's checks are red, so nothing there says the change is fine.
@@ -5690,7 +5722,8 @@ ${ci ? `  # The client's CI is the reason: say so on the pull request, once per 
   # CI_WAITED=yes a running or missing check reads as await-ci, never ci, and gets the running or not-started comment. It
   # starts no fix round, so a failure gets the "failed" comment (--rounds 2).
   case "$STAGE" in ci-fix | await-ci) tcli gate --repo "$GITHUB_REPOSITORY" --pr "$PR" --requesters "" --id "$ID" --tier "$TIER" --config "$ZFORGE_CONFIG" --kind ci --code "\${TIP_CODE:-unknown}" --commits "$CI_COMMITS" --rounds 2 --waited yes \${LOCAL_MODE:+--local} || echo "::warning::the CI comment could not be posted" ;; esac
-` : ''}  exit 1
+` : ''}  scan_holds
+  exit 1
 fi
 if ckpt_blocked done; then pr_edit "\${PR_AT:-}"; exit 1; fi
 tcli evidence verify --change "$ID" --exclude deploy.json --config "$ZFORGE_CONFIG"
@@ -5764,6 +5797,7 @@ effective_tier
 evidence_times
 compute_facts
 ITER=1
+DEPLOY_JOB=1
 run_harness deploy zforge-deploy
 extract_trusted
 [ ! -s "$CKPT_NOTE" ] || comment "$(cat -- "$CKPT_NOTE")"

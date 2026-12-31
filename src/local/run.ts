@@ -1189,6 +1189,15 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
       throw new Stop(`Waiting for CI to record the replies of ${id}.`, 0, true);
     }
     const pending = await pendingLocalRun(wt, start, baseSha, id, identityOf(config));
+    // A key fix that CI has not scanned yet: the record says nothing about it, and no later step starts on it.
+    if (config.securityScan.secrets === 'stop' && command === null) {
+      const newest = (await wt(['log', '--topo-order', '--format=%s', start, '--not', baseSha])).split('\n')
+        .find((s) => s.startsWith(`zforge: evidence for ${id} (`) && !/ \((scan|baseline|await-decision|ticket[^)]*)\)$/.test(s));
+      if (newest === `zforge: evidence for ${id} (scan-fix)`) {
+        const common = resolve(path, (await wt(['rev-parse', '--git-common-dir'])).trim());
+        if ((await scanOfTip(wt, common, start, id))?.covered !== true) throw new Stop(`Waiting for CI to scan the key fix of ${id}.`, 0, true);
+      }
+    }
     // A fix that is given back runs again: CI records nothing for a person's fix that it could wait for.
     if (pending !== null && pending === stage && !(command !== null && command.triedBefore)) throw new Stop(`${WAITING[pending]} ${id}.`, 0, true);
     const road = st.facts.road?.road ?? 'normal';
@@ -1679,6 +1688,15 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
             claimDone = true;
           } catch (e) {
             err(`warning: the /zforge command could not be given back: ${firstLine(e)}; comment it again`);
+          }
+        }
+        // The round of the key fix is the commit this run started on: the tree before it, on top.
+        if (scanFix) {
+          try {
+            const back = (await hw(['commit-tree', `${start}^^{tree}`, '-p', start, '-m', `zforge: evidence for ${id} (scan)`])).trim();
+            await hw(['push', '--quiet', '--no-verify', 'origin', `${back}:refs/heads/${branch}`]);
+          } catch (e) {
+            err(`warning: the key fix round could not be given back: ${firstLine(e)}`);
           }
         }
         // As after every failed run, work is never deleted: a commit, or anything the agent left uncommitted outside

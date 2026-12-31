@@ -54,7 +54,7 @@ step_words() {
     build) echo 'building the change' ;;
     verify) echo 'verifying the change' ;;
     ai-review) echo 'reviewing the change' ;;
-    ai-fix) echo 'fixing what the review found' ;;
+    ai-fix | ci-fix) echo 'fixing what the review found' ;;
     scan-fix) echo 'taking a leaked key out of the change' ;;
     deploy) echo 'recording the check before the deploy' ;;
     resolve) echo 'solving the merge conflicts' ;;

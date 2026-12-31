@@ -35,6 +35,22 @@ describe('gate scan', () => {
     expect(await post(record({ keys: [key(1), key(2, { inTip: false })] }))).toBeNull();
     expect(await post(record({ keys: [key(1)] }))).not.toBeNull();
   });
+  it('names the commit of each finding, short', async () => {
+    posts.length = 0;
+    expect((await post(record({ keys: [key(1, { commit: 'abcdef1' + '2'.repeat(33) })] })))!).toContain('commit `abcdef1`');
+  });
+  it('commits that were not scanned have their own text, also with no record, and again when a person asks', async () => {
+    posts.length = 0;
+    const text = (await post(record(), { unscanned: true }))!;
+    expect(text).toContain('not scanned');
+    expect(text).toContain('comment `/zforge`');
+    expect(text).not.toContain('leak-000001');
+    expect(await post(record(), { unscanned: true })).toBeNull();
+    expect(await post(record(), { unscanned: true, asked: true })).not.toBeNull();
+    posts.length = 0;
+    await postGate(gh, { kind: 'scan', pr: 1, requesters: [], unscanned: true });
+    expect(posts[0]).toContain('not scanned');
+  });
   it('lists at most 10', async () => {
     posts.length = 0;
     const text = (await post(record({ keys: Array.from({ length: 13 }, (_, i) => key(i, { id: `leak-0000${10 + i}` })) })))!;

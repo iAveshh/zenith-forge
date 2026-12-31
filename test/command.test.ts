@@ -849,6 +849,17 @@ describe('runKind: what a run of a pull request is', () => {
     };
     return { kind: await runKind(gh, { pr: 7, event: o.event ?? 'issue_comment', comment: () => 9, line: () => true, deploy: o.deploy ?? false }), out };
   };
+  it('/zforge allow with the scan off: one answer and no run', async () => {
+    const out: string[] = [];
+    const posted: C[] = [];
+    const c = { id: 9, login: 'alice', body: '/zforge allow leak-1 test data', bot: false };
+    const gh = { ...answersGh([said(9, c.body, { login: 'alice' })]), issueComments: async () => posted, prOpen: async () => true, issueComment: async () => c,
+      comment: async (_: number, b: string) => { out.push(b); posted.push(said(100, b, { login: 'z' })); } };
+    const kind = () => runKind(gh, { pr: 7, event: 'issue_comment', comment: () => 9, line: () => true, deploy: false, scanOff: () => true });
+    expect([await kind(), await kind()]).toEqual(['scan-off', 'scan-off']);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toContain('the scan for leaked keys is off');
+  });
   it('a closed pull request: every event ends; revise, fix and update get the refusal a later run finds, /zforge one line', async () => {
     for (const event of ['pull_request', 'pull_request_review_comment', 'run']) expect((await run('', { open: false, event })).kind, event).toBe('closed');
     for (const k of ['fix', 'revise', 'update']) {

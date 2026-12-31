@@ -1189,7 +1189,7 @@ const UNDEPLOYED = '<!-- zforge:not-deployed -->';
  */
 export async function runKind(
   gh: Pick<CommandClient, 'issueComments' | 'listReviewComments' | 'permission' | 'comment' | 'prOpen'> & { issueComment(id: number): Promise<{ id: number; login: string; body: string; bot: boolean }> },
-  o: { pr: number; event: string; comment: () => number; line: () => boolean; deploy: boolean },
+  o: { pr: number; event: string; comment: () => number; line: () => boolean; deploy: boolean; scanOff?: () => boolean },
 ): Promise<string> {
   let open = true;
   try {
@@ -1224,5 +1224,13 @@ export async function runKind(
     return 'closed';
   }
   const kind = await classifyComment(gh, c, { line: o.line() });
+  // With the scan off nothing reads the allow, so it is answered here and no run follows.
+  if (kind === 'allow' && o.scanOff?.() === true) {
+    const marker = answeredMarker(c.id);
+    if (!(await gh.issueComments(c.pr)).some((x) => x.body.includes(marker))) {
+      await gh.comment(c.pr, `${marker}\n${notRun({ kind: 'allow', login: c.login }, 'the scan for leaked keys is off (`securityScan.secrets` in `zforge.yaml` on the default branch), so there is nothing to allow.')}`);
+    }
+    return 'scan-off';
+  }
   return kind === 'other' && (await older(c.id, false)) ? 'newer' : kind;
 }

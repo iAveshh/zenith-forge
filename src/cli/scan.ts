@@ -110,13 +110,20 @@ export async function scanCoveredCmd(argv: string[]): Promise<number> {
   return 0;
 }
 
-/** `zforge scan start-fix`: counts one fix round in the record and writes the builder's input, security-scan.md. */
+/**
+ * `zforge scan start-fix`: counts one fix round in the record and writes the builder's input, security-scan.md. With
+ * `--undo` it takes a round back that a usage limit stopped.
+ */
 export async function scanStartFix(argv: string[]): Promise<number> {
-  const v = parse(argv, { record: { type: 'string' }, out: { type: 'string' } });
+  const v = parse(argv, { record: { type: 'string' }, out: { type: 'string' }, undo: { type: 'boolean' } });
   const path = required(v, 'record');
-  const out = required(v, 'out');
   const record = readRecord(path);
   if (record === null) throw new UsageError('there is no scan record to fix');
+  if (v['undo'] === true) {
+    writeRecord(path, { ...record, fixRounds: Math.max(0, record.fixRounds - 1) });
+    return 0;
+  }
+  const out = required(v, 'out');
   writeRecord(path, { ...record, fixRounds: record.fixRounds + 1 });
   mkdirSync(out, { recursive: true });
   writeFileSync(join(out, 'security-scan.md'), builderNote(record));

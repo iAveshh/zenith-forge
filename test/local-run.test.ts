@@ -2510,6 +2510,19 @@ exit \${SL_EXIT:-0} ;; esac
       expect(JSON.parse(s.remoteFile(BR, `${EV}/security-scan.json`)!).fixRounds).toBe(1);
       expect(s.lastCommitMessage(BR)).toMatch(/^zforge: evidence for issue-1 \(scan-fix\)\n/);
       expect(s.remoteFile(BR, 'code.txt')).toContain('clean');
+      // CI has not scanned the fix: no later step starts on it.
+      const again = await run(s, {}, fakeGh({ pr: 7, events: approved }));
+      expect(again.out + again.err).toContain('Waiting for CI to scan the key fix of issue-1.');
+    }, 60_000);
+
+    it('scan-fix stopped by a usage limit: the round is given back', async () => {
+      const limit = readFileSync(new URL('./fixtures/claude-run-usage-limit.json', import.meta.url), 'utf8').trim();
+      const s = scenario('scan-fix-limit', `cat <<'JSON'\n${limit}\nJSON\nexit 1`);
+      await verifiedBranch(s, scanned);
+      const r = await run(s, {}, fakeGh({ pr: 7, events: approved }));
+      expect(r.code).toBe(1);
+      expect(r.err).toContain('5-hour limit');
+      expect(JSON.parse(s.remoteFile(BR, `${EV}/security-scan.json`)!).fixRounds).toBe(0);
     }, 60_000);
 
     it('a key that is no longer in the code waits for a person: no agent', async () => {

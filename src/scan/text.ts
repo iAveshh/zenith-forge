@@ -20,7 +20,14 @@ export function builderNote(r: ScanRecord): string {
 const LISTED = 10;
 
 /** The comment of `await-scan` and its marker: said once for each set of open findings. */
-export function waitComment(r: ScanRecord, secrets: string[]): { mark: string; text: string } {
+export function waitComment(r: ScanRecord | null, secrets: string[], unscanned = false): { mark: string; text: string } {
+  if (unscanned || r === null) {
+    const mark = '<!-- zforge:await-scan unscanned -->';
+    return {
+      mark,
+      text: `${mark}\n${stopText({ why: 'new commits were not scanned for leaked keys yet', todo: 'comment `/zforge`.', more: 'The change waits until a scan has seen them.' })}`,
+    };
+  }
   const open = openKeys(r);
   const tooMany = (r.moreSerious ?? 0) > 0;
   const set = createHash('sha256').update(JSON.stringify([r.failed !== null, tooMany, open.map((k) => k.id).sort()])).digest('hex').slice(0, 16);
@@ -37,7 +44,7 @@ export function waitComment(r: ScanRecord, secrets: string[]): { mark: string; t
   }
   const lines = open.slice(0, LISTED).map((k) => {
     const where = k.file === null ? 'in a commit message' : `in ${literal(unmention(scrubSecrets(k.file, secrets)))}${k.line === null ? '' : `, line ${k.line}`}`;
-    return `- \`${k.id}\`: ${inert(k.title, secrets, 80)} (${inert(k.kind, secrets, 80)}), ${where}${k.inTip || k.file === null ? '' : '. It is taken out of the file, but still in the history of the branch'}`;
+    return `- \`${k.id}\`: ${inert(k.title, secrets, 80)} (${inert(k.kind, secrets, 80)}), ${where}, commit \`${k.commit.slice(0, 7)}\`${k.inTip || k.file === null ? '' : '. It is taken out of the file, but still in the history of the branch'}`;
   });
   if (open.length > LISTED) lines.push(`- and ${open.length - LISTED} more`);
   const more = tooMany
