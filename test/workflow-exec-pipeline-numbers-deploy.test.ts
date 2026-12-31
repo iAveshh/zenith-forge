@@ -53,4 +53,27 @@ describe('numbered files before the deploy (approval by label)', { timeout: 600_
     expect(all, j.out).toContain('<!-- zforge:numbers-update ');
     expect(all).not.toContain('<!-- zforge:deploy-approval ');
   });
+
+  // Once the job merged main, a later look only renames: that commit does not hold the newer main, which the agent's
+  // clone must get all the same.
+  it('a job that already merged main renames for a number taken before its verify run, and says so', () => {
+    const p = pipeline('num-again', { yaml: `${zforgeYaml('label')}numberedFiles:\n  - files: ['migrations/*.sql']\n` });
+    const push = (dir: string, file: string): string =>
+      `(rm -rf "${join(p.dir, dir)}" && "$ZFORGE_GIT" clone -q "${p.origin}" "${join(p.dir, dir)}" && cd "${join(p.dir, dir)}" && mkdir -p migrations && echo m > ${file} && "$ZFORGE_GIT" add -A && "$ZFORGE_GIT" -c user.name=h -c user.email=h@h commit -q -m m && "$ZFORGE_GIT" push -q origin HEAD:main)`;
+    const AGENT = { AGENT_FILE: 'migrations/002_b.sql' };
+    expect(p.job('run', ISSUE, AGENT).rc).toBe(0);
+    p.approve('spec');
+    expect(p.job('run', LABELED, AGENT).rc).toBe(0);
+    p.approve('plan');
+    // main moves before the job (merged in before the build) and takes the number while the build run saves its records.
+    sh(p.dir, `ZFORGE_GIT=git; export ZFORGE_GIT; ${push('before', 'other.txt')}`);
+    const anchor = 'if ! fgit push -q --force-with-lease="refs/heads/zforge/$ID:$tip"';
+    const j = p.job('run', LABELED, AGENT, (run) => {
+      expect(run).toContain(anchor);
+      return run.replace(anchor, `if [ "$stage" = build ] && [ ! -e "${join(p.dir, 'taken')}" ] && touch "${join(p.dir, 'taken')}"; then ${push('during', 'migrations/002_main.sql')}; fi; ${anchor}`);
+    });
+    expect(j.rc, j.out).toBe(0);
+    expect(j.out).toContain('stage verify');
+    expect(comments(p).join('\n'), j.out).toContain('<!-- zforge:renumbered ');
+  });
 });

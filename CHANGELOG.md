@@ -44,7 +44,7 @@ This release has agents check a spec and a plan before you read them, and approv
 - Install 2.3.0 on every member's computer, above all each laptop that runs `zforge run`, and pull the merged update there. An older zforge refuses a `zforge.yaml` with `effort`, `aiReview.effort`, `smallTickets`, `mergeLine.repairLines` or `numberedFiles`.
 - To use small tickets, create the label: `gh label create zforge:small --repo <owner>/<repo>`. `zforge update` does not create it.
 - Before you approve a spec, read each `If you approve:` answer: your approval makes it the answer. A change that was already running keeps the old rules.
-- `/zforge merge` now also covers zforge's small repairs, and no person has read them. To be asked every time, set `mergeLine.repairLines: 0`.
+- `/zforge merge` now also covers zforge's small repairs, and no person has read them. To be asked every time, set `mergeLine.repairLines: 0`. This also switches off the extra tests and AI review for such repairs.
 - The agents have one more right: they can delete files on the change's own branch with `git rm`. Look at deleted files when you review.
 - If you set `numberedFiles`, zforge renames files on the change's branch, and each deploy of such a change first adds one commit that records that it begins.
 - With an agent in CI, the workflow has two new jobs, `settle` and `settle-deploy`, with `contents: write`, `actions: read` and `pull-requests: write`. A required check of your own with one of these names is refused: rename it before you update. After a run or deploy job that did not end with success, you may have to approve the spec or plan again.
@@ -54,7 +54,7 @@ This release has agents check a spec and a plan before you read them, and approv
 - If `zforge install` wrote a placeholder test command, set `stack.testCommand`; `validate-config` refuses it until you do.
 - A first `zforge setup` that leaves a secret unset now ends with 1. A script that runs setup sees it.
 - With `zforge setup --yes`, or without a terminal, in a private repository of a personal account: give `--deploy-approval label`, or `environment` if your account can require reviewers.
-- If you use the status app, build it again from a clone (`npm run bundle`). It is not in the release package, and an older build does not know the new stages and texts.
+- If you use the status app, build it again from a clone (`npm run bundle`) and restart the host. It is not in the release package, and an older build does not know the new stages and texts.
 
 ## 2.2.0 (2026-12-27)
 
