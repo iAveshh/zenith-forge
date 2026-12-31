@@ -143,6 +143,15 @@ Recommended when the work starts: B for public repositories with spend, findings
 
 **Questions for the owner when the work starts:** who the page is for (the team, a manager, a client), which of the options, what happens where the repository already has a Pages site, and whether one page should show several repositories (the card shows one).
 
+## Security scans (owner, 2026-12-31: "Inside zforge, on every change")
+
+Wiz was looked at and dropped because of its price. Design: `../specs/2026-12-31-security-scans-design.md`.
+
+- [x] The owner approved the design on 2026-12-31, with one addition: the numbers of the scan are always visible on the pull request, also when nothing is found.
+- [ ] Pull request 1: leaked keys (Betterleaks), with the table of numbers on the pull request.
+- [ ] Pull request 2: vulnerable packages (OSV-Scanner), with their row in the table.
+- [ ] Seen on real GitHub in a trial repository, and one local run on Windows.
+
 ## To do later: lint and type checks (owner, 2026-12-30: "Not now")
 
 Nothing is built, and nothing waits for it.
