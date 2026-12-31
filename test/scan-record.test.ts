@@ -61,6 +61,32 @@ describe('mergeScan', () => {
     expect(ids).not.toContain(finding(2).id);
     expect(merge(r, good(finding(501)), TIP2).keys).toHaveLength(500);
   });
+  it('never reads clean while a medium or high finding did not fit, also with all kept ones allowed', () => {
+    const r = merge(null, good(...Array.from({ length: 501 }, (_, i) => finding(i, { confidence: 'medium' }))));
+    expect([r.more, r.moreSerious]).toEqual([1, 1]);
+    const allowed = r.keys.reduce((acc, k) => ({ ...acc, keys: acc.keys.map((x) => (x.id === k.id ? allow(acc, k.id).keys.find((y) => y.id === k.id)! : x)) }), r);
+    expect(scanFact(allowed, { mode: 'stop', covered: true })).toEqual({ state: 'person', rounds: 0 });
+    expect(scanFact(r, { mode: 'stop', covered: true })?.state).toBe('person');
+    expect(parseScanRecord(recordText(r))).toEqual(r);
+    expect(merge(r, { ok: false, detail: 'x' }).moreSerious).toBe(1);
+  });
+  it('does not hold a change for low findings that did not fit', () => {
+    const r = merge(null, good(...Array.from({ length: 502 }, (_, i) => finding(i, { confidence: 'low' }))));
+    expect([r.more, r.moreSerious]).toEqual([2, undefined]);
+    expect(scanFact(r, { mode: 'stop', covered: true })?.state).toBe('clean');
+  });
+  it.each([
+    ['kind', { kind: 'other' }], ['commit', { commit: sha('2') }], ['file', { file: 'src/b.ts' }], ['line', { line: 99 }],
+  ])('does not carry an allow to a finding with the same id and another %s', (_n, change) => {
+    const first = allow(merge(null, good(finding(1))), finding(1).id);
+    const second = merge(first, good(finding(1, change)), TIP2);
+    expect(second.keys).toEqual([{ ...finding(1, change), state: 'open' }]);
+  });
+  it('carries an allow when the texts were cut alike', () => {
+    const long = finding(1, { kind: 'k'.repeat(300), file: 'f'.repeat(900) });
+    const second = merge(allow(merge(null, good(long)), long.id), good(long), TIP2);
+    expect(second.keys[0]!.state).toBe('allowed');
+  });
   it('stays readable whatever the texts hold', () => {
     const long = 'ü'.repeat(5000);
     const r = merge(null, good(...Array.from({ length: 500 }, (_, i) => finding(i, { file: long, title: long, kind: long }))));
@@ -124,5 +150,25 @@ describe('nextStage with the scan', () => {
     expect(stage(facts({ state: 'person', rounds: 0 }, { verified: true, deployed: true }))).toBe('await-scan');
     expect(STAGES).toContain('scan-fix');
     expect(STAGES).toContain('await-scan');
+  });
+  it('also on the high tier, on the short road and with the client CI on', () => {
+    const scan = { state: 'fix' as const, rounds: 0 };
+    const held = { state: 'person' as const, rounds: 0 };
+    const high = (s: RunFacts['scan']) => nextStage(['spec', 'plan', 'deploy'], [], [], facts(s, { verified: true }), 'high');
+    const approvals = (['spec', 'plan'] as const).map((gate) => ({ gate, actor: 'alice', at: '2026-12-31T10:00:00Z' }));
+    const after = (s: RunFacts['scan'], o: Partial<RunFacts>, tier: 'low' | 'high') => nextStage(['spec', 'plan'], approvals, [], facts(s, o), tier);
+    expect(high(held)).toBe('await-spec-approval');
+    expect(after(undefined, { verified: true }, 'high')).toBe('await-review');
+    expect(after(held, { verified: true, reviewApproved: true }, 'high')).toBe('await-scan');
+    const short: Partial<RunFacts> = { planDrafted: false, road: { road: 'short', maxLines: 25, maxFiles: 3 } };
+    expect(after(undefined, short, 'low')).toBe('verify');
+    expect(after(scan, short, 'low')).toBe('scan-fix');
+    expect(after(held, short, 'low')).toBe('await-scan');
+    const ci = (state: 'green' | 'failed' | 'pending'): Partial<RunFacts> => ({ verified: true, ci: { enabled: true, state, fixRounds: 0, waited: false } });
+    for (const state of ['green', 'failed', 'pending'] as const) {
+      expect(after(scan, ci(state), 'low')).toBe('scan-fix');
+      expect(after(held, ci(state), 'low')).toBe('await-scan');
+    }
+    expect(after({ state: 'clean', rounds: 0 }, ci('failed'), 'low')).toBe('ci-fix');
   });
 });

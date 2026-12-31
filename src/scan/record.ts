@@ -16,8 +16,9 @@ export interface ScanRecord {
   keys: (KeyFinding & { state: 'open' | 'allowed'; allowed?: { by: string; at: string; reason: string; comment: number } })[];
   /** The newest `/zforge allow` comment that was handled. */
   readTo: number;
-  /** How many findings did not fit. */
+  /** How many findings did not fit, and how many of those are medium or high. */
   more?: number;
+  moreSerious?: number;
 }
 
 export type ScanFact = { state: 'clean' | 'fix' | 'person' | 'failed' | 'unscanned'; rounds: number };
@@ -56,6 +57,7 @@ const record = z.strictObject({
   keys: z.array(finding).max(FINDINGS_MAX),
   readTo: whole,
   more: whole.optional(),
+  moreSerious: whole.optional(),
 });
 
 /** Null for anything that is not a record of at most 1 MB. */
@@ -97,21 +99,30 @@ export function mergeScan(prev: ScanRecord | null, scan: KeyScan, o: { base: str
     return {
       ...head, commits: prev?.commits ?? 0, failed: scan.detail.slice(0, CAP.failed), ...carried, keys: prev?.keys ?? [],
       ...(prev?.more === undefined ? {} : { more: prev.more }),
+      ...(prev?.moreSerious === undefined ? {} : { moreSerious: prev.moreSerious }),
     };
   }
   const before = new Map((prev?.keys ?? []).map((k) => [k.id, k]));
   const now = scan.findings.map((f): ScanRecord['keys'][number] => {
     const old = before.get(f.id);
-    return {
+    const next: ScanRecord['keys'][number] = {
       id: f.id, kind: f.kind.slice(0, CAP.kind), title: f.title.slice(0, CAP.title), confidence: f.confidence, commit: f.commit,
       file: f.file === null ? null : f.file.slice(0, CAP.file), line: f.line, inTip: f.inTip,
-      state: old?.state ?? 'open', ...(old?.allowed === undefined ? {} : { allowed: old.allowed }),
+      state: 'open',
     };
+    // A short id can repeat: an allow holds only for the same finding.
+    const same = old !== undefined && old.kind === next.kind && old.commit === next.commit && old.file === next.file && old.line === next.line;
+    return same && old.allowed !== undefined ? { ...next, state: 'allowed', allowed: old.allowed } : next;
   });
   const given = new Set(now.map((k) => k.id));
   const all = [...(prev?.keys ?? []).filter((k) => !given.has(k.id)).map((k) => ({ ...k, inTip: false })), ...now];
   const keys = fitting(all);
-  return { ...head, commits: scan.commits, failed: null, ...carried, keys, ...(keys.length === all.length ? {} : { more: all.length - keys.length }) };
+  const serious = (list: ScanRecord['keys']): number => list.filter((k) => k.confidence !== 'low').length;
+  const dropped = serious(all) - serious(keys);
+  return {
+    ...head, commits: scan.commits, failed: null, ...carried, keys,
+    ...(keys.length === all.length ? {} : { more: all.length - keys.length }), ...(dropped === 0 ? {} : { moreSerious: dropped }),
+  };
 }
 
 /** `covered`: every commit after the scanned one changes only zforge's record files. Undefined: nothing is held. */
@@ -121,5 +132,7 @@ export function scanFact(r: ScanRecord | null, o: { mode: 'stop' | 'warn' | 'off
   if (r === null || !o.covered) return { state: 'unscanned', rounds };
   if (r.failed !== null) return { state: 'failed', rounds };
   const open = r.keys.filter((k) => k.state === 'open' && k.confidence !== 'low');
+  // What did not fit can be neither shown nor allowed.
+  if ((r.moreSerious ?? 0) > 0) return { state: 'person', rounds };
   return { state: open.length === 0 ? 'clean' : open.some((k) => k.inTip) ? 'fix' : 'person', rounds };
 }

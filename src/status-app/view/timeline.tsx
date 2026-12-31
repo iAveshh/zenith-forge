@@ -62,7 +62,7 @@ const WAITING_ON: Partial<Record<ChangeView['stage'], string>> = {
   'await-deploy-approval': 'waiting on deploy approval',
   ci: 'waiting on your CI',
   'await-ci': 'waiting on your CI',
-  'await-scan': 'waiting on a person: a key was found',
+  'await-scan': 'waiting on a person: the security scan',
   'pending-deployment': 'waiting on deploy approval',
 };
 

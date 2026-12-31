@@ -19,6 +19,7 @@ import { GhCliClient, type CommandRunner } from '../github/client.js';
 import { readAgain } from '../line/step.js';
 import { codeSig, verifiedTrailer, type Git } from '../local/trusted-facts.js';
 import { heldAfterSettle } from '../review/settled.js';
+import { parseScanRecord, recordText, SCAN_RECORD_MAX, type ScanRecord } from '../scan/record.js';
 import { parseChangeId, required, UsageError } from './context.js';
 import { spawnRunner } from './runner.js';
 import { gitDirRunner } from './stamp.js';
@@ -28,9 +29,11 @@ const TEXTS = ['spec.md', 'plan.md', 'ticket.md'];
  * The trusted records that go back. ai-review-posted.json too: it says which posts are zforge's, so a forged one could
  * make an agent's own post count (a question a person then answers). Taken back, a post of the dead job is made again.
  * checkpoints.json keeps every STOP. cost.json stays: that money was spent.
+ * security-scan.json keeps the higher count of fix rounds.
  */
 const RECORDS = ['ai-review.json', 'ai-review-replies.json', 'ai-review-decisions.json', 'ai-review-posted.json', 'baseline.json', 'network.json', 'security-scan.json', 'checkpoints.json'];
 const CHECKPOINTS = 'checkpoints.json';
+const SCAN = 'security-scan.json';
 /** As the run job's persist: a larger evidence file is not saved, so none is read. */
 const READ_MAX = 5 * 1024 * 1024;
 const SHA = /^[0-9a-f]{40}$/;
@@ -148,6 +151,24 @@ export async function settleCmd(argv: string[], run: CommandRunner = spawnRunner
     }
   };
 
+  /** The key scan record of a commit; null when there is none that can be read. */
+  const scanRecord = async (commit: string): Promise<ScanRecord | null> => {
+    const b = blob(await entry(commit, SCAN));
+    if (b === undefined || Number(await out(['cat-file', '-s', b.sha])) > SCAN_RECORD_MAX) return null;
+    return parseScanRecord(await out(['cat-file', 'blob', b.sha]));
+  };
+  /**
+   * The record to put back when the dead job spent fix rounds: what was there before with the higher count, or, with
+   * none before, an empty one that no tip is covered by, so the change is scanned again. null: as the others.
+   */
+  const scanWithRounds = async (before: { sha: string } | undefined): Promise<ScanRecord | null> => {
+    const now = await scanRecord(tip);
+    if (now === null || now.fixRounds === 0) return null;
+    if (before === undefined) return { version: 1, scannedTip: now.base, base: now.base, commits: 0, failed: 'not finished', fixRounds: now.fixRounds, keys: [], readTo: 0 };
+    const was = await scanRecord(trusted!);
+    return was === null || was.fixRounds >= now.fixRounds ? null : { ...was, fixRounds: now.fixRounds };
+  };
+
   const tmp = mkdtempSync(join(tmpdir(), 'zforge-settle-'));
   try {
     // --force-remove asks for a work tree, also in a bare repository; no file of it is read or written.
@@ -171,6 +192,13 @@ export async function settleCmd(argv: string[], run: CommandRunner = spawnRunner
           .filter((r) => !have.has(plain(r)) && (have.add(plain(r)), true));
         if (stops.length > 0) {
           writeFileSync(join(tmp, file), JSON.stringify([...list, ...stops], null, 2));
+          want = { mode: '100644', sha: (await out(['hash-object', '-w', '--no-filters', join(tmp, file)])).trim() };
+        }
+      }
+      if (file === SCAN) {
+        const record = await scanWithRounds(want);
+        if (record !== null) {
+          writeFileSync(join(tmp, file), recordText(record));
           want = { mode: '100644', sha: (await out(['hash-object', '-w', '--no-filters', join(tmp, file)])).trim() };
         }
       }

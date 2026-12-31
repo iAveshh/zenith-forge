@@ -25,6 +25,11 @@ describe('/zforge allow: the parser', () => {
     expect(parseCommand('/zforge allow')).toEqual({ kind: 'allow', text: '' });
     expect(parseCommand('/zforge Allow x y')?.kind).toBe('unknown');
   });
+  it('reads a no-break space after a command word as a space', () => {
+    expect(parseCommand(`/zforge allow\u00a0${ID1}\u00a0test`)).toEqual({ kind: 'allow', text: `${ID1} test` });
+    expect(parseCommand('/zforge\u00a0fix\u00a0it')).toEqual({ kind: 'fix', text: 'it' });
+    expect(parseCommand('/zforge merge\u00a0off\u00a0')?.kind).toBe('merge-off');
+  });
   it('has a row in the help', () => expect(COMMANDS_HELP).toContain('| `/zforge allow <id> <reason>` |'));
   it('starts a run for a person with write access, and for nobody else', async () => {
     const gh = { issueComments: async () => [], permission: async (l: string) => roles[l] ?? null, comment: async () => {} };
@@ -66,7 +71,7 @@ describe('readAllows', () => {
   });
   it.each([
     ['an unknown id', ic(5, 'alice', '/zforge allow leak-999999 x'), 'no finding with this id'],
-    ['no id', ic(5, 'alice', '/zforge allow'), 'no finding with this id'],
+    ['no id', ic(5, 'alice', '/zforge allow'), 'needs an id and a reason: `/zforge allow <id> <reason>`'],
     ['no reason', ic(5, 'alice', `/zforge allow ${ID1}`), 'needs a reason'],
     ['a reason of only control characters', ic(5, 'alice', `/zforge allow ${ID1} \u0007\u001b`), 'needs a reason'],
     ['a too long reason', ic(5, 'alice', `/zforge allow ${ID1} ${'x'.repeat(301)}`), '300 characters'],
@@ -80,6 +85,29 @@ describe('readAllows', () => {
     expect(out.answers[0]!.text).toMatch(/^<!-- zforge:command-answered 5 -->\n\*\*`\/zforge allow` of @alice was not run:\*\* /);
     expect(out.answers[0]!.text).toContain(why);
     expect(out.answers[0]!.text).not.toContain('999999');
+  });
+  const fake = 'gh' + 'p_' + 'a1B2'.repeat(9);
+  it.each([
+    ['a token', `old ${fake} gone`],
+    ['a token split by a zero-width space', `old ${fake.slice(0, 8)}\u200b${fake.slice(8)} gone`],
+    ['a token split by a control character', `old ${fake.slice(0, 8)}\u0001${fake.slice(8)} gone`],
+    ['a key of no known shape', `old ${'Zq7' + 'mR2x'.repeat(6)} gone`],
+    ['a long key of one case', `old ${'9f3a'.repeat(10)} gone`],
+  ])('keeps %s out of the record', async (_n, reason) => {
+    const out = await readAllows([ic(5, 'alice', `/zforge allow ${ID1} ${reason}`)], isPerson, record());
+    expect(out.record.keys[0]!.allowed?.reason).toBe('old [REDACTED] gone');
+  });
+  it('keeps a secret value it is given out of the record, and ordinary words and links in it', async () => {
+    const word = 'hunter2hunter';
+    const out = await readAllows([ic(5, 'alice', `/zforge allow ${ID1} was ${word}`)], isPerson, record(), [word]);
+    expect(out.record.keys[0]!.allowed?.reason).toBe('was [REDACTED]');
+    const text = 'test data, see https://github.com/o/r/pull/12 and docs/security-scanners-and-their-settings.md';
+    const plain = await readAllows([ic(5, 'alice', `/zforge allow ${ID1} ${text}`)], isPerson, record());
+    expect(plain.record.keys[0]!.allowed?.reason).toBe(text);
+  });
+  it('a reason of only invisible characters is no reason', async () => {
+    const out = await readAllows([ic(5, 'alice', `/zforge allow ${ID1} \u200b\u2063`)], isPerson, record());
+    expect(out.answers[0]!.text).toContain('needs a reason');
   });
   it('a reason of 300 characters counts', async () => {
     const out = await readAllows([ic(5, 'alice', `/zforge allow ${ID1} ${'x'.repeat(300)}`)], isPerson, record());

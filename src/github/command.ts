@@ -16,7 +16,9 @@ import { isZforge, type Identity } from './identity.js';
 import { approvalsFromEvents, approverCheck, isBotLogin, unedited, type IssueComment, type LabelEvent, type ReviewComment, type ReviewThread, latestDecisive } from './client.js';
 import { box, stopText } from './layout.js';
 import { LOGIN_RE } from './ticket.js';
-import { clean, oneLine as flat } from '../review/findings.js';
+import { clean, oneLine as flat, stripInvisible } from '../review/findings.js';
+import { scrubSecrets } from '../evidence/scrub.js';
+import { secretValuesFrom } from '../evidence/secrets.js';
 import { unanswered, type RunFacts, type Stage } from '../gates/gates.js';
 import { SCAN_REASON_MAX, type ScanRecord } from '../scan/record.js';
 import { answerByHand } from '../evidence/document.js';
@@ -41,7 +43,8 @@ export function parseCommand(body: string): ParsedCommand | null {
   const b = body.replace(/\r\n?/g, '\n');
   if (!b.startsWith('/zforge')) return null;
   const nl = b.indexOf('\n');
-  const first = nl < 0 ? b : b.slice(0, nl);
+  // A no-break space, as some editors write it, counts as a space.
+  const first = (nl < 0 ? b : b.slice(0, nl)).replace(/\u00a0/g, ' ');
   const rest = nl < 0 ? '' : b.slice(nl + 1);
   const m = /^\/zforge(?:[ \t]+(\S+))?(?:[ \t]+(.*))?$/.exec(first.replace(/[ \t]+$/, ''));
   if (m === null) return { kind: 'unknown', text: '' };
@@ -239,12 +242,22 @@ export function strictPerson(permission: (login: string) => Promise<string | nul
   };
 }
 
+/** A long run of the characters a key is made of, and what makes it look like one of no known shape. */
+const LONG_WORD = /[A-Za-z0-9+_=-]{20,}/g;
+const keyLike = (w: string): boolean => /[0-9]/.test(w) && ((/[a-z]/.test(w) && /[A-Z]/.test(w)) || (w.length >= 32 && /[A-Za-z]/.test(w)));
+
+/** The reason as the record keeps it: one plain line with nothing in it that looks like a key. */
+function cleanReason(s: string, secrets: string[]): string {
+  const plain = stripInvisible(s.replace(/\s+/g, ' ').replace(/\p{Cc}/gu, ''));
+  return scrubSecrets(plain, secrets).replace(LONG_WORD, (w) => (keyLike(w) ? '[REDACTED]' : w)).replace(/ +/g, ' ').trim();
+}
+
 /**
  * The `/zforge allow` comments newer than `record.readTo`, in the order of their ids: the record with what they allow,
  * and one answer for each that did not count (none without write access). `failed`: a permission lookup rejected, so
  * reading stopped before that comment. `isPerson` must reject on a failed lookup (strictPerson).
  */
-export async function readAllows(comments: IssueComment[], isPerson: IsPerson, record: ScanRecord): Promise<{ record: ScanRecord; answers: { comment: number; text: string }[]; failed: boolean }> {
+export async function readAllows(comments: IssueComment[], isPerson: IsPerson, record: ScanRecord, secrets: string[] = secretValuesFrom()): Promise<{ record: ScanRecord; answers: { comment: number; text: string }[]; failed: boolean }> {
   const out: ScanRecord = { ...record, keys: record.keys.map((k) => ({ ...k })) };
   const answers: { comment: number; text: string }[] = [];
   const allows = comments
@@ -264,8 +277,9 @@ export async function readAllows(comments: IssueComment[], isPerson: IsPerson, r
     if (!person) continue;
     const [, id, rest] = /^(\S*)([\s\S]*)$/.exec(c.text)!;
     const key = out.keys.find((k) => k.id === id);
-    const reason = rest!.replace(/\s+/g, ' ').replace(/\p{Cc}/gu, '').replace(/ +/g, ' ').trim();
+    const reason = cleanReason(rest!, secrets);
     const why = !unedited(c) ? 'the comment was edited after it was written. Write the command again as a new comment.'
+      : id === '' ? 'it needs an id and a reason: `/zforge allow <id> <reason>`. Write it as a new comment.'
       : key === undefined ? 'there is no finding with this id. Copy the id from the zforge comment about the finding into a new comment.'
       : key.state === 'allowed' ? 'this finding is already allowed.'
       : reason === '' ? 'it needs a reason after the id, such as `test data`. Write the command again as a new comment.'
@@ -472,7 +486,7 @@ export interface SpecWindow { since: string; until: string }
 export interface PeopleSources { comments: IssueComment[]; reviewComments: ReviewComment[]; issueComments?: IssueComment[] | undefined; reviews?: ReviewBody[] | undefined }
 
 /** A `/zforge` line that carries no words of its own. */
-const BARE_COMMAND = /^\/zforge(?:[ \t]+(?:revise|fix|update(?:[ \t]+renumber)?|merge(?:[ \t]+off)?|allow(?:[ \t]+[^\r\n]*)?))?[ \t]*(?=\r?\n|$)/;
+const BARE_COMMAND = /^\/zforge(?:[ \t\u00a0]+(?:revise|fix|update(?:[ \t\u00a0]+renumber)?|merge(?:[ \t\u00a0]+off)?|allow(?:[ \t\u00a0]+[^\r\n]*)?))?[ \t\u00a0]*(?=\r?\n|$)/;
 /**
  * Words of a person: not zforge's own comment (told by its author, never by its text, which anybody can write), and more
  * than a command.

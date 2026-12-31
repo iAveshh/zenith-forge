@@ -11,6 +11,7 @@ import type { CommandRunner } from '../src/github/client.js';
 import { codeSig, type Git } from '../src/local/trusted-facts.js';
 import { aiReviewFactsOf } from '../src/gates/facts.js';
 import { readReviewRecord } from '../src/review/records.js';
+import { parseScanRecord, recordText, type ScanRecord } from '../src/scan/record.js';
 
 const ID = 'issue-1';
 const EV = `zforge-evidence/${ID}`;
@@ -177,6 +178,44 @@ describe('zforge settle', () => {
     commit({ [`${EV}/security-scan.json`]: 'forged' });
     push(150);
     expect(show(await settle(), 'security-scan.json')).toBeNull();
+  });
+
+  const scanRecord = (o: Partial<ScanRecord>): string => recordText({
+    version: 1, scannedTip: 'b'.repeat(40), base: 'a'.repeat(40), commits: 2, failed: null, fixRounds: 0, readTo: 7,
+    keys: [{ id: 'leak-111111', kind: 'k', title: 't', confidence: 'high', commit: '1'.repeat(40), file: 'a', line: 1, inTip: true, state: 'open' }], ...o,
+  });
+  const after = async (): Promise<ScanRecord | null> => {
+    const text = show(await settle(), 'security-scan.json');
+    return text === null ? null : parseScanRecord(text);
+  };
+
+  it('keeps the round a job spent that died during scan-fix', async () => {
+    before({ [`${EV}/security-scan.json`]: scanRecord({ fixRounds: 1 }) });
+    commit({ [`${EV}/security-scan.json`]: scanRecord({ fixRounds: 2, keys: [], readTo: 99 }) }, `zforge: evidence for ${ID} (scan)`);
+    push(150);
+    expect(await after()).toEqual(JSON.parse(scanRecord({ fixRounds: 2 })));
+  });
+
+  it('does not lower the rounds to what the dead job left', async () => {
+    before({ [`${EV}/security-scan.json`]: scanRecord({ fixRounds: 2 }) });
+    commit({ [`${EV}/security-scan.json`]: scanRecord({ fixRounds: 0 }) });
+    push(150);
+    expect((await after())?.fixRounds).toBe(2);
+  });
+
+  it('keeps an empty record with the rounds when there was none before', async () => {
+    before();
+    commit({ [`${EV}/security-scan.json`]: scanRecord({ fixRounds: 1 }) });
+    push(150);
+    const r = await after();
+    expect(r).toEqual({ version: 1, scannedTip: 'a'.repeat(40), base: 'a'.repeat(40), commits: 0, failed: 'not finished', fixRounds: 1, keys: [], readTo: 0 });
+  });
+
+  it('removes a record with no rounds when there was none before', async () => {
+    before();
+    commit({ [`${EV}/security-scan.json`]: scanRecord({ fixRounds: 0 }) });
+    push(150);
+    expect(await after()).toBeNull();
   });
 
   it('takes back both, and removes a record that is a folder', async () => {
