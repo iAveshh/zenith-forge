@@ -89,13 +89,13 @@ This is also the first pull request opened from the assistant with a member's lo
 
 ### FA1 with an API key (2026-12-31)
 
-On `iAveshh/zforge-trial-key`, GitHub Actions on Linux, zforge 2.3.0, Claude Code 2.1.354, Haiku 5.5, `ANTHROPIC_API_KEY`. Claude Code's question about using the key was answered "Yes" by the script.
+On `iAveshh/zforge-trial-key`, GitHub Actions on Linux, zforge 2.3.0, Claude Code 2.1.354, Haiku 5.5, `ANTHROPIC_API_KEY`. The script is written to answer "Yes" when Claude Code asks whether to use the key; its log does not show that question.
 
 **The ten requests** ([run 53001312405](https://github.com/iAveshh/zforge-trial-key/actions/runs/53001312405)). All 7 mechanical checks passed. Pull request 6 was the previewed one and was closed unmerged. An independent Opus agent judged 9 of 10 right:
 
 - Request 4 ("Use Haiku 5.5 for reviews only.") failed: the preview set `aiReview.model`, but also moved the other agents from Haiku to Sonnet. The assistant said so and opened nothing. Every agent was already on Haiku, so "only" had no meaning there.
 - Request 2 gave the right model, but not the name of the setting.
-- Smaller faults: it called a secret missing that `check` had only marked `unknown`, said that local runs without `localModel` use "the default model" (they use the agents' model), and offered to remove a comment line, which its tools cannot do.
+- Smaller faults: it listed the key's secret as unknown, as `check` did, but then said that an admin must add it; it said that local runs without `localModel` use "the default model" (they use the agents' model), and offered to remove a comment line, which its tools cannot do.
 
 **Request 4 again**, with the agents on Sonnet 5.6 ([run 53003542525](https://github.com/iAveshh/zforge-trial-key/actions/runs/53003542525), three separate conversations): 3 of 3 previews changed only `aiReview.model`. This script run ends red, because it expects the ten requests and a pull request.
 

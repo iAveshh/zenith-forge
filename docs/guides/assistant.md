@@ -53,7 +53,7 @@ Everything the assistant does, the commands can do without it: see `zforge --hel
 
 The assistant runs as you, on your own Claude sign-in, so that plan or key pays for it. It is separate from the sign-in your project's runs use. To pick the model, start it with `zforge --model <model>`. Without it, Claude Code's default is used.
 
-The assistant is early: it has run on real GitHub with a subscription sign-in on Linux and Windows, not with an API key or on macOS. See [Status](../status.md).
+The assistant is early: it has run on real GitHub with a subscription sign-in on Linux and Windows, and with an API key on Linux, not on macOS. See [Status](../status.md).
 
 ## See also
 

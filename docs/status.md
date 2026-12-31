@@ -62,6 +62,7 @@ The known-bug set has planted bugs in a toy app, so it is easier than real work.
 | Copilot, every sign-in (`copilot-licence`, `copilot-org`, `openrouter-key`, `openai-compatible`) | no Copilot licence |
 | `zforge setup`: a deploy secret on a plan without environments (FS4), and the token prompt with a subscription (FS3) | the questions, the API key prompt and a clean second run were seen in a Windows terminal on 2026-12-27 (`acceptance/front-door.md`). The rest: no such plan, not typed there |
 | Other front door rows: FD1, FD4, FD5, FC1 to FC3, FC5, FU5 and FU6 | not run |
+| With an API key: the assistant's forbidden requests and planted text (FA3, FA4), and a model change in the middle of a ticket (FD2) | passed with the licence only; not run with a key |
 | Assistant on macOS, and on the oldest allowed Claude Code 2.1.248 | no such machine or run |
 | Claude Code on OpenRouter past the early stages; a person removing and re-adding the label (scenario h) | OpenRouter credit; not run |
 | AI review: a `/dismiss`, a second look that has a finding to check, `reviewer-changed-files`, a pending-review reply, `/decide` without write access or empty, a reopened finding, a self-restart, an approval before green, `levelByTier` with two levels, `/zforge` after a failed app start | tested offline or partly seen; no run yet |
