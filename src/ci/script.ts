@@ -5105,6 +5105,7 @@ TURN_NOTE=""
 RESOLVING=""
 RESOLVE_FAILED=""
 RESOLVE_BACK=""
+RESOLVE_KEPT=""
 UNSTAMPED=""
 # The CODE SIG a verify stage of this job recorded, or one of the run it restarts from (the same AI review). A recorded
 # verification found on the branch is not enough to merge: a run that was killed may have left a forged one.
@@ -5183,7 +5184,7 @@ tree_to() {
 # Text conflicts in a turn: the builder gets the merge with its markers, which only this workspace holds, and pushes the
 # solution. resolve_check looks at it inside run_harness. Sets RESOLVE_FAILED when the turn ends here.
 resolve_turn() {
-  RESOLVE_OLD="$RTIP" RESOLVE_FAILED="" RESOLVE_BACK=""
+  RESOLVE_OLD="$RTIP" RESOLVE_FAILED="" RESOLVE_BACK="" RESOLVE_KEPT=""
   echo "stage resolve: the builder solves text conflicts"
   # origin/<default> names the merged commit, as after a clean merge (branch_update).
   tree_to "$RESOLVE_AT" && tgit update-ref --no-deref "refs/remotes/origin/$DEFAULT_BRANCH" "$BASE_SHA" || return 1
@@ -5193,7 +5194,7 @@ resolve_turn() {
   RESOLVING="" CMD_NOTE="" LAST="" UPDATED=1
   [ -z "$RESOLVE_FAILED" ] || return 0
   DEPS_STALE=1
-  tcli update done --repo "$GITHUB_REPOSITORY" --pr "$PR" --change "$ID" --default-branch "$DEFAULT_BRANCH" --commit "$PERSISTED" --reason turn --behind "$RESOLVE_BEHIND" --verified "$CODE_OK" --renamed "\${CONFLICTS%/*}/renamed" || echo "::warning::the update comment could not be posted"
+  tcli update done --repo "$GITHUB_REPOSITORY" --pr "$PR" --change "$ID" --default-branch "$DEFAULT_BRANCH" --commit "$PERSISTED" --reason turn --behind "$RESOLVE_BEHIND" --verified "$CODE_OK" --renamed "\${CONFLICTS%/*}/renamed" \${RESOLVE_KEPT:+--kept "$RESOLVE_KEPT"} || echo "::warning::the update comment could not be posted"
 }
 # The commit with the markers, from the workspace repository (it was never pushed).
 resolve_marker() { fgit -c uploadpack.allowAnySHA1InWant=true fetch -q --no-tags "$GITDIR" "$RESOLVE_AT"; }
@@ -5202,10 +5203,24 @@ resolve_unchecked() {
   comment "<!-- zforge:resolve-kept $RESOLVE_OLD $BASE_SHA -->
 ${dq(yourTurn('**The merge conflicts are not solved, and nobody has checked what was pushed.**', 'Look at `zforge/$ID`, solve what is left of the merge of `$DEFAULT_BRANCH` and push.', 'What the builder pushed could not be checked (see the workflow logs). The branch was not put back, so it may hold builder code that nothing checked.'))}"
 }
+# The check put lines of existing tests back in a commit ($1) on the builder's ($2): it goes on the branch, never over a
+# person's push. $3: the names of the files, for the comment about the merge.
+resolve_keep() {
+  if ! fgit push -q --force-with-lease="refs/heads/zforge/$ID:$2" "$ORIGIN_URL" "$1:refs/heads/zforge/$ID"; then
+    RESOLVE_FAILED=1
+    comment "<!-- zforge:resolve-kept $RESOLVE_OLD $BASE_SHA -->
+${dq(yourTurn('**Existing tests that were changed while the conflicts were solved are still on the branch.**', 'Look at the tests on `zforge/$ID`, then comment `/zforge`.', "zforge's agent changed existing tests while it solved the conflicts, and zforge could not put them back: the branch changed meanwhile, or the push was refused."))}"
+    return 0
+  fi
+  rm_locks
+  tgit symbolic-ref HEAD "refs/heads/zforge/$ID" || true
+  tree_to "$1" && tgit update-ref "refs/remotes/origin/zforge/$ID" "$1" || return 1
+  RESOLVE_KEPT="$3"
+}
 # $1: the run's bad flag. A solution that does not hold is taken off the branch again: only off exactly the result that
 # was checked (never over a person's push). RESOLVE_BACK: the branch is as it was before the turn.
 resolve_check() {
-  local verdict failed=no result
+  local verdict failed=no result kept
   [ "$1" -eq 0 ] || failed=yes
   [ -z "$LIMIT_TEXT" ] || failed=limit
   if ! { fetch_tip && base_full && resolve_marker; }; then
@@ -5217,10 +5232,12 @@ resolve_check() {
     return 0
   fi
   result="$RTIP"
+  kept="$(mktemp -d "$RUNNER_TEMP/kept.XXXXXX")/files" || return 1
   verdict="$(tcli update resolve-check --git-dir "$FR" --marker "$RESOLVE_AT" --tip "$RESOLVE_OLD" --base "$BASE_SHA" --result "$result" --failed "$failed" \\
-    --change "$ID" --default-branch "$DEFAULT_BRANCH" --repo "$GITHUB_REPOSITORY" --pr "$PR")" \\
+    --change "$ID" --default-branch "$DEFAULT_BRANCH" --repo "$GITHUB_REPOSITORY" --pr "$PR" --kept-out "$kept")" \\
     || { verdict=keep; [ "$result" = "$RESOLVE_OLD" ] || resolve_unchecked; }
   [ "$verdict" != ok ] || return 0
+  if [[ "$verdict" == "kept "* ]]; then resolve_keep "\${verdict#kept }" "$result" "$kept"; return; fi
   RESOLVE_FAILED=1
   [ "$verdict" = back ] || return 0
   if [ "$result" != "$RESOLVE_OLD" ] && ! fgit push -q --force-with-lease="refs/heads/zforge/$ID:$result" "$ORIGIN_URL" "$RESOLVE_OLD:refs/heads/zforge/$ID"; then

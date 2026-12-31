@@ -31,7 +31,7 @@ import { identityOf, isGateRecord, isZforge } from '../github/identity.js';
 import { stopText } from '../github/layout.js';
 import { readAgain } from '../line/step.js';
 import {
-  autoOffComment, bareGit, conflictComment, conflictsFile, fenced, markerMerge, mergedChanges, mergedNote, resolveProblem, solvable, unfinishedMerge, type RunGit, failedUpdateComment, measure, mergeCommit, mergeProblem, refusedComment, touchesWorkflows, updatedComment, updateReason, upToDateComment,
+  autoOffComment, bareGit, conflictComment, conflictsFile, fenced, fileList, markerMerge, mergedChanges, mergedNote, resolveProblem, solvable, unfinishedMerge, type RunGit, failedUpdateComment, measure, mergeCommit, mergeProblem, refusedComment, touchesWorkflows, updatedComment, updateReason, upToDateComment,
   workflowsComment, type BaseFacts,
 } from '../git/branch-update.js';
 import { PROTECTED_PATHS } from '../install/install.js';
@@ -39,6 +39,8 @@ import { renumberedComment, type Renamed } from '../numbers/comments.js';
 import { askedByOf, askedOf, editedYesOf, numbersStep, type NumbersStep } from '../numbers/update.js';
 import { ghGit } from './gh-git.js';
 import { measureChange } from '../road/road.js';
+import { keepTests, type KeptTests } from '../line/keep-tests.js';
+import { sliceSafe } from './pr-body.js';
 import { shortRoadNote } from '../road/texts.js';
 import { secretValuesFrom } from '../evidence/secrets.js';
 import { readDiff } from './facts.js';
@@ -279,7 +281,7 @@ async function mergeStart(git: RunGit, marker: string, tip: string, id: string):
 export async function updateResolveCheck(argv: string[]): Promise<number> {
   const v = parse(argv, {
     'git-dir': { type: 'string' }, marker: { type: 'string' }, tip: { type: 'string' }, base: { type: 'string' }, result: { type: 'string' }, failed: { type: 'string' },
-    change: { type: 'string' }, 'default-branch': { type: 'string' }, repo: { type: 'string' }, pr: { type: 'string' },
+    change: { type: 'string' }, 'default-branch': { type: 'string' }, repo: { type: 'string' }, pr: { type: 'string' }, 'kept-out': { type: 'string' },
   });
   const [marker, tip, base, result, id, defaultBranch] = [sha(v, 'marker'), sha(v, 'tip'), sha(v, 'base'), sha(v, 'result'), changeId(v), branchName(v)];
   const gh = client(required(v, 'repo'));
@@ -288,6 +290,7 @@ export async function updateResolveCheck(argv: string[]): Promise<number> {
   let facts: BaseFacts | null = null;
   let why: string | null;
   const failed = required(v, 'failed');
+  let keptTests: KeptTests | null = null;
   /** The builder's solution, measured from the merge's own first side: --tip, or zforge's renaming directly on it. */
   const solutionProblem = async (at: BaseFacts): Promise<string | null> => {
     if (result === tip) return 'the builder pushed no solution';
@@ -296,7 +299,11 @@ export async function updateResolveCheck(argv: string[]): Promise<number> {
     const given = from === tip ? at : await measure(git, from, base, []);
     // What to tell a person when the change alone merges cleanly: the files the builder was given.
     if (at.conflicts.length === 0) facts = { ...at, conflicts: given.conflicts };
-    return resolveProblem(git, { marker, tip: from, base, result, files: given.conflicts, changeId: id, protectedPaths: PROTECTED_PATHS });
+    const problem = await resolveProblem(git, { marker, tip: from, base, result, files: given.conflicts, changeId: id, protectedPaths: PROTECTED_PATHS });
+    if (problem !== null) return problem;
+    keptTests = await keepTests(git, { marker, tip: from, base, result, files: given.conflicts, changeId: id });
+    const gone = keptTests.lost[0];
+    return gone === undefined ? null : `a test is gone from ${fileList([gone.file], 1)}: ${sliceSafe(gone.test, 100)}`;
   };
   try {
     facts = await measure(git, tip, base, []);
@@ -308,7 +315,14 @@ export async function updateResolveCheck(argv: string[]): Promise<number> {
     why = 'what the builder pushed could not be checked';
   }
   if (why === null) {
-    process.stdout.write('ok\n');
+    // The type is not narrowed by what a function assigns.
+    const tests = keptTests as KeptTests | null;
+    if (tests === null || tests.commit === null) {
+      process.stdout.write('ok\n');
+      return 0;
+    }
+    if (typeof v['kept-out'] === 'string') writeFileSync(v['kept-out'], JSON.stringify(tests.files));
+    process.stdout.write(`kept ${tests.commit}\n`);
     return 0;
   }
   const back = failed !== 'unread' && (result === tip || (await onlyBotSince(gh, `zforge/${id}`, result, async (p) => p.before === tip)));
@@ -384,16 +398,25 @@ function renamedIn(file: string | boolean | undefined): Renamed[] {
   return list;
 }
 
+/** The tests that `update resolve-check` put back; none without the file. */
+function keptIn(file: string | boolean | undefined): string[] {
+  if (typeof file !== 'string' || !existsSync(file)) return [];
+  const list = JSON.parse(readFileSync(file, 'utf8')) as string[];
+  if (!Array.isArray(list) || !list.every((f) => typeof f === 'string')) throw new UsageError('--kept holds no list of files');
+  return list;
+}
+
 export async function updateDone(argv: string[]): Promise<number> {
   const v = parse(argv, {
     repo: { type: 'string' }, pr: { type: 'string' }, change: { type: 'string' }, 'default-branch': { type: 'string' }, commit: { type: 'string' },
-    reason: { type: 'string' }, behind: { type: 'string' }, verified: { type: 'string' }, renamed: { type: 'string' },
+    reason: { type: 'string' }, behind: { type: 'string' }, verified: { type: 'string' }, renamed: { type: 'string' }, kept: { type: 'string' },
   });
   const [commit, id, defaultBranch] = [sha(v, 'commit'), changeId(v), branchName(v)];
   const reason = required(v, 'reason');
   if (reason !== 'command' && reason !== 'turn' && reason !== 'protected' && reason !== 'behind' && reason !== 'numbers') throw new UsageError('--reason must be command, turn, protected, behind or numbers');
   const behind = required(v, 'behind');
   const renames = renamedIn(v['renamed']);
+  const tests = keptIn(v['kept']);
   // Nothing was merged: a renaming alone.
   if (!/^[1-9][0-9]{0,8}$/.test(behind) && !(behind === '0' && renames.length > 0)) throw new UsageError('--behind must be a count');
   const verified = required(v, 'verified') === 'yes';
@@ -403,6 +426,9 @@ export async function updateDone(argv: string[]): Promise<number> {
   } else {
     if (reason === 'numbers' || (reason === 'behind' && !verified)) return 0;
     text = updatedComment({ changeId: id, defaultBranch, commit, reason, behind: Number(behind), verified });
+  }
+  if (tests.length > 0) {
+    text += `\n\nWhile it solved the conflicts, zforge's agent had also changed existing tests. zforge put them back:\n\n${fenced(tests)}\n\nIf one of them fails now, the next check decides by the approved spec whether the code or the test has to change.`;
   }
   const pr = parsePr(required(v, 'pr'));
   await once(client(required(v, 'repo')), pr, text);
