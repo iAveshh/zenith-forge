@@ -60,13 +60,13 @@ describe('approved tests in the conflicts of a turn', { timeout: 900_000 }, () =
   it("a person's push that wins the race against the put back tests stays, and a person is told", () => {
     const p = meeting('keep-race', test('4'));
     const person = `git clone -q -b ${branchOf(2)} "${p.origin}" "${p.dir}/person" && (cd "${p.dir}/person" && git config user.email h@h && git config user.name human && echo mine > person.txt && git add person.txt && git commit -qm person && PUSHER=alice git push -q origin HEAD)`;
-    const t = turnWith(p, patch('  if ! fgit push -q --force-with-lease="refs/heads/zforge/$ID:$2"', (f) => `  ${person}\n${f}`), { AGENT_RESOLVE: 'tests' });
+    const t = turnWith(p, patch('  if resolve_push "$1" "$2"; then', (f) => `  ${person}\n${f}`), { AGENT_RESOLVE: 'tests' });
     expect(git(p, `log -1 --format=%s ${branchOf(2)} --author=human`)).toBe('person');
     expect(git(p, `show ${branchOf(2)}:person.txt`)).toBe('mine');
     expect(git(p, `log --format=%s ${branchOf(2)}`)).not.toContain('keep the tests');
     const told = bodies(p, 2, 'zforge:resolve-kept');
     expect(told, t.run.out.slice(-3000)).toHaveLength(1);
-    expect(told[0]).toContain('could not put them back');
+    expect(told[0]).toContain('Changed tests could not be put back.');
     expect(bodies(p, 2, 'zforge:updated ')).toEqual([]);
     expect(onMain(p, 'test/fields.test.js')).toBe(false);
     expect(t.line).toContain('issue-2: taken out (pushed-after)');

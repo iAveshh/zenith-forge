@@ -56,6 +56,9 @@ describe('the merge line in the workflow: the run makes the missing proof of a s
   it('after an answered question it verifies and reviews again, and the change lands with one note of the repair', () => {
     const p = turnOfTwo('proof-answer');
     asked(p);
+    // The change is held for the answer and lands by itself then: nobody is ever asked to merge it.
+    const yourTurn = 'Your turn: review and merge';
+    const askedBefore = bodies(p, 2, yourTurn).length;
     expect(bodies(p, 2, 'After your answer zforge tests and reviews them once more before it merges').filter((b) => b.includes('src/two.js (1 line)'))).toHaveLength(1);
     const before = runs(p);
     const r = decide(p);
@@ -66,6 +69,23 @@ describe('the merge line in the workflow: the run makes the missing proof of a s
     expect(onMain(p, 'src/two.js')).toBe(true);
     expect(r.out).not.toContain('the check of the answers gave no usable result');
     expect(bodies(p, 2, 'src/two.js (1 line)').filter((b) => b.includes('zforge is merging')), r.line).toHaveLength(1);
+    expect(bodies(p, 2, yourTurn)).toHaveLength(askedBefore);
+    expect(bodies(p, 2, 'It is in the merge line, and zforge goes on by itself.'), r.out.slice(-4000)).toHaveLength(1);
+    expect(read(p, 2).prBody).toContain('zforge merges it in its turn');
+    expect(read(p, 2).prBody).not.toContain('Your turn: merge this change');
+  });
+
+  it('a finished change whose merge request cannot be read still asks its person', () => {
+    const p = turnOfTwo('proof-unreadable');
+    asked(p);
+    const event = { EVENT_NAME: 'issue_comment', ISSUE_NUMBER: String(prOf(2)), COMMENT_ID: String(say(p, 2, '/decide d1 yes')), ZFORGE_ANSWER_RUN: 'true' };
+    const run = ok(p.job('run', event, { ...KEPT, AGENT_FILE: 'src/unused.js', AGENT_SETTLE: 'd1' }, (script) => {
+      const out = script.replace('  tcli line wanted ', '  echo "no unreadable"; return 0\n  tcli line wanted ');
+      expect(out).not.toBe(script);
+      return out;
+    }));
+    expect(bodies(p, 2, 'Your turn: review and merge'), run.out.slice(-4000)).toHaveLength(1);
+    expect(read(p, 2).prBody).toContain('Your turn: merge this change');
   });
 
   it('a `/zforge merge` right after the answer skips the proof, and the change lands', () => {

@@ -1628,6 +1628,7 @@ describe('AI review in the workflow', () => {
     // --renamed-out, --numbers-only and --renamed and knows `numbers`, the loop calls it again before verify, and the
     // prelude's sha256 (render diff checked: only those lines).
     // Re-pinned 2026-12-30 (numbered files before a deploy): numbers_begin in the deploy step, --config for deploy-check, the loop looks again at await-deploy-approval, and the prelude's sha256 (render diff checked: only those lines).
+    // Re-pinned 2026-12-31 (approved tests in conflicts): resolve_keep and the shared resolve_* helpers, in_line for --in-turn, and RESOLVE_NOTE.
     const cases: [Record<string, unknown>, string, string][] = [
       [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '17f8632d1e915cce26611ac30e907011835a1301aabd2f87372ef001e4ac39b2'],
       [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '1161312d925b74f7643db3f3becdb38950619f44b77904ed69436d6f023c2604'],
@@ -1808,6 +1809,7 @@ describe('AI review in the workflow', () => {
     // --renamed-out, --numbers-only and --renamed and knows `numbers`, the loop calls it again before verify, and the
     // prelude's sha256 (render diff checked: only those lines).
     // Re-pinned 2026-12-30 (numbered files before a deploy): numbers_begin in the deploy step, --config for deploy-check, the loop looks again at await-deploy-approval, and the prelude's sha256 (render diff checked: only those lines).
+    // Re-pinned 2026-12-31 (approved tests in conflicts): resolve_keep and the shared resolve_* helpers, in_line for --in-turn, and RESOLVE_NOTE.
     const cases: [Record<string, unknown>, string, string][] = [
       [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '419e60b1a4df5029f1961f9bd42f5e2246320e4dd8f92ad20a9494740aa1505c'],
       [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '6834d8c3a8936294788dfd6bf49c4166996f990ef4a2c18744f1ea2f4586988e'],
@@ -3452,8 +3454,9 @@ esac
     // Re-pinned 2026-12-28 (changes that meet, part 2): the resolve note lets the builder adapt files that one of the two changes had changed.
     // Re-pinned 2026-12-30 (a word after a merge by hand): the job line hands the closed pull request to its step; the prelude is unchanged.
     // Re-pinned 2026-12-30 (numbered files before a deploy): numbers_begin in the deploy step, --config for deploy-check, the loop looks again at await-deploy-approval, and the prelude's sha256 (render diff checked: only those lines).
+    // Re-pinned 2026-12-31 (approved tests in conflicts): resolve_keep and the shared resolve_* helpers, in_line for --in-turn, and RESOLVE_NOTE.
     const text = renderWorkflow(zforgeConfigSchema.parse({ client: 'c', harness: 'claude-code', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' } }), adapter);
-    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('af126ebd48051541b298250fba6629e627099fe55ac455ac87b094b4a76c102d');
+    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('6c62d51375d8641e99d7dabb286283b979323586ba502973451bd4319e864a75');
   });
 
   /** A shell function of the merge line as the run step carries it. */

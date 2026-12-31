@@ -228,6 +228,16 @@ describe('core skills content versus the library', () => {
     }
   });
 
+  // A model that answers without a conclusion was asked again and again (RT7).
+  it('the advisor is asked once for each checkpoint, and a reply without a conclusion is no answer', () => {
+    const c = skill('zforge-checkpoint');
+    expect(c).toContain('Call it once for each checkpoint.');
+    expect(c).toContain('a reply without a conclusion (it asks for more, or announces another call)');
+    for (const name of ['zforge-intake', 'zforge-plan', 'zforge-build', 'zforge-verify']) {
+      expect(skill(name), name).toMatch(/call (the `advisor` tool|it) once \(`zforge-checkpoint`\)/i);
+    }
+  });
+
   it('zforge-plan says which project commands a plan may rely on', () => {
     expect(skill('zforge-plan')).toContain('must not rely on any other project command');
   });
