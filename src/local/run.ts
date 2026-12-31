@@ -28,6 +28,8 @@ import { cleanLine, createProgressWriter, pruneProgress } from './progress.js';
 import { renumberedComment, type Renamed } from '../numbers/comments.js';
 import { askedByOf, askedOf, editedYesOf, numbersNote, numbersStep, type NumbersStep } from '../numbers/update.js';
 import { pendingSpend } from './spend.js';
+import { lookBeforePush, scanProgram, type InstallScan, type KeyScanProgram } from './key-scan.js';
+import { askLine } from '../member/ask.js';
 import { COMMAND_NOTES, projectCommandsText, stagePrompt, type CommandNoteKind } from './prompt.js';
 import { scanStartFix } from '../cli/scan.js';
 import { blockingStops, dropCheckpoint, loadCheckpoints, requiredCheckpointsBefore, saveCheckpoints, stopsInForce } from '../checkpoints/checkpoints.js';
@@ -117,6 +119,10 @@ export interface RunDeps {
   stopApp?: (pid: number, ctx: AppContext) => string | null | void;
   /** The Jira client of a Jira change (default: src/jira/client.ts jiraClient). */
   jira?: (o: JiraClientOptions) => JiraClient;
+  /** Puts the key scan's program on the computer (default: src/scan/tool.ts ensureBetterleaks). */
+  installScan?: InstallScan;
+  /** A question on the terminal; undefined where there is none (default: src/member/ask.ts). */
+  ask?: (question: string) => Promise<string | undefined>;
 }
 
 export const SKILLS: Partial<Record<Stage, string>> = {
@@ -1423,6 +1429,15 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
     for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'JIRA_API_TOKEN', 'JIRA_EMAIL']) delete harnessEnv[k];
     // Claude Code takes this variable over --effort: the member's own would replace the project's setting.
     if (h.args.includes('--effort')) delete harnessEnv['CLAUDE_CODE_EFFORT_LEVEL'];
+    // The key scan: the agent's commit hook and the look before the push, with the setting of the default branch.
+    const scanMode = config.securityScan.secrets;
+    delete harnessEnv['ZFORGE_SCAN_PROGRAM'];
+    harnessEnv['ZFORGE_SCAN_MODE'] = scanMode;
+    let scanner: KeyScanProgram | null = null;
+    if (scanMode !== 'off') {
+      scanner = await scanProgram(env, out, d.installScan);
+      if ('program' in scanner) harnessEnv['ZFORGE_SCAN_PROGRAM'] = scanner.program;
+    }
     if (reviewing) {
       // The trusted e2e log: a file next to the worktree (outside it, so the reviewer's tools cannot write it); the wrappers
       // and the e2e command below append to it, and it is committed as review-e2e-log.jsonl for CI to read.
@@ -1759,6 +1774,11 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
     if (nowRemote !== startRemote) {
       const who = await movedBy(hw, branch, id, startRemote ?? baseSha, nowRemote);
       throw new Stop(`the branch ${branch} changed on GitHub during the run (${who}); nothing more was pushed; check it on GitHub; ${kept}\n${await saveSteps(hw, branch, id)}`);
+    }
+    if (scanner !== null && scanMode !== 'off') {
+      const sha = async (rev: string): Promise<string> => (await hw(['rev-parse', `${rev}^{commit}`])).trim();
+      const held = await lookBeforePush({ scanner, mode: scanMode, gitDir: commonDir!, base: await sha(start), tip: await sha('HEAD'), env, ask: d.ask ?? askLine, out });
+      if (held !== null) throw new Stop(`${held}\n${await keptForRerun()} After that, run zforge run again.`);
     }
     try {
       await hw(['push', '--quiet', '--no-verify', 'origin', `refs/heads/${branch}:refs/heads/${branch}`]);

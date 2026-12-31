@@ -26,7 +26,8 @@ import { fakeJira, jiraIssueBody } from './helpers/fake-jira.js';
 import { OWN_NOTE } from '../src/numbers/comments.js';
 
 const ID = 'issue-1';
-const BR = `zforge/${ID}`;
+const BR = `zforge/${ID}`;import { fakeToken, lookingStandIn, standIn } from './helpers/scan.js';
+
 let root: string;
 let bundle: string;
 
@@ -216,12 +217,14 @@ interface FakeCi {
 }
 
 interface Captured { code: number; out: string; err: string }
+// No test downloads the scan program.
+const NO_SCAN: NonNullable<RunDeps['installScan']> = async () => ({ ok: false, why: 'no-program', detail: 'none in this test' });
 async function run(s: Scn, over: Partial<RunOptions> = {}, gh = fakeGh(), deps: Partial<RunDeps> = {}): Promise<Captured> {
   let out = '';
   let err = '';
   const code = await runLocal(
     { changeId: ID, keep: false, repo: 'o/r', cwd: s.work, selfPath: join(s.work, '.zforge/zforge.mjs'), env: s.env, ...over },
-    { gh, tmpdir: () => s.tmp, out: (l) => (out += l + '\n'), err: (l) => (err += l + '\n'), ...deps },
+    { gh, tmpdir: () => s.tmp, out: (l) => (out += l + '\n'), err: (l) => (err += l + '\n'), installScan: NO_SCAN, ...deps },
   );
   return { code, out, err };
 }
@@ -3432,5 +3435,101 @@ describe('zforge run on the short road', { timeout: 300_000 }, () => {
     expect(r.out, r.err).toContain('Running ai-review for issue-1');
     expect(agent(s).prompt).toContain(' Road: short. plan.md, review.md and security.md are missing on purpose');
     expect(agent(s).road).toBe('short');
+  });
+});
+
+describe('zforge run: the key scan before the push', () => {
+  const KEY = `${DRAFT_SPEC}
+printf 'const k = "%s"\\n' "$FAKE" > mail.ts && git add mail.ts && git commit -qm mail
+echo "$ZFORGE_SCAN_PROGRAM|$ZFORGE_SCAN_MODE" > "$DIR/scan-env"`;
+  const keyed = (name: string, opts: Parameters<typeof scenario>[2] = {}): Scn & { key: string; program: string; asked: string[] } => {
+    const s = scenario(name, KEY, opts);
+    const key = fakeToken();
+    s.env['FAKE'] = key;
+    return { ...s, key, program: lookingStandIn(join(s.dir, 'scanner')), asked: [] };
+  };
+  const scanning = (s: ReturnType<typeof keyed>, answer: string | undefined): Partial<RunDeps> => ({
+    installScan: async () => ({ ok: true, path: s.program }),
+    ask: async (q) => (s.asked.push(q), answer),
+  });
+  const noValue = (s: ReturnType<typeof keyed>, r: Captured): void => expect(r.out + r.err).not.toContain(s.key.slice(4, 16));
+
+  it.each([['yes', 'y'], ['no answer', ''], ['no terminal', undefined]])('pushes nothing: %s', async (_n, answer) => {
+    const s = keyed('key');
+    const r = await run(s, {}, fakeGh(), scanning(s, answer));
+    expect(r.code, r.err + r.out).toBe(1);
+    expect(s.remoteTip(`zforge/${ID}`)).toBeNull();
+    expect(s.asked).toEqual(['Is this a real key? [Y/n] ']);
+    expect(r.out).toContain('"mail.ts", line 1');
+    expect(r.err).toContain('Nothing was pushed');
+    expect(r.err).toContain('git worktree remove --force');
+    expect(s.worktrees()).toHaveLength(1);
+    noValue(s, r);
+  });
+
+  it('pushes on "no", and says that GitHub holds the change', async () => {
+    const s = keyed('nokey');
+    const r = await run(s, {}, fakeGh(), scanning(s, 'n'));
+    expect(r.code, r.err + r.out).toBe(0);
+    expect(s.remoteTip(`zforge/${ID}`)).not.toBeNull();
+    expect(r.out).toMatch(/GitHub will hold the change until someone comments `\/zforge allow leak-[0-9a-f]{6} <reason>`/);
+    noValue(s, r);
+  });
+
+  it('gives the agent the program and the setting of the default branch', async () => {
+    const s = keyed('env');
+    s.env['ZFORGE_SCAN_PROGRAM'] = '/the/members/own';
+    await run(s, {}, fakeGh(), scanning(s, 'n'));
+    expect(readFileSync(join(s.dir, 'scan-env'), 'utf8').trim()).toBe(`${s.program}|stop`);
+  });
+
+  it('warn: lists and pushes without asking', async () => {
+    const s = keyed('warn', { yaml: (y) => `${y}securityScan:\n  secrets: warn\n` });
+    const r = await run(s, {}, fakeGh(), scanning(s, ''));
+    expect(r.code, r.err).toBe(0);
+    expect(s.asked).toEqual([]);
+    expect(r.out).toContain('"mail.ts", line 1');
+  });
+
+  it('off: installs and scans nothing', async () => {
+    const s = keyed('off', { yaml: (y) => `${y}securityScan:\n  secrets: off\n` });
+    let installs = 0;
+    const r = await run(s, {}, fakeGh(), { installScan: async () => (installs++, { ok: true, path: s.program }), ask: async () => '' });
+    expect(r.code, r.err).toBe(0);
+    expect(installs).toBe(0);
+    expect(r.out).not.toContain('scan');
+    expect(readFileSync(join(s.dir, 'scan-env'), 'utf8').trim()).toBe('|off');
+  });
+
+  it('a program that was not installed: one line, and the push', async () => {
+    const s = keyed('noprog');
+    s.env['ZFORGE_SCAN_PROGRAM'] = s.program;
+    const r = await run(s, {}, fakeGh(), { installScan: async () => ({ ok: false, why: 'download', detail: 'github.com: timed out' }) });
+    expect(r.code, r.err).toBe(0);
+    expect(r.out.split('\n').filter((l) => /scan/i.test(l))).toEqual(['The commits were not scanned for keys on this computer (github.com: timed out); GitHub scans them after the push.']);
+    expect(readFileSync(join(s.dir, 'scan-env'), 'utf8').trim()).toBe('|stop');
+  });
+
+  it('a scan that fails: one line, and the push', async () => {
+    const s = keyed('failscan');
+    const r = await run(s, {}, fakeGh(), { installScan: async () => ({ ok: true, path: standIn(join(s.dir, 'broken'), 'exit 1') }) });
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toContain('The commits were not scanned for keys on this computer (');
+  });
+
+  it('says in one line that it downloads, into its own folder', async () => {
+    const s = keyed('download');
+    let dir = '';
+    const r = await run(s, {}, fakeGh(), {
+      installScan: async (o) => {
+        dir = o.dir;
+        await o.fetchImpl!('data:,a');
+        await o.fetchImpl!('data:,b');
+        return { ok: true, path: s.program };
+      },
+      ask: async () => 'n',
+    });
+    expect(dir).toBe(join(s.dir, 'state', 'zforge', 'tools'));
+    expect(r.out.match(/Downloading/g)).toHaveLength(1);
   });
 });
