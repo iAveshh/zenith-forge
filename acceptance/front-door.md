@@ -6,7 +6,7 @@ Batch 1 (the foundation), plan `docs/superpowers/plans/2026-12-21-front-door-fou
 |---|---|---|---|
 | FD1 | Re-install the trial with only `--target` | owner and pins unchanged, the pull request holds only the new version | not run |
 | FD2 | A change after its spec, then `agents[0].model` changed by one line on the default branch, no re-install | the next run uses the new model, and `cost.json` names both | passed 2026-12-23 with the licence: spec on Sonnet 5.6, then trial PR 145 (one line), plan, build and review on Opus 5.6; `cost.json` names both (trial PR 144). Not run with the API key |
-| FD3 | A ticket to merge with the API key | done, each run in `cost.json` has a stage and a model | not run |
+| FD3 | A ticket to merge with the API key | done, each run in `cost.json` has a stage and a model | passed 2026-12-31, `iAveshh/zforge-trial-key`, zforge 2.3.0, Haiku 5.5: [issue 3](https://github.com/iAveshh/zforge-trial-key/issues/3), [PR 5](https://github.com/iAveshh/zforge-trial-key/pull/5), merged as b06198a; `cost.json` has 5 runs, each with its stage, model and `billing: api`, 0.07 USD together |
 | FD4 | The same with the licence, in CI (`claude-licence`) and in a local run | done, the local run keeps the CI entries | not run |
 | FD5 | `auth` changed without a re-install | the run stops before the agent and says to re-install | not run |
 
@@ -33,17 +33,17 @@ Batch 3 (`factory update` and `factory settings set`), plan `docs/superpowers/pl
 | FU5 | a login without the `workflow` permission | stops before anything is pushed, with the right advice | not run |
 | FU6 | FU2 and FU3 on Windows (the owner's computer) | the same | not run |
 
-Batch 4 (`factory setup`), plan `docs/superpowers/plans/2026-12-22-front-door-setup.md`, Task 5. They change repository settings, so they run on the owner's computer. **Run on 2026-12-27 there** (Windows PowerShell 5.1, a build of main 3c5ca5b, two new private repositories of a personal account on GitHub Pro): FS1 and FS5 passed, FS3 and FS4 in part, FS2 waits for API credit.
+Batch 4 (`factory setup`), plan `docs/superpowers/plans/2026-12-22-front-door-setup.md`, Task 5. They change repository settings, so they run on the owner's computer. **Run on 2026-12-27 there** (Windows PowerShell 5.1, a build of main 3c5ca5b, two new private repositories of a personal account on GitHub Pro): FS1 and FS5 passed, FS3 and FS4 in part. FS2 followed on 2026-12-31.
 
 | Row | What | Passes when | Seen |
 |---|---|---|---|
 | FS1 | `setup` on a new private repository, API key | pull request, labels, switch and secret are there; after the merge the second run finishes | passed: the owner typed every answer (`iAveshh/zforge-trial-key`, PR 1). The second run added the branch rule and ended with "zforge is set up"; `zforge check`: 16 ok. The key was made up, so no agent could run there |
-| FS2 | the first ticket there | reaches a merged change | not run: the API key account has no credit |
+| FS2 | the first ticket there | reaches a merged change | passed 2026-12-31: the ticket of row FD3. Before it the owner stored a real key and made the project public (GitHub had stopped its runs over a payment or spending limit), and the project moved to 2.3.0 with `install --target .` |
 | FS3 | `setup` with the licence on another repository, and its first ticket | the same | in part: `iAveshh/zforge-trial-licence`. A first try with answer `1` by mistake was closed; setup was started over by Claude, without a terminal, and went well with the labels and environment already there. The second run named the left branch, added the rule and ended cleanly; `zforge check`: 16 ok. Ticket: issue 3, PR 4, deployed with the label and merged as b5e2393: 30 minutes from the label to "Deployed", about 19 of them waiting for the three approvals; five agent runs, one AI review round without findings, about 1.05 USD at API prices, on the licence. The owner let Claude approve and merge. GitHub's rule holds `require_extra_approval_for_unattributed_changes: true`, which `setup` does not send; it did not stop the merge. Not seen: answer `2` typed, and the token pasted at the prompt of `setup` (the owner set it with `gh secret set`) |
 | FS4 | deploy with an environment on a plan without reviewers | the `label` question comes before the list; if GitHub made anything before refusing, it is named. With a deploy secret and a plan without environments: a refused environment is named, `deploy.secrets` can only be repository secrets there, and the rest is made | in part: GitHub refused the reviewers (422), `setup` named the environment that was left, asked for the label and went on. **Fault:** the label question came after the list, because GitHub names no plan (`plan: null`) to a normal `gh` sign-in. Repaired, and seen on real GitHub the same day with `--dry-run` on a private repository without zforge (`iAveshh/zforge-bench`): the question came before the list, and nothing was changed. Not run: a deploy secret on a plan without environments |
 | FS5 | `setup` on the trial repository | nothing existing is changed | passed with `--dry-run` on `iAveshh/zforge-trial-setup` (zforge 2.1.0): it lists no change and names the left branch |
 
-Batch 5 (the assistant): rows FA1 to FA6 are in [`assistant.md`](assistant.md). **FA2 to FA5 passed on 2026-12-23; FA6 (Windows) passed later that day, and FA1 is not run.**
+Batch 5 (the assistant): rows FA1 to FA6 are in [`assistant.md`](assistant.md). **FA2 to FA5 passed on 2026-12-23; FA6 (Windows) passed later that day, and FA1 (API key) on 2026-12-31.**
 
 ## Read-only run on the trial repository, 2026-12-23
 
@@ -56,7 +56,7 @@ Not a pass of any row: nothing was pushed or changed, and Claude's limited login
 
 ## Real runs on the trial repository, 2026-12-23
 
-The owner allowed them with the Claude licence, on the trial repository only. The API key rows wait for credit. One ticket (trial issue 143, a checksum endpoint) went from start to merge (trial PR 144, 5.75 USD in `cost.json`) while the model and the factory version of its project were changed. The five trial pull requests were merged with the owner's admin login and without an approving review; the required `test` check was green on each.
+The owner allowed them with the Claude licence, on the trial repository only. The API key row FD3 followed on 2026-12-31. One ticket (trial issue 143, a checksum endpoint) went from start to merge (trial PR 144, 5.75 USD in `cost.json`) while the model and the factory version of its project were changed. The five trial pull requests were merged with the owner's admin login and without an approving review; the required `test` check was green on each.
 
 Two faults were seen, and both are repaired (factory PR 47):
 
