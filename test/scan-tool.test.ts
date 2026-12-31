@@ -1,11 +1,21 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { main } from '../src/cli/main.js';
-import { BETTERLEAKS_FILES, BETTERLEAKS_VERSION, ensureBetterleaks, tarProgram } from '../src/scan/tool.js';
+import { BETTERLEAKS_FILES, BETTERLEAKS_VERSION, ensureBetterleaks, makeFolders, tarProgram } from '../src/scan/tool.js';
+
+const broken = vi.hoisted(() => ({ cleanUp: false }));
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof import('node:fs')>();
+  const rm: typeof fs.rmSync = (path, options) => {
+    if (broken.cleanUp && String(path).includes('.tmp-')) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+    fs.rmSync(path, options);
+  };
+  return { ...fs, default: fs, rmSync: rm };
+});
 
 const SCRIPT = '#!/bin/sh\necho stand-in\n';
 const NAME = 'betterleaks_test.tar.gz';
@@ -18,12 +28,12 @@ let dir: string;
 let root: string;
 
 /** A tar.gz with `member` in it, made with the system's tar. */
-function pack(member: string, make: (path: string) => void): Buffer {
+function pack(member: string, make: (path: string) => void, args: string[] = []): Buffer {
   const from = mkdtempSync(join(made, 'src-'));
   make(join(from, member));
   writeFileSync(join(from, 'README.md'), 'not the program\n');
   const out = join(from, 'a.tar.gz');
-  execFileSync(tarProgram(), ['-czf', 'a.tar.gz', member, 'README.md'], { cwd: from });
+  execFileSync(tarProgram(), ['-czf', 'a.tar.gz', ...args, member, 'README.md'], { cwd: from });
   return readFileSync(out);
 }
 const sha = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
@@ -56,6 +66,8 @@ beforeEach(() => {
   dir = join(root, 'tools', 'scan');
 });
 afterEach(() => {
+  broken.cleanUp = false;
+  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   rmSync(root, { recursive: true, force: true });
@@ -156,7 +168,7 @@ describe('ensureBetterleaks', () => {
     expect(s.asked).toHaveLength(1);
   });
 
-  it.runIf(posix)('a link or a folder in the place of the program is not taken for it', async () => {
+  it.runIf(posix)('a link in the place of the program is not taken for it', async () => {
     const path = join(dir, `betterleaks-${BETTERLEAKS_VERSION}`, 'betterleaks');
     mkdirSync(dirname(path), { recursive: true });
     symlinkSync('/bin/sh', path);
@@ -164,6 +176,77 @@ describe('ensureBetterleaks', () => {
     expect(await install(s)).toEqual({ ok: true, path });
     expect(s.asked).toHaveLength(1);
     expect(readFileSync(path, 'utf8')).toBe(SCRIPT);
+  });
+
+  const installed = (): string => join(dir, `betterleaks-${BETTERLEAKS_VERSION}`, 'betterleaks');
+
+  it('a folder in the place of the program is unpack', async () => {
+    mkdirSync(installed(), { recursive: true });
+    expect(await install(server(() => ok()))).toMatchObject({ ok: false, why: 'unpack' });
+    expect(readdirSync(dir)).toEqual([`betterleaks-${BETTERLEAKS_VERSION}`]);
+  });
+
+  it.runIf(posix)('a program folder that is a link is not taken', async () => {
+    const elsewhere = join(root, 'elsewhere');
+    mkdirSync(elsewhere);
+    writeFileSync(join(elsewhere, 'betterleaks'), 'not ours', { mode: 0o755 });
+    mkdirSync(dir, { recursive: true });
+    symlinkSync(elsewhere, dirname(installed()));
+    expect(await install(server(() => ok()))).toEqual({ ok: false, why: 'unpack', detail: 'the program folder is a link' });
+    expect(readFileSync(join(elsewhere, 'betterleaks'), 'utf8')).toBe('not ours');
+    expect(lstatSync(dirname(installed())).isSymbolicLink()).toBe(true);
+  });
+
+  it.runIf(posix)('a program without its execute bit is installed again', async () => {
+    mkdirSync(dirname(installed()), { recursive: true });
+    writeFileSync(installed(), 'half', { mode: 0o644 });
+    const s = server(() => ok());
+    expect((await install(s)).ok).toBe(true);
+    expect(s.asked).toHaveLength(1);
+    expect(statSync(installed()).mode & 0o777).toBe(0o755);
+    expect(readFileSync(installed(), 'utf8')).toBe(SCRIPT);
+  });
+
+  it.runIf(process.platform === 'linux' && process.getuid?.() === 0)('as root, the program is root\'s and not the account recorded in the archive', async () => {
+    const b = pack('betterleaks', (p) => writeFileSync(p, SCRIPT), ['--owner=12345', '--group=12345']);
+    const r = await install(server(() => ok(b)), { files: listed(b) });
+    if (!r.ok) throw new Error(r.detail);
+    expect([statSync(r.path).uid, statSync(r.path).gid]).toEqual([0, process.getgid?.()]);
+  });
+
+  it('a temporary folder that cannot be removed does not fail a good install', async () => {
+    broken.cleanUp = true;
+    expect(await install(server(() => ok()))).toEqual({ ok: true, path: installed() });
+  });
+
+  it('a temporary folder that cannot be removed does not hide why unpacking failed', async () => {
+    broken.cleanUp = true;
+    const b = Buffer.from('not an archive');
+    expect(await install(server(() => ok(b)), { files: listed(b) })).toEqual({ ok: false, why: 'unpack', detail: 'tar ended with 2' });
+  });
+
+  it.runIf(posix)('gives tar no options and no secrets of the environment', async () => {
+    const bin = join(root, 'bin');
+    const seen = join(root, 'seen');
+    const real = execFileSync('sh', ['-c', 'command -v tar'], { encoding: 'utf8' }).trim();
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'tar'), `#!/bin/sh\nenv > '${seen}'\nexec '${real}' "$@"\n`, { mode: 0o755 });
+    vi.stubEnv('PATH', `${bin}:${process.env['PATH']}`);
+    vi.stubEnv('TAR_OPTIONS', '--no-such-option');
+    vi.stubEnv('GH_TOKEN', 'not-for-tar');
+    expect((await install(server(() => ok()))).ok).toBe(true);
+    const env = readFileSync(seen, 'utf8');
+    expect(env).toContain('PATH=');
+    expect(env).not.toMatch(/TAR_OPTIONS|GH_TOKEN|not-for-tar/);
+  });
+
+  it.runIf(posix)('says that tar is missing', async () => {
+    vi.stubEnv('PATH', root);
+    expect(await install(server(() => ok()))).toEqual({ ok: false, why: 'unpack', detail: 'tar was not found' });
+  });
+
+  it('does not look for a parent without end when the drive is not there', () => {
+    expect(() => makeFolders(dir, () => false)).toThrow('the drive or root of the folder does not exist');
   });
 
   it('two installs at the same time both end well', async () => {
@@ -249,7 +332,7 @@ describe('zforge scan install', () => {
   it.runIf(here in BETTERLEAKS_FILES)('prints the path of the program', async () => {
     const path = join(dir, `betterleaks-${BETTERLEAKS_VERSION}`, posix ? 'betterleaks' : 'betterleaks.exe');
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, SCRIPT);
+    writeFileSync(path, SCRIPT, { mode: 0o755 });
     vi.stubGlobal('fetch', () => Promise.reject(new Error('no download is wanted')));
     expect(await run(['--dir', dir])).toEqual({ code: 0, out: `${path}\n`, err: '' });
   });

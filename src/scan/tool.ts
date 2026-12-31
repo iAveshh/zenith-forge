@@ -4,7 +4,7 @@
  */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync, type Stats } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
@@ -59,19 +59,34 @@ async function fetchRelease(url: string, fetchImpl: typeof fetch): Promise<Buffe
   throw new Error(`${at.host}: too many redirects`);
 }
 
-/** A link is not taken: only a file that an install put there. */
-function isProgram(path: string): boolean {
+/** A link is not followed. */
+function at(path: string): Stats | undefined {
   try {
-    return lstatSync(path).isFile();
+    return lstatSync(path);
   } catch {
-    return false;
+    return undefined;
   }
 }
 
+/** A whole install: a plain file that everyone can run (Windows has no execute bits), in a real folder. */
+function isInstalled(path: string): boolean {
+  const program = at(path);
+  if (!program?.isFile() || !at(dirname(path))?.isDirectory()) return false;
+  return process.platform === 'win32' || (program.mode & 0o111) === 0o111;
+}
+
+/** What tar needs and no more: no TAR_OPTIONS and no token. */
+function tarEnv(): NodeJS.ProcessEnv {
+  return Object.fromEntries(['PATH', 'SystemRoot', 'TMPDIR', 'TEMP', 'TMP'].flatMap((k) => (process.env[k] === undefined ? [] : [[k, process.env[k]]])));
+}
+
 /** Makes `dir` and what is missing above it. What it makes, others can enter, whatever the umask is. */
-function makeFolders(dir: string): void {
+export function makeFolders(dir: string, exists: (path: string) => boolean = existsSync): void {
   const missing: string[] = [];
-  for (let p = dir; !existsSync(p); p = dirname(p)) missing.push(p);
+  for (let p = dir; !exists(p); p = dirname(p)) {
+    if (dirname(p) === p) throw new Error('the drive or root of the folder does not exist');
+    missing.push(p);
+  }
   mkdirSync(dir, { recursive: true });
   for (const p of missing) chmodSync(p, 0o755);
 }
@@ -86,27 +101,35 @@ async function unpack(archive: Buffer, file: string, dir: string, path: string):
   try {
     writeFileSync(join(temp, file), archive);
     const name = path.endsWith('.exe') ? 'betterleaks.exe' : 'betterleaks';
-    // Relative names: GNU tar reads "C:\..." as a remote host.
-    await promisify(execFile)(tarProgram(), ['-xf', file, name], { cwd: temp, timeout: TRY_MS });
+    // Relative names: GNU tar reads "C:\..." as a remote host. As root, tar would give the file to the account that the
+    // archive names.
+    const owner = process.platform === 'win32' ? [] : ['--no-same-owner'];
+    await promisify(execFile)(tarProgram(), ['-xf', file, ...owner, name], { cwd: temp, env: tarEnv(), timeout: TRY_MS });
     const program = join(temp, name);
-    if (!isProgram(program)) throw new Error('the program in the archive is not a plain file');
+    if (!at(program)?.isFile()) throw new Error('the program in the archive is not a plain file');
     chmodSync(program, 0o755);
     mkdirSync(dirname(path), { recursive: true });
+    if (!at(dirname(path))?.isDirectory()) throw new Error('the program folder is a link');
     chmodSync(dirname(path), 0o755);
     try {
       renameSync(program, path);
     } catch (e) {
       // Windows does not replace a program that runs: the other install was first.
-      if (!isProgram(path)) throw e;
+      if (!isInstalled(path)) throw e;
     }
   } finally {
-    rmSync(temp, { recursive: true, force: true });
+    try {
+      rmSync(temp, { recursive: true, force: true, maxRetries: 3 });
+    } catch {
+      // What is left does no harm; the outcome of the install is what counts.
+    }
   }
 }
 
 /** Why unpacking failed, without the output of tar or the paths that Node puts in a message. */
 function unpackReason(e: unknown): string {
-  const { code } = e as { code?: unknown };
+  const { code, syscall } = e as { code?: unknown; syscall?: string };
+  if (syscall?.startsWith('spawn')) return code === 'ENOENT' ? 'tar was not found' : `tar did not start: ${String(code)}`;
   if (typeof code === 'number') return `tar ended with ${code}`;
   if (typeof code === 'string') return code;
   return e instanceof Error && !('cmd' in e) ? e.message : 'tar did not run to its end';
@@ -126,7 +149,7 @@ export async function ensureBetterleaks(o: {
   if (release === undefined) return { ok: false, why: 'no-program', detail: `no program for ${key}` };
   const dir = resolve(o.dir);
   const path = join(dir, `betterleaks-${BETTERLEAKS_VERSION}`, platform === 'win32' ? 'betterleaks.exe' : 'betterleaks');
-  if (isProgram(path)) return { ok: true, path };
+  if (isInstalled(path)) return { ok: true, path };
 
   let archive: Buffer | undefined;
   let failure = '';
