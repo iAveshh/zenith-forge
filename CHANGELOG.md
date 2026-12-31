@@ -56,6 +56,16 @@ This release has agents check a spec and a plan before you read them, and approv
 - With `zforge setup --yes`, or without a terminal, in a private repository of a personal account: give `--deploy-approval label`, or `environment` if your account can require reviewers.
 - If you use the status app, build it again from a clone (`npm run bundle`) and restart the host. It is not in the release package, and an older build does not know the new stages and texts.
 
+### Known open points
+
+- The two points of 2.2.0 stay open (W123, W124).
+- Shortly before a held change lands by itself, zforge can still write "Your turn" on it. Nothing is needed then.
+- With a small model as both agent and advisor, the advisor often gives no verdict. The reviewer subagent then answers, but a verify run takes longer, costs more and can reach its time limit.
+
+Seen on real GitHub in trials, at least once: approving a spec answers its questions, the checks before you read, project notes, a round that checks only an answer, small tickets, small repairs that land at a turn and those that still ask, numbered files, the word after a merge by hand, the new jobs after a cancelled or stopped run, and the faster network set-up.
+
+Tested against stand-ins only, not yet seen on real GitHub: an agent that deletes a file, the settings for thinking effort, "Answered" lines, the warnings of `zforge check` about project notes, and any other change here that no file in `acceptance/` records as seen.
+
 ## 2.2.0 (2026-12-27)
 
 This release lets zforge merge finished changes itself, one after another, when a person asks. The AI review must now show proof, and zforge can post under its own name. Most other items repair what trials on real GitHub and on a real laptop showed: lost work, lost approvals and stops without a word. Read "Needs your attention" before you update.

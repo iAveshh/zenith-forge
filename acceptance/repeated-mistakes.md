@@ -37,4 +37,6 @@ With old instructions, new checks, and checks with notes: questions left open al
 
 ## Not tried yet
 
-Only tests show these: the "Answered" lines in the comment "Spec ready", the line about project notes at the first redraft, the warnings of `zforge check`, and the AI review reading the source of an "Answered" line.
+Only tests show these: the "Answered" lines in the comment "Spec ready", the warnings of `zforge check`, and the AI review reading the source of an "Answered" line.
+
+Seen on real GitHub on 2026-12-31 (`acceptance/release-2.3.0-trial.md`): the checks and two project notes on four tickets, and the line about project notes at the first redraft.
