@@ -43,15 +43,25 @@ Betterleaks 2.0.3 is two weeks old. It is pinned, and all calls go through one a
 
 ## What a person sees
 
-One row in the table "Is it safe?" of the pull request:
+The numbers are always on the pull request, also when nothing was found (the owner's wish, 2026-12-31). The table "Is it safe?" gets one row with the result, and right below it stands an open table with the numbers:
 
-| Case | Text |
-|---|---|
-| Clean | `Leaked keys: none found. Packages: no new known problems` |
-| No package file changed | `Leaked keys: none found. Packages: not changed` |
-| Packages that cannot be read (no lock file) | `Leaked keys: none found. Packages: not checked, no lock file` |
-| Below the stop level | `Leaked keys: 1 possible, please look (src/seed.ts, line 12)` |
-| Stopped | `Leaked keys: 1 found (src/mail.ts, line 8)` |
+> **Security scan** · 6 commits and 2 package files checked · nothing open
+>
+> | | Found | Repaired by the agent | Allowed by a person | Open | Warnings |
+> |---|---|---|---|---|---|
+> | Leaked keys | 1 | 0 | 1 | **0** | 1 |
+> | Vulnerable packages | 3 | 3 | 0 | **0** | 2 |
+>
+> - `leak-3f9a2c` GitHub token, `src/mail.ts` line 8: allowed by `iAveshh`, "replaced"
+> - Warning: possible password, `src/seed.ts` line 12
+> - The project already had 11 packages with known problems. They do not stop this change.
+
+- **Found** counts what stops the change, over its whole life. Repaired, allowed and open add up to it. A key that the agent took out of the file stays open until a person allows it, because it is still in the history.
+- The list below the table names each allowed or open finding and each warning, at most 10, then "and 4 more".
+- The row in "Is it safe?" reads `Security scan: nothing open`, or `Security scan: 1 open`.
+- **Packages** says "not changed" in place of numbers when no package file changed, and "not checked, no lock file" when OSV-Scanner cannot read them. A scan that gave no result says so, never 0. A scan that is switched off says "off".
+- The line about what the project already had appears only when packages were checked.
+- Trusted code writes it all from `security-scan.json`, which therefore keeps closed findings too. File names and reasons are data and are made harmless as in the rest of the description. The numbers are brought up to date after each scan.
 
 When a person is needed, one comment says what was found, where, and what to do. For a key:
 
