@@ -28,7 +28,9 @@ const out = async (git: RunGit, args: string[]): Promise<string> => {
   return r.stdout;
 };
 
-interface Hunks {
+export interface Hunks {
+  /** Each hunk's first line and count in the old and in the new file, as its header gives them. */
+  at: { from: number; removed: number; to: number; added: number }[];
   /** The line numbers, in the old and the new file, that the diff removes and adds. */
   removed: number[];
   added: number[];
@@ -39,18 +41,19 @@ interface Hunks {
   patch: string;
 }
 
-async function hunks(git: RunGit, from: string, to: string, file: string): Promise<Hunks> {
+export async function hunks(git: RunGit, from: string, to: string, file: string): Promise<Hunks> {
   const patch = await out(git, ['--literal-pathspecs', '-c', 'core.quotePath=false', ROAD_DIFF_ARGS[0]!, 'diff', '-U0', '--no-color', '--no-renames', '--no-ext-diff', '--no-textconv', '--ignore-submodules=none', from, to, '--', file]);
-  const h: Hunks = { removed: [], added: [], chars: 0, text: { removed: [], added: [] }, patch };
+  const h: Hunks = { at: [], removed: [], added: [], chars: 0, text: { removed: [], added: [] }, patch };
   let inHunk = false;
   let before = 0;
   let after = 0;
   for (const l of patch.split('\n')) {
-    const at = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(l);
+    const at = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(l);
     if (at !== null) {
       inHunk = true;
       before = Number(at[1]);
-      after = Number(at[2]);
+      after = Number(at[3]);
+      h.at.push({ from: before, removed: Number(at[2] ?? 1), to: after, added: Number(at[4] ?? 1) });
     } else if (l.startsWith('diff --git ')) inHunk = false;
     else if (inHunk && (l.startsWith('-') || l.startsWith('+'))) {
       if (l.startsWith('-')) h.removed.push(before++);
