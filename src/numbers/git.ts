@@ -399,7 +399,7 @@ const MAX_TEXT = 1024 * 1024;
 const MAX_TEXTS = 500;
 const MAX_ALL_TEXTS = 20 * 1024 * 1024;
 
-async function writeBlob(git: RunGit, content: string): Promise<string> {
+export async function writeBlob(git: RunGit, content: string): Promise<string> {
   const dir = mkdtempSync(join(tmpdir(), 'zforge-numbers-'));
   try {
     writeFileSync(join(dir, 'blob'), content);
@@ -410,7 +410,7 @@ async function writeBlob(git: RunGit, content: string): Promise<string> {
 }
 
 /** Takes paths out of the index. git wants a work tree for this also in a bare repository; an empty one is enough. */
-async function remove(git: RunGit, paths: readonly string[]): Promise<void> {
+export async function remove(git: RunGit, paths: readonly string[]): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'zforge-numbers-'));
   try {
     await out(git, [`--work-tree=${dir}`, 'update-index', '--force-remove', '--', ...paths]);

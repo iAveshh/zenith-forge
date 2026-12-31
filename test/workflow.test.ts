@@ -3459,6 +3459,7 @@ esac
     // Re-pinned 2026-12-28 (changes that meet, part 2): the resolve note lets the builder adapt files that one of the two changes had changed.
     // Re-pinned 2026-12-30 (a word after a merge by hand): the job line hands the closed pull request to its step; the prelude is unchanged.
     // Re-pinned 2026-12-30 (numbered files before a deploy): numbers_begin in the deploy step, --config for deploy-check, the loop looks again at await-deploy-approval, and the prelude's sha256 (render diff checked: only those lines).
+    // Re-pinned 2026-12-31 (approved tests in conflicts): resolve_keep and the shared resolve_* helpers, in_line for --in-turn, and RESOLVE_NOTE.
     const text = renderWorkflow(zforgeConfigSchema.parse({ client: 'c', harness: 'claude-code', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' } }), adapter);
     expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('1fcc0f991e07222869321de1d5e214fb5a8b5f28d4f17e0c9a3ee153fe7e28e5');
   });

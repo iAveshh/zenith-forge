@@ -24,7 +24,7 @@ For every text a person reads (`plan.md` titles, `say.md`): The reader is a busy
    Before you go on, check the draft against the repository, point by point, and correct it:
    1. For each new test: can its set-up exist, can the expected value come, and does the test fail without the change? Read the helpers and the code that it uses.
    2. Search for the existing tests that this change breaks, also fixed lists of fields and complete typed objects. Put the repair of each into the task that breaks it.
-5. For medium and high tier changes, record checkpoint `post-plan` before ending. Where the harness has an `advisor` tool, call it. Then:
+5. For medium and high tier changes, record checkpoint `post-plan` before ending. Where the harness has an `advisor` tool, call it once (`zforge-checkpoint`): a reply without a conclusion is an advisor error. Then:
    - `node .zforge/zforge.mjs checkpoint record --change <id> --id post-plan --source advisor --summary "<advice and what you changed>"`.
    - On any advisor error, first record `node .zforge/zforge.mjs checkpoint record --change <id> --id post-plan --source advisor --advisor-error "<error message>"`, then run the `reviewer` subagent on the plan and record `node .zforge/zforge.mjs checkpoint record --change <id> --id post-plan --source reviewer-subagent --summary "<review and what you changed>"`. Add `--verdict <approve|concerns|stop>` to each record of an answer; on STOP record it with `--verdict stop` and end the run (`zforge-checkpoint`).
    Low tier needs no `post-plan`.

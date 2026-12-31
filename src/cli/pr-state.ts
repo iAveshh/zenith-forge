@@ -118,7 +118,7 @@ export function stateBox(state: PrState, config: ZforgeConfig, facts: StateFacts
       return stopText({ why: `the branch conflicts with \`${main}\``, todo: `read ${NEWEST.toLowerCase()} and solve the conflicts as it says.` });
     case 'done': {
       const older = `${facts.deployed === 'older' ? '\nAn older version of this code is deployed, not this one.' : ''}${state.checksOn === undefined ? '' : `\n${requiredChecksNote(state.checksOn)}`}`;
-      if (state.inTurn === true) return `**This change is in the merge line, and zforge merges it in its turn.** Nothing is needed from you, unless a newer zforge comment below says it was not merged.${done()}${older}`;
+      if (state.inTurn === true) return `**This change is in the merge line, and zforge merges it in its turn.** Nothing is needed from you, unless a zforge comment below says it was not merged.${done()}${older}`;
       // The run cannot know whether a merge request is waiting.
       const asked = config.mergeLine.enabled ? '\nIf you already commented `/zforge merge`, nothing more is needed unless a newer zforge comment below says so.' : '';
       return you(`**Your turn: merge this change.**${done()} ${mergeHow(config.mergeLine.enabled)}${asked}${older}`);

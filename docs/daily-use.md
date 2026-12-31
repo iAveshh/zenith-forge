@@ -153,7 +153,7 @@ When several changes are finished, they can each pass alone and still break toge
 
 1. A change is finished. zforge says it is ready.
 2. You comment `/zforge merge` on the pull request. zforge answers with its place in the line, or merges it at once when nothing else waits and it has the latest default branch.
-3. At its turn zforge merges the default branch in. The builder solves text conflicts. Tests, verify and AI review run again.
+3. At its turn zforge merges the default branch in. The builder solves text conflicts. Existing tests outside a conflict stay as they are: zforge puts back what the builder changed there, and says so. Tests, verify and AI review run again.
 4. All green, and the default branch has not moved: zforge merges the pull request. The next change gets its turn.
 5. It does not merge while a person with write access requests changes, or when a high-risk change no longer has its reviewer's approval. It says who, or that the approval is missing. Resolve it, then comment `/zforge merge` again.
 6. If zforge needs you, one comment says what for. The change gives up its turn, so the others go on. When it is finished again it goes back to its old place.

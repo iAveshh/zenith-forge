@@ -578,7 +578,7 @@ export async function postGate(gh: GateClient, g: GateInput, warn: (m: string) =
       const deployedOlder = g.deployed === undefined ? '' : `**The deployed code is older.** Commit ${g.deployed.slice(0, 12)} was deployed, and the code changed after that (a fix, or a merge of the main branch). A change deploys once, so the code checked here is not deployed. If a fix made after the deploy must be deployed, open a follow-up ticket.`;
       const merge = g.stage === 'done' && !(g.mergeLine === true && g.inTurn === true);
       const head = g.stage === 'done' && g.mergeLine === true && g.inTurn === true
-        ? '**The change is built and its checks passed.** It is in the merge line, and zforge goes on with its turn. You need not comment again, unless a newer zforge comment asks for it.'
+        ? '**The change is built and its checks passed.** It is in the merge line, and zforge goes on by itself. You need not comment again, unless a zforge comment below says it was not merged.'
         : g.stage === 'deploy' ? '**The change is built and its checks passed.** It is ready for review. zforge deploys it next.'
           : g.stage === 'await-deploy-approval' ? '**The change is built and its checks passed.** It is ready for review. The deploy waits for its approval: see the comment that follows.'
             : '**The change is built and its checks passed.**';

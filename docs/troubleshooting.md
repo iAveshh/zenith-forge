@@ -96,6 +96,8 @@ If the comment says `putting the branch back FAILED`, treat the branch as untrus
 | `not finished yet` | do the next step that the comment names (for example `/zforge`, which verifies a change after your push), then comment `/zforge merge` again when zforge says the change is ready |
 | `was taken out of the merge line` | somebody pushed, or a `/zforge fix` or `revise` came after your comment; look at the code, then comment again |
 | `The builder did not solve them` | merge the default branch in yourself, solve the conflicts and push; then `/zforge` |
+| `a test is gone from ...` | the builder lost a test while it solved the conflict, and the branch was put back; solve the conflict yourself, keep the tests of both changes and push; then `/zforge` |
+| `Changed tests could not be put back` | look at the tests on the branch: the builder changed them while it solved the conflicts. Then comment `/zforge` |
 | files that did not conflict were changed | look at the listed files, then comment `/zforge merge` again |
 | GitHub refused the merge | do what GitHub's reason says (often an approval or a required check), then comment again |
 

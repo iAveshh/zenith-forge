@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
-  autoOffComment, bareGit, baseLine, markerMerge, mergedChanges, mergedNote, resolveProblem, unfinishedMerge, unsolved, conflictComment, touchesWorkflows, workflowsComment, measure, mergeCommit, mergeProblem, mergeTreeAvailable, refusedComment, solvable, updatedComment, updateReason, upToDateComment,
+  autoOffComment, bareGit, baseLine, markerMerge, mergedChanges, mergedNote, mergedSinceVerified, resolveProblem, unfinishedMerge, unsolved, conflictComment, touchesWorkflows, workflowsComment, measure, mergeCommit, mergeProblem, mergeTreeAvailable, refusedComment, solvable, updatedComment, updateReason, upToDateComment,
 } from '../src/git/branch-update.js';
 import { PROTECTED_PATHS } from '../src/install/install.js';
 
@@ -385,11 +385,42 @@ describe('merge line: conflicts the builder solves', () => {
     const again = commit(`zforge: evidence for issue-1 (verify)\n\nZforge-Verified-Code: ${'b'.repeat(64)}`, {});
     fresh();
     expect(await mergedChanges(git, { tip: again, base, changeId: 'issue-1' })).toEqual(['ABC-12', 'issue-7']);
-    expect(mergedNote([])).toBe('');
+    expect(mergedNote([], false)).toBe('');
+    expect(mergedNote([])).toContain('In this turn of the merge line, the default branch was merged in');
+    for (const at of [mergedNote([]), mergedNote(['issue-7'])]) {
+      expect(at).toContain('run the tests first');
+      expect(at).toContain('repair the code so that the approved criterion holds');
+      expect(at).not.toMatch(/["`$\\]/);
+    }
+    expect(mergedNote(['issue-7'], false)).not.toContain('run the tests first');
     const note = mergedNote(['issue-7']);
     expect(note).toContain('does data that this change writes or converts still fit the rules that came in?');
     expect(note).toContain('zforge-evidence/issue-7/spec.md');
     expect(note).toContain('clashes');
     expect(note).not.toMatch(/["`$\\]/);
+  });
+
+  it('mergedSinceVerified: only a merge since the last verification before this turn counts, with or without a change id', async () => {
+    const sig = (c: string): string => c.repeat(64);
+    const verify = (c: string): string => commit(`zforge: evidence for issue-1 (verify)\n\nZforge-Verified-Code: ${sig(c)}`, {});
+    run(['switch', '-q', '-c', 'zforge/issue-1']);
+    commit('change', { 'x.txt': 'x\n' });
+    const verified = verify('a');
+    run(['switch', '-q', 'main']);
+    const base = commit('a person, straight on main', { 'y.txt': 'y\n' });
+    fresh();
+    const git = bareGit(bare);
+    const merged = (tip: string, own = ''): Promise<boolean> => mergedSinceVerified(git, { tip, base, own });
+    expect(await merged(verified)).toBe(false);
+    run(['switch', '-q', 'zforge/issue-1']);
+    run(['merge', '-q', '--no-ff', '--no-edit', base]);
+    const tip = run(['rev-parse', 'HEAD']);
+    fresh();
+    expect(await merged(tip)).toBe(true);
+    const again = verify('b');
+    fresh();
+    // This turn's own verification does not count; one of an earlier turn does: then this turn merged nothing.
+    expect(await merged(again, sig('b'))).toBe(true);
+    expect(await merged(again)).toBe(false);
   });
 });

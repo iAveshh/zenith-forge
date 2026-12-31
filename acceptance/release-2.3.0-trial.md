@@ -29,9 +29,9 @@ On 2026-12-31 four small tickets that touch the same code ran in `zforge-trial-o
 | RT2 | The agent ended the plan of a low-risk change with "plan ready for approval", though nobody approves it | repaired in the skill; only a real run can show it |
 | RT3 | Another change landed while a run worked. zforge merged it in, but the agent still compared with the old `main`, took the other ticket's code for its own, wrote so in the pull request and asked about it. The AI review caught the wrong text | repaired and seen on real GitHub (PR 247). It was in 2.2.0 too |
 | RT4 | The AI review asked a deployed change the question that the approval of its spec had answered, after `main` was merged in | repaired and seen on real GitHub (PR 247) |
-| RT5 | Shortly before a held change lands by itself, zforge still writes "Your turn: ... Comment `/zforge merge`" | open; harmless |
-| RT6 | At a merge conflict the agent changed the test of an approved criterion ("exactly four fields") to five fields and said that there was no contradiction. The checks after it caught it, at the price of extra runs and one question | open |
-| RT7 | With Haiku as agent and as advisor, the advisor gave no verdict in 14 of 21 recorded calls. The agent often asked it several times before the reviewer subagent answered. Three verify runs of PR 241 with such calls cost about 1.1 USD each; others with such calls cost 0.11 to 0.67. Two verify runs hit the limit of 20 minutes; they left no advisor record, so the cause is not known | open |
+| RT5 | Shortly before a held change lands by itself, zforge still writes "Your turn: ... Comment `/zforge merge`" | repaired after 2.3.0 (PR 127); only tests show it |
+| RT6 | At a merge conflict the agent changed the test of an approved criterion ("exactly four fields") to five fields and said that there was no contradiction. The checks after it caught it, at the price of extra runs and one question | repaired after 2.3.0 (PR 127); only tests show it |
+| RT7 | With Haiku as agent and as advisor, the advisor gave no verdict in 14 of 21 recorded calls. The agent often asked it several times before the reviewer subagent answered. Three verify runs of PR 241 with such calls cost about 1.1 USD each; others with such calls cost 0.11 to 0.67. Two verify runs hit the limit of 20 minutes; they left no advisor record, so the cause is not known | after 2.3.0 the skills say to ask once (PR 127); only a real run can show it. The cause of the two limits is still not known |
 
 ## The two repairs on a real ticket
 

@@ -47,7 +47,7 @@ describe('the ready comments', () => {
     expect(text).not.toContain('Planning starts');
   });
   it('leave room for a later comment that asks to comment again, during a merge turn', async () => {
-    expect(await ready({ kind: 'review-ready', stage: 'done', mergeLine: true, inTurn: true })).toContain('You need not comment again, unless a newer zforge comment asks for it.');
+    expect(await ready({ kind: 'review-ready', stage: 'done', mergeLine: true, inTurn: true })).toContain('It is in the merge line, and zforge goes on by itself. You need not comment again, unless a zforge comment below says it was not merged.');
   });
 });
 

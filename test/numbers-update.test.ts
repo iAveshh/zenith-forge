@@ -527,6 +527,86 @@ describe('resolve-check from a renaming', { timeout: 60_000 }, () => {
   });
 });
 
+describe('resolve-check: approved tests stay', { timeout: 60_000 }, () => {
+  const TEST = "it('a', () => {\n  expect(x()).toBe(4);\n});\n";
+  /** A turn with a conflict in readme.md; the change also added a test without a conflict. */
+  async function turn(): Promise<string> {
+    on('zforge/issue-1');
+    commit({ 'readme.md': 'mine\n', 'test/a.test.js': TEST });
+    run(['switch', '-q', 'main']);
+    commit({ 'readme.md': 'main\n' });
+    const r = await plan({ stage: 'done', turn: true, rules: '' });
+    expect(r.words[0]).toBe('resolve');
+    return r.words[1]!;
+  }
+  function solve(marker: string, files: Record<string, string>): string {
+    run(['fetch', '-q', fr, marker]);
+    run(['switch', '-q', '--detach', marker]);
+    const solved = commit(files);
+    run(['push', '-q', '--force', origin, 'HEAD:refs/heads/solved']);
+    run(['fetch', '-q', origin, 'refs/heads/solved'], fr);
+    return solved;
+  }
+  const kept = (): string => join(dir, 'kept.json');
+  const check = (marker: string, result: string): Promise<string> =>
+    cli(updateResolveCheck, ['--git-dir', fr, '--marker', marker, '--tip', tip(), '--base', tip('main'), '--result', result, '--failed', 'no', '--change', 'issue-1', '--default-branch', 'main', '--repo', 'o/r', '--pr', '7', '--kept-out', kept()]);
+
+  it('ok when no test changed: no list is written', async () => {
+    const marker = await turn();
+    expect(await check(marker, solve(marker, { 'readme.md': 'both\n' }))).toBe('ok');
+    expect(existsSync(kept())).toBe(false);
+  });
+
+  it('kept <sha>: the commit puts the test back, and its name is listed', async () => {
+    const marker = await turn();
+    const result = solve(marker, { 'readme.md': 'both\n', 'test/a.test.js': TEST.replace('toBe(4)', 'toBe(5)') });
+    const [word, sha] = (await check(marker, result)).split(' ');
+    expect(word).toBe('kept');
+    expect(parents(sha!)).toEqual([result]);
+    expect(inFr(['show', `${sha}:test/a.test.js`])).toBe(TEST.trim());
+    expect(JSON.parse(readFileSync(kept(), 'utf8'))).toEqual(['test/a.test.js']);
+    expect(said()).toEqual([]);
+  });
+
+  it('a lost test is a problem: the branch is put back and a person is told which', async () => {
+    on('zforge/issue-1');
+    const T = (...t: string[]): string => t.map((x) => `it('${x}', () => {});\n`).join('\n// -\n// -\n// -\n');
+    run(['switch', '-q', 'main']);
+    commit({ 'test/b.test.js': T('old') });
+    on('zforge/issue-1');
+    commit({ 'test/b.test.js': T('old', 'mine') });
+    run(['switch', '-q', 'main']);
+    commit({ 'test/b.test.js': T('old', 'theirs') });
+    const r = await plan({ stage: 'done', turn: true, rules: '' });
+    const marker = r.words[1]!;
+    const result = solve(marker, { 'test/b.test.js': T('old', 'theirs') });
+    gh('activity.json', [[{ before: tip(), after: result, timestamp: '2026-01-01T00:00:00Z', actor: { login: 'github-actions[bot]' } }]]);
+    expect(await check(marker, result)).toBe('back');
+    expect(said().at(-1)).toContain("a test is gone from test/b.test.js: it('mine', () => {});");
+    expect(existsSync(kept())).toBe(false);
+  });
+});
+
+describe('update done with tests put back', { timeout: 60_000 }, () => {
+  const done = (extra: string[]): Promise<string> =>
+    cli(updateDone, ['--repo', 'o/r', '--pr', '7', '--change', 'issue-1', '--default-branch', 'main', '--commit', 'b'.repeat(40), '--reason', 'turn', '--behind', '1', '--verified', 'no', ...extra]);
+  const SENTENCE = "While it solved the conflicts, zforge's agent had also changed existing tests. zforge put them back:";
+
+  it('names the files, fenced, also with a renaming; without them the comment is as before', async () => {
+    await done([]);
+    expect(said()[0]).not.toContain(SENTENCE);
+    rmSync(join(dir, 'comments.json'));
+    writeFileSync(join(dir, 'kept.json'), JSON.stringify(['test/a.test.js', 'test/`b`.js']));
+    await done(['--kept', join(dir, 'kept.json')]);
+    expect(said()[0]).toContain(`${SENTENCE}\n\n\`\`\`text\ntest/a.test.js\ntest/\`b\`.js\n\`\`\`\n\nIf one of them fails now, the next check decides by the approved spec whether the code or the test has to change.`);
+    rmSync(join(dir, 'comments.json'));
+    writeFileSync(join(dir, 'r.json'), JSON.stringify([{ from: 'a', to: null }]));
+    await done(['--kept', join(dir, 'kept.json'), '--renamed', join(dir, 'r.json')]);
+    expect(said()[0]).toContain('a is gone');
+    expect(said()[0]).toContain(SENTENCE);
+  });
+});
+
 describe('numbers note', { timeout: 60_000 }, () => {
   const OWN =
     " zforge itself looks after the numbers of this change's numbered files. A number that another open change has too, that leaves a gap or that is not the one in the spec or the plan is no finding: do not rename such a file and do not stop for it. Two different files of this change with the same number that are no up and down pair are still a finding: zforge does not repair that. Say this too in the question of a checkpoint.";
