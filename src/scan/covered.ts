@@ -18,9 +18,12 @@ export async function scanCovered(record: ScanRecord | null, o: { gitDir: string
     const commits = (await git(['rev-list', `${record.scannedTip}..${o.tip}`])).toString().split('\n').filter(Boolean);
     if (commits.length > COMMITS_MAX) return false;
     for (const c of commits) {
-      if ((await git(['log', '-1', '--format=%ce', c])).toString().trim() !== BOT_EMAIL) return false;
+      const [by, subject] = (await git(['log', '-1', '--format=%ce%x00%s', c])).toString().trim().split('\0');
+      if (by !== BOT_EMAIL) return false;
+      // The deploy job does not scan, and records its own check before the deploy.
+      const deploy = subject === `zforge: evidence for ${o.change} (deploy)`;
       const files = (await git(['diff-tree', '-r', '-m', '--root', '--no-renames', '--no-commit-id', '--name-only', '-z', c])).toString().split('\0').filter(Boolean);
-      if (!files.every((f) => f.startsWith(folder) && TRUSTED.test(f.slice(folder.length)))) return false;
+      if (!files.every((f) => f.startsWith(folder) && (TRUSTED.test(f.slice(folder.length)) || (deploy && f.slice(folder.length) === 'checkpoints.json')))) return false;
     }
     return true;
   } catch {

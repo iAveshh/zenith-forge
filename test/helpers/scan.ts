@@ -87,3 +87,42 @@ export function standIn(dir: string, body: string): string {
   chmodSync(path, 0o755);
   return path;
 }
+
+/**
+ * A program in the place of Betterleaks that really looks: every `gh` + `p_` token of the added lines and messages of
+ * the listed commits, or of the files of the folder `files`.
+ */
+export function lookingStandIn(dir: string): string {
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, 'betterleaks');
+  writeFileSync(path, `#!/usr/bin/env node
+const fs = require('fs'), path = require('path'), cp = require('child_process');
+const a = process.argv.slice(2), out = a[a.indexOf('-o') + 1];
+const RE = new RegExp('gh' + 'p_[A-Za-z0-9]{36}');
+const findings = [];
+const add = (file, line, sha) => findings.push({ rule_id: 'github-pat', confidence: 'high', description: 'Uncovered a GitHub token, which', location: { path: file, start_line: line, end_line: line, start_column: 1 },
+  attributes: sha === undefined ? {} : { 'git.sha': sha, resource: file === '' ? 'git.commit_message' : 'git.patch' } });
+if (a[0] === 'git') {
+  const git = (...args) => cp.execFileSync('git', ['--git-dir', a[1], ...args], { encoding: 'utf8', maxBuffer: 64 << 20 });
+  for (const c of fs.readFileSync(a[a.indexOf('--commit-list-file') + 1], 'utf8').split('\\n').filter(Boolean)) {
+    if (RE.test(git('log', '-1', '--format=%B', c))) add('', 1, c);
+    let file = '', line = 0;
+    for (const l of git('diff-tree', '-p', '-U0', '--root', '-r', '--no-renames', '--no-commit-id', c).split('\\n')) {
+      if (l.startsWith('+++ ')) file = l.slice(6);
+      else if (l.startsWith('@@ ')) line = Number(/\\+(\\d+)/.exec(l)[1]);
+      else if (l.startsWith('+')) { if (RE.test(l)) add(file, line, c); line++; }
+    }
+  }
+} else {
+  const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => {
+    const p = path.posix.join(d, e.name);
+    if (e.isDirectory()) return walk(p);
+    fs.readFileSync(p, 'utf8').split('\\n').forEach((l, i) => { if (RE.test(l)) add(p, i + 1); });
+  });
+  walk(a[1]);
+}
+fs.writeFileSync(out, JSON.stringify({ scan: { state: 'complete' }, findings }));
+`);
+  chmodSync(path, 0o755);
+  return path;
+}

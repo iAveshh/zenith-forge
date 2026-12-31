@@ -15,6 +15,7 @@ import { hasLocalResources } from '../../src/env/schema.js';
 import { getAdapter, loadCoreBundle } from '../../src/harness/index.js';
 import { GOOD_PR, GOOD_SPEC } from './docs.js';
 import { today } from './fresh-fixture.js';
+import { lookingStandIn } from './scan.js';
 /** printf-ready text (newlines as \\n) of a spec and pr.md that meet the documentation standard. */
 const pf = (t: string): string => t.replace(/\n/g, '\\n');
 const PIPE_SPEC = pf(GOOD_SPEC.replace('# Add a thing', '# Spec: add the feature').replace('The thing works.', '- The thing works.\n- It is logged.'));
@@ -748,10 +749,11 @@ fs.writeFileSync(path.join(top, 'SHADOW_RAN'), '1');
  * CODE SIG exclusion (W3 fix round 2): only the zforge RECORD files, as regular non-executable files directly in
  * zforge-evidence/issue-1/. Everything else under zforge-evidence/ is part of the signature.
  */
-const RECORD_RE = `^100644 blob [0-9a-f]+$(printf '\\t')zforge-evidence/issue-1/(meta\\.json|spec\\.md|plan\\.md|review\\.md|security\\.md|test-output\\.txt|test-result\\.json|cost\\.json|checkpoints\\.json|deploy\\.json|pr\\.md|ticket\\.md|baseline\\.json)$`;
+const RECORD_RE = `^100644 blob [0-9a-f]+$(printf '\\t')zforge-evidence/issue-1/(meta\\.json|spec\\.md|plan\\.md|review\\.md|security\\.md|test-output\\.txt|test-result\\.json|cost\\.json|checkpoints\\.json|deploy\\.json|pr\\.md|ticket\\.md|baseline\\.json|security-scan\\.json)$`;
 
-function pipeline(name: string, opts: { format?: boolean; noAgent?: boolean; failTests?: boolean; priorEvidence?: boolean; hostileInstall?: boolean; installProbe?: boolean; shadow?: boolean; nodeCopy?: boolean; deployApproval?: 'label'; redactProbe?: boolean; redBase?: boolean; seedDir?: string; yaml?: string; agentBin?: string; isolateEnv?: string[]; environments?: string; ci?: { requiredChecks?: string[]; waitMinutes?: number }; aiReview?: boolean; mergeLine?: false } = {}): Pipe {
+function pipeline(name: string, opts: { format?: boolean; noAgent?: boolean; failTests?: boolean; priorEvidence?: boolean; hostileInstall?: boolean; installProbe?: boolean; shadow?: boolean; nodeCopy?: boolean; deployApproval?: 'label'; redactProbe?: boolean; redBase?: boolean; seedDir?: string; yaml?: string; agentBin?: string; isolateEnv?: string[]; environments?: string; ci?: { requiredChecks?: string[]; waitMinutes?: number }; aiReview?: boolean; mergeLine?: false; scanProgram?: string } = {}): Pipe {
   const dir = mkdtempSync(join(root, `${name}-`));
+  const scanner = lookingStandIn(join(dir, 'scan-bin'));
   const origin = join(dir, 'origin.git');
   const seed = join(dir, 'seed');
   const bin = join(dir, 'bin');
@@ -898,12 +900,14 @@ function pipeline(name: string, opts: { format?: boolean; noAgent?: boolean; fai
         LOG: log, FAKE_STREAM: resolve('test/helpers/fake-stream.mjs'), GHSTATE: state, ORIGIN_PATH: origin, FIXTURE: resolve('test/fixtures/claude-run.json'), ERROR_FIXTURE: resolve('test/fixtures/claude-run-real-error.json'), LIMIT_FIXTURE: resolve('test/fixtures/claude-run-usage-limit.json'), AGENT_FILE: 'src/feature.js',
         TMPDIR: systemTmp, RUNNER_TEMP: rt, GITHUB_REPOSITORY: 'o/r', GITHUB_SERVER_URL: `file://${join(dir, 'srv')}`, GITHUB_RUN_ID: String(p.n),
         GH_TOKEN: 'ghs_jobtoken0123456789abcdef', ANTHROPIC_API_KEY: 'sk-ant-apikey0123456789', DEPLOY_TOKEN: 'dep-secret-value',
-        DEFAULT_BRANCH: 'main', ZFORGE_CONFIG: join(rt, 'zforge.yaml'), ZFORGE_STATE_DIR: rt, ZFORGE_TICKET: join(rt, 'ticket.md'),
+        DEFAULT_BRANCH: 'main', ZFORGE_CONFIG: join(rt, 'zforge.yaml'), ZFORGE_STATE_DIR: rt,
+        // In place of step scan-tools, which downloads: a program that looks for the fake tokens of these tests.
+        ZFORGE_SCAN_PROGRAM: opts.scanProgram ?? scanner, ZFORGE_TICKET: join(rt, 'ticket.md'),
         EVENT_NAME: '', ISSUE_NUMBER: '', PR_NUMBER: '', PR_HEAD_REF: '',
         ...event, ...extra,
       };
       // `early` and `line-failed` run only after a failed step (failure()); test/workflow.test.ts covers them.
-      const steps = (wf['jobs'][kind].steps as Obj[]).filter((s) => typeof s['run'] === 'string' && s['id'] !== 'harness-setup' && !String(s['if'] ?? '').includes('failure()'));
+      const steps = (wf['jobs'][kind].steps as Obj[]).filter((s) => typeof s['run'] === 'string' && s['id'] !== 'harness-setup' && s['id'] !== 'scan-tools' && !String(s['if'] ?? '').includes('failure()'));
       // The gate job of the event, whose change id the run and deploy jobs queue under.
       if (event['EVENT_NAME']) {
         const gateOut = join(rt, 'gate-out');

@@ -46,10 +46,10 @@ const args = (f: Fixture, program: string, extra: string[] = []): string[] => [
   '--change', 'c1', '--git-dir', join(f.repo.dir, '.git'), '--base', f.base, '--tip', f.repo.head(), '--record', f.record, '--program', program, '--config', f.config, ...extra,
 ];
 const rec = (f: Fixture): ScanRecord => parseScanRecord(readFileSync(f.record, 'utf8'))!;
-const botCommit = (f: Fixture, file: string): string => {
+const botCommit = (f: Fixture, file: string, subject = 'zforge: evidence'): string => {
   f.repo.write(file, `${Math.random()}\n`);
   f.repo.git('add', '-A', '-f');
-  execFileSync('git', ['commit', '-q', '-m', 'zforge: evidence'], { cwd: f.repo.dir, env: { ...process.env, GIT_COMMITTER_EMAIL: BOT_EMAIL, GIT_COMMITTER_NAME: 'zforge-bot' } });
+  execFileSync('git', ['commit', '-q', '-m', subject], { cwd: f.repo.dir, env: { ...process.env, GIT_COMMITTER_EMAIL: BOT_EMAIL, GIT_COMMITTER_NAME: 'zforge-bot' } });
   return f.repo.head();
 };
 
@@ -156,6 +156,18 @@ describe('scan covered', () => {
     expect(await covered(f, f.base)).toBe('no');
     botCommit(f, 'zforge-evidence/c2/cost.json');
     expect(await covered(f)).toBe('no');
+  });
+});
+
+describe('scan covered and the deploy check', () => {
+  it('the checkpoint of the deploy job is covered in its own commit only', async () => {
+    const f = fixture();
+    const covered = async (): Promise<string> => (await capture(() => scanCoveredCmd(['--change', 'c1', '--git-dir', join(f.repo.dir, '.git'), '--tip', f.repo.head(), '--record', f.record]))).out;
+    await capture(() => scanRun(args(f, standIn(join(f.dir, 'bin'), report([])))));
+    botCommit(f, 'zforge-evidence/c1/checkpoints.json', 'zforge: evidence for c1 (deploy)');
+    expect(await covered()).toBe('yes');
+    botCommit(f, 'zforge-evidence/c1/checkpoints.json', 'zforge: evidence for c1 (verify)');
+    expect(await covered()).toBe('no');
   });
 });
 

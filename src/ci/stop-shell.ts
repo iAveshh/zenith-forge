@@ -43,7 +43,7 @@ try_again() {
   # Only a comment on the pull request starts a run; a failed /zforge command has its own comment (cmd_failed).
   if [ -n "\${CMD:-}" ] && [ -z "\${CI_FIX_RUN:-}" ]; then printf 'open the %s to see why.' "[run log]($RUN_URL)"
   # After a failed CI fix round with unchanged code, /zforge only ends at await-ci (ci_rounds).
-  elif [ -n "\${PR:-}" ] && [ -n "\${CI_FIX_RUN:-}" ]; then printf 'comment \`/zforge fix <what to do>\` to try again. If it stops again, open the %s.' "[run log]($RUN_URL)"
+  elif [ -n "\${PR:-}" ] && [ "\${CI_FIX_RUN:-}" = ci-fix ]; then printf 'comment \`/zforge fix <what to do>\` to try again. If it stops again, open the %s.' "[run log]($RUN_URL)"
   else printf '%s. If it stops again, open the %s.' "$(retry_how)" "[run log]($RUN_URL)"; fi
 }
 # The stage's name in words.
@@ -55,6 +55,7 @@ step_words() {
     verify) echo 'verifying the change' ;;
     ai-review) echo 'reviewing the change' ;;
     ai-fix) echo 'fixing what the review found' ;;
+    scan-fix) echo 'taking a leaked key out of the change' ;;
     deploy) echo 'recording the check before the deploy' ;;
     resolve) echo 'solving the merge conflicts' ;;
     *) echo "doing the step $1" ;;
