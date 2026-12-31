@@ -491,9 +491,10 @@ Team trial points T2 and T3. The owner chose that zforge merges after a person c
 
 Design: `docs/superpowers/specs/2026-12-24-github-identity-design.md`; plan: `docs/superpowers/plans/2026-12-24-github-identity.md`.
 
-- [x] Built: the zforge line, the agent's `say.md`, the App's voice and commit author, `zforge identity`, `zforge check`, docs. Tested against stand-ins. The zforge line and the agent summary (`say.md`) were seen on real GitHub on 2026-12-27; `zforge identity` and the App were not.
+- [x] Built: the zforge line, the agent's `say.md`, the App's voice and commit author, `zforge identity`, `zforge check`, docs. Tested against stand-ins. The zforge line and the agent summary (`say.md`) were seen on real GitHub on 2026-12-27.
 - [x] Merge into `main`. Released in 2.2.0.
-- [ ] The owner runs `zforge identity` in the pastebin trial; then run `acceptance/github-identity.md` there.
+- [x] The owner ran `zforge identity` in the pastebin trial on 2026-12-31; two tickets there show the App `zforge-iaveshh` with its logo (rows ID1 to ID6 of `acceptance/github-identity.md`, ID7 in part).
+- [ ] The rows still open: ID8 to ID14. The wrong key, the rename and the second repository need the owner.
 
 ## Global Constraints
 
