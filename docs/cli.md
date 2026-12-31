@@ -27,7 +27,7 @@ The `zforge` command from the package is the one you type. It has these commands
 - Do not run commands with `!` in it: they run without the limits, and what they print goes to the model.
 - To go on later, run `zforge` again, not `claude --resume`, which has none of the limits.
 
-It exits with Claude Code's exit code; 1 when it cannot start, 2 for wrong use. It is not yet tried with an API key or on macOS; see [status](status.md).
+It exits with Claude Code's exit code; 1 when it cannot start, 2 for wrong use. It is not yet tried on macOS; see [status](status.md).
 
 ## `zforge setup` (the member's program only)
 
