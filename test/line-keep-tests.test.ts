@@ -276,3 +276,58 @@ describe('keepTests: a test is known by its title or its function name', { timeo
     expect(r.lost).toEqual([]);
   });
 });
+
+/** One test of each form that has a name. */
+const call = (head: string) => (name: string): string => `${head}${name}', () => {\n  run();\n});\n`;
+const jvm = (head: string) => (name: string): string => `${head}${name}() { run(); }\n`;
+
+describe('keepTests: where no name is sure, none is given', { timeout: 60_000 }, () => {
+  const inline = (title: string, arg: string): string => `it(${title}, () => expect(f('${arg}')).toBe(1));\n`;
+  const each = (name: string, value: string): string => `it.each(['${value}', 'b)'])('${name} %s', check);\n`;
+  const template = (name: string, value: string): string => 'test.each`a|${\'' + value + '\'}`(\'' + name + ' $a\', check);\n';
+  const csv = (name: string, row: string): string => `  @ParameterizedTest\n  @CsvSource({\n    "${row}",\n  })\n  void ${name}(int a, int b) {}\n`;
+  const kotlin = (name: string, check = 'assertEquals'): string => `  @Test\n  fun \`returns ${name}\`() = ${check}(4, f())\n`;
+
+  it.each([
+    ['a title that is a constant', 'test/x.test.js', inline('A', 'a'), inline('B', 'c'), inline('A', 'x') + inline('B', 'y')],
+    ['a changed value in an each table', 'test/x.test.js', each('mine', 'a'), each('theirs', 'c'), each('mine', 'x') + each('theirs', 'y')],
+    ['a changed value in a template table', 'test/x.test.js', template('mine', 'q'), template('theirs', 'r'), template('mine', 'x') + template('theirs', 'y')],
+    ['a changed condition of skipIf', 'test/x.test.js', "it.skipIf(os === 'a')('mine', check);\n", "it.skipIf(os === 'b')('theirs', check);\n", "it.skipIf(os === 'c')('mine', check);\nit.skipIf(os === 'd')('theirs', check);\n"],
+    ['a changed row of an annotation over several lines', 'src/test/ATest.java', csv('mine', '1, 2'), csv('theirs', '3, 4'), csv('mine', '1, 3') + csv('theirs', '3, 5')],
+    ['a changed body of a Kotlin test', 'src/test/ATest.kt', kotlin('four'), kotlin('five'), kotlin('four', 'assertSame') + kotlin('five', 'assertSame')],
+  ])('%s is no loss', async (_what, path, mine, theirs, result) => {
+    expect((await added(path, mine, theirs, result)).lost).toEqual([]);
+  });
+
+  it.each([
+    ['a Kotlin backtick test', 'src/test/ATest.kt', kotlin('four'), kotlin('five'), 'returns five'],
+    ['an each test with a title', 'test/x.test.js', each('mine', 'a'), each('theirs', 'c'), each('theirs', 'c').trim()],
+  ])('%s that is dropped is a loss', async (_what, path, mine, theirs, test) => {
+    expect((await added(path, mine, theirs, mine)).lost).toEqual([{ file: path, test }]);
+  });
+
+  it.each([
+    ['Go func', 'x_test.go', (n: string) => `func Test${n}(t *testing.T) {\n\trun(t)\n}\n`],
+    ['Go t.Run', 'x_test.go', (n: string) => `t.Run("${n}", func(t *testing.T) { run(t) })\n`],
+    ['Rust', 'tests/x.rs', (n: string) => `#[test]\nfn ${n}() { run(); }\n`],
+    ['Rust pub(crate)', 'tests/x.rs', (n: string) => `#[test]\npub(crate) fn ${n}() { run(); }\n`],
+    ['C# Fact', 'src/ATests.cs', jvm('  [Fact]\n  public void ')],
+    ['C# Theory', 'src/ATests.cs', (n: string) => `  [Theory]\n  [InlineData("a)", 2)]\n  public void ${n}(string a, int b) {}\n`],
+    ['Java on one line', 'src/test/ATest.java', jvm('  @Test void ')],
+    ['JS double quotes', 'test/x.test.js', (n: string) => `it("${n}", check);\n`],
+    ['JS backticks', 'test/x.test.js', (n: string) => `it(\`${n}\`, check);\n`],
+    ['JS it.only', 'test/x.test.js', call("it.only('")],
+    ['Ruby', 'spec/x_spec.rb', (n: string) => `it '${n}' do\n  run\nend\n`],
+  ])('%s: a dropped test is noticed', async (_what, path, test) => {
+    expect((await added(path, test('Mine'), test('Theirs'), test('Mine'))).lost).toHaveLength(1);
+  });
+
+  it('very long lines cost little time, and a test beside them is still found', async () => {
+    const long = `it(${'\\"'.repeat(80_000)}\n@Test\n${'a'.repeat(160_000)}\n`;
+    const m = await met({ 'test/x.test.js': long }, { 'test/x.test.js': long + js("'mine'") }, { 'test/x.test.js': long + js("'theirs'") });
+    const started = Date.now();
+    const r = await solve(m, { 'test/x.test.js': long + js("'theirs'") });
+    expect(Date.now() - started).toBeLessThan(3000);
+    expect(r.lost.map((l) => l.test)).toEqual(["it('mine', () => {"]);
+  });
+});

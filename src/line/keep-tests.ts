@@ -75,37 +75,78 @@ async function undone(git: RunGit, o: { marker: string; tip: string; base: strin
   return now.join('');
 }
 
-const QUOTED = /"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|`((?:\\.|[^`\\])*)`/;
+/** Names are read from the start of a line only: an agent writes these lines, and some searches cost its square. */
+const LINE_READ = 1000;
+/** A quoted string, only at the place where it is asked for (sticky). */
+const QUOTED = /\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|`((?:\\.|[^`\\])*)`)/y;
 const NAMED = /(?<![\w$])(?:def|func|fn|function)\s{1,10}([A-Za-z_$][\w$]*)/;
+/** Kotlin's quoted function name. */
+const KOTLIN = /(?<![\w$])fun\s{1,10}`([^`]{1,1000})`/;
 /** A method's name in its declaration: the first word before a `(`. */
 const METHOD = /([A-Za-z_$][\w$]*)\s{0,10}(?:<[^<>()]{0,100}>)?\s{0,10}\(/;
 const COMMENT = /^(?:\/\/|\/\*|\*|#(?!\[))/;
+/** Calls whose title opens the next call: `it.each(table)('title', ...)`. */
+const TITLE_LATER = /\.(?:each|for|skipIf|runIf)(?![\w$])/;
+/** Rust's `pub(crate)`, which would pass for a method. */
+const VISIBILITY = /^pub\([a-z]{1,10}\)\s*/;
 
-/** The title or the function name on a line, whichever comes first. */
-function titleOf(line: string): string | null {
+/** The place after what closes the bracket or the template that opens at `i`; -1 when the line does not close it. */
+function after(line: string, i: number): number {
+  const open = line[i]!;
+  const close = open === '(' ? ')' : open === '[' ? ']' : '`';
+  let depth = 0;
+  let quote = '';
+  for (; i < line.length; i++) {
+    const c = line[i]!;
+    if (c === '\\') i++;
+    else if (quote !== '') {
+      if (c === quote) quote = '';
+    } else if (c === close && (depth === 1 || open === '`' && depth > 0)) return i + 1;
+    else if (open === '`') depth = 1;
+    else if (c === '"' || c === "'" || c === '`') quote = c;
+    else if (c === open) depth++;
+    else if (c === close) depth--;
+  }
+  return -1;
+}
+
+/** The quoted string at `i`, without its escapes. */
+function quotedAt(line: string, i: number): string | null {
+  QUOTED.lastIndex = i;
   const q = QUOTED.exec(line);
-  const n = NAMED.exec(line);
-  if (n !== null && (q === null || n.index < q.index)) return n[1]!;
   return q === null ? null : (q[1] ?? q[2] ?? q[3]!).replace(/\\(.)/g, '$1');
 }
 
-/** The line without the annotations and attributes in front of it (`@Test`, `[Fact]`, `#[test]`, also with arguments). */
-function bare(line: string): string {
+/**
+ * The title or the function name on a start line. A call's title is the string that opens it, never one further in
+ * (an argument, a table value): where no name is sure, there is none.
+ */
+function titleOf(line: string): string | null {
+  const at = line.search(/[("'`]/);
+  const n = NAMED.exec(line);
+  if (n !== null && (at < 0 || n.index < at)) return n[1]!;
+  if (at < 0) return null;
+  if (!TITLE_LATER.test(line.slice(0, at))) return quotedAt(line, line[at] === '(' ? at + 1 : at);
+  if (line[at] !== '(' && line[at] !== '`') return null;
+  const end = after(line, at);
+  if (end < 0) return null;
+  const call = /\s*\(/y;
+  call.lastIndex = end;
+  return call.test(line) ? quotedAt(line, call.lastIndex) : null;
+}
+
+/**
+ * The line without the annotations and attributes in front of it (`@Test`, `[Fact]`, `#[test]`, also with arguments);
+ * null when one is not closed on the line, so that nothing of its arguments passes for a name.
+ */
+function bare(line: string): string | null {
   let rest = line.trim();
   for (;;) {
     const head = /^(?:@[\w.]{1,100}|#?(?=\[))/.exec(rest);
-    if (head === null) return rest;
+    if (head === null) return rest.replace(VISIBILITY, '');
     let i = head[0].length;
-    const open = rest[i];
-    if (open === '(' || open === '[') {
-      const close = open === '(' ? ')' : ']';
-      let depth = 0;
-      do {
-        if (rest[i] === open) depth++;
-        else if (rest[i] === close) depth--;
-        i++;
-      } while (depth > 0 && i < rest.length);
-    }
+    if (rest[i] === '(' || rest[i] === '[') i = after(rest, i);
+    if (i < 0) return null;
     rest = rest.slice(i).trim();
   }
 }
@@ -116,18 +157,18 @@ function bare(line: string): string {
  */
 function tests(text: string): Map<string, string> {
   const found = new Map<string, string>();
-  const lines = text.split('\n');
+  const lines = text.split('\n').map((l) => l.slice(0, LINE_READ));
   lines.forEach((line, i) => {
     if (!TEST_START.test(line)) return;
     const trimmed = line.trim();
     const rest = bare(trimmed);
     let name: string | null = null;
     let shown = trimmed;
-    if (rest === trimmed) name = titleOf(rest);
+    if (rest === trimmed.replace(VISIBILITY, '')) name = titleOf(rest);
     else {
       // The name is on the method: on this line, or a few lines on.
-      const next = [rest, ...lines.slice(i + 1, i + 6).map(bare)].find((l) => l !== '' && !COMMENT.test(l));
-      if (next !== undefined) name = METHOD.exec(next)?.[1] ?? titleOf(next);
+      const next = [rest, ...lines.slice(i + 1, i + 6).map(bare)].find((l) => l === null || (l !== '' && !COMMENT.test(l)));
+      if (next) name = (KOTLIN.exec(next) ?? METHOD.exec(next))?.[1] ?? null;
       if (name !== null && rest === '') shown = name;
     }
     if (name !== null && !found.has(name)) found.set(name, shown);

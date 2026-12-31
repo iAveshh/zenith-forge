@@ -50,6 +50,7 @@ A test file is told by its path (`isTestPath`), so helpers and fixtures in a tes
 
 - Inside a conflict block the agent decides how both sides fit. zforge sees only whether a test is gone, not whether an expected value is right. Verify, the AI review and the list of solved files in the merge comment stand behind it.
 - In a test file with a conflict, lines added outside the blocks stay, for example an import. Such a line can also change what a test checks.
+- A lost test is not noticed when one side renamed the test file, when two tests of a file have the same name, or when zforge cannot name the test.
 - Tests inside a source file (Rust) and tests in a path that zforge does not know are not protected by code, only by the instruction.
 - A test file that is not UTF-8 and has a conflict is left as the agent wrote it.
 - A run killed between the agent's push and this check leaves the agent's lines on the branch. Verify and the review still follow.
