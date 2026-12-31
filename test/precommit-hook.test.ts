@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { holdsGitCommit, preCommit, withDeadline } from '../src/scan/precommit.js';
-import { fakeToken, lookingStandIn, newRepo, standIn, type Repo } from './helpers/scan.js';
+import { fakeToken, lookingStandIn, newRepo, standIn, testBundle, type Repo } from './helpers/scan.js';
 
 const real = process.env['ZFORGE_BETTERLEAKS'] ?? '';
 
@@ -16,8 +16,7 @@ beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), 'zforge-precommit-'));
   program = lookingStandIn(join(root, 'bin'));
   bundle = join(root, 'zforge.mjs');
-  const r = spawnSync(process.execPath, ['scripts/bundle.mjs', bundle], { encoding: 'utf8' });
-  if (r.status !== 0) throw new Error(`bundle failed: ${r.stderr}`);
+  testBundle(bundle, ['exit 1']);
 }, 120_000);
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 beforeEach(() => {

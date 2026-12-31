@@ -4,21 +4,31 @@
  */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync, type Stats } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync, type Stats } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
 export const BETTERLEAKS_VERSION = '2.0.3';
 
-/** platform-arch (process.platform-process.arch) -> release file and its sha256. */
-export const BETTERLEAKS_FILES: Readonly<Record<string, { file: string; sha256: string }>> = {
-  'linux-x64': { file: 'betterleaks_2.0.3_linux_x64.tar.gz', sha256: '08300905d9c526a19712779ba05084a734ed9fdcc633da72a8ec4a708a6ba2ac' },
-  'linux-arm64': { file: 'betterleaks_2.0.3_linux_arm64.tar.gz', sha256: '8790663ed57553f56aa8b750773c745fc900a5bf88055a224317fea37f096927' },
-  'darwin-x64': { file: 'betterleaks_2.0.3_darwin_x64.tar.gz', sha256: '3a6dd8b2ccef0d6afedb5cffa32b5fcdafd19dda249f4df6a7366ab3f3c364a4' },
-  'darwin-arm64': { file: 'betterleaks_2.0.3_darwin_arm64.tar.gz', sha256: '66b4ee570aeb0a8183503c89f39c5f619a526756ddc07ceaf67e7903754b7fce' },
-  'win32-x64': { file: 'betterleaks_2.0.3_windows_x64.zip', sha256: '16a54819cfa171e42f71ff2814ae88c4bd6d29761b53d2c62b0d0b50f059b2f6' },
-  'win32-arm64': { file: 'betterleaks_2.0.3_windows_arm64.zip', sha256: 'c53585ba82ebcf6e04a02e9e0fa79b9742038c8d64d0449659c2ab3559aa95be' },
+/** platform-arch (process.platform-process.arch) -> release file, its sha256 and the sha256 of the program in it. */
+export const BETTERLEAKS_FILES: Readonly<Record<string, { file: string; sha256: string; program: string }>> = {
+  'linux-x64': { file: 'betterleaks_2.0.3_linux_x64.tar.gz', sha256: '08300905d9c526a19712779ba05084a734ed9fdcc633da72a8ec4a708a6ba2ac', program: '180e4c18aa5f556b4b8e25c900840370bced8b6775105de9b84b20ef7f96b171' },
+  'linux-arm64': { file: 'betterleaks_2.0.3_linux_arm64.tar.gz', sha256: '8790663ed57553f56aa8b750773c745fc900a5bf88055a224317fea37f096927', program: '1f1b00e5a4088d0a931f84ed1e784d78299ad736fcecdf45ac83e201bf0db204' },
+  'darwin-x64': { file: 'betterleaks_2.0.3_darwin_x64.tar.gz', sha256: '3a6dd8b2ccef0d6afedb5cffa32b5fcdafd19dda249f4df6a7366ab3f3c364a4', program: '44f29b65d05e2c246322cbe9aa7ee6397719f9e91a3d90155387f716f1a558a5' },
+  'darwin-arm64': { file: 'betterleaks_2.0.3_darwin_arm64.tar.gz', sha256: '66b4ee570aeb0a8183503c89f39c5f619a526756ddc07ceaf67e7903754b7fce', program: '1da6e503b2355f256c781cbaf74ddc9afb92413acf8c6123710b77b7af324474' },
+  'win32-x64': { file: 'betterleaks_2.0.3_windows_x64.zip', sha256: '16a54819cfa171e42f71ff2814ae88c4bd6d29761b53d2c62b0d0b50f059b2f6', program: '9eb36b93bae80b4b8da45aae107b036837a08e8f2cf2ca9cca517ebb82fdeaf1' },
+  'win32-arm64': { file: 'betterleaks_2.0.3_windows_arm64.zip', sha256: 'c53585ba82ebcf6e04a02e9e0fa79b9742038c8d64d0449659c2ab3559aa95be', program: 'e4bcab82a972df1ec9cfebe3117ff4f3a64ede2dcb215574d7799dfbdc03c273' },
 };
+
+/** The stand-ins of zforge's own tests: added by a test in its own process, or built into the bundle that a test makes. */
+declare const __BETTERLEAKS_TEST_PROGRAMS__: string[] | undefined;
+export const testPrograms = new Set<string>(typeof __BETTERLEAKS_TEST_PROGRAMS__ === 'undefined' ? [] : __BETTERLEAKS_TEST_PROGRAMS__);
+
+/** True for the bytes of the pinned program of this computer. */
+export function isPinned(bytes: Buffer, sum: string | undefined = BETTERLEAKS_FILES[`${process.platform}-${process.arch}`]?.program): boolean {
+  const is = createHash('sha256').update(bytes).digest('hex');
+  return is === sum || testPrograms.has(is);
+}
 
 const RELEASE = `https://github.com/betterleaks/betterleaks/releases/download/v${BETTERLEAKS_VERSION}`;
 const TRIES = 2;
@@ -149,7 +159,15 @@ export async function ensureBetterleaks(o: {
   if (release === undefined) return { ok: false, why: 'no-program', detail: `no program for ${key}` };
   const dir = resolve(o.dir);
   const path = join(dir, `betterleaks-${BETTERLEAKS_VERSION}`, platform === 'win32' ? 'betterleaks.exe' : 'betterleaks');
-  if (isInstalled(path)) return { ok: true, path };
+  const pinned = (): boolean => {
+    try {
+      return isInstalled(path) && isPinned(readFileSync(path), release.program);
+    } catch {
+      return false;
+    }
+  };
+  // A program that was changed since it was installed is installed again.
+  if (pinned()) return { ok: true, path };
 
   let archive: Buffer | undefined;
   let failure = '';
@@ -169,5 +187,6 @@ export async function ensureBetterleaks(o: {
   } catch (e) {
     return { ok: false, why: 'unpack', detail: unpackReason(e) };
   }
+  if (!pinned()) return { ok: false, why: 'checksum', detail: 'the installed program does not have the pinned sha256' };
   return { ok: true, path };
 }

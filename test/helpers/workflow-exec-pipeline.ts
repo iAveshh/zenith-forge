@@ -15,7 +15,7 @@ import { hasLocalResources } from '../../src/env/schema.js';
 import { getAdapter, loadCoreBundle } from '../../src/harness/index.js';
 import { GOOD_PR, GOOD_SPEC } from './docs.js';
 import { today } from './fresh-fixture.js';
-import { lookingStandIn } from './scan.js';
+import { lookingStandIn, testBundle } from './scan.js';
 /** printf-ready text (newlines as \\n) of a spec and pr.md that meet the documentation standard. */
 const pf = (t: string): string => t.replace(/\n/g, '\\n');
 const PIPE_SPEC = pf(GOOD_SPEC.replace('# Add a thing', '# Spec: add the feature').replace('The thing works.', '- The thing works.\n- It is logged.'));
@@ -37,8 +37,7 @@ export function usePipelineBundle(): void {
   beforeAll(() => {
     root = mkdtempSync(join(tmpdir(), 'wf-pipe-'));
     bundle = join(root, 'bundle.mjs');
-    const r = spawnSync(process.execPath, ['scripts/bundle.mjs', bundle], { encoding: 'utf8' });
-    if (r.status !== 0) throw new Error(`bundle failed: ${r.stderr}`);
+    testBundle(bundle);
   }, 120_000);
   afterAll(() => {
     // A killed job leaves a folder that nobody may read: read and search too, not only write.

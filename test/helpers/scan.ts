@@ -1,9 +1,24 @@
 // Fake keys, throwaway repositories and a stand-in for the Betterleaks program.
 import { execFileSync } from 'node:child_process';
-import { randomInt } from 'node:crypto';
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { createHash, randomInt } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { crc32 } from 'node:zlib';
+import { testPrograms } from '../../src/scan/tool.js';
+
+const sum = (bytes: string | Buffer): string => createHash('sha256').update(bytes).digest('hex');
+
+/** Only a program with a known sha256 is started: the real program of a test run is made known here. */
+const REAL_PROGRAMS = [process.env['ZFORGE_BETTERLEAKS'] ?? '', '/tmp/sec/b2/betterleaks'].filter((p) => p !== '' && existsSync(p));
+for (const p of REAL_PROGRAMS) testPrograms.add(sum(readFileSync(p)));
+
+/** A CLI bundle that also starts the stand-ins of the tests: `lookingStandIn` and the `standIn`s of `bodies`. */
+export function testBundle(outfile: string, bodies: string[] = []): void {
+  const programs = [sum(LOOKING), ...bodies.map((b) => sum(standInText(b))), ...testPrograms];
+  const script = `import { buildCli } from ${JSON.stringify(pathToFileURL(resolve('scripts/bundle.mjs')).href)}; await buildCli(process.argv[1], { __BETTERLEAKS_TEST_PROGRAMS__: process.argv[2] });`;
+  execFileSync(process.execPath, ['--input-type=module', '-e', script, outfile, JSON.stringify(programs)], { stdio: 'pipe' });
+}
 
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 
@@ -79,11 +94,14 @@ export function zipOf(name: string, text: string): Buffer {
   return Buffer.concat([entry, directory, end]);
 }
 
+const standInText = (body: string): string => `#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done\n${body}\n`;
+
 /** A shell program in the place of Betterleaks. In `body`, "$out" is the report file it was asked for. */
 export function standIn(dir: string, body: string): string {
   mkdirSync(dir, { recursive: true });
   const path = join(dir, 'betterleaks');
-  writeFileSync(path, `#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done\n${body}\n`);
+  writeFileSync(path, standInText(body));
+  testPrograms.add(sum(standInText(body)));
   chmodSync(path, 0o755);
   return path;
 }
@@ -95,7 +113,13 @@ export function standIn(dir: string, body: string): string {
 export function lookingStandIn(dir: string): string {
   mkdirSync(dir, { recursive: true });
   const path = join(dir, 'betterleaks');
-  writeFileSync(path, `#!/usr/bin/env node
+  writeFileSync(path, LOOKING);
+  testPrograms.add(sum(LOOKING));
+  chmodSync(path, 0o755);
+  return path;
+}
+
+const LOOKING = `#!/usr/bin/env node
 const fs = require('fs'), path = require('path'), cp = require('child_process');
 const a = process.argv.slice(2), out = a[a.indexOf('-o') + 1];
 const RE = new RegExp('gh' + 'p_[A-Za-z0-9]{36}');
@@ -122,7 +146,4 @@ if (a[0] === 'git') {
   walk(a[1]);
 }
 fs.writeFileSync(out, JSON.stringify({ scan: { state: 'complete' }, findings }));
-`);
-  chmodSync(path, 0o755);
-  return path;
-}
+`;

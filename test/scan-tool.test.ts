@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { main } from '../src/cli/main.js';
-import { BETTERLEAKS_FILES, BETTERLEAKS_VERSION, ensureBetterleaks, makeFolders, tarProgram } from '../src/scan/tool.js';
+import { BETTERLEAKS_FILES, BETTERLEAKS_VERSION, ensureBetterleaks, makeFolders, tarProgram, testPrograms } from '../src/scan/tool.js';
 
 const broken = vi.hoisted(() => ({ cleanUp: false }));
 vi.mock('node:fs', async (original) => {
@@ -23,7 +23,7 @@ const posix = process.platform !== 'win32';
 
 let made: string;
 let archive: Buffer;
-let files: Record<string, { file: string; sha256: string }>;
+let files: typeof BETTERLEAKS_FILES;
 let dir: string;
 let root: string;
 
@@ -36,8 +36,8 @@ function pack(member: string, make: (path: string) => void, args: string[] = [])
   execFileSync(tarProgram(), ['-czf', 'a.tar.gz', ...args, member, 'README.md'], { cwd: from });
   return readFileSync(out);
 }
-const sha = (b: Buffer): string => createHash('sha256').update(b).digest('hex');
-const listed = (b: Buffer): Record<string, { file: string; sha256: string }> => ({ 'linux-x64': { file: NAME, sha256: sha(b) } });
+const sha = (b: Buffer | string): string => createHash('sha256').update(b).digest('hex');
+const listed = (b: Buffer, program = SCRIPT): typeof BETTERLEAKS_FILES => ({ 'linux-x64': { file: NAME, sha256: sha(b), program: sha(program) } });
 const ok = (b: Buffer = archive): Response => new Response(new Uint8Array(b));
 const redirect = (to: string): Response => new Response(null, { status: 302, headers: { location: to } });
 type Answer = () => Response | Promise<Response>;
@@ -180,6 +180,19 @@ describe('ensureBetterleaks', () => {
 
   const installed = (): string => join(dir, `betterleaks-${BETTERLEAKS_VERSION}`, 'betterleaks');
 
+  it.runIf(posix)('a program that was changed since its install is installed again', async () => {
+    mkdirSync(dirname(installed()), { recursive: true });
+    writeFileSync(installed(), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const s = server(() => ok());
+    expect((await install(s)).ok).toBe(true);
+    expect(s.asked).toHaveLength(1);
+    expect(readFileSync(installed(), 'utf8')).toBe(SCRIPT);
+  });
+
+  it('a program in the archive that is not the pinned one is checksum', async () => {
+    expect(await install(server(() => ok()), { files: listed(archive, 'another program') })).toEqual({ ok: false, why: 'checksum', detail: 'the installed program does not have the pinned sha256' });
+  });
+
   it('a folder in the place of the program is unpack', async () => {
     mkdirSync(installed(), { recursive: true });
     expect(await install(server(() => ok()))).toMatchObject({ ok: false, why: 'unpack' });
@@ -260,7 +273,7 @@ describe('ensureBetterleaks', () => {
 
   it('takes betterleaks.exe for Windows', async () => {
     const b = pack('betterleaks.exe', (p) => writeFileSync(p, 'MZ'));
-    const r = await install(server(() => ok(b)), { platform: 'win32', files: { 'win32-x64': { file: 'w.zip', sha256: sha(b) } } });
+    const r = await install(server(() => ok(b)), { platform: 'win32', files: { 'win32-x64': { file: 'w.zip', sha256: sha(b), program: sha('MZ') } } });
     expect(r).toEqual({ ok: true, path: join(dir, `betterleaks-${BETTERLEAKS_VERSION}`, 'betterleaks.exe') });
   });
 
@@ -309,6 +322,7 @@ describe('the pinned release', () => {
     expect(Object.keys(BETTERLEAKS_FILES).sort()).toEqual(['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'win32-arm64', 'win32-x64']);
     for (const [k, f] of Object.entries(BETTERLEAKS_FILES)) {
       expect(f.sha256, k).toMatch(/^[0-9a-f]{64}$/);
+      expect(f.program, k).toMatch(/^[0-9a-f]{64}$/);
       expect(f.file, k).toBe(`betterleaks_${BETTERLEAKS_VERSION}_${k.replace('win32', 'windows').replace('-', '_')}.${k.startsWith('win32') ? 'zip' : 'tar.gz'}`);
     }
   });
@@ -331,6 +345,7 @@ describe('zforge scan install', () => {
   const here = `${process.platform}-${process.arch}`;
 
   it.runIf(here in BETTERLEAKS_FILES)('prints the path of the program', async () => {
+    testPrograms.add(sha(SCRIPT));
     const path = join(dir, `betterleaks-${BETTERLEAKS_VERSION}`, posix ? 'betterleaks' : 'betterleaks.exe');
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, SCRIPT, { mode: 0o755 });

@@ -3,9 +3,10 @@
  * that it can be replaced. The report's `match` (the value, its hash) is never taken over.
  */
 import { spawn } from 'node:child_process';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { rulesText } from './rules.js';
+import { isPinned } from './tool.js';
 
 export type Confidence = 'low' | 'medium' | 'high';
 
@@ -87,15 +88,35 @@ function read(path: string): RawFinding[] | null {
   }
 }
 
+/**
+ * A copy of the program in the private folder of the run, checked: the bytes that are checked are the bytes that start,
+ * whatever happens to the installed file, which the agent's account may be able to write. A string: why there is none.
+ */
+function checkedCopy(program: string, folder: string): { path: string } | string {
+  const path = join(folder, process.platform === 'win32' ? 'betterleaks.exe' : 'betterleaks');
+  try {
+    if (!statSync(program).isFile()) return 'the program did not start (not a file)';
+    const bytes = readFileSync(program);
+    if (!isPinned(bytes)) return 'the scan program was changed';
+    writeFileSync(path, bytes);
+    chmodSync(path, 0o700);
+    return { path };
+  } catch (e) {
+    return `the program did not start (${(e as NodeJS.ErrnoException).code ?? 'unknown'})`;
+  }
+}
+
 /** `mode` is the subcommand with its target and options. `cwd` is a private folder, which also gets the report. */
 export async function runBetterleaks(o: { program: string; mode: string[]; cwd: string; timeoutMs?: number }): Promise<Report> {
   const out = join(o.cwd, 'report.json');
   // zforge's own rules: the built-in ones do not read some ordinary source files. Written for each run.
   const rules = join(o.cwd, 'rules.toml');
   writeFileSync(rules, rulesText());
+  const copy = checkedCopy(o.program, o.cwd);
+  if (typeof copy === 'string') return { ok: false, detail: copy };
   const failure = await new Promise<string | null>((done) => {
     try {
-      const child = spawn(o.program, [...o.mode, ...ARGS, '--config', rules, '-o', out], {
+      const child = spawn(copy.path, [...o.mode, ...ARGS, '--config', rules, '-o', out], {
         cwd: o.cwd, env: cleanEnv(o.cwd), stdio: 'ignore', timeout: o.timeoutMs ?? RUN_MS, killSignal: 'SIGKILL',
       });
       child.on('error', (e: NodeJS.ErrnoException) => done(`the program did not start (${e.code ?? 'unknown'})`));
@@ -111,5 +132,6 @@ export async function runBetterleaks(o: { program: string; mode: string[]; cwd: 
     return findings === null ? { ok: false, detail: 'the program gave no complete report' } : { ok: true, findings };
   } finally {
     rmSync(out, { force: true });
+    rmSync(copy.path, { force: true });
   }
 }

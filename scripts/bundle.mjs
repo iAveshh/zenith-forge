@@ -9,14 +9,15 @@ const banner = {
 };
 
 // Each build returns esbuild's metafiles: what went into the file (test/third-party.test.ts reads them).
-export async function buildProgram(entry, outfile) {
+// `define`: only zforge's own tests give one, to name their stand-ins for the scan program.
+export async function buildProgram(entry, outfile, define = {}) {
   const { metafile } = await build({ metafile: true, entryPoints: [entry], bundle: true, platform: 'node', format: 'esm', target: 'node22', outfile, banner, logLevel: 'warning',
-    define: { __ZFORGE_BETTERLEAKS_RULES__: JSON.stringify(readFileSync('src/scan/betterleaks.toml', 'utf8')) } });
+    define: { __BETTERLEAKS_RULES__: JSON.stringify(readFileSync('src/scan/betterleaks.toml', 'utf8')), __BETTERLEAKS_TEST_PROGRAMS__: '[]', ...define } });
   chmodSync(outfile, 0o755);
   return [metafile];
 }
 
-export const buildCli = (outfile = 'dist/zforge.mjs') => buildProgram('src/cli.ts', outfile);
+export const buildCli = (outfile = 'dist/zforge.mjs', define) => buildProgram('src/cli.ts', outfile, define);
 /** `zforge` on a member's computer (package.json `bin`). */
 export const buildMember = (outfile = 'dist/zforge-member.mjs') => buildProgram('src/member/cli.ts', outfile);
 /** The tool server of the assistant; the member's program looks for it next to itself. */
