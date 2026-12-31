@@ -134,7 +134,8 @@ describe('the old name in an install', () => {
         if (p !== '.zforge/zforge.mjs') return hits(`${harness} ${p}`, text, OLD);
         // The bundle holds zod's own `factory` variables: only what is a name of ours, outside the parts from node_modules.
         const ours = text.split(/^(?=\/\/ \S+\.[cm]?[jt]sx?$)/m).filter((part) => !part.startsWith('// node_modules/')).join('');
-        return hits(`${harness} ${p}`, ours, /FACTORY_|Factory-|factory[:/-]|factory\.yaml|\.factory|\/factory/);
+        // The key scan's rules name the product Artifactory.
+        return hits(`${harness} ${p}`, ours.replace(/artifactory/gi, ''), /FACTORY_|Factory-|factory[:/-]|factory\.yaml|\.factory|\/factory/);
       })).toEqual([]);
     }
   });

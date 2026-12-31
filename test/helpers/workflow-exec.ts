@@ -10,6 +10,7 @@ import { getAdapter } from '../../src/harness/index.js';
 import { renderWorkflow } from '../../src/ci/workflow.js';
 import { PRELUDE_CORE, PRELUDE_LOADER, PRELUDE_PATH } from '../../src/ci/script.js';
 import { freshFixture } from './fresh-fixture.js';
+import { lookingStandIn } from './scan.js';
 import { GOOD_SPEC } from './docs.js';
 import { snapshotOf } from '../../src/github/ticket.js';
 type Obj = Record<string, any>;
@@ -273,6 +274,8 @@ exit 0
     SENDER_LOGIN: 'amy',
     // The ticket step's signature of the live ticket (a readable issue); no snapshot file unless a test writes one.
     ZFORGE_TICKET_SIG: 'e'.repeat(64), ZFORGE_TICKET_AT: '2026-01-02T00:00:00Z',
+    // The key scan's program, as step scan-tools would give it (not run here: it downloads).
+    ZFORGE_SCAN_PROGRAM: lookingStandIn(join(dir, 'scan-bin')),
     ...extraEnv,
   };
   writeFileSync(env['GITHUB_ENV']!, '');
