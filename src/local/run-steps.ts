@@ -30,6 +30,8 @@ export const CI_OWNED: readonly string[] = [
   'ticket.md', 'baseline.json',
   // The network record (the workflow's trusted steps write it; a local run has no limit and says so in meta.json).
   'network.json',
+  // The key scan record (`zforge scan`, trusted).
+  'security-scan.json',
 ];
 const MAX_EVIDENCE = 5 * 1024 * 1024;
 

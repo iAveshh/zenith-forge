@@ -165,6 +165,20 @@ describe('zforge settle', () => {
     expect(show(out, 'spec.md')).toBe('spec');
   });
 
+  it('puts the key scan record back as it was, and removes one that was not there', async () => {
+    before({ [`${EV}/security-scan.json`]: 'old scan' });
+    commit({ [`${EV}/security-scan.json`]: 'forged' });
+    push(150);
+    expect(show(await settle(), 'security-scan.json')).toBe('old scan');
+  });
+
+  it('removes a key scan record that the dead job brought', async () => {
+    before();
+    commit({ [`${EV}/security-scan.json`]: 'forged' });
+    push(150);
+    expect(show(await settle(), 'security-scan.json')).toBeNull();
+  });
+
   it('takes back both, and removes a record that is a folder', async () => {
     before();
     commit({ [`${EV}/ai-review.json/x`]: 'f' });

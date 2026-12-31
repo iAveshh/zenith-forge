@@ -29,7 +29,7 @@ const TEXTS = ['spec.md', 'plan.md', 'ticket.md'];
  * make an agent's own post count (a question a person then answers). Taken back, a post of the dead job is made again.
  * checkpoints.json keeps every STOP. cost.json stays: that money was spent.
  */
-const RECORDS = ['ai-review.json', 'ai-review-replies.json', 'ai-review-decisions.json', 'ai-review-posted.json', 'baseline.json', 'network.json', 'checkpoints.json'];
+const RECORDS = ['ai-review.json', 'ai-review-replies.json', 'ai-review-decisions.json', 'ai-review-posted.json', 'baseline.json', 'network.json', 'security-scan.json', 'checkpoints.json'];
 const CHECKPOINTS = 'checkpoints.json';
 /** As the run job's persist: a larger evidence file is not saved, so none is read. */
 const READ_MAX = 5 * 1024 * 1024;
