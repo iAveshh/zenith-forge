@@ -58,11 +58,13 @@ This release has agents check a spec and a plan before you read them, and approv
 
 ### Known open points
 
-- The two points of 2.2.0 stay open (W123, W124).
+- The two points of 2.2.0 stay open: a fast approval can count for the wrong text (W123), and a deploy approval can be used by an older version (W124).
+- When an agent solves a merge conflict, it can change a test of an approved criterion. Later checks caught it in the trial. Look at changed tests before you answer or merge.
+- The new `settle` jobs do not cover a workflow that is force-cancelled, or an agent that makes its job end with success with `network.mode: off`. See [status](docs/status.md).
 - Shortly before a held change lands by itself, zforge can still write "Your turn" on it. Nothing is needed then.
-- With a small model as both agent and advisor, the advisor often gives no verdict. The reviewer subagent then answers, but a verify run takes longer, costs more and can reach its time limit.
+- With a small model as both agent and advisor, the advisor often gives no verdict. The reviewer subagent then answers. This can make a verify run longer and dearer.
 
-Seen on real GitHub in trials, at least once: approving a spec answers its questions, the checks before you read, project notes, a round that checks only an answer, small tickets, small repairs that land at a turn and those that still ask, numbered files, the word after a merge by hand, the new jobs after a cancelled or stopped run, and the faster network set-up.
+Seen on real GitHub in trials, at least once: approving a spec answers its questions, the checks before you read, project notes, a round that checks only an answer, small tickets, small repairs that land at a turn and those that still ask, numbered files, the word after a merge by hand (squash), the new jobs after a cancelled or stopped run, and the faster network set-up.
 
 Tested against stand-ins only, not yet seen on real GitHub: an agent that deletes a file, the settings for thinking effort, "Answered" lines, the warnings of `zforge check` about project notes, and any other change here that no file in `acceptance/` records as seen.
 
