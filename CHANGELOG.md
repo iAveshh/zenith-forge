@@ -2,6 +2,15 @@
 
 Each release has a section here. Read "Needs your attention" before you update a project.
 
+## Unreleased
+
+### Repaired
+
+- **Approved tests stay as they are when zforge solves a merge conflict.** The agent that solved a conflict could also change a test that had none, for example from "exactly four fields" to five, though you had approved four. zforge now puts such lines back and names the files in its comment. If the test then fails, the verify step repairs the code, or the test when the merged change really asks for it. When a test of either change is gone after the conflict, zforge takes the solution back and asks you. See [daily use](docs/daily-use.md#the-merge-line).
+- **After a merge at its turn, the verify step runs the tests first** and repairs what the merge broke. Its instructions told it to stop at a failing test.
+- **No "Your turn" for a change that zforge merges by itself.** When your `/zforge merge` already counts, zforge no longer asks for it again.
+- **The advisor is asked once for each checkpoint.** When its reply has no conclusion, the agent asks the reviewer instead of asking again. This is an instruction to the agent; no real run has shown it yet.
+
 ## 2.3.0 (2026-12-31)
 
 This release has agents check a spec and a plan before you read them, and approving a spec now answers its open questions. Small tickets can take a shorter road. At a turn of the merge line zforge lands small repairs by itself, and it can look after numbered files such as migrations. It also takes back what a killed run left unchecked. Read "Needs your attention" before you update.

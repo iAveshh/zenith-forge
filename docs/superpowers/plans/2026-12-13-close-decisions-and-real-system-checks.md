@@ -698,7 +698,15 @@ A gap that stops a wave is brought to the owner at once and does not wait for th
 - [x] Publish, with the owner's yes: `ci` by hand on `main`, the tag from the owner's computer, the check on Windows and Linux.
 - [x] After publishing: the install lines, `PUBLISHED`, [status](../../status.md) and [handoff](../../handoff.md).
 - [ ] 2.3.0 in `zforge-trial-pastebin`; the status app built again on the owner's computer.
-- [ ] Later: RT5 to RT7, and the real cloud accounts that were put off.
+- [ ] Later: the real cloud accounts that were put off.
+
+## Approved tests in merge conflicts (owner, 2026-12-31: "Yes, repair it")
+
+Design: `docs/superpowers/specs/2026-12-31-approved-tests-in-conflicts-design.md`; plan: `docs/superpowers/plans/2026-12-31-approved-tests-in-conflicts.md`.
+
+- [x] RT6 with the two smaller points RT5 and RT7: built, reviewed by another agent, compared with the 23 real conflicts of `zforge-trial-orders` (PR 127).
+- [ ] Merge, with the owner's yes.
+- [ ] Seen on real GitHub: ML-32 to ML-34, with the next real conflict. No trial of its own.
 
 ## Next: clearer text on GitHub (owner, 2026-12-25)
 
