@@ -36,8 +36,8 @@ export async function settleQuestions(o: {
   const { gh, pr, specAt, specWrittenAt } = o;
   const none = o.questions;
   const gates = requiredGates(o.config, o.tier);
-  // Once deployed nothing is left that an approval could answer, so nothing is read for it.
-  if (o.facts.deployed || !gates.includes('spec') || none.needsAnswer.length > 0 || specAt === undefined || specWrittenAt === undefined) return none;
+  // A deployed change is read too: at its turn in the merge line it takes main in and is reviewed again.
+  if (!gates.includes('spec') || none.needsAnswer.length > 0 || specAt === undefined || specWrittenAt === undefined) return none;
   const warn = o.warn ?? ((m: string): void => void process.stderr.write(`::warning::${m}\n`));
   const failed = (e: unknown): void => warn(`what the approval of the spec settles could not be read (${(e as Error).message.split('\n', 1)[0]}); nothing counts as settled`);
   const permission = (login: string): Promise<string | null> => (gh.permissionStrict === undefined ? gh.permission(login) : gh.permissionStrict(login));
