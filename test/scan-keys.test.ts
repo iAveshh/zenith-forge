@@ -189,6 +189,28 @@ describe.skipIf(program === '' && !required)('keys in the commits of a change, w
     expect((await found()).map((f) => [f.file, f.inTip])).toEqual([['a.ts', true], ['lib.jar!in.txt', true]]);
   });
 
+  it('keeps inTip when the old name is taken by a new file later', async () => {
+    repo.write('k.txt', `one\ntwo\nthree\nt = "${fakeToken()}"\n`);
+    repo.commit('add');
+    repo.git('mv', 'k.txt', 'k2.txt');
+    repo.commit('rename');
+    repo.write('k.txt', 'new\n');
+    repo.commit('new file of the old name');
+    expect((await found()).map((f) => [f.file, f.inTip])).toEqual([['k.txt', true]]);
+  });
+
+  it('keeps inTip when a renamed file then changes beyond recognition', async () => {
+    repo.write('k.txt', `t = "${fakeToken()}"\n`);
+    repo.commit('add');
+    repo.git('mv', 'k.txt', 'k2.txt');
+    repo.commit('rename');
+    repo.write('k2.txt', `${readFileSync(join(repo.dir, 'k2.txt'), 'utf8')}${Array.from({ length: 40 }, (_, i) => `const line${i} = ${i};`).join('\n')}\n`);
+    repo.commit('grow');
+    repo.git('mv', 'k2.txt', 'k3.txt');
+    repo.commit('rename again');
+    expect((await found()).map((f) => [f.file, f.inTip])).toEqual([['k.txt', true]]);
+  });
+
   it('reads source files that the program would skip by itself, and no others of them', async () => {
     const read = ['src/bootstrap.js', 'src/angular-app.js', 'jquery.init.js', 'plotly.js', 'swagger-ui.config.js', 'app/env/lib/db.py', 'venv/lib64/a.py', 'x.gitleaks.toml', 'gitleaks.toml'];
     const skipped = ['node_modules/m.js', 'package-lock.json', 'logo.png', 'a.woff2', 'vendor/github.com/a/b.go'];

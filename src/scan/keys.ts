@@ -206,26 +206,51 @@ async function withoutInherited(git: Git, findings: RawFinding[], merges: Map<st
   return out;
 }
 
-/** For each finding, whether its file at the tip, under the same or its new name, still gives one of its kind. */
-async function stillThere(git: Git, program: string, tip: string, findings: RawFinding[], tree: (commit: string) => Promise<Map<string, string>>): Promise<boolean[]> {
-  const renames = new Map<string, Map<string, string>>();
+interface Rename { commit: string; from: string; to: string }
+
+/** Every rename of base..tip, commit by commit; a merge is compared with each of its parents. */
+async function renamesOf(git: Git, base: string, tip: string): Promise<Rename[]> {
+  // "\x01<commit>\0", then "R<score>\0<old>\0<new>\0" for each rename of it, the first after a line break.
+  const fields = (await git(['log', '--topo-order', '--reverse', '--diff-merges=separate', '--no-show-signature', '--no-ext-diff', '--no-textconv', '--name-status', ...RENAMES, '--diff-filter=R', '-z', '--format=%x01%H', tip, `^${base}`])).toString('utf8').split('\0');
+  const renames: Rename[] = [];
+  let commit = '';
+  for (let i = 0; i < fields.length; i++) {
+    const field = fields[i]!.replace(/^\n/, '');
+    if (field.startsWith('\x01')) commit = field.slice(1);
+    else if (/^R\d+$/.test(field)) renames.push({ commit, from: fields[++i]!, to: fields[++i]! });
+  }
+  return renames;
+}
+
+/** `commit` and what it comes from, as far as the change's own commits go. */
+function history(parents: Map<string, string[]>, commit: string): Set<string> {
+  const seen = new Set([commit]);
+  for (const c of seen) for (const p of parents.get(c) ?? []) if (parents.has(p)) seen.add(p);
+  return seen;
+}
+
+/** Every name the file had after `before`, the commits up to the one that holds the finding. */
+function namesSince(renames: Rename[], before: Set<string>, file: string): string[] {
+  const names = new Set([file]);
+  let size = 0;
+  while (size < names.size) {
+    size = names.size;
+    for (const r of renames) if (!before.has(r.commit) && names.has(r.from)) names.add(r.to);
+  }
+  return [...names];
+}
+
+/** For each finding, whether its file at the tip, under any name it has had since, still gives one of its kind. */
+async function stillThere(git: Git, program: string, base: string, tip: string, parents: Map<string, string[]>, findings: RawFinding[], tree: (commit: string) => Promise<Map<string, string>>): Promise<boolean[]> {
+  const renames = findings.some((f) => f.file !== null) ? await renamesOf(git, base, tip) : [];
   const paths: string[][] = [];
   for (const f of findings) {
     if (f.file === null) {
       paths.push([]);
       continue;
     }
-    const commit = f.commit!;
-    if (!renames.has(commit)) {
-      // "R<score>\0<old>\0<new>\0" for each rename.
-      const fields = (await git(['diff-tree', '-r', ...RENAMES, '--diff-filter=R', '--name-status', '-z', commit, tip])).toString('utf8').split('\0');
-      const moved = new Map<string, string>();
-      for (let i = 0; i + 2 < fields.length; i += 3) moved.set(fields[i + 1]!, fields[i + 2]!);
-      renames.set(commit, moved);
-    }
-    const file = fileOfRepository(await tree(commit), f.file) ?? f.file;
-    const moved = renames.get(commit)!.get(file);
-    paths.push(moved === undefined ? [file] : [file, moved]);
+    const file = fileOfRepository(await tree(f.commit!), f.file) ?? f.file;
+    paths.push(namesSince(renames, history(parents, f.commit!), file));
   }
   const contents: { file: string; bytes: Buffer }[] = [];
   for (const file of new Set(paths.flat())) {
@@ -278,7 +303,8 @@ export async function scanKeys(o: { program: string; gitDir: string; base: strin
       .map((f) => ({ ...f, name: f.file }))
       // Oldest commit first.
       .sort((a, b) => compare(order.get(a.commit!)!, order.get(b.commit!)!) || byPlace(a, b));
-    const inTip = await stillThere(git, o.program, tip, own, tree);
+    const parents = new Map(rows.map((r) => [r[0]!, r.slice(1)]));
+    const inTip = await stillThere(git, o.program, base, tip, parents, own, tree);
     const names = findingIds(own.map((f) => [f.kind, f.commit!, f.file ?? '', String(f.line), String(f.column)]));
     const findings = own.map((f, i) => ({
       id: names[i]!, kind: f.kind, title: f.title, confidence: f.confidence, commit: f.commit!, file: f.file, line: f.line, inTip: inTip[i]!,
