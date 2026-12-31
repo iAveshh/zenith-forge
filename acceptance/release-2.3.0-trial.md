@@ -27,14 +27,27 @@ On 2026-12-31 four small tickets that touch the same code ran in `zforge-trial-o
 |---|---|---|
 | RT1 | `/zforge revise` said "with 0 comments posted since it was written" | repaired; only tests show it |
 | RT2 | The agent ended the plan of a low-risk change with "plan ready for approval", though nobody approves it | repaired in the skill; only a real run can show it |
-| RT3 | Another change landed while a run worked. zforge merged it in, but the agent still compared with the old `main`, took the other ticket's code for its own, wrote so in the pull request and asked about it. The AI review caught the wrong text | repaired; only tests show it. It was in 2.2.0 too |
-| RT4 | The AI review asked a deployed change the question that the approval of its spec had answered, after `main` was merged in | repaired; only tests show it |
+| RT3 | Another change landed while a run worked. zforge merged it in, but the agent still compared with the old `main`, took the other ticket's code for its own, wrote so in the pull request and asked about it. The AI review caught the wrong text | repaired and seen on real GitHub (PR 247). It was in 2.2.0 too |
+| RT4 | The AI review asked a deployed change the question that the approval of its spec had answered, after `main` was merged in | repaired and seen on real GitHub (PR 247) |
 | RT5 | Shortly before a held change lands by itself, zforge still writes "Your turn: ... Comment `/zforge merge`" | open; harmless |
 | RT6 | At a merge conflict the agent changed the test of an approved criterion ("exactly four fields") to five fields and said that there was no contradiction. The checks after it caught it, at the price of extra runs and one question | open |
 | RT7 | With Haiku as agent and as advisor, the advisor gave no verdict in 14 of 21 recorded calls. The agent often asked it several times before the reviewer subagent answered. Three verify runs of PR 241 with such calls cost about 1.1 USD each; others with such calls cost 0.11 to 0.67. Two verify runs hit the limit of 20 minutes; they left no advisor record, so the cause is not known | open |
 
+## The two repairs on a real ticket
+
+A fifth ticket (245, medium risk, PR 247) ran the same day with the code of 2.3.0. Its spec had two open questions, both answered by the approval.
+
+After its sandbox deploy, `/zforge update` started a run. Another change in the same files (PR 246) was merged right after that run had checked out `main`, so the run merged it in while it worked.
+
+| Fault | Result |
+|---|---|
+| RT3 | pass: the agent's review names the other change as what `main` added and says that the branch differs from `origin/main` only by its own change. The pull request text and the AI review do not claim it |
+| RT4 | pass: the AI review after the update approved without asking either question |
+
+This is one run for each. The whole ticket cost 0.57 USD.
+
 ## Cost
 
-7.61 USD recorded in total at API prices (rounded: 0.30, 0.76, 4.10 and 2.44 for PRs 240 to 243), plus two verify runs that were stopped, estimated at up to 1.2 each: at most about 10 USD of the 12 that the owner had allowed. A run stopped at the time limit reports no cost, so `cost.json` shows too little there.
+The four tickets: 7.61 USD recorded in total at API prices (rounded: 0.30, 0.76, 4.10 and 2.44 for PRs 240 to 243), plus two verify runs that were stopped, estimated at up to 1.2 each: at most about 10 USD of the 12 that the owner had allowed. A run stopped at the time limit reports no cost, so `cost.json` shows too little there.
 
-Not tried: a repair of more than 40 lines, an "Answered" line, the repairs RT1 to RT4 on real GitHub.
+Not tried: a repair of more than 40 lines, an "Answered" line, the repairs RT1 and RT2 on real GitHub.

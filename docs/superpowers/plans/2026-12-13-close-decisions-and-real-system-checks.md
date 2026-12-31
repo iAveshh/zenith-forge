@@ -683,10 +683,11 @@ A gap that stops a wave is brought to the owner at once and does not wait for th
 - [x] Trial of the new features on real GitHub, four tickets, up to 12 USD on the owner's licence (`acceptance/release-2.3.0-trial.md`).
 - [x] Repairs of what it found (RT1 to RT4), each reviewed by another agent.
 - [x] Version 2.3.0, changelog, status and handoff.
-- [ ] Full tests green, the long end-to-end ones included.
-- [ ] Merge, with the owner's yes.
-- [ ] Publish, with the owner's yes: `ci` by hand on `main`, the tag from the owner's computer, the check on Windows and Linux.
-- [ ] After publishing: the install lines, `PUBLISHED`, [status](../../status.md) and [handoff](../../handoff.md); zforge in the trial repositories; the status app built again.
+- [x] Full tests green, the long end-to-end ones included.
+- [x] Merge, with the owner's yes (PR 123).
+- [x] Publish, with the owner's yes: `ci` by hand on `main`, the tag from the owner's computer, the check on Windows and Linux.
+- [x] After publishing: the install lines, `PUBLISHED`, [status](../../status.md) and [handoff](../../handoff.md).
+- [ ] 2.3.0 in `zforge-trial-pastebin`; the status app built again on the owner's computer.
 - [ ] Later: RT5 to RT7, and the real cloud accounts that were put off.
 
 ## Next: clearer text on GitHub (owner, 2026-12-25)

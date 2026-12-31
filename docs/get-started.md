@@ -28,7 +28,7 @@ gh auth refresh -s workflow
 2. Install zforge. `zforge --version` then prints a version.
 
 ```bash
-npm install -g https://github.com/iAveshh/zenith-forge/releases/download/v2.2.0/zenith-forge-2.2.0.tgz
+npm install -g https://github.com/iAveshh/zenith-forge/releases/download/v2.3.0/zenith-forge-2.3.0.tgz
 ```
 
 3. In a clone of your project, start the setup. Your checkout is not changed.

@@ -17,7 +17,7 @@ You need:
 1. Install zforge on your computer, once. You get the `zforge` command.
 
 ```bash
-npm install -g https://github.com/iAveshh/zenith-forge/releases/download/v2.2.0/zenith-forge-2.2.0.tgz
+npm install -g https://github.com/iAveshh/zenith-forge/releases/download/v2.3.0/zenith-forge-2.3.0.tgz
 ```
 
 To check the download first, see [set up by hand](docs/guides/set-up-by-hand.md).
