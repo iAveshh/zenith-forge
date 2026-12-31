@@ -36,6 +36,7 @@ This release has agents check a spec and a plan before you read them, and approv
 - `zforge setup` suggested `npm test` for a `package.json` without a test script that works, so every change would have failed its tests. It now asks for the command. `zforge install` now writes a placeholder there, which `validate-config` refuses until you set `stack.testCommand`. When another project type has a test command and nothing to warn about, such as a Python project with a `package.json` only for tooling, that one is chosen.
 - A project that is not on GitHub, or has another `origin`, is told what to do.
 - A table that zforge writes on GitHub now shows a backslash before a `|` once in code, not twice.
+- When a run merged the default branch in, its agent could take other changes' code for part of its own. Its `origin/<default branch>` now names the merged commit.
 
 ### Needs your attention
 
