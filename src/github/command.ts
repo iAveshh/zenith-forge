@@ -1,6 +1,6 @@
 /**
  * People commands on a zforge pull request (items 4 and 6 of the workflow gaps; M4 to M7): one strict parser for
- * `/zforge`, `/zforge revise [text]`, `/zforge fix [text]`, `/zforge update [renumber]` and `/zforge merge [off]`, the "pending command" rule, and the
+ * `/zforge`, `/zforge revise [text]`, `/zforge fix [text]`, `/zforge update [renumber]`, `/zforge merge [off]` and `/zforge allow <id> <reason>`, the "pending command" rule, and the
  * untrusted inputs the redraft and the fix runs read (`feedback.md`, `human-findings.json`). CI (`zforge command`) and a
  * local run (`zforge run`) use these same functions.
  *
@@ -18,10 +18,11 @@ import { box, stopText } from './layout.js';
 import { LOGIN_RE } from './ticket.js';
 import { clean, oneLine as flat } from '../review/findings.js';
 import { unanswered, type RunFacts, type Stage } from '../gates/gates.js';
+import { SCAN_REASON_MAX, type ScanRecord } from '../scan/record.js';
 import { answerByHand } from '../evidence/document.js';
 
 /** What a comment that starts with `/zforge` asks for (first line only, M4). */
-export type CommandKind = 'resume' | 'revise' | 'fix' | 'update' | 'merge' | 'merge-off' | 'unknown';
+export type CommandKind = 'resume' | 'revise' | 'fix' | 'update' | 'merge' | 'merge-off' | 'allow' | 'unknown';
 export interface ParsedCommand {
   kind: CommandKind;
   /** The text after the subcommand (first line) and the following lines, trimmed; '' for none. */
@@ -32,7 +33,7 @@ export interface ParsedCommand {
 
 /**
  * The one parser (M4). Null when the body does not start with `/zforge` (the workflow's trigger). The first line is
- * `/zforge`, optionally followed by one word: none is a resume (the bare form), `revise`, `fix`, `update` or `merge`
+ * `/zforge`, optionally followed by one word: none is a resume (the bare form), `revise`, `fix`, `update`, `merge` or `allow`
  * that command (`merge off` is `merge-off`; nothing else may follow `merge` on the line; `update` with exactly `renumber` after it
  * on the line also sets `renumber`), anything else (another word, `/zforgex`, a capitalised subcommand) an unknown command.
  */
@@ -48,6 +49,8 @@ export function parseCommand(body: string): ParsedCommand | null {
   // Leading blank lines go; the indentation of the first line stays, so the items of a list stay at one level.
   const text = `${m[2] ?? ''}\n${rest}`.replace(/^(?:[ \t]*\n)+/, '').trimEnd();
   if (word === undefined) return { kind: 'resume', text: rest.trim() };
+  // The id and the reason are on the first line.
+  if (word === 'allow') return { kind: word, text: m[2] ?? '' };
   if (word === 'update' && m[2] === 'renumber') return { kind: word, text, renumber: true };
   if (word === 'revise' || word === 'fix' || word === 'update') return { kind: word, text };
   if (word === 'merge') {
@@ -126,6 +129,7 @@ const HELP = [
   "| `/zforge update renumber` | An update that may also rename this change's numbered files that were already deployed. An earlier request to merge no longer counts. |",
   '| `/zforge merge` | Once the change is finished, puts it in the merge line: zforge tests it with everything before it and merges it. |',
   '| `/zforge merge off` | Takes the change out of the merge line. |',
+  '| `/zforge allow <id> <reason>` | Settles one key or password that the scan found in this change, and runs zforge again. |',
 ];
 export const COMMANDS_HELP = HELP.join('\n');
 /** Without the merge line (mergeLine.enabled: false) its commands are not offered. */
@@ -220,6 +224,57 @@ export async function newestCommand(comments: IssueComment[], isPerson: IsPerson
     if (await isPerson(c.login)) return { id: c.id, login: c.login, at: c.at, kind: p.kind, text: p.text, edited: !unedited(c) };
   }
   return null;
+}
+
+/**
+ * A person lookup for readAllows: rejects when the permission lookup does, which approverCheck would read as "no write
+ * access". `permission`: the strict one.
+ */
+export function strictPerson(permission: (login: string) => Promise<string | null>): IsPerson {
+  const l = lookups(permission);
+  return async (login) => {
+    const ok = await l.isPerson(login);
+    l.check();
+    return ok;
+  };
+}
+
+/**
+ * The `/zforge allow` comments newer than `record.readTo`, in the order of their ids: the record with what they allow,
+ * and one answer for each that did not count (none without write access). `failed`: a permission lookup rejected, so
+ * reading stopped before that comment. `isPerson` must reject on a failed lookup (strictPerson).
+ */
+export async function readAllows(comments: IssueComment[], isPerson: IsPerson, record: ScanRecord): Promise<{ record: ScanRecord; answers: { comment: number; text: string }[]; failed: boolean }> {
+  const out: ScanRecord = { ...record, keys: record.keys.map((k) => ({ ...k })) };
+  const answers: { comment: number; text: string }[] = [];
+  const allows = comments
+    .flatMap((c) => {
+      const p = parseCommand(c.body);
+      return p?.kind === 'allow' && typeof c.id === 'number' && c.id > record.readTo && c.bot !== true && !isBotLogin(c.login) ? [{ ...c, id: c.id, text: p.text }] : [];
+    })
+    .sort((a, b) => a.id - b.id);
+  for (const c of allows) {
+    let person: boolean;
+    try {
+      person = await isPerson(c.login);
+    } catch {
+      return { record: out, answers, failed: true };
+    }
+    out.readTo = c.id;
+    if (!person) continue;
+    const [, id, rest] = /^(\S*)([\s\S]*)$/.exec(c.text)!;
+    const key = out.keys.find((k) => k.id === id);
+    const reason = rest!.replace(/\s+/g, ' ').replace(/\p{Cc}/gu, '').replace(/ +/g, ' ').trim();
+    const why = !unedited(c) ? 'the comment was edited after it was written. Write the command again as a new comment.'
+      : key === undefined ? 'there is no finding with this id. Copy the id from the zforge comment about the finding into a new comment.'
+      : key.state === 'allowed' ? 'this finding is already allowed.'
+      : reason === '' ? 'it needs a reason after the id, such as `test data`. Write the command again as a new comment.'
+      : reason.length > SCAN_REASON_MAX ? `the reason is longer than ${SCAN_REASON_MAX} characters. Write the command again as a new comment.`
+      : null;
+    if (why !== null) answers.push({ comment: c.id, text: `${answeredMarker(c.id)}\n${notRun({ kind: 'allow', login: c.login }, why)}` });
+    else Object.assign(key!, { state: 'allowed', allowed: { by: c.login, at: c.at, reason, comment: c.id } });
+  }
+  return { record: out, answers, failed: false };
 }
 
 /**
@@ -417,7 +472,7 @@ export interface SpecWindow { since: string; until: string }
 export interface PeopleSources { comments: IssueComment[]; reviewComments: ReviewComment[]; issueComments?: IssueComment[] | undefined; reviews?: ReviewBody[] | undefined }
 
 /** A `/zforge` line that carries no words of its own. */
-const BARE_COMMAND = /^\/zforge(?:[ \t]+(?:revise|fix|update(?:[ \t]+renumber)?|merge(?:[ \t]+off)?))?[ \t]*(?=\r?\n|$)/;
+const BARE_COMMAND = /^\/zforge(?:[ \t]+(?:revise|fix|update(?:[ \t]+renumber)?|merge(?:[ \t]+off)?|allow(?:[ \t]+[^\r\n]*)?))?[ \t]*(?=\r?\n|$)/;
 /**
  * Words of a person: not zforge's own comment (told by its author, never by its text, which anybody can write), and more
  * than a command.
@@ -752,9 +807,9 @@ const closedRefusal = (cmd: { id: number; kind: string; login: string }): string
  */
 export async function answerClosed(gh: Pick<CommandClient, 'issueComments' | 'permission' | 'comment'>, c: { pr: number; id: number; login: string; body: string; bot: boolean }): Promise<void> {
   const kind = parseCommand(c.body)?.kind;
-  if (c.bot || (kind !== 'resume' && kind !== 'revise' && kind !== 'fix' && kind !== 'update')) return;
+  if (c.bot || (kind !== 'resume' && kind !== 'allow' && kind !== 'revise' && kind !== 'fix' && kind !== 'update')) return;
   if (!(await personOf((l) => gh.permission(l))(c.login))) return;
-  const text = kind === 'resume'
+  const text = kind === 'resume' || kind === 'allow'
     ? `${answeredMarker(c.id)}\n**Nothing was run: this pull request is closed or merged.** For more work, open a follow-up ticket.`
     : closedRefusal({ id: c.id, kind, login: c.login });
   const marker = text.split('\n')[0]!;
