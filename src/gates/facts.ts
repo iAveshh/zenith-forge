@@ -13,6 +13,7 @@ import { changeRequesters } from '../line/reviews.js';
 import { answeredIds, descriptionRepaired, readDecisions, readReplies, readReviewRecord, reviewerOwed, startBlocked, waitingFindings, REVIEWER_OWED_IDS, type Decisions, type Replies, type ReviewRecord } from '../review/records.js';
 import { fingerprint, noProgress } from '../review/findings.js';
 import { acceptedAsBuilt, authorisedOrThrow, decideRoad, measureChange, smallLabel, type RoadFacts, type SmallLabel } from '../road/road.js';
+import { parseScanRecord, SCAN_RECORD_MAX, scanFact, type ScanRecord } from '../scan/record.js';
 import { countingApprovals, requiredGates, type AiReviewFacts, type Approval, type CiFacts, type RunFacts } from './gates.js';
 import { settleQuestions, type SpecApprovalClient } from './spec-approval.js';
 import { issueNumberOf } from '../change-id.js';
@@ -75,6 +76,11 @@ export interface FactsInput {
   ticketChangedAt?: string | undefined;
   /** The client's CI: the commits whose CODE SIG is the verified one (newest first), the fix rounds spent, and whether the wait ran. */
   ci?: { gh: ChecksClient; commits: readonly (string | CiCommit)[]; rounds: number; waited: boolean } | undefined;
+  /**
+   * The key scan record file and whether it covers the tip; absent: no `scan` fact, so that a workflow rendered by an
+   * older zforge, which scans nothing, keeps working.
+   */
+  scan?: { record?: string | undefined; covered: boolean } | undefined;
   /** The road of a small ticket (see roadFacts); absent: no `road` fact, the normal road. */
   road?: RoadInput | undefined;
   /** The change's branch to read, with its history, at `tip`; absent: nothing a person accepted stays accepted. */
@@ -151,6 +157,17 @@ export async function ciFacts(config: ZforgeConfig, input: FactsInput['ci']): Pr
   if (input === undefined || input.commits.length === 0) return { enabled: true, state: 'unknown', fixRounds: input?.rounds ?? 0, waited: input?.waited ?? false };
   const report = await readCi(input.gh, config, input.commits);
   return { enabled: true, state: report.state, fixRounds: input.rounds, waited: input.waited };
+}
+
+/** The key scan record; null when there is none that can be used. */
+function scanRecord(path: string | undefined): ScanRecord | null {
+  try {
+    if (path === undefined) return null;
+    const st = statSync(path);
+    return st.isFile() && st.size <= SCAN_RECORD_MAX ? parseScanRecord(readFileSync(path, 'utf8')) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** A JSON object from an evidence file, or null when it is missing or not an object. */
@@ -385,5 +402,9 @@ export async function deriveFacts(o: FactsInput): Promise<RunFacts> {
   facts.verified = verifyEvidence(o.folder, o.tier, requiredGates(o.config, o.tier), { exclude: ['deploy.json'], jiraKey, jiraTickets: o.config.jira?.tickets === true, stopsAnswer: true, ...(facts.road === undefined ? {} : { road: facts.road.road }) }).complete && o.codeVerified;
   const ci = await ciFacts(o.config, o.ci);
   if (ci !== undefined) facts.ci = ci;
+  if (o.scan !== undefined) {
+    const scan = scanFact(scanRecord(o.scan.record), { mode: o.config.securityScan.secrets, covered: o.scan.covered });
+    if (scan !== undefined) facts.scan = scan;
+  }
   return facts;
 }

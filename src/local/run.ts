@@ -160,6 +160,8 @@ export const WAITS_ON: Readonly<Record<string, string>> = {
   // The client's CI (ci.enabled). The CI fix round never reaches a local run: a failure waits here, and /zforge fix runs the round.
   ci: CI_WAIT,
   'await-ci': CI_WAIT,
+  'scan-fix': 'It waits for the builder to take a found key out of the change.',
+  'await-scan': 'It waits for a person with write access to settle a found key: the zforge comment on the pull request says how.',
   deploy: 'It waits for CI to deploy it after the deploy approval.',
   // Never computed by next-stage: only the run of a turn in CI solves conflicts.
   resolve: 'The builder solves merge conflicts in CI, in a turn of the merge line.',

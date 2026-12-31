@@ -159,7 +159,7 @@ export type { Login, RawComment, RawRun } from './timeline.js';
 /** Runs looked at to find the latest one a person started (each zforge bot push adds an empty run). */
 const RUNS_PAGE = 20;
 
-const WAITING_STAGES: ReadonlySet<string> = new Set(['await-spec-approval', 'await-spec-answer', 'await-plan-approval', 'await-decision', 'await-ai-review-help', 'await-review', 'await-deploy-approval', 'ci', 'await-ci']);
+const WAITING_STAGES: ReadonlySet<string> = new Set(['await-spec-approval', 'await-spec-answer', 'await-plan-approval', 'await-decision', 'await-ai-review-help', 'await-review', 'await-deploy-approval', 'ci', 'await-ci', 'await-scan']);
 const TIERS: readonly string[] = ['low', 'medium', 'high'];
 
 /** An evidence file at `ref` as text: undefined when it is missing (404). */

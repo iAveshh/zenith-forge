@@ -63,6 +63,8 @@ export const ROW_OF_STAGE: Record<ViewStage, Row | null> = {
   'draft-plan': 'plan',
   'await-plan-approval': 'plan',
   build: 'build',
+  'scan-fix': 'verify',
+  'await-scan': 'verify',
   verify: 'verify',
   // The view keeps its own copy of this map (src/status-app/view/timeline.tsx): keep the two in step.
   'ai-review': 'review',

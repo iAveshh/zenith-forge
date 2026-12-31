@@ -279,6 +279,7 @@ describe('reinstall', () => {
     ['smallTickets.never', (o) => { o.smallTickets = { never: [] }; }],
     ['numberedFiles[].files', (o) => { o.numberedFiles[0].files = ['db/*.sql']; }, numbered],
     ['numberedFiles[].afterDeploy', (o) => { o.numberedFiles[0].afterDeploy = 'renumber'; }, numbered],
+    ['securityScan.secrets', (o) => { o.securityScan = { secrets: 'warn' }; }],
   ];
 
   it('has a row for every setting', () => {

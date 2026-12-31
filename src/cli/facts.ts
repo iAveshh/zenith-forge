@@ -96,6 +96,9 @@ export async function factsCmd(argv: string[]): Promise<number> {
     'ci-commits': { type: 'string' },
     'ci-rounds': { type: 'string' },
     'ci-waited': { type: 'string' },
+    scan: { type: 'boolean' },
+    'scan-record': { type: 'string' },
+    'scan-covered': { type: 'string' },
     'road-line': { type: 'string', multiple: true },
     'road-stop': { type: 'string' },
     'road-full-stop': { type: 'string' },
@@ -155,6 +158,12 @@ export async function factsCmd(argv: string[]): Promise<number> {
   const ciCommits = typeof v['ci-commits'] === 'string' ? parseCommits(v['ci-commits'], 'ci-commits') : undefined;
   if (v['ci-commits'] !== undefined && ciCommits === undefined) throw new UsageError('--ci-commits must be a comma-separated list of 40-hex commit SHAs');
   const ci: FactsInput['ci'] = review !== undefined && ciCommits !== undefined ? { gh: ghClientFor(v), commits: ciCommits, rounds: Number(rounds ?? 0), waited: waited === 'yes' } : undefined;
+  // --scan (workflow, trusted): it scans for keys, with --scan-record (the record it restored) and --scan-covered (only
+  // zforge's record files changed since the scanned commit). A workflow of an older zforge passes none of them.
+  const covered = v['scan-covered'];
+  if (covered !== undefined && covered !== 'yes' && covered !== 'no') throw new UsageError('--scan-covered must be yes or no');
+  if (v['scan'] !== true && (covered !== undefined || v['scan-record'] !== undefined)) throw new UsageError('--scan-record and --scan-covered need --scan');
+  const scan: FactsInput['scan'] = v['scan'] === true ? { record: typeof v['scan-record'] === 'string' ? v['scan-record'] : undefined, covered: covered === 'yes' } : undefined;
   // --road-line, --road-stop, --road-full-stop, --road-diff, --road-planned, --issue (workflow, trusted): what the road of a small ticket is decided from.
   // Without any of them there is no `road` fact.
   let road: FactsInput['road'];
@@ -175,7 +184,7 @@ export async function factsCmd(argv: string[]): Promise<number> {
   const tip = v['tip'];
   if (tip !== undefined && (typeof tip !== 'string' || !/^[0-9a-f]{40}$/.test(tip))) throw new UsageError('--tip must be a full commit id');
   const branch = typeof v['git-dir'] === 'string' && typeof tip === 'string' ? { git: bareGit(v['git-dir']), tip } : undefined;
-  const facts = await deriveFacts({ folder, tier, config: cfg, codeVerified: codeVerified === 'yes', specUpdatedAt, planUpdatedAt, specWrittenAt, planWrittenAt, codeVerifiedAt, review, code, ticketChangedAt, ci, road, branch });
+  const facts = await deriveFacts({ folder, tier, config: cfg, codeVerified: codeVerified === 'yes', specUpdatedAt, planUpdatedAt, specWrittenAt, planWrittenAt, codeVerifiedAt, review, code, ticketChangedAt, ci, road, branch, scan });
   process.stdout.write(JSON.stringify(facts) + '\n');
   return 0;
 }
