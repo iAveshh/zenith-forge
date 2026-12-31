@@ -12,7 +12,7 @@ import { docTimesCmd } from './doc-times.js';
 import { settleCmd } from './settle.js';
 import { installCmd } from './install.js';
 import { profileAddCmd } from './profile.js';
-import { hookPreDeploy, hookStop } from './hook.js';
+import { hookPreCommit, hookPreDeploy, hookStop } from './hook.js';
 import { evidenceInit, evidenceRaiseTier, evidenceVerify, evidenceWrite } from './evidence.js';
 import { prBodyCmd } from './pr-body.js';
 import { harnessArgsCmd } from './harness-args.js';
@@ -62,6 +62,7 @@ const HANDLERS: Record<(typeof SUBCOMMANDS)[number], Handler> = {
   deploy: deployCmd,
   'hook stop': hookStop,
   'hook pre-deploy': hookPreDeploy,
+  'hook pre-commit': hookPreCommit,
   facts: factsCmd,
   'cost record': costRecord,
   'cost show': costShow,

@@ -206,7 +206,7 @@ describe('installFiles', () => {
     expect(ZFORGE_CLI).toBe('node .zforge/zforge.mjs');
     expect(s.hooks.Stop).toEqual([{ hooks: [{ type: 'command', command: 'node .zforge/zforge.mjs hook stop' }] }]);
     expect(s.hooks.PreToolUse).toEqual([
-      { matcher: 'Bash', hooks: [{ type: 'command', if: 'Bash(node .zforge/zforge.mjs deploy *)', command: 'node .zforge/zforge.mjs hook pre-deploy' }] },
+      { matcher: 'Bash', hooks: [{ type: 'command', if: 'Bash(node .zforge/zforge.mjs deploy *)', command: 'node .zforge/zforge.mjs hook pre-deploy' }, { type: 'command', command: 'node .zforge/zforge.mjs hook pre-commit', timeout: 60 }] },
     ]);
   });
   it('omits advisorModel when disabled or unset', () => {

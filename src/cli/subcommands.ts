@@ -15,6 +15,7 @@ export const SUBCOMMANDS = [
   'deploy',
   'hook stop',
   'hook pre-deploy',
+  'hook pre-commit',
   'facts',
   'cost record',
   'cost show',

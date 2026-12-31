@@ -288,12 +288,17 @@ export const claudeCodeAdapter: HarnessAdapter = {
   installFiles(core, config) {
     const settings: Record<string, unknown> = {
       hooks: {
-        // No hook `timeout` (its unit is seconds: 0.viii on 2.1.319): the default is long enough for both.
+        // No `timeout` for stop and pre-deploy: the default is long enough. pre-commit has 60 seconds (the unit, 0.viii on
+        // 2.1.319), then the command runs.
         Stop: [{ hooks: [{ type: 'command', command: `${ZFORGE_CLI} hook stop` }] }],
         PreToolUse: [
           {
             matcher: 'Bash',
-            hooks: [{ type: 'command', if: `Bash(${ZFORGE_CLI} deploy *)`, command: `${ZFORGE_CLI} hook pre-deploy` }],
+            hooks: [
+              { type: 'command', if: `Bash(${ZFORGE_CLI} deploy *)`, command: `${ZFORGE_CLI} hook pre-deploy` },
+              // No `if`: a commit hides in chains and behind options of git; the hook itself ends at once for the rest.
+              { type: 'command', command: `${ZFORGE_CLI} hook pre-commit`, timeout: 60 },
+            ],
           },
         ],
       },

@@ -8,6 +8,7 @@ import type { EvidenceFolder } from '../evidence/folder.js';
 import { verifyEvidence } from '../evidence/verify.js';
 import { requiredGates } from '../gates/gates.js';
 import { roadFromEnv } from '../road/road.js';
+import { preCommit, withDeadline } from '../scan/precommit.js';
 import { missingBefore } from './checkpoints-shared.js';
 import { parseChangeId, tierFromMeta } from './context.js';
 
@@ -161,4 +162,26 @@ export async function hookPreDeploy(_argv: string[]): Promise<number> {
     const reasons = [...ev.missing, ...cks.filter((c) => !ev.missing.includes(c))];
     return reasons.length > 0 ? ['deploy refused: evidence or checkpoints missing:', ...reasons] : [];
   });
+}
+
+/** Under the 60 seconds of the hook's own limit (claude-code.ts). */
+const PRE_COMMIT_MS = 55_000;
+
+/** Unlike the other hooks it allows when anything fails: the scan of the branch decides. */
+export async function hookPreCommit(_argv: string[]): Promise<number> {
+  const changeId = process.env['ZFORGE_CHANGE_ID'];
+  if (!changeId) return ALLOW;
+  try {
+    parseChangeId(changeId);
+    const input = await readHookJson();
+    const command = (input['tool_input'] as { command?: unknown } | undefined)?.command;
+    if (typeof command !== 'string') return ALLOW;
+    const cwd = typeof input['cwd'] === 'string' ? input['cwd'] : process.cwd();
+    const reasons = await withDeadline(preCommit({ command, cwd, changeId, env: process.env }), PRE_COMMIT_MS);
+    if (reasons.length === 0) return ALLOW;
+    process.stderr.write(`zforge: ${reasons.join('\n')}\n`);
+    return BLOCK;
+  } catch {
+    return ALLOW;
+  }
 }
