@@ -236,6 +236,11 @@ describe('pendingCommand (M6)', () => {
     expect(r.feedback!.indexOf('please name it Size')).toBeLessThan(r.feedback!.indexOf('on the ticket'));
     expect(gh.posted).toEqual(['<!-- zforge:command-started 14 -->\nzforge is writing the spec again for the `/zforge revise` of @alice, with 4 comments posted since it was written. If no result follows, write the command again.']);
   });
+  it('a revise with no comment posted since the draft says nothing about comments', async () => {
+    const gh = client({ comments: [ic(14, 'alice', '/zforge revise keep it small', '2026-12-17T10:00:00Z')] });
+    await pendingCommand(gh, { ...ctx, stage: 'await-spec-approval', facts: facts({ specWrittenAt: '2026-12-17T09:00:00Z' }) });
+    expect(gh.posted).toEqual(['<!-- zforge:command-started 14 -->\nzforge is writing the spec again for the `/zforge revise` of @alice. If no result follows, write the command again.']);
+  });
   const notes = { server: 'https://github.com', repo: 'o/r', branch: 'release/2.x #1 (a)' };
   const HINT = 'Would your correction help every later change? Add it to the [project notes](https://github.com/o/r/edit/release/2.x%20%231%20%28a%29/AGENTS.md).';
   const revising = (comments = [ic(14, 'alice', '/zforge revise keep it small', '2026-12-17T10:00:00Z')]) => client({ comments });

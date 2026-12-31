@@ -913,7 +913,8 @@ export async function pendingCommand(gh: CommandClient, o: { pr: number; issue: 
     if (o.issue !== null) issueComments = await gh.issueComments(o.issue).catch(() => []);
     const f = await feedbackFile({ cmd, earlier, doc: v.doc, since, prComments: comments, issueComments, reviewComments, reviews, isPerson });
     const hint = revisions.spec === 0 && revisions.plan === 0 && !(await hintSaid(comments, isPerson, o.who)) ? notesHint(o.notes) : '';
-    await once(startedMarker(cmd.id), `zforge is writing the ${v.doc} again for the \`/zforge revise\` of @${cmd.login}, with ${f.count} comment${f.count === 1 ? '' : 's'} posted since it was written. If no result follows, write the command again.${cutNote(f.commandCut, f.textsCut)}${f.left > 0 ? ` ${f.left} older or unchecked comment${f.left === 1 ? ' was' : 's were'} left out.` : ''}${earlierNote}${hint}`);
+    const posted = f.count === 0 ? '' : `, with ${f.count} comment${f.count === 1 ? '' : 's'} posted since it was written`;
+    await once(startedMarker(cmd.id), `zforge is writing the ${v.doc} again for the \`/zforge revise\` of @${cmd.login}${posted}. If no result follows, write the command again.${cutNote(f.commandCut, f.textsCut)}${f.left > 0 ? ` ${f.left} older or unchecked comment${f.left === 1 ? ' was' : 's were'} left out.` : ''}${earlierNote}${hint}`);
     return { line: `revise-${v.doc} ${cmd.id}`, feedback: f.text, ...also };
   }
   const h = await humanFindings({ cmd, earlier, threads: await gh.listReviewThreads(o.pr), reviewComments, reviews, isPerson, who: o.who, log: o.log });
