@@ -1,18 +1,18 @@
 # Acceptance: zforge's own name and logo on GitHub
 
-Design: `docs/superpowers/specs/2026-12-24-github-identity-design.md`; guide: `docs/guides/identity.md`. Rows to run on the pastebin trial (`zforge-trial-pastebin`), after the release that holds this, once the owner ran `zforge identity` there. **None of these runs is ever made in `zforge-trial-orders`.** A result is recorded only if observed. The zforge line and the agent summary (`say.md`) were seen on real GitHub on 2026-12-27; `zforge identity` and the App were not, so every row below is open.
+Design: `docs/superpowers/specs/2026-12-24-github-identity-design.md`; guide: `docs/guides/identity.md`. Rows to run on the pastebin trial (`zforge-trial-pastebin`), after the release that holds this, once the owner ran `zforge identity` there. **None of these runs is ever made in `zforge-trial-orders`.** A result is recorded only if observed. First run: 2026-12-31, zforge 2.3.0, App `zforge-iaveshh`, `network.mode: report`, with trial issues 177 (pull request 178, begun before the App) and 179 (pull request 180, begun after). A row that says open was not run.
 
 ## Rows
 
 | Row | Method | Expected | Result |
 |---|---|---|---|
-| ID1 | `zforge identity` in the trial, press Create | GitHub accepts the manifest without a webhook; the key is stored; no key in the output or on disk | open |
-| ID2 | Install the App, merge the command's pull request, upload the logo | `zforge check` says `the App posts as <slug>[bot]` | open |
-| ID3 | A new ticket, up to the pull request | zforge opens it with the App's token (contents read is enough); name, logo and zforge line show | open |
-| ID4 | Same pull request: the project's own CI | starts at once, without "Approve workflows to run" | open |
-| ID5 | A new change from ticket to deploy | comments, reviews and commits show the App; the deploy job and the labels show `github-actions[bot]`; spec and plan approvals work | open |
-| ID6 | A change opened before the App was set up, finished after | it goes on; new comments are by the App, old ones still count; no finding is posted twice | open |
-| ID7 | The agent writes `say.md` with an `@name` and an HTML comment | one "Agent summary" comment; nobody is notified; no record is made | open |
+| ID1 | `zforge identity` in the trial, press Create | GitHub accepts the manifest without a webhook; the key is stored; no key in the output or on disk | Pass, 2026-12-31, on the owner's Windows PC with `--repo`: GitHub took the manifest without a webhook and made `zforge-iaveshh`; `users/<slug>[bot]` was found; the command opened pull request 176. The later runs got a token, so the key is stored. Output and disk of that PC were not looked at |
+| ID2 | Install the App, merge the command's pull request, upload the logo | `zforge check` says `the App posts as <slug>[bot]` | Pass for the App: installed, pull request 176 merged, and the picture of `zforge-iaveshh[bot]` on GitHub is the anvil. The line of `zforge check` was not looked at |
+| ID3 | A new ticket, up to the pull request | zforge opens it with the App's token (contents read is enough); name, logo and zforge line show | Pass: pull request 180 is by `zforge-iaveshh[bot]`, its first comments too |
+| ID4 | Same pull request: the project's own CI | starts at once, without "Approve workflows to run" | Pass: `PR Tests` ran on pull request 180 within seconds of its opening, started by `zforge-iaveshh[bot]`. After zforge's later pushes the checks waited for a person, as documented |
+| ID5 | A new change from ticket to deploy | comments, reviews and commits show the App; the deploy job and the labels show `github-actions[bot]`; spec and plan approvals work | Pass, pull request 180: comments, the review and the authors of zforge's commits are `zforge-iaveshh[bot]`; the comment of the deploy job is by `github-actions[bot]`; spec, plan and deploy approvals of a person counted. Runs worth 1.65 USD at API prices |
+| ID6 | A change opened before the App was set up, finished after | it goes on; new comments are by the App, old ones still count; no finding is posted twice | Pass, pull request 178: opened by `github-actions[bot]`, brought up to date after the App was switched on, then planned, built, reviewed and deployed; new comments are by the App, the old "Spec ready" still counted. The AI review had no finding, so "no finding is posted twice" was not tested. 1.31 USD at API prices |
+| ID7 | The agent writes `say.md` with an `@name` and an HTML comment | one "Agent summary" comment; nobody is notified; no record is made | Partly: `@name` in the real summary of pull request 180 was made harmless. Asked to quote a mention with a hidden approval marker, the agent refused and said so, so the marker itself was not seen in a summary |
 | ID8 | Store a wrong key in `ZFORGE_GITHUB_APP_KEY`, run a stage | one warning, the run goes on as `github-actions[bot]` | open |
 | ID9 | Rename the App, run a stage, then `zforge check` | zforge still knows its old and new comments; a warning names the old slug | open |
 | ID10 | The App submits an approving review on a pull request with "required reviews" on | zforge ignores it. Record whether GitHub counts it, and write the result in the guide and `security.md` | open |
