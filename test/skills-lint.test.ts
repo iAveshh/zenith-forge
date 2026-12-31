@@ -794,6 +794,9 @@ describe('checks before a person reads, and project notes', () => {
       'write "plan ready, no approval needed; the build is next" and ask for no approval.',
     ]) expect(step, k).toContain(k);
     expect(step.indexOf('First look')).toBeLessThan(step.indexOf('plan ready'));
+    expect(step).toContain('for a tier that setting does not name, only low has none');
+    expect(skill('zforge-plan')).toContain('then end the run.');
+    expect(skill('zforge-plan')).not.toContain('stop at the plan gate');
   });
 
   it('the questions of pre-design and post-plan hold the points, and the notes go with the artefact', () => {
