@@ -15,8 +15,8 @@ const test = (n: string): string => [
 ].join('\n');
 
 /** Two changes that add src/page.js differently, the second with a test of its own; the first is merged, the second has its turn. */
-function meeting(name: string, content: string, before: (p: Pipe) => void = () => {}): Pipe {
-  const p = pipeline(name);
+function meeting(name: string, content: string, before: (p: Pipe) => void = () => {}, o: { aiReview?: boolean } = {}): Pipe {
+  const p = pipeline(name, o);
   before(p);
   finish(p, 1, 'page.js', { content: '// one' });
   finish(p, 2, 'page.js', { content: '// two', env: { AGENT_ALSO: 'test/fields.test.js', AGENT_ALSO_CONTENT: content } });
@@ -55,6 +55,20 @@ describe('approved tests in the conflicts of a turn', { timeout: 900_000 }, () =
     expect(t.line, t.run.out.slice(-3000)).toContain('issue-2: merged');
     expect(git(p, 'show main:test/fields.test.js')).toContain('.toBe(4);');
     expect(git(p, 'show main:src/page.js')).toBe('// two');
+  });
+
+  it('main changed what the test expects: the adapted test is put back, verify adapts it, and it lands as a small repair', () => {
+    const lines = "require('fs').readFileSync(__dirname + '/../src/page.js', 'utf8').trim().split('\\\\n').length";
+    const runs = (p: Pipe): void => void sh(p.dir, `git clone -q -b main "${p.origin}" harness && cd harness && git config user.email h@h && git config user.name human && echo "if (fs.existsSync(path.join(__dirname, 'test', 'fields.test.js'))) require('./test/fields.test.js');" >> test.js && git commit -qam tests && PUSHER=alice git push -q origin HEAD`);
+    // With the line that main brought, the value is 5: the builder says so, zforge puts 4 back, verify says so again.
+    // A small repair lands only when the run has tested and reviewed it: the AI reviewer is on.
+    const p = meeting('keep-honest', test(`3 + ${lines}`), runs, { aiReview: true });
+    const t = turn(p, { AGENT_RESOLVE: 'tests', AGENT_DO_AT: 'verify', AGENT_DO: "sed -i 's/toBe(4)/toBe(5)/' test/fields.test.js && git commit -qam adapt && git push -q origin HEAD" });
+    ok(t.run);
+    expect(t.line, t.run.out.slice(-3000)).toContain('issue-2: merged');
+    expect(git(p, 'show main:test/fields.test.js')).toContain('.toBe(5);');
+    expect(git(p, 'log --format=%s main')).toContain('zforge: keep the tests of zforge/issue-2');
+    expect(bodies(p, 2, 'test/fields.test.js (2 lines)').filter((b) => b.includes('zforge is merging')), t.line).toHaveLength(1);
   });
 
   it("a person's push that wins the race against the put back tests stays, and a person is told", () => {

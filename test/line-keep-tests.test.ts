@@ -96,10 +96,12 @@ describe('keepTests: a test file without a conflict', { timeout: 60_000 }, () =>
     expect(log).not.toContain('Zforge-');
   });
 
-  it('only added lines stay, and nothing is committed', async () => {
+  it('added lines go back too: they can change what a test checks; a new test file goes', async () => {
     const m = await met({}, { 'test/api.test.js': API }, {});
-    const r = await solve(m, { 'test/api.test.js': `${API}it('also', () => {});\n` });
-    expect(r).toMatchObject({ commit: null, files: [], lost: [] });
+    const r = await solve(m, { 'test/api.test.js': API.replace('const o = get();\n', 'const o = get();\n  o.d = 4;\n'), 'test/new.test.js': "it('new', () => {});\n" });
+    expect(r.files).toEqual(['test/api.test.js', 'test/new.test.js']);
+    expect(text(r.commit!, 'test/api.test.js')).toBe(API);
+    expect(execFileSync('git', ['--git-dir', bare, 'ls-tree', '--name-only', r.commit!, '--', 'test/new.test.js'], { encoding: 'utf8' })).toBe('');
   });
 
   it.each([
@@ -224,11 +226,53 @@ describe('keepTests: a lost test', { timeout: 60_000 }, () => {
     expect(gone.lost.map((l) => l.test)).toContain("it('e', () => {");
     expect(gone.commit).toBeNull();
   });
+});
 
-  it('test starts that repeat are counted: one of two @Test is gone', async () => {
-    const java = (...names: string[]): string => lines('class ATest {', ...names.flatMap((n) => ['  @Test', `  void ${n}() {}`]), '}');
-    const m = await met({ 'src/test/ATest.java': java('a') }, { 'src/test/ATest.java': java('a', 'mine') }, { 'src/test/ATest.java': java('a', 'theirs') });
-    const r = await solve(m, { 'src/test/ATest.java': java('a', 'mine') });
-    expect(r.lost).toEqual([{ file: 'src/test/ATest.java', test: '@Test' }]);
+/** Both sides add `mine` and `theirs` at the end of the file; the builder's solution has `result` in place of both. */
+const added = async (path: string, mine: string, theirs: string, result: string): Promise<KeptTests> => {
+  const start = 'start\n';
+  const m = await met({ [path]: start }, { [path]: start + mine }, { [path]: start + theirs });
+  return solve(m, { [path]: start + result });
+};
+const js = (title: string, head = '() => {'): string => `it(${title}, ${head}\n  run();\n});\n`;
+const java = (name: string, body = '1'): string => `  @Test\n  // why\n  @Tag("x")\n  void ${name}() { run(${body}); }\n`;
+const py = (name: string, args = '', body = '1'): string => `def ${name}(${args}):\n    run(${body})\n`;
+
+describe('keepTests: a test is known by its title or its function name', { timeout: 60_000 }, () => {
+  it.each([
+    ['async added', 'test/x.test.js', js("'mine'"), js("'theirs'"), js("'mine'", 'async () => {') + js("'theirs'")],
+    ['the quote style changed', 'test/x.test.js', js("'mine'"), js("'it\\'s theirs'"), js('"mine"') + js('"it\'s theirs"')],
+    ['a pytest parameter added', 'tests/test_x.py', py('test_mine'), py('test_theirs'), py('test_mine', 'db="memory"') + py('test_theirs', 'db')],
+    ['the same Java method added by both, joined into one', 'src/test/ATest.java', java('same', '1'), java('same', '2'), java('same', '3')],
+  ])('%s is no loss', async (_what, path, mine, theirs, result) => {
+    expect((await added(path, mine, theirs, result)).lost).toEqual([]);
+  });
+
+  it.each([
+    ['one of two new Java methods', 'src/test/ATest.java', java('mine'), java('theirs'), java('mine'), 'theirs'],
+    ['a new pytest function', 'tests/test_x.py', py('test_mine'), py('test_theirs'), py('test_mine'), 'def test_theirs():'],
+  ])('%s dropped is a loss', async (_what, path, mine, theirs, result, test) => {
+    expect((await added(path, mine, theirs, result)).lost).toEqual([{ file: path, test }]);
+  });
+
+  it.each([
+    ['it.each table', 'test/x.test.js', 'it.each([\n  [1],\n])(title, check);\n'],
+    ['t.Run', 'x_test.go', 't.Run(tc.name, func(t *testing.T) {\n\trun(t)\n})\n'],
+  ])('a %s without a title that is dropped is not refused', async (_what, path, table) => {
+    expect((await added(path, table, 'other := 2\n', 'other := 3\n')).lost).toEqual([]);
+  });
+
+  it('a file that one side does not have at this path is not checked', async () => {
+    const m = await met({ 'test/x.test.js': js("'a'") }, { 'test/x.test.js': js("'a'") + js("'mine'") }, { 'test/x.test.js': js("'a'") + js("'theirs'") });
+    run(['rm', '-rqf', '.']);
+    const without = run(['commit-tree', run(['write-tree']), '-p', m.base, '-m', 'without']);
+    run(['reset', '-q', '--hard', m.marker]);
+    const marker = commit({ 'test/x.test.js': `<<<<<<< ${m.tip}\n${js("'mine'")}=======\n>>>>>>> ${without}\n` });
+    clone();
+    const result = commit({ 'test/x.test.js': '' });
+    run(['push', '-q', '--force', bare, 'HEAD:refs/heads/solved', `${without}:refs/heads/without`]);
+    const git = bareGit(bare, { name: 't', email: 't@x' });
+    const r = await keepTests(git, { marker, tip: m.tip, base: without, result, files: ['test/x.test.js'], changeId: 'issue-1' });
+    expect(r.lost).toEqual([]);
   });
 });

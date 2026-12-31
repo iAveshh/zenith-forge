@@ -238,6 +238,14 @@ describe('core skills content versus the library', () => {
     }
   });
 
+  // Verify has to repair what a merge broke; a failing test ends the run only otherwise.
+  it('zforge-verify: after a merge it runs the tests first and repairs a failure itself', () => {
+    const c = skill('zforge-verify');
+    expect(c).toContain('When the run prompt says that this is a turn of the merge line, or that the default branch was merged in, the recorded result is from before that merge: run the configured test command first, before the review.');
+    expect(c).toContain('A failure is then yours to repair in this run and no reason to end it');
+    expect(c).toContain('Change a test only where the spec of a merged change asks for it and no criterion of this change says otherwise.');
+  });
+
   it('zforge-plan says which project commands a plan may rely on', () => {
     expect(skill('zforge-plan')).toContain('must not rely on any other project command');
   });

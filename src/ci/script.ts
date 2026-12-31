@@ -5169,7 +5169,7 @@ own_verified() {
 }
 turn_note() {
   TURN_NOTE=""
-  { fetch_tip && base_full && TURN_NOTE="$(tcli update merged-note --git-dir "$FR" --tip "$RTIP" --base "$BASE_SHA" --change "$ID")"; } \\
+  { fetch_tip && base_full && TURN_NOTE="$(tcli update merged-note --git-dir "$FR" --tip "$RTIP" --base "$BASE_SHA" --change "$ID" --own="$OWN_VERIFIED")"; } \\
     || { TURN_NOTE=""; echo "::warning::the changes merged in could not be listed for the prompt"; }
 }
 # The workspace (branch, index and files) at commit $1 of $FR, one that is not the remote's tip.
@@ -5216,7 +5216,7 @@ resolve_unchecked() {
 resolve_keep() {
   if resolve_push "$1" "$2"; then resolve_tree "$1"; return; fi
   RESOLVE_FAILED=1
-  resolve_told "${dq(yourTurn('**Changed tests could not be put back.**', 'Look at them on `zforge/$ID`, then comment `/zforge`.', 'The agent changed them while it solved the conflicts.'))}"
+  resolve_told "${dq(yourTurn('**Changed tests could not be put back.**', 'Look at them on `zforge/$ID`, then comment `/zforge`.', 'The agent changed them.'))}"
 }
 # $1: the run's bad flag. A solution that does not hold is taken off the branch again: only off exactly the result that
 # was checked (never over a person's push). RESOLVE_BACK: the branch is as it was before the turn.
@@ -5265,10 +5265,11 @@ line_wanted() {
   tcli line wanted --repo "$GITHUB_REPOSITORY" --pr "$PR" --change "$ID" --token "$TURN" --git-dir "$d" --config "$ZFORGE_CONFIG" || true
 }
 # Whether zforge goes on with the change by itself: it has its turn, or it is finished ($1) and a merge request counts.
+# An old turn's job run again (TURN without TURN_ON) says no: the line ignores it.
 # A request that cannot be read says no. Asked once for each tip (the question reads GitHub).
 IN_LINE="" IN_LINE_AT=none
 in_line() {
-  [ -z "$TURN_ON" ] || return 0; [ "$1" = done ] && [ -n "$PR" ] || return 1
+  [ -z "$TURN_ON" ] || return 0; [ -z "$TURN" ] && [ "$1" = done ] && [ -n "$PR" ] || return 1
   [ "$IN_LINE_AT" = "\${TIP_SHA:-}" ] || { IN_LINE_AT="\${TIP_SHA:-}" IN_LINE="$(line_wanted)"; }
   [[ "$IN_LINE" = @(queue|turn)" "* ]]
 }

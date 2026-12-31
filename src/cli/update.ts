@@ -31,7 +31,7 @@ import { identityOf, isGateRecord, isZforge } from '../github/identity.js';
 import { stopText } from '../github/layout.js';
 import { readAgain } from '../line/step.js';
 import {
-  autoOffComment, bareGit, conflictComment, conflictsFile, fenced, fileList, markerMerge, mergedChanges, mergedNote, resolveProblem, solvable, unfinishedMerge, type RunGit, failedUpdateComment, measure, mergeCommit, mergeProblem, refusedComment, touchesWorkflows, updatedComment, updateReason, upToDateComment,
+  autoOffComment, bareGit, conflictComment, conflictsFile, fenced, fileList, markerMerge, mergedChanges, mergedNote, mergedSinceVerified, resolveProblem, solvable, unfinishedMerge, type RunGit, failedUpdateComment, measure, mergeCommit, mergeProblem, refusedComment, touchesWorkflows, updatedComment, updateReason, upToDateComment,
   workflowsComment, type BaseFacts,
 } from '../git/branch-update.js';
 import { PROTECTED_PATHS } from '../install/install.js';
@@ -374,8 +374,12 @@ export async function updateResolveLeft(argv: string[]): Promise<number> {
 const NOTE_OPTS = { 'git-dir': { type: 'string' }, tip: { type: 'string' }, base: { type: 'string' }, change: { type: 'string' } } as const;
 
 export async function updateMergedNote(argv: string[]): Promise<number> {
-  const v = parse(argv, NOTE_OPTS);
-  const note = mergedNote(await mergedChanges(fresh(v), { tip: sha(v, 'tip'), base: sha(v, 'base'), changeId: changeId(v) }));
+  const v = parse(argv, { ...NOTE_OPTS, own: { type: 'string' } });
+  const git = fresh(v);
+  const o = { tip: sha(v, 'tip'), base: sha(v, 'base'), changeId: changeId(v) };
+  const ids = await mergedChanges(git, o);
+  const own = typeof v['own'] === 'string' ? v['own'] : '';
+  const note = ids.length > 0 || (await mergedSinceVerified(git, { ...o, own })) ? mergedNote(ids) : '';
   process.stdout.write(note === '' ? '' : `${note}\n`);
   return 0;
 }

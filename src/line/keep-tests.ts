@@ -18,8 +18,6 @@ export interface KeptTests {
 }
 
 const SHA = /^[0-9a-f]{40}$/;
-/** A start line that names no test (`@Test`, `[Fact]`, `#[test]`): every test has the same one. */
-const NAMELESS = /^(?:@[\w.]+(?:\([^()]*\))?|#?\[[^[\]]*\])$/;
 
 const out = async (git: RunGit, args: string[]): Promise<string> => {
   const r = await git(args);
@@ -77,44 +75,77 @@ async function undone(git: RunGit, o: { marker: string; tip: string; base: strin
   return now.join('');
 }
 
-/** How often each line that starts a test is there, by its trimmed text. */
-function starts(text: string): Map<string, number> {
-  const found = new Map<string, number>();
-  for (const line of text.split('\n')) {
-    if (!TEST_START.test(line)) continue;
-    const key = line.trim();
-    found.set(key, (found.get(key) ?? 0) + 1);
+const QUOTED = /"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|`((?:\\.|[^`\\])*)`/;
+const NAMED = /(?<![\w$])(?:def|func|fn|function)\s{1,10}([A-Za-z_$][\w$]*)/;
+/** A method's name in its declaration: the first word before a `(`. */
+const METHOD = /([A-Za-z_$][\w$]*)\s{0,10}(?:<[^<>()]{0,100}>)?\s{0,10}\(/;
+const COMMENT = /^(?:\/\/|\/\*|\*|#(?!\[))/;
+
+/** The title or the function name on a line, whichever comes first. */
+function titleOf(line: string): string | null {
+  const q = QUOTED.exec(line);
+  const n = NAMED.exec(line);
+  if (n !== null && (q === null || n.index < q.index)) return n[1]!;
+  return q === null ? null : (q[1] ?? q[2] ?? q[3]!).replace(/\\(.)/g, '$1');
+}
+
+/** The line without the annotations and attributes in front of it (`@Test`, `[Fact]`, `#[test]`, also with arguments). */
+function bare(line: string): string {
+  let rest = line.trim();
+  for (;;) {
+    const head = /^(?:@[\w.]{1,100}|#?(?=\[))/.exec(rest);
+    if (head === null) return rest;
+    let i = head[0].length;
+    const open = rest[i];
+    if (open === '(' || open === '[') {
+      const close = open === '(' ? ')' : ']';
+      let depth = 0;
+      do {
+        if (rest[i] === open) depth++;
+        else if (rest[i] === close) depth--;
+        i++;
+      } while (depth > 0 && i < rest.length);
+    }
+    rest = rest.slice(i).trim();
   }
+}
+
+/**
+ * The tests of a file, each known by its title or function name, with the line that shows it to a person. A start line
+ * that gives neither (a table without a title) is left out: zforge does not refuse what it cannot name.
+ */
+function tests(text: string): Map<string, string> {
+  const found = new Map<string, string>();
+  const lines = text.split('\n');
+  lines.forEach((line, i) => {
+    if (!TEST_START.test(line)) return;
+    const trimmed = line.trim();
+    const rest = bare(trimmed);
+    let name: string | null = null;
+    let shown = trimmed;
+    if (rest === trimmed) name = titleOf(rest);
+    else {
+      // The name is on the method: on this line, or a few lines on.
+      const next = [rest, ...lines.slice(i + 1, i + 6).map(bare)].find((l) => l !== '' && !COMMENT.test(l));
+      if (next !== undefined) name = METHOD.exec(next)?.[1] ?? titleOf(next);
+      if (name !== null && rest === '') shown = name;
+    }
+    if (name !== null && !found.has(name)) found.set(name, shown);
+  });
   return found;
 }
 
 /**
  * The tests of a file with a conflict that are gone: what a side added, or both have, must be in `result`. A test that
- * both sides renamed may have a third name, so each such pair excuses one missing line.
+ * both sides renamed may have a third name, so each such one excuses a missing new name.
  */
 function lostTests(o: string, tip: string, base: string, result: string): string[] {
-  const [was, mine, theirs, now] = [starts(o), starts(tip), starts(base), starts(result)];
-  const lines: string[] = [];
-  let missing = 0;
-  let renamed = 0;
-  let needed = 0;
-  for (const key of new Set([...was.keys(), ...mine.keys(), ...theirs.keys()])) {
-    const before = was.get(key) ?? 0;
-    const dt = (mine.get(key) ?? 0) - before;
-    const db = (theirs.get(key) ?? 0) - before;
-    // The same title on both sides is the same test; the same nameless line is two tests.
-    const same = !NAMELESS.test(key);
-    const need = same && dt > 0 && db > 0 ? before + Math.max(dt, db) : same && dt < 0 && db < 0 ? before + Math.min(dt, db) : Math.max(0, before + dt + db);
-    if (same && dt < 0 && db < 0) renamed += Math.min(-dt, -db);
-    needed += need;
-    const short = need - (now.get(key) ?? 0);
-    if (short > 0) {
-      missing += short;
-      lines.push(key);
-    }
-  }
-  const total = [...now.values()].reduce((n, c) => n + c, 0);
-  return missing > 2 * renamed || total < needed - renamed ? lines : [];
+  const [was, mine, theirs, now] = [tests(o), tests(tip), tests(base), tests(result)];
+  const needed = new Map([...theirs, ...mine].filter(([name]) => !was.has(name) || (mine.has(name) && theirs.has(name))));
+  const renamed = [...was.keys()].filter((name) => !mine.has(name) && !theirs.has(name)).length;
+  const missing = [...needed].filter(([name]) => !now.has(name));
+  const gone = missing.some(([name]) => mine.has(name) && theirs.has(name)) || missing.length > 2 * renamed || now.size < needed.size - renamed;
+  return gone ? missing.map(([, line]) => line) : [];
 }
 
 /** `files`: the conflicting files. `result` has passed resolveProblem. `tip` and `base`: the two sides of `marker`. */
@@ -129,10 +160,9 @@ export async function keepTests(git: RunGit, o: { marker: string; tip: string; b
   for (const file of candidates) {
     const marked = await entry(git, o.marker, file);
     const solved = await entry(git, o.result, file);
+    // Without a conflict the file is as the merge gave it: an added line can change what a test checks too.
     if (!o.files.includes(file)) {
-      const h = await hunks(git, o.marker, o.result, file);
-      const onlyAdds = solved !== null && (marked === null || marked.mode === solved.mode) && h.added.length > 0 && h.removed.length === 0 && !/^Binary files /m.test(h.patch);
-      if (!onlyAdds) back.set(file, marked);
+      back.set(file, marked);
       continue;
     }
     if (marked === null || solved === null) continue;
@@ -141,11 +171,13 @@ export async function keepTests(git: RunGit, o: { marker: string; tip: string; b
     if (markedText === null || solvedText === null) continue;
     const text = await undone(git, o, file, markedText, solvedText);
     if (text !== solvedText) back.set(file, { mode: solved.mode, sha: await writeBlob(git, text) });
-    const at = async (commit: string): Promise<string> => {
+    const at = async (commit: string): Promise<string | null> => {
       const e = await entry(git, commit, file);
-      return e === null ? '' : ((await textOf(git, e.sha)) ?? '');
+      return e === null ? null : textOf(git, e.sha);
     };
-    for (const test of lostTests(await at(mergeBase), await at(o.tip), await at(o.base), text)) lost.push({ file, test });
+    const [mine, theirs] = [await at(o.tip), await at(o.base)];
+    if (mine === null || theirs === null) continue;
+    for (const test of lostTests((await at(mergeBase)) ?? '', mine, theirs, text)) lost.push({ file, test });
   }
   const files = [...back.keys()].sort();
   if (files.length === 0 || lost.length > 0) return { commit: null, files, lost };
