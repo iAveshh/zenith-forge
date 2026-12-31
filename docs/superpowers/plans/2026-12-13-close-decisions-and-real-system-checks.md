@@ -491,9 +491,10 @@ Team trial points T2 and T3. The owner chose that zforge merges after a person c
 
 Design: `docs/superpowers/specs/2026-12-24-github-identity-design.md`; plan: `docs/superpowers/plans/2026-12-24-github-identity.md`.
 
-- [x] Built: the zforge line, the agent's `say.md`, the App's voice and commit author, `zforge identity`, `zforge check`, docs. Tested against stand-ins. The zforge line and the agent summary (`say.md`) were seen on real GitHub on 2026-12-27; `zforge identity` and the App were not.
+- [x] Built: the zforge line, the agent's `say.md`, the App's voice and commit author, `zforge identity`, `zforge check`, docs. Tested against stand-ins. The zforge line and the agent summary (`say.md`) were seen on real GitHub on 2026-12-27.
 - [x] Merge into `main`. Released in 2.2.0.
-- [ ] The owner runs `zforge identity` in the pastebin trial; then run `acceptance/github-identity.md` there.
+- [x] The owner ran `zforge identity` in the pastebin trial on 2026-12-31; two tickets there show the App `zforge-iaveshh` with its logo (rows ID1 to ID6 of `acceptance/github-identity.md`, ID7 in part).
+- [ ] The rows still open: ID8 to ID14. The wrong key, the rename and the second repository need the owner.
 
 ## Global Constraints
 
@@ -692,10 +693,11 @@ A gap that stops a wave is brought to the owner at once and does not wait for th
 - [x] Trial of the new features on real GitHub, four tickets, up to 12 USD on the owner's licence (`acceptance/release-2.3.0-trial.md`).
 - [x] Repairs of what it found (RT1 to RT4), each reviewed by another agent.
 - [x] Version 2.3.0, changelog, status and handoff.
-- [ ] Full tests green, the long end-to-end ones included.
-- [ ] Merge, with the owner's yes.
-- [ ] Publish, with the owner's yes: `ci` by hand on `main`, the tag from the owner's computer, the check on Windows and Linux.
-- [ ] After publishing: the install lines, `PUBLISHED`, [status](../../status.md) and [handoff](../../handoff.md); zforge in the trial repositories; the status app built again.
+- [x] Full tests green, the long end-to-end ones included.
+- [x] Merge, with the owner's yes (PR 123).
+- [x] Publish, with the owner's yes: `ci` by hand on `main`, the tag from the owner's computer, the check on Windows and Linux.
+- [x] After publishing: the install lines, `PUBLISHED`, [status](../../status.md) and [handoff](../../handoff.md).
+- [ ] 2.3.0 in `zforge-trial-pastebin`; the status app built again on the owner's computer.
 - [ ] Later: RT5 to RT7, and the real cloud accounts that were put off.
 
 ## Next: clearer text on GitHub (owner, 2026-12-25)
