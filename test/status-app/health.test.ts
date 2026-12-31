@@ -257,6 +257,9 @@ describe('extraRunsOf', () => {
     expect(count(...once, ...Array(245).fill('fix: y'))).toBeNull();
     expect(count(...once, ...Array(244).fill('fix: y'))).toBe(0);
   });
+  it('a local key fix run counts as a fix run; the scan\'s own records do not', () => {
+    expect(count(...once, ev('scan', 'security-scan.json'), ev('scan-fix', 'cost.json', L), ev('scan', 'security-scan.json'))).toBe(1);
+  });
   it('the recorded trial changes: none for issue 15; for issue 9 a second verify after an update', () => {
     const rec = (n: number) => parseCommits(JSON.parse(readFileSync(`test/fixtures/status-app/pulls_${n}_commits.json`, 'utf8')));
     expect(extraRunsOf(rec(16), 'issue-15')).toBe(0);

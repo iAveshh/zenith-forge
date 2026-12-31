@@ -107,7 +107,8 @@ export function extraRunsOf(cs: EvidenceCommit[], id: string): number | null {
   for (const c of cs) {
     if (!c.subject.startsWith(prefix) || !c.subject.endsWith(')')) continue;
     // A conflict turn that did not solve them is recorded as (resolve-failed): the builder still ran.
-    const stage = c.subject.slice(prefix.length, -1).replace(/^resolve-failed$/, 'resolve');
+    // A local run of the key scan's fix round is (scan-fix): a fix run, as CI's own, which is (ai-fix).
+    const stage = c.subject.slice(prefix.length, -1).replace(/^resolve-failed$/, 'resolve').replace(/^scan-fix$/, 'ai-fix');
     if (!AGENT_STAGES.has(stage)) continue;
     // Only an agent run in CI adds to the cost.
     const cost = c.changed.includes('cost.json');
