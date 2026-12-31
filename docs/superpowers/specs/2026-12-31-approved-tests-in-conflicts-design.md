@@ -26,11 +26,11 @@ So a ban that throws the solution away would have stopped honest merges twice fo
 
 A test that no longer fits then fails, in the open. The next step, verify, has the approved spec, the checks and the reviewer. It repairs the code, or the test when what was merged in really changed what is expected.
 
-1. **A test file without a conflict** stays as the merge gave it. Only whole added lines are kept.
+1. **A test file without a conflict** stays exactly as the merge gave it. An added line can change what a test checks too.
 2. **A test file with a conflict:** changed or removed lines outside the conflict blocks go back. Added lines and the solved blocks stay. A line changed directly beside a block counts as part of the block.
-3. **A lost test:** a test that one of the two changes added, or that both have, must still be there after the conflict is solved. If it is gone, the solution is taken off the branch and a person solves the conflict, as with left markers. A test that both changes renamed may have a third name.
+3. **A lost test:** a test that one of the two changes added, or that both have, must still be there after the conflict is solved. If it is gone, the solution is taken off the branch and a person solves the conflict, as with left markers. A test is known by its title or its function name, not by its whole line, so a new parameter or `async` is no loss. A test that both changes renamed may have a third name. Where zforge cannot name a test (a table without a title), it does not refuse.
 4. The commit that puts the lines back is zforge's own. The comment about the merge names the files.
-5. The agent is told the rule, and that a failing test is then no reason to hold back its push. Verify and the AI review are told at a turn: when a test from before the merge fails, repair the code so that the approved criterion holds. Change the test only where the merged change's spec asks for it and no criterion of this change says otherwise. When two criteria contradict each other, ask.
+5. The agent is told the rule, and that a failing test is then no reason to hold back its push. Verify is told at every turn to run the tests first, because the recorded result is from before the merge, and that a failure is its own to repair. Verify and the AI review are told: when a test from before the merge fails, repair the code so that the approved criterion holds. Change the test only where the merged change's spec asks for it and no criterion of this change says otherwise. When two criteria contradict each other, ask.
 
 A test file is told by its path (`isTestPath`), so helpers and fixtures in a test folder count too.
 
@@ -49,6 +49,7 @@ A test file is told by its path (`isTestPath`), so helpers and fixtures in a tes
 ## Limits
 
 - Inside a conflict block the agent decides how both sides fit. zforge sees only whether a test is gone, not whether an expected value is right. Verify, the AI review and the list of solved files in the merge comment stand behind it.
+- In a test file with a conflict, lines added outside the blocks stay, for example an import. Such a line can also change what a test checks.
 - Tests inside a source file (Rust) and tests in a path that zforge does not know are not protected by code, only by the instruction.
 - A test file that is not UTF-8 and has a conflict is left as the agent wrote it.
 - A run killed between the agent's push and this check leaves the agent's lines on the branch. Verify and the review still follow.
