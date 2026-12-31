@@ -1,0 +1,92 @@
+// The key scan on the other ways through the workflow: a fix run, the short road, the merge line, local runs.
+import { existsSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { command, finish, onMain, onMainNow, read, say, turn } from './helpers/merge-line.js';
+import { fakeToken } from './helpers/scan.js';
+import { COMMENT, EV, git, ISSUE, LABELED, localPush, pipeline, toLocalBuild, usePipelineBundle, type Pipe } from './helpers/workflow-exec-pipeline.js';
+usePipelineBundle();
+
+const BR = 'refs/heads/zforge/issue-1';
+const REAL = '/tmp/sec/b2/betterleaks';
+type Run = ReturnType<Pipe['job']>;
+const ok = (j: Run): Run => {
+  expect(j.rc, j.out).toBe(0);
+  return j;
+};
+const stages = (out: string): string[] => [...out.matchAll(/^iteration [0-9]+: (?:tier [a-z]+ )?stage ([a-z-]+)/gm)].map((m) => m[1]!);
+const record = (p: Pipe): { keys: { state: string; inTip: boolean }[]; fixRounds: number; failed: string | null } => JSON.parse(p.remoteFile(`${EV}/security-scan.json`));
+const key = (token: string): string => `module.exports = "${token}";\n`;
+/** The fix run of a person writes a key; the scan's fix round, which follows in the same job, takes it out. */
+const LEAK_THEN_TAKE_OUT = 'if [ -f zforge-work/security-scan.md ]; then printf "module.exports = process.env.API_KEY;\\n" > src/feature.js; else printf "module.exports = \\"%s\\";\\n" "$TOKEN" > src/feature.js; fi; git commit -qam fix; git push -q origin HEAD';
+
+describe('the key scan on other ways through the workflow', { timeout: 900_000 }, () => {
+  it('a key pushed by a fix run is found and taken out in the same run', () => {
+    const p = pipeline('scan-fixrun', { scan: true, aiReview: true });
+    ok(p.job('run', ISSUE));
+    p.approve('spec');
+    ok(p.job('run', LABELED));
+    p.approve('plan');
+    ok(p.job('run', LABELED));
+    const token = fakeToken();
+    const c = String(say(p, 1, '/zforge fix add a line'));
+    const fixed = ok(p.job('run', { ...COMMENT, COMMENT_ID: c }, { AGENT_DO_AT: 'ai-fix', AGENT_DO: LEAK_THEN_TAKE_OUT, TOKEN: token, AGENT_ANSWERS: JSON.stringify({ h1: { result: 'fixed', text: 'done' } }) }));
+    expect(stages(fixed.out), fixed.out).toContain('scan-fix');
+    expect(stages(fixed.out).at(-1)).toBe('await-scan');
+    expect(record(p)).toMatchObject({ fixRounds: 1, keys: [{ state: 'open', inTip: false }] });
+    expect(fixed.out).not.toContain(token);
+  });
+
+  it('on the short road a key is held before the verify', () => {
+    const p = pipeline('scan-short', { scan: true, aiReview: true });
+    ok(p.job('run', ISSUE));
+    p.setGh((s) => { s.events.push({ id: s.events.length + 1, event: 'labeled', label: { name: 'zforge:small' }, actor: { login: 'alice' }, created_at: new Date(Date.now() - 10_000).toISOString() }); });
+    p.approve('spec');
+    const built = ok(p.job('run', LABELED, { AGENT_CONTENT: key(fakeToken()) }));
+    expect(stages(built.out), built.out).toEqual(['build', 'scan-fix', 'scan-fix', 'await-scan']);
+  });
+
+  it('a turn of the merge line lands a change; a key that is already on the default branch is not this change\'s', () => {
+    const p = pipeline('scan-line', { scan: true });
+    finish(p, 1, 'one.js');
+    finish(p, 2, 'two.js');
+    ok(command(p, 1, '/zforge merge').run);
+    onMainNow(p, 'src/old.txt', fakeToken());
+    const asked = command(p, 2, '/zforge merge');
+    ok(asked.run);
+    const t = turn(p);
+    ok(t.run);
+    expect(stages(t.run.out), t.run.out).not.toContain('await-scan');
+    expect(stages(t.run.out)).not.toContain('scan-fix');
+    expect(onMain(p, 'src/two.js')).toBe(true);
+    expect((read(p, 2).comments as string[]).filter((c) => c.includes('zforge:await-scan'))).toEqual([]);
+  });
+
+  it('a local build is still recognised after the scan\'s commit, and a key in it waits for a local fix', () => {
+    const p = pipeline('scan-local', { scan: true });
+    toLocalBuild(p);
+    const built = ok(localPush(p, 'build', { 'src/feature.js': 'module.exports = 1;\n' }));
+    expect(built.out).toContain('stage verify');
+    // The scan's record commit is on top of the member's run when CI looks for it.
+    expect(built.out).toContain('the local build run ');
+    expect(git(p, `log --format=%s main..${BR}`)).toContain('zforge: evidence for issue-1 (scan)\nzforge: evidence for issue-1 (build)');
+    const again = ok(p.job('run', LABELED));
+    expect(stages(again.out), again.out).toEqual(['verify']);
+    const bad = ok(localPush(p, 'build', { 'src/feature.js': key(fakeToken()) }));
+    expect(stages(bad.out).at(-1), bad.out).toBe('scan-fix');
+    expect(record(p)).toMatchObject({ fixRounds: 0, keys: [{ state: 'open', inTip: true }] });
+  });
+
+  it.skipIf(!existsSync(REAL))('with the real program a key of a build is found and no value is kept', () => {
+    const p = pipeline('scan-real', { scan: true, scanProgram: REAL });
+    ok(p.job('run', ISSUE));
+    p.approve('spec');
+    ok(p.job('run', LABELED));
+    p.approve('plan');
+    const token = fakeToken();
+    const built = ok(p.job('run', LABELED, { AGENT_CONTENT: key(token) }));
+    expect(stages(built.out), built.out).toEqual(['build', 'scan-fix', 'scan-fix', 'await-scan']);
+    expect(record(p)).toMatchObject({ failed: null, keys: [{ state: 'open', inTip: true }] });
+    expect(built.out).not.toContain(token);
+    expect(p.remoteFile(`${EV}/security-scan.json`)).not.toContain(token);
+  });
+});
