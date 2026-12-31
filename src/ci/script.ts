@@ -4656,7 +4656,7 @@ branch_update() {
   # W39, W81: the default branch as it is now, not as it was when this job started. A newer one is taken as BASE_SHA only
   # with the same protected files (the guard's baseline, the CLI and the config are theirs). Else, or when it cannot be
   # read, an automatic update goes on with BASE_SHA, and a /zforge update is not used up. BASE_SHA takes the newer one
-  # only with a merge: the workspace clone holds it only then.
+  # only with a new commit of the CLI, and is fetched into the workspace clone with it: a renaming alone does not hold it.
   local now="" b="$BASE_SHA"
   if fgit fetch -q --no-tags "$ORIGIN_URL" "+refs/heads/$DEFAULT_BRANCH:refs/remotes/now" && now="$(fgit rev-parse refs/remotes/now)" && [ "$(prot_sig "$now")" = "$BASE_LS" ]; then
     b="$now"
@@ -4690,7 +4690,8 @@ That starts a run that answers your \\\`/zforge update\\\`. The command is not u
         return 0
       fi
       BASE_SHA=$b
-      tgit fetch -q --no-tags "$FR" "$c" && tgit update-ref "refs/remotes/origin/zforge/$ID" "$c" && tgit reset -q --mixed "$c" && sync_to_pushed && upd_evidence "$c" || return 1
+      # The agent's origin/<default> moves too: else its diff against it shows other changes' merged code as this one's.
+      tgit fetch -q --no-tags "$FR" "$c" "$b" && tgit update-ref --no-deref "refs/remotes/origin/$DEFAULT_BRANCH" "$b" && tgit update-ref "refs/remotes/origin/zforge/$ID" "$c" && tgit reset -q --mixed "$c" && sync_to_pushed && upd_evidence "$c" || return 1
       [ "$why" = command ] || UPDATED=1
       # C3: the dependencies the job installed are the pre-merge tree's: they are installed again before the next build or
       # verify of this job (N1: deferred, not skipped); until that passes no verification is recorded (DEPS_STALE).
@@ -5184,7 +5185,8 @@ tree_to() {
 resolve_turn() {
   RESOLVE_OLD="$RTIP" RESOLVE_FAILED="" RESOLVE_BACK=""
   echo "stage resolve: the builder solves text conflicts"
-  tree_to "$RESOLVE_AT" || return 1
+  # origin/<default> names the merged commit, as after a clean merge (branch_update).
+  tree_to "$RESOLVE_AT" && tgit update-ref --no-deref "refs/remotes/origin/$DEFAULT_BRANCH" "$BASE_SHA" || return 1
   CMD="" CMD_IN="" HUMAN_FIX=""
   RESOLVING=1 CMD_NOTE=${shellQuote(RESOLVE_NOTE)}
   run_harness resolve zforge-build || { RESOLVING=""; return 1; }

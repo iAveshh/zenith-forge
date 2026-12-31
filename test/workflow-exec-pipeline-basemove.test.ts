@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { patch } from './helpers/merge-line.js';
 import { EV, ISSUE, LABELED, localPush, pipeline, sh, toLocalBuild, usePipelineBundle } from './helpers/workflow-exec-pipeline.js';
 
 usePipelineBundle();
@@ -34,5 +36,25 @@ describe('default branch moved ahead of the zforge branch', { timeout: 600_000 }
     expect(b.rc, b.out).toBe(0);
     expect(b.out).toContain('stage verify');
     expect(p.remoteFile(`${EV}/test-output.txt`)).toContain('all tests pass');
+  });
+
+  // Seen on a real trial: the job merged a newer main into zforge/<id> but left origin/main in the agent's clone as at the
+  // checkout, so `git diff origin/main...` showed merged changes of others as part of this one.
+  it('after main is merged in during a job, origin/main in the agent\'s clone is the merged commit', () => {
+    const p = pipeline('basemove-ref');
+    expect(p.job('run', ISSUE).out).toContain('stage await-spec-approval');
+    p.approve('spec');
+    expect(p.job('run', LABELED).out).toContain('stage await-plan-approval');
+    p.approve('plan');
+    // main moves after the job's checkout, right before the job merges it in.
+    const move = `[ -e "${p.dir}/mover" ] || (git clone -q -b main "${p.origin}" "${p.dir}/mover" && cd "${p.dir}/mover" && git config user.email h@h && git config user.name human && echo moved > moved.txt && git add moved.txt && git commit -qm "main moved" && git push -q origin main)`;
+    const b = p.job('run', LABELED, { AGENT_DO_AT: 'verify', AGENT_DO: 'git rev-parse origin/main > "$LOG.main"; git diff --name-only origin/main...HEAD > "$LOG.own"' },
+      patch('branch_update() {', (f) => `${f}\n  ${move}`));
+    expect(b.rc, b.out).toBe(0);
+    expect(b.out).toContain('stage verify');
+    const own = readFileSync(`${p.log}.own`, 'utf8').split('\n');
+    expect(own).toContain('src/feature.js');
+    expect(own).not.toContain('moved.txt');
+    expect(readFileSync(`${p.log}.main`, 'utf8').trim()).toBe(sh(p.dir, `git --git-dir="${p.origin}" rev-parse main`).trim());
   });
 });

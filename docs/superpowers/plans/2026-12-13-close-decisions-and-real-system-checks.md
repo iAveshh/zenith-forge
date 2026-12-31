@@ -678,6 +678,17 @@ A gap that stops a wave is brought to the owner at once and does not wait for th
 
 **Release 2.2.0 (2026-12-27):** published, after one real ticket on it (`acceptance/zenith-forge.md`, Z9).
 
+## Release 2.3.0 (owner, 2026-12-31: "Trial, then release")
+
+- [x] Trial of the new features on real GitHub, four tickets, up to 12 USD on the owner's licence (`acceptance/release-2.3.0-trial.md`).
+- [x] Repairs of what it found (RT1 to RT4), each reviewed by another agent.
+- [x] Version 2.3.0, changelog, status and handoff.
+- [ ] Full tests green, the long end-to-end ones included.
+- [ ] Merge, with the owner's yes.
+- [ ] Publish, with the owner's yes: `ci` by hand on `main`, the tag from the owner's computer, the check on Windows and Linux.
+- [ ] After publishing: the install lines, `PUBLISHED`, [status](../../status.md) and [handoff](../../handoff.md); zforge in the trial repositories; the status app built again.
+- [ ] Later: RT5 to RT7, and the real cloud accounts that were put off.
+
 ## Next: clearer text on GitHub (owner, 2026-12-25)
 
 Design: `docs/superpowers/specs/2026-12-25-github-text-design.md`; plan: `docs/superpowers/plans/2026-12-25-github-text.md`. The owner chose layout A ("A. box is good") on 2026-12-25.

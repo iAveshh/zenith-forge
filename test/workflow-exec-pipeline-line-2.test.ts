@@ -52,6 +52,19 @@ describe('the merge line in the workflow (2)', { timeout: 900_000 }, () => {
     expect(git(p, 'show main:zforge-evidence/issue-2/cost.json')).toContain('"resolve"');
   });
 
+  it('the builder of a conflict finds origin/main at the commit that was merged, also when main moved during the job', () => {
+    const p = conflicting('line-resolve-ref');
+    const move = `[ -e "${p.dir}/direct" ] || (git clone -q -b main "${p.origin}" "${p.dir}/direct" && cd "${p.dir}/direct" && git config user.email h@h && git config user.name human && echo moved > moved.txt && git add moved.txt && git commit -qm direct && PUSHER=alice git push -q origin HEAD)`;
+    const t = turnWith(p, patch('branch_update() {', (f) => `${f}\n  ${move}`), { AGENT_DO_AT: 'resolve', AGENT_DO: 'git rev-parse origin/main > "$LOG.main"; git diff --name-only origin/main...HEAD > "$LOG.own"' });
+    ok(t.run);
+    expect(t.run.out).toContain('stage resolve');
+    const own = readFileSync(`${p.log}.own`, 'utf8').split('\n');
+    expect(own).toContain('src/page.js');
+    expect(own).not.toContain('moved.txt');
+    // Not main as it is now: the job line has merged the change since.
+    expect(readFileSync(`${p.log}.main`, 'utf8').trim()).toBe(sh(p.dir, 'git -C direct rev-parse HEAD').trim());
+  });
+
   it('a pull request found closed or merged gets no builder for its conflict', () => {
     const p = conflicting('line-resolve-gone');
     const t = turnWith(p, (r) => r.replace("pr_gone() {", () => "pr_gone() { return 0; }\nunused_pr_gone() {"), {});

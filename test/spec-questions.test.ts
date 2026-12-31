@@ -12,6 +12,7 @@ import { countingApprovals, nextStage, requiredGates, STAGES, type Approval, typ
 import { decide, REVISE_CAP, type CommandComment, type ReviewBody } from '../src/github/command.js';
 import type { GithubClient, IssueComment, LabelEvent, ReviewComment } from '../src/github/client.js';
 import { waitsOn } from '../src/local/run.js';
+import { reviewFactsText } from '../src/review/prompt-facts.js';
 import { GOOD_SPEC } from './helpers/docs.js';
 
 const at = (day: number): string => `2026-01-0${day}T00:00:00Z`;
@@ -262,8 +263,16 @@ describe('what an approval settles', () => {
   it('a comment of a person counts even when it starts like a marker of zforge', async () => {
     expect((await settle({ pr: [ready(), c('bob', clock(3), '<!-- zforge:note -->\ncount it')] })).approved?.words).toBe(true);
   });
-  it('is not read once the change is deployed', async () => {
-    expect(await settle({}, { deployed: true })).toEqual({ count: 3, needsAnswer: [], settled: [] });
+  // Seen on a real trial: a deployed change gets main merged in at its turn in the merge line and is reviewed again, so
+  // what its approval answered must still be known then.
+  it('is read for a deployed change as for any other: the reviewer is not asked to ask them again', async () => {
+    const gated = { ...config, gates: { ...base.gates, low: ['spec', 'plan'] as ('spec' | 'plan')[] } };
+    // Verified again at a later time, as after main was merged in. With a plan approval the words still end there.
+    const q = await settle({ plan: clock(8) }, { config: gated, plan: clock(4), verified: clock(20), deployed: true });
+    expect(q).toEqual({ count: 3, needsAnswer: [], approved: { ...approved, until: '2026-01-02T08:00:00.000Z' }, settled: [1, 3] });
+    expect(reviewFactsText({ level: 'balanced', e2e: undefined, appStarted: false, previous: null, questions: q })).toContain('which answers questions 1 and 3 as written after If you approve');
+    // Without a plan the words end at the verification of the current code, deployed or not.
+    expect((await settle({}, { verified: clock(9), deployed: true })).approved?.until).toBe('2026-01-02T09:00:00.000Z');
   });
   it('more authors than are looked up count as words', async () => {
     const pr = [ready(), ...Array.from({ length: 11 }, (_, i) => c(`reader-${i}`, clock(3), 'hm'))];
