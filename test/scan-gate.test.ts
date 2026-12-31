@@ -64,3 +64,13 @@ describe('gate scan', () => {
     expect((await post(record({ more: 4, moreSerious: 4 })))!).toContain('more findings than zforge can record');
   });
 });
+
+describe('the description while the scan holds or fixes', () => {
+  it('says so', async () => {
+    const { stateBox } = await import('../src/cli/pr-state.js');
+    const config = { codeHost: { defaultBranch: 'main' } } as never;
+    const facts = { id: 'c1', tested: true, reviewed: false, deployed: 'no' as const, link: () => null };
+    expect(stateBox({ stage: 'scan-fix', failed: false }, config, facts)).toContain('zforge is working on this');
+    expect(stateBox({ stage: 'await-scan', failed: false }, config, facts)).toContain('security scan');
+  });
+});

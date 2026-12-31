@@ -24,6 +24,7 @@ export const MARKERS: Partial<Record<Stage, string>> = {
   'await-deploy-approval': '<!-- zforge:await-deploy-approval',
   // The client's CI: the comment the wait for its required checks starts at.
   'await-ci': '<!-- zforge:await-ci',
+  'await-scan': '<!-- zforge:await-scan',
 };
 
 export type Row = 'spec' | 'plan' | 'build' | 'verify' | 'review' | 'deploy';

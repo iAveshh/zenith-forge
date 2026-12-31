@@ -38,7 +38,7 @@ export interface StateFacts {
   link: (file: string) => string | null;
 }
 
-const WORKING = new Set(['draft-spec', 'draft-plan', 'build', 'verify', 'ai-review', 'ai-fix', 'ci-fix', 'resolve']);
+const WORKING = new Set(['draft-spec', 'draft-plan', 'build', 'verify', 'ai-review', 'ai-fix', 'ci-fix', 'scan-fix', 'resolve']);
 const NEWEST = 'The newest zforge comment below';
 /** The deploy job can stop before the deploy without writing the description again. */
 const STOPPED = 'If a newer comment below says zforge stopped, follow that comment first.';
@@ -98,6 +98,8 @@ export function stateBox(state: PrState, config: ZforgeConfig, facts: StateFacts
     case 'await-ci':
       // Also while they run or have not started: only the comment knows which.
       return you(`**Your turn: comment \`/zforge\` when your own checks have finished.** zforge waits for them. If ${NEWEST.toLowerCase()} says something else, do that.`);
+    case 'await-scan':
+      return stopText({ why: 'the security scan holds this change', todo: `read ${NEWEST.toLowerCase()} about it and do what it asks.` });
     case 'ci':
       return `**zforge is waiting for your own checks${short === null ? '' : ` on commit \`${short}\``}.** Nothing is needed from you yet.`;
     case 'await-review':
