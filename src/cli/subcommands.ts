@@ -87,5 +87,6 @@ export const SUBCOMMANDS = [
   'say',
   'verify-note',
   'deploy-note',
+  'scan install',
 ] as const;
 export type Subcommand = (typeof SUBCOMMANDS)[number];

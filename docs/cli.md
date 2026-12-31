@@ -243,6 +243,12 @@ In this repository, `npm run bundle` builds it as `dist/zforge.mjs`. From source
 | `net line` | `--record network.json --mode <off\|report\|enforce>` | trusted, workflow only: prints the pull-request facts lines of the record (`Network: ...`, then `Deploy network: reported, not enforced`); nothing for mode `off`; an absent or unreadable record reads as `Network: unknown (...)`. The workflow adds the first line to the builder's prompt (`net_prompt`) |
 | `net own` | `--tree <abs>` | trusted, workflow only, the runner's user (no root): run before the app under AI review starts. A file with more than one hard link that is not ours, or that group or others may write, is replaced by a copy (same content and executable bit), because the take-back of the work tree skips such a file. Then the tree is checked without following links, on one file system: exit 1 with at most 20 names when anything is not ours, writable by group or others, or unreadable (folders are never repaired, only reported) |
 
+### Security scan
+
+| Command | Flags | What it does |
+|---|---|---|
+| `scan install` | `--dir <dir>` | trusted code and a person: downloads the pinned Betterleaks program from GitHub ([third-party](third-party.md)) into `<dir>/betterleaks-<version>/`, checks its sha256, unpacks it with the system's `tar` and prints its path. A program that is there is not downloaded again. Others can read and run it, only the owner can write it. Exit 1 with one line when it fails: `no-program` (none for this computer), `download` (two tries of 2 minutes each, `https` to GitHub only), `checksum` or `unpack`. `fetch` ignores `HTTPS_PROXY`, so it goes direct |
+
 ## Details
 
 ### `facts`

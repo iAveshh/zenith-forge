@@ -72,6 +72,14 @@ Pinned by default to the commits their major tags named on 2026-12-22 (`git ls-r
 
 Status: RUN BY THE WORKFLOW, NOT SHIPPED, and only for the tools a client's `zforge.yaml` declares. `actions/setup-python@v7`, `actions/setup-java@v6`, `actions/setup-go@v7` and `actions/setup-dotnet@v6` (and `actions/setup-node@v7` again for `stack.tools.node`). On 2026-12-21 each tag existed, its `LICENSE` was the MIT License ("Copyright (c) 2018 GitHub, Inc. and contributors") and its `action.yml` ran on `node24`. Their code was not read. Every cache is off (`cache: false` where an action would cache by default; `setup-python` and `setup-java` cache only when asked). `setup-python` runs with `update-environment: false`, so it sets no `LD_LIBRARY_PATH`. `setup-java` downloads Temurin, whose licence is GPL-2.0 with the Classpath Exception; zforge does not redistribute it.
 
+## Betterleaks 2.0.3 (2026-12-31)
+
+Status: DOWNLOADED AT RUN TIME, NOT SHIPPED. `zforge scan install` takes the release file for the computer from github.com/betterleaks/betterleaks, checks it against the sha256 pinned in `src/scan/tool.ts` (this registry has no field for a sum) and unpacks only the program. zforge does not change or redistribute it.
+
+The `LICENSE` file of the repository (main, read 2026-12-31) is the MIT License, "Copyright (c) 2026 Zachary Rice". The sums were taken from the release's `checksums.txt` and compared with GitHub's own digests on 2026-12-31. The program's code was not read.
+
+A new version needs `BETTERLEAKS_VERSION`, the sums in `BETTERLEAKS_FILES` and this entry changed together.
+
 ## Images
 
 Container images (local resources, step E1 of the cloud-environments design) are pinned by digest, not by version: a tag can move, a digest cannot.
