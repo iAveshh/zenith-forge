@@ -1,0 +1,29 @@
+import { BOT_EMAIL } from '../bot.js';
+import { hardenedGit } from './keys.js';
+import type { ScanRecord } from './record.js';
+
+/** The record files that only zforge's trusted code writes. What the agent writes (spec.md, pr.md ...) is scanned again. */
+const TRUSTED = /^(security-scan\.json|cost\.json|ticket\.md|baseline\.json|network\.json|ai-review(-[a-z]+)?\.json|test-output\.txt|test-result\.json|deploy\.json)$/;
+const COMMITS_MAX = 200;
+
+/** True when every commit after the scanned one is zforge's and changes only trusted record files of this change. */
+export async function scanCovered(record: ScanRecord | null, o: { gitDir: string; tip: string; change: string }): Promise<boolean> {
+  if (record === null) return false;
+  if (record.scannedTip === o.tip) return true;
+  if (!/^[0-9a-f]{40}$/.test(o.tip)) return false;
+  const git = hardenedGit(o.gitDir);
+  const folder = `zforge-evidence/${o.change}/`;
+  try {
+    await git(['merge-base', '--is-ancestor', record.scannedTip, o.tip]);
+    const commits = (await git(['rev-list', `${record.scannedTip}..${o.tip}`])).toString().split('\n').filter(Boolean);
+    if (commits.length > COMMITS_MAX) return false;
+    for (const c of commits) {
+      if ((await git(['log', '-1', '--format=%ce', c])).toString().trim() !== BOT_EMAIL) return false;
+      const files = (await git(['diff-tree', '-r', '-m', '--root', '--no-renames', '--no-commit-id', '--name-only', '-z', c])).toString().split('\0').filter(Boolean);
+      if (!files.every((f) => f.startsWith(folder) && TRUSTED.test(f.slice(folder.length)))) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}

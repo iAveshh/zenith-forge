@@ -1,13 +1,124 @@
+import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { secretValuesFrom } from '../evidence/secrets.js';
+import { readAllows, strictPerson } from '../github/command.js';
+import type { GhCliClient } from '../github/client.js';
+import { scanCovered } from '../scan/covered.js';
+import { scanKeys } from '../scan/keys.js';
+import { mergeScan, parseScanRecord, recordText, type ScanRecord } from '../scan/record.js';
 import { ensureBetterleaks } from '../scan/tool.js';
-import { parse, required } from './context.js';
+import { builderNote } from '../scan/text.js';
+import { config, parse, parsePr, required, UsageError } from './context.js';
+import { ghClient } from './stage.js';
 
-/** `zforge scan install --dir <dir>`: puts the pinned Betterleaks program into `dir` and prints its path. */
+const warn = (m: string): void => void process.stderr.write(`::warning::${m}\n`);
+const oneLine = (s: string): string => s.replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, 200);
+const readRecord = (path: string): ScanRecord | null => {
+  try {
+    return parseScanRecord(readFileSync(path, 'utf8'));
+  } catch {
+    return null;
+  }
+};
+const writeRecord = (path: string, r: ScanRecord): void => {
+  // Never through a link somebody left in the place of the record.
+  rmSync(path, { force: true, recursive: true });
+  writeFileSync(path, recordText(r));
+};
+
+/**
+ * `zforge scan install --dir <dir>`: puts the pinned Betterleaks program into `dir` and prints its path. With
+ * `--github-env` (the workflow): nothing when the scan is off, and the path or why there is none goes to later steps.
+ */
 export async function scanInstall(argv: string[]): Promise<number> {
-  const result = await ensureBetterleaks({ dir: required(parse(argv, { dir: { type: 'string' } }), 'dir') });
+  const v = parse(argv, { dir: { type: 'string' }, 'github-env': { type: 'boolean' } });
+  const dir = required(v, 'dir');
+  const forSteps = v['github-env'] === true;
+  if (forSteps && config(v).securityScan.secrets === 'off') return 0;
+  const result = await ensureBetterleaks({ dir });
+  const why = result.ok ? '' : `Betterleaks was not installed (${result.why}): ${result.detail}`;
+  if (forSteps) appendFileSync(required(process.env as Record<string, unknown>, 'GITHUB_ENV'), result.ok ? `ZFORGE_SCAN_PROGRAM=${result.path}\n` : `ZFORGE_SCAN_WHY=${oneLine(why)}\n`);
   if (!result.ok) {
-    process.stderr.write(`Betterleaks was not installed (${result.why}): ${result.detail}\n`);
-    return 1;
+    process.stderr.write(`${why}\n`);
+    return forSteps ? 0 : 1;
   }
   process.stdout.write(`${result.path}\n`);
+  return 0;
+}
+
+/** What a person or the next stage sees of a record. */
+const seen = (r: ScanRecord | null): string =>
+  JSON.stringify([r !== null && r.failed !== null, r?.fixRounds ?? 0, (r?.keys ?? []).map((k) => [k.id, k.state, k.inTip, k.confidence]), (r?.moreSerious ?? 0) > 0]);
+
+type AllowGh = Pick<GhCliClient, 'issueComments' | 'permissionStrict' | 'comment'>;
+
+/** The `/zforge allow` comments, and one answer for each that did not count. Nothing here stops the run. */
+async function allows(gh: AllowGh, pr: number, record: ScanRecord): Promise<ScanRecord> {
+  try {
+    const comments = await gh.issueComments(pr);
+    const read = await readAllows(comments, strictPerson((l) => gh.permissionStrict(l)), record, secretValuesFrom());
+    if (read.failed) warn('whether a person may allow a finding could not be read; their /zforge allow is read again later');
+    for (const a of read.answers) {
+      const marker = a.text.split('\n', 1)[0]!;
+      if (comments.some((c) => c.body.includes(marker))) continue;
+      await gh.comment(pr, a.text).catch(() => warn(`the answer to /zforge allow (comment ${a.comment}) could not be posted`));
+    }
+    return read.record;
+  } catch {
+    warn('the /zforge allow comments could not be read');
+    return record;
+  }
+}
+
+/**
+ * `zforge scan run`: scans base..tip when the record does not cover the tip, then reads the allows, then writes the
+ * record. Prints what the workflow has to do with it: `changed` (commit it now), `tip` (with the next commit), `same`
+ * or `off`.
+ */
+export async function scanRun(argv: string[], deps: { gh?: AllowGh } = {}): Promise<number> {
+  const v = parse(argv, {
+    change: { type: 'string' }, 'git-dir': { type: 'string' }, base: { type: 'string' }, tip: { type: 'string' }, record: { type: 'string' },
+    program: { type: 'string' }, why: { type: 'string' }, 'no-retry': { type: 'boolean' }, repo: { type: 'string' }, pr: { type: 'string' },
+  });
+  if (config(v).securityScan.secrets === 'off') {
+    process.stdout.write('off\n');
+    return 0;
+  }
+  const [change, gitDir, base, tip, path] = ['change', 'git-dir', 'base', 'tip', 'record'].map((n) => required(v, n)) as [string, string, string, string, string];
+  if (![base, tip].every((s) => /^[0-9a-f]{40}$/.test(s))) throw new UsageError('--base and --tip must be full commit ids');
+  const prev = readRecord(path);
+  let next = prev;
+  if (next === null || !(await scanCovered(next, { gitDir, tip, change })) || (next.failed !== null && v['no-retry'] !== true)) {
+    const program = typeof v['program'] === 'string' ? v['program'] : '';
+    const why = typeof v['why'] === 'string' && v['why'] !== '' ? v['why'] : 'the scan program is not installed';
+    const scan = program === '' ? ({ ok: false, detail: oneLine(why) } as const) : await scanKeys({ program, gitDir, base, tip });
+    next = mergeScan(next, scan, { base, tip });
+  }
+  if (typeof v['pr'] === 'string') next = await allows(deps.gh ?? ghClient(v), parsePr(v['pr']), next);
+  const changed = seen(prev) !== seen(next);
+  const moved = prev === null || recordText(prev) !== recordText(next);
+  if (moved) writeRecord(path, next);
+  process.stdout.write(`${changed ? 'changed' : moved ? 'tip' : 'same'}\n`);
+  return 0;
+}
+
+/** `zforge scan covered`: `yes` when the record says something about the tip, for `facts --scan-covered`. */
+export async function scanCoveredCmd(argv: string[]): Promise<number> {
+  const v = parse(argv, { change: { type: 'string' }, 'git-dir': { type: 'string' }, tip: { type: 'string' }, record: { type: 'string' } });
+  const covered = await scanCovered(readRecord(required(v, 'record')), { gitDir: required(v, 'git-dir'), tip: required(v, 'tip'), change: required(v, 'change') });
+  process.stdout.write(covered ? 'yes\n' : 'no\n');
+  return 0;
+}
+
+/** `zforge scan start-fix`: counts one fix round in the record and writes the builder's input, security-scan.md. */
+export async function scanStartFix(argv: string[]): Promise<number> {
+  const v = parse(argv, { record: { type: 'string' }, out: { type: 'string' } });
+  const path = required(v, 'record');
+  const out = required(v, 'out');
+  const record = readRecord(path);
+  if (record === null) throw new UsageError('there is no scan record to fix');
+  writeRecord(path, { ...record, fixRounds: record.fixRounds + 1 });
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, 'security-scan.md'), builderNote(record));
   return 0;
 }

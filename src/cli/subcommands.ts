@@ -88,5 +88,8 @@ export const SUBCOMMANDS = [
   'verify-note',
   'deploy-note',
   'scan install',
+  'scan run',
+  'scan covered',
+  'scan start-fix',
 ] as const;
 export type Subcommand = (typeof SUBCOMMANDS)[number];

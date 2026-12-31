@@ -32,10 +32,10 @@ const reason = (e: unknown): string => {
   return `the scan could not run (${typeof code === 'string' ? code : 'unknown'})`;
 };
 
-type Git = (args: string[]) => Promise<Buffer>;
+export type Git = (args: string[]) => Promise<Buffer>;
 
 /** No configuration, hooks, attributes, replace refs, grafts or commit graph of anyone. */
-function hardenedGit(gitDir: string): Git {
+export function hardenedGit(gitDir: string): Git {
   const env: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(process.env)) if (!k.startsWith('GIT_')) env[k] = v;
   Object.assign(env, {

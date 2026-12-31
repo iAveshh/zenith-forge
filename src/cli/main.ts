@@ -37,7 +37,7 @@ import { usageLimitCmd } from './usage-limit.js';
 import { agentSummaryCmd } from './agent-summary.js';
 import { sayCmd } from './say.js';
 import { deployNoteCmd, verifyNoteCmd } from './stop-notes.js';
-import { scanInstall } from './scan.js';
+import { scanCoveredCmd, scanInstall, scanRun, scanStartFix } from './scan.js';
 
 type Handler = (argv: string[]) => Promise<number>;
 
@@ -133,6 +133,9 @@ const HANDLERS: Record<(typeof SUBCOMMANDS)[number], Handler> = {
   settings: settingsCmd,
   'usage-limit': usageLimitCmd,
   'scan install': scanInstall,
+  'scan run': scanRun,
+  'scan covered': scanCoveredCmd,
+  'scan start-fix': scanStartFix,
 };
 
 export async function main(argv: string[]): Promise<number> {
