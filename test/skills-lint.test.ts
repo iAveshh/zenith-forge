@@ -1,5 +1,6 @@
 import { mkdtempSync, rmSync } from 'node:fs';
-import { RESOLVE_NOTE } from '../src/local/prompt.js';
+import { RESOLVE_NOTE, TEST_RESULTS_NOTE } from '../src/local/prompt.js';
+import { mergedNote } from '../src/git/branch-update.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -226,6 +227,29 @@ describe('core skills content versus the library', () => {
       expect(err, name).toBeGreaterThan(-1);
       expect(c.indexOf('--source reviewer-subagent --summary', err), name).toBeGreaterThan(err);
     }
+  });
+
+  // A model that answers without a conclusion was asked again and again (RT7).
+  it('the advisor is asked once for each checkpoint, and a reply without a conclusion is no answer', () => {
+    const c = skill('zforge-checkpoint');
+    expect(c).toContain('Call it once for each checkpoint.');
+    expect(c).toContain('a reply without a conclusion (it asks for more, or announces another call)');
+    for (const name of ['zforge-intake', 'zforge-plan', 'zforge-build', 'zforge-verify']) {
+      expect(skill(name), name).toMatch(/call (the `advisor` tool|it) once \(`zforge-checkpoint`\)/i);
+    }
+  });
+
+  // Verify has to repair what a merge broke; a failing test ends the run only otherwise.
+  it('zforge-verify: after a merge it runs the tests first and repairs a failure itself', () => {
+    const c = skill('zforge-verify');
+    // Only the words of a turn start it: every verify prompt speaks of a merge of the default branch.
+    const words = 'In this turn of the merge line';
+    for (const note of [mergedNote([]), mergedNote(['issue-7'])]) expect(note.trimStart().startsWith(words), note).toBe(true);
+    expect(TEST_RESULTS_NOTE).not.toContain(words);
+    expect(c).toContain(`When the run prompt has the words "${words}", the recorded result is from before the merge of that turn: run the configured test command first, before the review.`);
+    expect(c).not.toContain('or that the default branch was merged in');
+    expect(c).toContain('A failure is then yours to repair in this run and no reason to end it');
+    expect(c).toContain('Change a test only where the spec of a merged change asks for it and no criterion of this change says otherwise.');
   });
 
   it('zforge-plan says which project commands a plan may rely on', () => {

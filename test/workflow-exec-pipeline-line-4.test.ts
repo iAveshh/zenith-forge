@@ -179,6 +179,8 @@ describe('the merge line in the workflow (4)', { timeout: 900_000 }, () => {
     ok(p.job('run', LABELED));
     ok(p.job('deploy', LABELED));
     ok(command(p, 1, '/zforge merge').run);
-    expect(p.gh()['prBody']).toContain('If you already commented `/zforge merge`');
+    // The request counts, so the redrawn description asks nobody for anything.
+    expect(p.gh()['prBody']).toContain('This change is in the merge line, and zforge merges it in its turn.');
+    expect(p.gh()['prBody']).not.toContain('Your turn: merge this change');
   });
 });
