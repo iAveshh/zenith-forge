@@ -1,6 +1,6 @@
 # Security scans
 
-Status: draft, waits for the owner's approval. Nothing is built.
+Status: approved by the owner on 2026-12-31, with the numbers on the pull request. Nothing is built yet.
 
 ## Why
 
