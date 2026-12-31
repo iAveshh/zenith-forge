@@ -26,8 +26,10 @@
 #
 # Changed by zforge: three entries of the prefilter (the paths that are not read) were removed, because they hide
 # ordinary source files: any path with gitleaks.toml; the script libraries by name (angular*, bootstrap*, jquery*,
-# plotly*, swagger-ui* with .js, .min.js or .map); env/lib, venv/lib and virtualenv/lib. Nothing else differs.
-# When the pinned version changes, take that version's file and remove the same entries.
+# plotly*, swagger-ui* with .js, .min.js or .map); env/lib, venv/lib and virtualenv/lib.
+# Second change: the regex of the rule aws-amazon-bedrock-api-key-short-lived writes its last letter as [t]. It reads the
+# same, and the rule no longer finds itself in this text, which every project carries inside zforge's program.
+# Nothing else differs. When the pinned version changes, take that version's file and make the same two changes.
 
 # This file has been auto-generated. Do not edit manually.
 # If you would like to contribute new rules, add or edit a file in rules/,
@@ -1146,7 +1148,7 @@ entropy(finding["secret"]) <= 3.0
 [[rules]]
 id = "aws-amazon-bedrock-api-key-short-lived"
 description = "Identified a pattern that may indicate short-lived Amazon Bedrock API keys, risking unauthorized Amazon Bedrock usage"
-regex = '''bedrock-api-key-YmVkcm9jay5hbWF6b25hd3MuY29t'''
+regex = '''bedrock-api-key-YmVkcm9jay5hbWF6b25hd3MuY29[t]'''
 confidence = "high"
 keywords = ["bedrock-api-key-"]
 filter = '''

@@ -34,6 +34,7 @@ const EXCEPTIONS: { text: string; files?: string[]; reason: string }[] = [
   ].map((text) => ({ text, files: README_AND_CHANGELOG, reason: 'tells people how to leave the old package' })),
   { text: 'Up to 1.4.0 the product was called adaptive-software-factory and its command `factory`', files: ['docs/status.md'], reason: 'says what the older entries of that page were run with' },
   { text: "'factory-bench', ", files: ['test/bench-leak.test.ts'], reason: 'the former name of the bench repository, which a client install must not hold either' },
+  ...['artifactory', 'Artifactory'].map((text) => ({ text, files: ['src/scan/betterleaks.toml'], reason: "another company's product, named by the rules for its keys" })),
 ];
 
 /** Our acceptance repositories, which keep their old names. A whole name only. */

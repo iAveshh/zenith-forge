@@ -201,6 +201,22 @@ describe.skipIf(program === '' && !required)('keys in the commits of a change, w
     expect(text.ok && text.findings.map((x) => x.file).sort()).toEqual([...read].sort());
   });
 
+  it('finds nothing in its own rules, as a file and as they stand in a bundle', async () => {
+    const out = join(root, 'rules.mjs');
+    await buildProgram('src/scan/rules.ts', out);
+    const bundle = readFileSync(out, 'utf8');
+    expect(bundle).toContain('[[rules]]');
+    const r = await scanText({ program, files: [{ file: 'src/scan/betterleaks.toml', text: rulesText() }, { file: 'dist/zforge.mjs', text: bundle }], message: '' });
+    expect(r).toEqual({ ok: true, findings: [] });
+  });
+
+  it('still finds a short-lived Bedrock key', async () => {
+    // Made here: written out it would be a finding in this file.
+    const key = `bedrock-api-key-${Buffer.from('bedrock.amazonaws.com').toString('base64')}${fakeToken().slice(4)}`;
+    const r = await scanText({ program, files: [{ file: 'a.ts', text: `t = "${key}"\n` }], message: '' });
+    expect(r.ok && r.findings.map((f) => f.kind)).toContain('aws-amazon-bedrock-api-key-short-lived');
+  });
+
   it('gives the findings in the order of commit, file, line and column', async () => {
     const line = (): string => `a = "${fakeToken()}"; b = "${fakeToken()}"\n`;
     repo.write('z.ts', line());

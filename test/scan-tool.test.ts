@@ -222,7 +222,8 @@ describe('ensureBetterleaks', () => {
   it('a temporary folder that cannot be removed does not hide why unpacking failed', async () => {
     broken.cleanUp = true;
     const b = Buffer.from('not an archive');
-    expect(await install(server(() => ok(b)), { files: listed(b) })).toEqual({ ok: false, why: 'unpack', detail: 'tar ended with 2' });
+    // GNU tar ends with 2, bsdtar with 1.
+    expect(await install(server(() => ok(b)), { files: listed(b) })).toEqual({ ok: false, why: 'unpack', detail: expect.stringMatching(/^tar ended with [12]$/) });
   });
 
   it.runIf(posix)('gives tar no options and no secrets of the environment', async () => {
