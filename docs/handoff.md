@@ -103,14 +103,13 @@ Most real tickets were run before the rename. What ran since then is in `accepta
 ### Waiting for the owner
 
 1. **A Copilot licence**, needed for every Copilot test (`acceptance/phase1b.md`).
-2. **API credit.** The API key account has no credit, so the rows that need the key are open (`acceptance/front-door.md`, `acceptance/assistant.md`).
-3. **The rest of `zforge setup`:** row FS2 needs API credit; small rests of FS3 and FS4 are in `acceptance/front-door.md`. FS1 and FS5 passed on the owner's computer on 2026-12-27.
-4. **Real cloud accounts:** put off. It needs a first cloud and a monthly spending limit.
-5. **Two real developer accounts and API credit** for the second round of the team trial (`acceptance/team-trial.md`, "Not covered").
+2. **The rest of `zforge setup`:** small rests of FS3 and FS4 are in `acceptance/front-door.md`. FS1 and FS5 passed on the owner's computer on 2026-12-27, FS2 on 2026-12-31.
+3. **Real cloud accounts:** put off. It needs a first cloud and a monthly spending limit.
+4. **Two real developer accounts, and enough API credit,** for the second round of the team trial (`acceptance/team-trial.md`, "Not covered").
 
 ### The name zenith-forge
 
-The rename is done: this repository, every part of the product, our projects and the names of the trial and bench repositories (releases 2.0.0 to 2.3.0). Open: rows Z3 and Z7 in `acceptance/zenith-forge.md` need API credit. The plan `docs/superpowers/plans/2026-12-23-zenith-forge-rename.md` also lists what is left on the owner's computer. Design: `docs/superpowers/specs/2026-12-23-zenith-forge-rename-design.md`.
+The rename is done: this repository, every part of the product, our projects and the names of the trial and bench repositories (releases 2.0.0 to 2.3.0). Every row in `acceptance/zenith-forge.md` was run; Z1 passed in part. The two tests with an API key (Z3, Z7) passed on 2026-12-31 for under 0.10 USD on Haiku 5.5. That key is stored in `iAveshh/zforge-trial-key`; the older one in the pastebin trial belongs to an account without credit. The plan `docs/superpowers/plans/2026-12-23-zenith-forge-rename.md` also lists what is left on the owner's computer. Design: `docs/superpowers/specs/2026-12-23-zenith-forge-rename-design.md`.
 
 ### Docs
 
