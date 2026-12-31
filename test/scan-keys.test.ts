@@ -301,17 +301,6 @@ describe.skipIf(program === '' && !required)('keys in the commits of a change, w
     expect(places(await found())).toEqual(['test-output.txt:1', 'zforge-evidence/T-1/deeper/test-output.txt:1', 'zforge-evidence/T-1/notes.txt:1']);
   });
 
-  it('reads only the commits since the given one', async () => {
-    repo.write('a.ts', `t = "${fakeToken()}"\n`);
-    const since = repo.commit('old');
-    repo.write('b.ts', `t = "${fakeToken()}"\n`);
-    repo.commit('new');
-    const r = await scan({ since });
-    expect(r).toMatchObject({ ok: true, commits: 1 });
-    expect(r.ok && places(r.findings)).toEqual(['b.ts:1']);
-    expect(await scan({ since: repo.head() })).toEqual({ ok: true, commits: 0, findings: [] });
-  });
-
   it('reads a bare repository, a linked worktree and a shared clone', async () => {
     repo.write('a.ts', `t = "${fakeToken()}"\n`);
     const tip = repo.commit('add');
@@ -439,7 +428,7 @@ describe.skipIf(!posix)('a run of the program that gives no result, with a stand
 
   it('asks only for full commit ids', async () => {
     const program = standIn(join(root, 'bin'), report(done));
-    for (const bad of [{ base: 'main' }, { tip: 'HEAD' }, { since: base.slice(0, 7) }, { tip: `${base}\n` }]) {
+    for (const bad of [{ base: 'main' }, { tip: 'HEAD' }, { base: base.slice(0, 7) }, { tip: `${base}\n` }]) {
       expect(await scan({ program, ...bad })).toEqual({ ok: false, detail: 'a commit was not given as a full id' });
     }
     expect(await scan({ program, tip: '1'.repeat(40) })).toMatchObject({ ok: false });

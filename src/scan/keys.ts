@@ -243,16 +243,15 @@ const compare = <T extends string | number>(a: T, b: T): number => (a < b ? -1 :
 const byPlace = (a: RawFinding & { name: string | null }, b: RawFinding & { name: string | null }): number =>
   compare(a.name ?? '', b.name ?? '') || compare(a.line, b.line) || compare(a.column, b.column) || compare(a.kind, b.kind);
 
-/** Commits of base..tip, or only those not reachable from `since` either. `git` runs in the repository `gitDir`. */
-export async function scanKeys(o: { program: string; gitDir: string; base: string; tip: string; since?: string }): Promise<KeyScan> {
+/** The commits of base..tip. `git` runs in the repository `gitDir`. */
+export async function scanKeys(o: { program: string; gitDir: string; base: string; tip: string }): Promise<KeyScan> {
   try {
     const gitDir = resolve(o.gitDir);
     // Full ids only: the program read a branch with a short name as a commit id and reported clean.
-    const ids = [o.tip, o.base, ...(o.since === undefined ? [] : [o.since])];
-    if (!ids.every((id) => SHA.test(id))) throw new Failed('a commit was not given as a full id');
+    if (![o.tip, o.base].every((id) => SHA.test(id))) throw new Failed('a commit was not given as a full id');
     const git = hardenedGit(gitDir);
-    const [tip, ...not] = ids;
-    const rows = (await git(['rev-list', '--topo-order', '--reverse', '--parents', tip!, ...not.map((id) => `^${id}`)])).toString('utf8').split('\n').filter((l) => l !== '').map((l) => l.split(' '));
+    const { tip, base } = o;
+    const rows = (await git(['rev-list', '--topo-order', '--reverse', '--parents', tip, `^${base}`])).toString('utf8').split('\n').filter((l) => l !== '').map((l) => l.split(' '));
     if (rows.length === 0) return { ok: true, commits: 0, findings: [] };
     const commits = new Set(rows.map((r) => r[0]!));
     const merges = new Map(rows.filter((r) => r.length > 2).map((r) => [r[0]!, r.slice(1)]));
@@ -279,7 +278,7 @@ export async function scanKeys(o: { program: string; gitDir: string; base: strin
       .map((f) => ({ ...f, name: f.file }))
       // Oldest commit first.
       .sort((a, b) => compare(order.get(a.commit!)!, order.get(b.commit!)!) || byPlace(a, b));
-    const inTip = await stillThere(git, o.program, tip!, own, tree);
+    const inTip = await stillThere(git, o.program, tip, own, tree);
     const names = findingIds(own.map((f) => [f.kind, f.commit!, f.file ?? '', String(f.line), String(f.column)]));
     const findings = own.map((f, i) => ({
       id: names[i]!, kind: f.kind, title: f.title, confidence: f.confidence, commit: f.commit!, file: f.file, line: f.line, inTip: inTip[i]!,
