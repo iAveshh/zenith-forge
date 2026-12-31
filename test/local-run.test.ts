@@ -2488,6 +2488,35 @@ exit \${SL_EXIT:-0} ;; esac
       expect(s.ran()).toBe(false);
     }, 60_000);
 
+    // As CI leaves a change with a found key that is still in the code: its record commit, by zforge, names the tip before it.
+    const KEY = { id: 'leak-abcdef', kind: 'github-pat', title: 'GitHub token', confidence: 'high', commit: '1'.repeat(40), file: 'code.txt', line: 1, inTip: true, state: 'open' };
+    const scanned = (): string => `T="$(git rev-parse HEAD)" && echo '{"version":1,"scannedTip":"'"$T"'","base":"'"$T"'","commits":1,"failed":null,"fixRounds":0,"keys":[${JSON.stringify(KEY)}],"readTo":0}' > ${EV}/security-scan.json && git add -A && GIT_COMMITTER_NAME=zforge-bot GIT_COMMITTER_EMAIL=zforge-bot@zforge.invalid git commit -qm "zforge: evidence for ${ID} (scan)"`;
+
+    it('scan-fix: counts the round on the branch, hands the builder the findings and no value, and pushes the fix', async () => {
+      const s = scenario('scan-fix', 'cp zforge-work/security-scan.md "$DIR/scan-copy" && git show HEAD:zforge-evidence/issue-1/security-scan.json > "$DIR/record-before" && echo clean > code.txt && git commit -qam fix');
+      await verifiedBranch(s, scanned);
+      const r = await run(s, {}, fakeGh({ pr: 7, events: approved }));
+      expect(r.code, r.err).toBe(0);
+      expect(r.out).toContain('Running scan-fix for issue-1');
+      const args = readFileSync(join(s.dir, 'args'), 'utf8');
+      expect(args).toContain('Run the zforge-build skill for change issue-1. Stage: ai-fix.');
+      expect(args).toContain('Security fix:');
+      expect(readFileSync(join(s.dir, 'scan-copy'), 'utf8')).toContain('leak-abcdef');
+      // Counted before the agent started.
+      expect(JSON.parse(readFileSync(join(s.dir, 'record-before'), 'utf8')).fixRounds).toBe(1);
+      expect(JSON.parse(s.remoteFile(BR, `${EV}/security-scan.json`)!).fixRounds).toBe(1);
+      expect(s.lastCommitMessage(BR)).toMatch(/^zforge: evidence for issue-1 \(scan-fix\)\n/);
+      expect(s.remoteFile(BR, 'code.txt')).toContain('clean');
+    }, 60_000);
+
+    it('a key that is no longer in the code waits for a person: no agent', async () => {
+      const gone = scenario('scan-person', 'true');
+      await verifiedBranch(gone, () => scanned().replace('"inTip":true', '"inTip":false'));
+      const held = await run(gone, {}, fakeGh({ pr: 7, events: approved }));
+      expect(held.out + held.err).toContain('issue-1 is at await-scan');
+      expect(gone.ran()).toBe(false);
+    }, 60_000);
+
     it('ai-fix: runs the builder; its replies are committed as review-replies-input.json for CI', async () => {
       const s = scenario('ai-fix', 'mkdir -p zforge-work/review && echo \'{"l1":"intended"}\' > zforge-work/review/replies.json', { yaml: AI_YAML });
       const rec = (sig: string): string => JSON.stringify({

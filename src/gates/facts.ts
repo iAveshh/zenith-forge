@@ -160,7 +160,7 @@ export async function ciFacts(config: ZforgeConfig, input: FactsInput['ci']): Pr
 }
 
 /** The key scan record; null when there is none that can be used. */
-function scanRecord(path: string | undefined): ScanRecord | null {
+export function scanRecord(path: string | undefined): ScanRecord | null {
   try {
     if (path === undefined) return null;
     const st = statSync(path);

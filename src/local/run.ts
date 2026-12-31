@@ -28,7 +28,8 @@ import { cleanLine, createProgressWriter, pruneProgress } from './progress.js';
 import { renumberedComment, type Renamed } from '../numbers/comments.js';
 import { askedByOf, askedOf, editedYesOf, numbersNote, numbersStep, type NumbersStep } from '../numbers/update.js';
 import { pendingSpend } from './spend.js';
-import { projectCommandsText, stagePrompt, type CommandNoteKind } from './prompt.js';
+import { COMMAND_NOTES, projectCommandsText, stagePrompt, type CommandNoteKind } from './prompt.js';
+import { scanStartFix } from '../cli/scan.js';
 import { blockingStops, dropCheckpoint, loadCheckpoints, requiredCheckpointsBefore, saveCheckpoints, stopsInForce } from '../checkpoints/checkpoints.js';
 import { confirmRecords, refreshStops } from '../checkpoints/confirm.js';
 import { planMovedLocal, planMovedComment, planNote } from '../github/plan-moved.js';
@@ -120,9 +121,10 @@ export interface RunDeps {
 
 export const SKILLS: Partial<Record<Stage, string>> = {
   'draft-spec': 'zforge-intake', 'draft-plan': 'zforge-plan', build: 'zforge-build', verify: 'zforge-verify', 'ai-review': 'zforge-review', 'ai-fix': 'zforge-build',
+  'scan-fix': 'zforge-build',
 };
 /** The stages whose agent runs the tests, which use the local resources' variables. */
-const TEST_STAGES: readonly string[] = ['build', 'verify', 'ai-fix'];
+const TEST_STAGES: readonly string[] = ['build', 'verify', 'ai-fix', 'scan-fix'];
 
 /**
  * The names of the local resources' variables: for the agent's prompt (as the workflow's prompt has them), and for the
@@ -715,6 +717,7 @@ export function nextStep(stage: Stage, config: ZforgeConfig, tier: Tier, asks = 
   if (stage === 'draft-plan' && gates.includes('plan')) return `plan approval (${who} adds the label zforge:plan-approved)`;
   if (stage === 'verify' && config.aiReview.enabled) return 'the AI review (run again; it runs the reviewer)';
   if (stage === 'ai-review' || stage === 'ai-fix') return 'CI records and posts the review; run again when it asks';
+  if (stage === 'scan-fix') return 'CI scans the change again; run again when it asks';
   if (stage === 'verify' && tier === 'high') return 'the review (a configured reviewer approves the pull request)';
   if (stage === 'verify' && gates.includes('deploy')) return 'the deploy approval';
   return 'run again';
@@ -742,9 +745,9 @@ const WAITING: Record<LocalStage, string> = {
  */
 export async function pendingLocalRun(git: Git, start: string, baseSha: string, changeId: string, who: Identity): Promise<LocalStage | null> {
   const PREFIX = 'zforge: evidence for ';
-  // CI's "(ticket...)", "(baseline)" and "(await-decision)" records are no stage: they must not hide a member's run (N2,
+  // CI's "(ticket...)", "(baseline)", "(scan)" and "(await-decision)" records are no stage: they must not hide a member's run (N2,
   // W109, as local_pushed).
-  const stageRun = (s: string): boolean => s.startsWith(PREFIX) && !s.startsWith(`${PREFIX}${changeId} (ticket`) && s !== `${PREFIX}${changeId} (baseline)` && s !== `${PREFIX}${changeId} (await-decision)`;
+  const stageRun = (s: string): boolean => s.startsWith(PREFIX) && !s.startsWith(`${PREFIX}${changeId} (ticket`) && s !== `${PREFIX}${changeId} (baseline)` && s !== `${PREFIX}${changeId} (scan)` && s !== `${PREFIX}${changeId} (await-decision)`;
   const line = (await git(['log', '--topo-order', '--format=%H %s', start, '--not', baseSha])).split('\n').find((l) => stageRun(l.slice(41)));
   if (line === undefined) return null;
   const commit = line.slice(0, 40);
@@ -1195,8 +1198,8 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
       throw new Stop(`the AI review runs locally only with ${REVIEWER_HARNESSES.join(', ')}: ${adapter.id} has no reviewer allowance (use --harness ${REVIEWER_HARNESSES[0]})`);
     }
     // The reviewer's model as CI orders it: the level's model (else aiReview.model), then localModel, then the agent entry's.
-    const model = o.model ?? localRunModel(config, adapter.id, stage, st.tier);
-    const secondModel = o.model ?? localRunModel(config, adapter.id, reviewing ? 'second-look' : stage, st.tier);
+    const model = o.model ?? localRunModel(config, adapter.id, stage === 'scan-fix' ? 'ai-fix' : stage, st.tier);
+    const secondModel = o.model ?? localRunModel(config, adapter.id, reviewing ? 'second-look' : stage === 'scan-fix' ? 'ai-fix' : stage, st.tier);
     // A Claude Code that does not know a model runs it anyway, at a higher cost: stop before the zforge:local label, the
     // /zforge revise or fix claim and any model spend. Earlier steps (a branch update, the answer to a refused command)
     // may already have pushed or posted.
@@ -1241,6 +1244,27 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
       claim = { pr, kind: command.kind, id: command.id };
     }
 
+    // The key scan's fix round, counted on the branch before the agent starts, as CI counts its own. The builder runs as
+    // for ai-fix; CI's scan of what it pushes says what is still open.
+    const scanFix = stage === 'scan-fix';
+    let scanFindings = '';
+    if (scanFix) {
+      const rel = `zforge-evidence/${id}/security-scan.json`;
+      const out = mkdtempSync(join(tmp, 'zforge-scan-'));
+      await scanStartFix(['--record', join(path, rel), '--out', out]);
+      scanFindings = readFileSync(join(out, 'security-scan.md'), 'utf8');
+      rmSync(out, { recursive: true, force: true });
+      await wt(['add', '--', rel]);
+      await wt(['-c', 'core.hooksPath=/dev/null', 'commit', '-q', '--no-verify', '-m', `zforge: evidence for ${id} (scan)`]);
+      try {
+        await wt(['-c', 'core.hooksPath=/dev/null', 'push', '--quiet', '--no-verify', 'origin', `refs/heads/${branch}:refs/heads/${branch}`]);
+      } catch (e) {
+        throw new Stop(`the fix round of the key scan could not be recorded on ${branch} (${firstLine(e)}); nothing was run. Run again.`);
+      }
+      start = (await wt(['rev-parse', 'HEAD'])).trim();
+      startRemote = start;
+    }
+
     // 7. The trusted meta.json (as the workflow's effective_tier), and the work files.
     const evidence = prepareEvidence(path, id, config, st.tier);
     // As CI before a verify run: an earlier pre-deploy record was about other code. As CI before every run: a STOP holds
@@ -1265,6 +1289,7 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
       throw new Stop(`zforge-evidence/${id}/checkpoints.json cannot be read (${firstLine(e)}); restore it from an earlier commit of ${branch}, or delete it, and run again`);
     }
     await writeWorkFiles(wt, path, baseSha, ticketText);
+    if (scanFix) writeFileSync(join(path, 'zforge-work', 'security-scan.md'), scanFindings);
     // Item 5: a part of a feature gets the feature's context, as CI's work_open.
     if (feature?.feature) writeFileSync(join(path, 'zforge-work', 'feature.md'), feature.feature);
     if (command?.result.feedback !== undefined) writeFileSync(join(path, 'zforge-work', 'feedback.md'), command.result.feedback);
@@ -1364,7 +1389,7 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
         err(`warning: the numbered files could not be read for the prompt (${firstLine(e)})`);
       }
     }
-    const prompt = stagePrompt({ minutes: o.timeoutMinutes ?? 30, earlier, skill, changeId: id, stage: stage, pr, tier: st.tier, facts: st.facts, projectCommands: projectCommandsText(prefixes), local: true, format: config.stack.formatCommand !== undefined, envNames, ...(command === null ? {} : { command: command.kind }), ...(command?.result.ids === undefined ? {} : { findingIds: command.result.ids }), ...(ciResults ? { ciResults } : {}), roadNote }) + planMovedSentence + numbers;
+    const prompt = stagePrompt({ minutes: o.timeoutMinutes ?? 30, earlier, skill, changeId: id, stage: scanFix ? 'ai-fix' : stage, pr, tier: st.tier, facts: st.facts, projectCommands: projectCommandsText(prefixes), local: true, format: config.stack.formatCommand !== undefined, envNames, ...(command === null ? {} : { command: command.kind }), ...(command?.result.ids === undefined ? {} : { findingIds: command.result.ids }), ...(ciResults ? { ciResults } : {}), roadNote }) + (scanFix ? COMMAND_NOTES['scan-fix'] : '') + planMovedSentence + numbers;
     // The reviewer's command comes from the same builder as CI's (harness-args), never from the builder's allowance.
     const buildCommand = (p: string, second = false): ReturnType<typeof adapter.headless> => reviewing
       ? reviewerCommand(config, adapter.id, { prompt: p, cwd: path, local: true, tier: st.tier, browser: playwright !== null && e2e?.use.includes('browser') === true, ...(second ? { secondLook: true } : {}), ...(second ? (secondModel === undefined ? {} : { model: secondModel }) : (model === undefined ? {} : { model })) })
