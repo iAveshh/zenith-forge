@@ -751,7 +751,7 @@ fs.writeFileSync(path.join(top, 'SHADOW_RAN'), '1');
  */
 const RECORD_RE = `^100644 blob [0-9a-f]+$(printf '\\t')zforge-evidence/issue-1/(meta\\.json|spec\\.md|plan\\.md|review\\.md|security\\.md|test-output\\.txt|test-result\\.json|cost\\.json|checkpoints\\.json|deploy\\.json|pr\\.md|ticket\\.md|baseline\\.json|security-scan\\.json)$`;
 
-function pipeline(name: string, opts: { format?: boolean; noAgent?: boolean; failTests?: boolean; priorEvidence?: boolean; hostileInstall?: boolean; installProbe?: boolean; shadow?: boolean; nodeCopy?: boolean; deployApproval?: 'label'; redactProbe?: boolean; redBase?: boolean; seedDir?: string; yaml?: string; agentBin?: string; isolateEnv?: string[]; environments?: string; ci?: { requiredChecks?: string[]; waitMinutes?: number }; aiReview?: boolean; mergeLine?: false; scanProgram?: string } = {}): Pipe {
+function pipeline(name: string, opts: { format?: boolean; noAgent?: boolean; failTests?: boolean; priorEvidence?: boolean; hostileInstall?: boolean; installProbe?: boolean; shadow?: boolean; nodeCopy?: boolean; deployApproval?: 'label'; redactProbe?: boolean; redBase?: boolean; seedDir?: string; yaml?: string; agentBin?: string; isolateEnv?: string[]; environments?: string; ci?: { requiredChecks?: string[]; waitMinutes?: number }; aiReview?: boolean; mergeLine?: false; scanProgram?: string; scan?: boolean } = {}): Pipe {
   const dir = mkdtempSync(join(root, `${name}-`));
   const scanner = lookingStandIn(join(dir, 'scan-bin'));
   const origin = join(dir, 'origin.git');
@@ -794,7 +794,9 @@ function pipeline(name: string, opts: { format?: boolean; noAgent?: boolean; fai
   // ci: the client's CI block (the last top-level key, after the thirdParty list).
   const yaml5 = opts.ci === undefined ? yaml4 : `${yaml4}ci:\n  enabled: true\n${opts.ci.requiredChecks === undefined ? '' : `  requiredChecks: [${opts.ci.requiredChecks.join(', ')}]\n`}  waitMinutes: ${opts.ci.waitMinutes ?? 10}\n`;
   const yaml6 = opts.mergeLine === false ? `${yaml5}mergeLine:\n  enabled: false\n` : yaml5;
-  writeFileSync(join(seed, 'zforge.yaml'), opts.redactProbe ? yaml6.replace('testCommand: npm test', 'testCommand: sh probe.sh') : yaml6);
+  // The key scan is off unless a test asks for it (`scan`): it adds its own record commit at the end of a run.
+  const yaml7 = opts.scan === true || /^securityScan:/m.test(yaml6) ? yaml6 : `${yaml6}securityScan:\n  secrets: off\n`;
+  writeFileSync(join(seed, 'zforge.yaml'), opts.redactProbe ? yaml7.replace('testCommand: npm test', 'testCommand: sh probe.sh') : yaml7);
   // A default branch whose tests already fail (the committed FAIL_TESTS); the build removes it (AGENT_FIX_BASE).
   if (opts.redBase) writeFileSync(join(seed, 'FAIL_TESTS'), '');
   if (opts.redactProbe) {

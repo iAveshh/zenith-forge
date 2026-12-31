@@ -28,7 +28,7 @@ const toBuild = (p: Pipe, env: NodeJS.ProcessEnv) => {
 
 describe('the key scan in the workflow', { timeout: 900_000 }, () => {
   it('a key pushed by the build: one fix round takes it out, a person allows it, then verify goes on', () => {
-    const p = pipeline('scan-build');
+    const p = pipeline('scan-build', { scan: true });
     const token = fakeToken();
     const built = toBuild(p, { ...leak(token), ...fix });
     expect(built.rc, built.out).toBe(0);
@@ -57,7 +57,7 @@ describe('the key scan in the workflow', { timeout: 900_000 }, () => {
   });
 
   it('two rounds that change nothing end at await-scan; the deploy job refuses; an agent record counts for nothing', () => {
-    const p = pipeline('scan-rounds');
+    const p = pipeline('scan-rounds', { scan: true });
     const token = fakeToken();
     // The agent also writes a record of its own that says all is well.
     const forged = 'printf \'{"version":1,"scannedTip":"%s","base":"%s","commits":0,"failed":null,"fixRounds":0,"keys":[],"readTo":0}\' "$(git rev-parse HEAD)" "$(git rev-parse HEAD)" > "zforge-evidence/$ID/security-scan.json"; git add -A zforge-evidence; git commit -qm mine; git push -q origin HEAD';
@@ -72,7 +72,7 @@ describe('the key scan in the workflow', { timeout: 900_000 }, () => {
   });
 
   it('without the program the change waits and says why; /zforge tries again and goes on', () => {
-    const p = pipeline('scan-none');
+    const p = pipeline('scan-none', { scan: true });
     const gone = { ZFORGE_SCAN_PROGRAM: '', ZFORGE_SCAN_WHY: 'Betterleaks was not installed (download): no network' };
     const built = toBuild(p, gone);
     expect(built.rc, built.out).toBe(0);
@@ -89,7 +89,7 @@ describe('the key scan in the workflow', { timeout: 900_000 }, () => {
   });
 
   it('a clean change: the record is on the branch once at the end of a run, the deploy job goes on', () => {
-    const p = pipeline('scan-clean');
+    const p = pipeline('scan-clean', { scan: true });
     const done = toVerified(p);
     expect(done.out).toContain('stage deploy');
     expect(record(p).keys).toEqual([]);
@@ -100,7 +100,7 @@ describe('the key scan in the workflow', { timeout: 900_000 }, () => {
   });
 
   it('a change in flight without a record is scanned from where it left the default branch', () => {
-    const p = pipeline('scan-flight');
+    const p = pipeline('scan-flight', { scan: true });
     expect(toBuild(p, {}).rc).toBe(0);
     sh(p.dir, `git clone -q -b zforge/issue-1 "${p.origin}" by-hand && cd by-hand && git rm -q ${EV}/security-scan.json && git -c user.name=h -c user.email=h@h commit -qm "no record yet" && git push -q origin HEAD`);
     const next = comment(p, '/zforge');

@@ -3378,7 +3378,8 @@ scan_persist() {
   return 1
 }
 # Before the facts: the commits of the change not scanned yet, and a person's /zforge allow. What a person or the next
-# stage sees of it is committed at once. A merge command's run pushes nothing.
+# stage sees of it is committed at once, and in a local change everything: CI makes no other commit that would take it,
+# and the comments that name the tip must come after it. A merge command's run pushes nothing.
 scan_branch() {
   local out main
   [ -z "\${MERGE_RUN:-}" ] && [ -n "\${TIP_SHA:-}" ] && [ -d "$EV" ] && [ ! -L "$EV" ] || return 0
@@ -3388,8 +3389,8 @@ scan_branch() {
     return 1
   fi
   SCAN_TRIED=1
-  case "$out" in
-    changed) scan_persist || { echo "::error::the record of the key scan could not be saved"; return 1; } ;;
+  case "$out\${LOCAL_MODE:+ local}" in
+    changed* | 'tip local') scan_persist || { echo "::error::the record of the key scan could not be saved"; return 1; } ;;
     tip) SCAN_WAITS=1 ;;
   esac
 }
