@@ -33,6 +33,7 @@ import { blockedStop, featureContext, postOnce, relationLines } from '../github/
 import { changedComment, changeSummary, deliveredStop, LOGIN_RE, recordStartedBy, parseSnapshot, PEOPLE_MAX, readTicket, requesters, snapshotRecord, starterCheck, ticketFile, TICKET_HEADER, type TicketParts } from '../github/ticket.js';
 import { approverCheck } from '../github/client.js';
 import { Blocked, COMMON_OPTS, config, folderFor, identityFrom, parse, parsePr, required, requireInitialised, UsageError } from './context.js';
+import { parseScanRecord } from '../scan/record.js';
 import { lostApproval, GATE_KINDS, gateInputProblems, notCountedApproval, postGate, type GateInput, type GateKind } from '../github/gate.js';
 import { spawnRunner } from './runner.js';
 import { isJiraChange, issueNumberOf } from '../change-id.js';
@@ -405,6 +406,11 @@ export async function gateCmd(argv: string[]): Promise<number> {
     const run = str('run');
     const repo = required(v, 'repo');
     if (run !== undefined && /^[0-9]+$/.test(run)) g.run = `${process.env['GITHUB_SERVER_URL'] || 'https://github.com'}/${repo}/actions/runs/${run}`;
+    g.secrets = secretValuesFrom();
+  }
+  if (kind === 'scan') {
+    const record = parseScanRecord(readFileSync(required(v, 'record'), 'utf8'));
+    if (record !== null) g.scan = record;
     g.secrets = secretValuesFrom();
   }
   if (kind === 'ci') {

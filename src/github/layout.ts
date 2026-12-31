@@ -59,6 +59,9 @@ const escapePipes = (s: string): string => s.replace(/(?<!\\)(\\*)\|/g, (_, slas
  */
 const entities = (s: string): string => s.replace(/[!-/:-@[-`{-~]/g, (c) => `&#${c.charCodeAt(0)};`);
 
+/** Untrusted text shown as it is, in a code element: nothing in it can act. Run `unmention` on it first. */
+export const literal = (s: string): string => `<code>${entities(s.replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, ' '))}</code>`;
+
 /**
  * The code spans of `s` whose content has a backslash before a pipe, as GitHub finds them: a run of backticks, not
  * escaped, up to the next run of the same length; one space at both ends of the content is not part of it.
