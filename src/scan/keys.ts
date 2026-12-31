@@ -18,6 +18,8 @@ type TextFinding = Pick<KeyFinding, 'kind' | 'title' | 'confidence' | 'file' | '
 const SHA = /^[0-9a-f]{40}$/;
 /** zforge's own text records that are masked when they are written. */
 const LEFT_OUT = /^zforge-evidence\/[^/]+\/(test-output\.txt|security-scan\.json)$/;
+/** An explicit limit, high enough for any change, whatever the configuration says. */
+const RENAMES = ['-M', '-l32767'];
 /** The program skips larger files too. */
 const MAX_BLOB = 64 << 20;
 
@@ -42,7 +44,7 @@ function hardenedGit(gitDir: string): Git {
   });
   const options = [
     '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'core.attributesFile=/dev/null', '-c', 'diff.external=',
-    '-c', 'core.commitGraph=false', '-c', 'core.bigFileThreshold=512m', '-c', 'protocol.allow=never', '--literal-pathspecs',
+    '-c', 'core.commitGraph=false', '-c', 'core.quotePath=true', '-c', 'core.bigFileThreshold=512m', '-c', 'protocol.allow=never', '--literal-pathspecs',
   ];
   return async (args) => {
     try {
@@ -64,9 +66,16 @@ async function inTempFolder<T>(work: (dir: string) => Promise<T>): Promise<T> {
   }
 }
 
+/** Names that Windows keeps for devices, with any extension. */
+const DEVICE = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
+
 /** A path of the repository as a file that every system can write, below the folder of its own number. */
-const safeName = (file: string): string[] =>
-  file.split('/').map((p) => (p === '' || p === '.' || p === '..' ? '_' : p.replace(/[\u0000-\u001f\u007f<>:"|?*\\]/g, '_')));
+export const safeName = (file: string): string[] =>
+  file.split('/').map((part) => {
+    if (part === '' || part === '.' || part === '..') return '_';
+    const name = part.replace(/[\u0000-\u001f\u007f<>:"|?*\\]/g, '_').replace(/[. ]+$/, (end) => '_'.repeat(end.length));
+    return DEVICE.test(name) ? `_${name}` : name;
+  });
 
 /** Scans the contents as files; `index` says which of them a finding is in. */
 async function scanContents(program: string, contents: { file: string; bytes: Buffer | string }[]): Promise<(RawFinding & { index: number })[]> {
@@ -101,14 +110,37 @@ export function findingIds(places: string[][], hash: (s: string) => string = sha
 
 const unique = <T>(list: T[], key: (v: T) => unknown[]): T[] => [...new Map(list.map((v) => [JSON.stringify(key(v)), v])).values()];
 
-/** The lines of a merge's file that none of its parents has; null when the file cannot be looked up by this name. */
-async function ownLines(git: Git, commit: string, file: string): Promise<Set<number> | null> {
-  if ((await git(['ls-tree', '-z', commit, '--', file])).length === 0) return null;
-  const diff = (await git(['diff-tree', '-r', '-c', '-p', '-U0', '--no-commit-id', '--text', '--no-color', '--no-ext-diff', '--no-textconv', '--diff-algorithm=myers', commit, '--', file])).toString('utf8');
-  const own = new Set<number>();
+const ESCAPES: Record<string, number> = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13 };
+
+/** A path as git writes it in a diff header: in quotes with C escapes when it holds special or non-ASCII bytes. */
+function unquote(path: string): string {
+  if (!path.startsWith('"')) return path;
+  const bytes: number[] = [];
+  for (const [, octal, escaped, plain] of path.slice(1, -1).matchAll(/\\([0-7]{3})|\\(.)|([^\\]+)/g)) {
+    if (octal !== undefined) bytes.push(parseInt(octal, 8));
+    else if (escaped !== undefined) bytes.push(ESCAPES[escaped] ?? escaped.charCodeAt(0));
+    else bytes.push(...Buffer.from(plain!));
+  }
+  return Buffer.from(bytes).toString('utf8');
+}
+
+/**
+ * For each file of a merge that differs from all its parents, the lines that none of them has. Renames are followed, so
+ * that a line the default branch added to a file the change had renamed counts as the parent's.
+ */
+async function ownLines(git: Git, commit: string): Promise<Map<string, Set<number>>> {
+  const diff = await git(['diff-tree', '-r', '-c', ...RENAMES, '-p', '-U0', '--no-commit-id', '--text', '--no-color', '--no-ext-diff', '--no-textconv', '--diff-algorithm=myers', commit]);
+  const files = new Map<string, Set<number>>();
+  let own = new Set<number>();
   let parents = 0;
   let line = 0;
-  for (const text of diff.split('\n')) {
+  for (const text of diff.toString('utf8').split('\n')) {
+    if (text.startsWith('diff --combined ')) {
+      own = new Set();
+      files.set(unquote(text.slice('diff --combined '.length)), own);
+      parents = 0;
+      continue;
+    }
     // "@@@ -a -b +c,d @@@": one "@" and one prefix column for each parent.
     const hunk = /^(@{3,}) .*?\+(\d+)/.exec(text);
     if (hunk) {
@@ -122,41 +154,94 @@ async function ownLines(git: Git, commit: string, file: string): Promise<Set<num
     if (columns === '+'.repeat(parents)) own.add(line);
     line++;
   }
-  return own;
+  return files;
 }
 
-/** Drops what a merge only took over from one of its parents. */
-async function withoutInherited(git: Git, findings: RawFinding[], merges: Set<string>): Promise<RawFinding[]> {
-  const seen = new Map<string, Set<number> | null>();
-  const out: RawFinding[] = [];
-  for (const f of findings) {
-    if (f.file === null || !merges.has(f.commit!)) {
-      out.push(f);
-      continue;
-    }
-    const key = JSON.stringify([f.commit, f.file]);
-    if (!seen.has(key)) seen.set(key, await ownLines(git, f.commit!, f.file));
-    const own = seen.get(key)!;
-    let keep = own === null;
-    for (let line = f.line; !keep && line <= f.endLine; line++) keep = own!.has(line);
-    if (keep) out.push(f);
+/** Path -> blob id of every file of a commit. */
+async function treeOf(git: Git, commit: string): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (const entry of (await git(['ls-tree', '-r', '-z', '--full-tree', commit])).toString('utf8').split('\0')) {
+    // "<mode> <type> <id>\t<path>"
+    const tab = entry.indexOf('\t');
+    if (tab > 0) out.set(entry.slice(tab + 1), entry.slice(0, tab).split(' ')[2]!);
   }
   return out;
 }
 
-/** For each finding, whether the file at the tip still gives one of its kind. */
-async function stillThere(git: Git, program: string, tip: string, findings: RawFinding[]): Promise<boolean[]> {
+/** The program names a file in an archive "outer!inner". The file of the repository, or null when the name has none. */
+function fileOfRepository(tree: Map<string, string>, name: string): string | null {
+  if (tree.has(name)) return name;
+  for (let at = name.indexOf('!'); at >= 0; at = name.indexOf('!', at + 1)) {
+    if (tree.has(name.slice(0, at))) return name.slice(0, at);
+  }
+  return null;
+}
+
+/** Drops what a merge only took over from one of its parents. `merges`: each merge with its parents. */
+async function withoutInherited(git: Git, findings: RawFinding[], merges: Map<string, string[]>, tree: (commit: string) => Promise<Map<string, string>>): Promise<RawFinding[]> {
+  const diffs = new Map<string, Map<string, Set<number>>>();
+  const inherits = async (f: RawFinding, parents: string[]): Promise<boolean> => {
+    const commit = f.commit!;
+    if (!diffs.has(commit)) diffs.set(commit, await ownLines(git, commit));
+    const own = diffs.get(commit)!.get(f.file!);
+    if (own !== undefined) {
+      for (let line = f.line; line <= f.endLine; line++) if (own.has(line)) return false;
+      return true;
+    }
+    const merged = await tree(commit);
+    const file = fileOfRepository(merged, f.file!);
+    // Not found by this name: kept, rather than dropped unseen.
+    if (file === null) return false;
+    // A file the merge did not change against one of its parents.
+    if (file === f.file) return true;
+    // An archive: taken over when a parent has the same one.
+    for (const parent of parents) if ([...(await tree(parent)).values()].includes(merged.get(file)!)) return true;
+    return false;
+  };
+  const out: RawFinding[] = [];
+  for (const f of findings) {
+    const parents = merges.get(f.commit!);
+    if (f.file === null || parents === undefined || !(await inherits(f, parents))) out.push(f);
+  }
+  return out;
+}
+
+/** For each finding, whether its file at the tip, under the same or its new name, still gives one of its kind. */
+async function stillThere(git: Git, program: string, tip: string, findings: RawFinding[], tree: (commit: string) => Promise<Map<string, string>>): Promise<boolean[]> {
+  const renames = new Map<string, Map<string, string>>();
+  const paths: string[][] = [];
+  for (const f of findings) {
+    if (f.file === null) {
+      paths.push([]);
+      continue;
+    }
+    const commit = f.commit!;
+    if (!renames.has(commit)) {
+      // "R<score>\0<old>\0<new>\0" for each rename.
+      const fields = (await git(['diff-tree', '-r', ...RENAMES, '--diff-filter=R', '--name-status', '-z', commit, tip])).toString('utf8').split('\0');
+      const moved = new Map<string, string>();
+      for (let i = 0; i + 2 < fields.length; i += 3) moved.set(fields[i + 1]!, fields[i + 2]!);
+      renames.set(commit, moved);
+    }
+    const file = fileOfRepository(await tree(commit), f.file) ?? f.file;
+    const moved = renames.get(commit)!.get(file);
+    paths.push(moved === undefined ? [file] : [file, moved]);
+  }
   const contents: { file: string; bytes: Buffer }[] = [];
-  for (const file of new Set(findings.flatMap((f) => (f.file === null ? [] : [f.file])))) {
+  for (const file of new Set(paths.flat())) {
     // "<mode> <type> <id> <size>\t<path>"
-    const entry = (await git(['ls-tree', '-z', '-l', tip, '--', file])).toString('utf8').split('\t')[0]!.split(/ +/);
-    const [, type, id, size] = entry;
+    const [, type, id, size] = (await git(['ls-tree', '-z', '-l', tip, '--', file])).toString('utf8').split('\t')[0]!.split(/ +/);
     if (type === 'blob' && Number(size) <= MAX_BLOB) contents.push({ file, bytes: await git(['cat-file', 'blob', id!]) });
   }
   if (contents.length === 0) return findings.map(() => false);
   const now = new Set((await scanContents(program, contents)).map((f) => JSON.stringify([contents[f.index]!.file, f.kind])));
-  return findings.map((f) => f.file !== null && now.has(JSON.stringify([f.file, f.kind])));
+  return findings.map((f, i) => paths[i]!.some((path) => now.has(JSON.stringify([path, f.kind]))));
 }
+
+const compare = <T extends string | number>(a: T, b: T): number => (a < b ? -1 : a > b ? 1 : 0);
+/** By file, line, column and kind, so that the order does not change between runs. */
+const byPlace = (a: RawFinding & { name: string | null }, b: RawFinding & { name: string | null }): number =>
+  compare(a.name ?? '', b.name ?? '') || compare(a.line, b.line) || compare(a.column, b.column) || compare(a.kind, b.kind);
 
 /** Commits of base..tip, or only those not reachable from `since` either. `git` runs in the repository `gitDir`. */
 export async function scanKeys(o: { program: string; gitDir: string; base: string; tip: string; since?: string }): Promise<KeyScan> {
@@ -167,10 +252,16 @@ export async function scanKeys(o: { program: string; gitDir: string; base: strin
     if (!ids.every((id) => SHA.test(id))) throw new Failed('a commit was not given as a full id');
     const git = hardenedGit(gitDir);
     const [tip, ...not] = ids;
-    const rows = (await git(['rev-list', '--parents', tip!, ...not.map((id) => `^${id}`)])).toString('utf8').split('\n').filter((l) => l !== '').map((l) => l.split(' '));
+    const rows = (await git(['rev-list', '--topo-order', '--reverse', '--parents', tip!, ...not.map((id) => `^${id}`)])).toString('utf8').split('\n').filter((l) => l !== '').map((l) => l.split(' '));
     if (rows.length === 0) return { ok: true, commits: 0, findings: [] };
     const commits = new Set(rows.map((r) => r[0]!));
-    const merges = new Set(rows.filter((r) => r.length > 2).map((r) => r[0]!));
+    const merges = new Map(rows.filter((r) => r.length > 2).map((r) => [r[0]!, r.slice(1)]));
+    const order = new Map(rows.map((r, i) => [r[0]!, i]));
+    const trees = new Map<string, Promise<Map<string, string>>>();
+    const tree = (commit: string): Promise<Map<string, string>> => {
+      if (!trees.has(commit)) trees.set(commit, treeOf(git, commit));
+      return trees.get(commit)!;
+    };
 
     const raw = await inTempFolder(async (dir) => {
       const list = join(dir, 'commits');
@@ -184,8 +275,11 @@ export async function scanKeys(o: { program: string; gitDir: string; base: strin
     if (!raw.every((f) => f.commit !== null && commits.has(f.commit))) throw new Failed('the program named a commit it was not given');
 
     const wanted = unique(raw.filter((f) => f.file === null || !LEFT_OUT.test(f.file)), (f) => [f.kind, f.commit, f.file, f.line, f.column]);
-    const own = await withoutInherited(git, wanted, merges);
-    const inTip = await stillThere(git, o.program, tip!, own);
+    const own = (await withoutInherited(git, wanted, merges, tree))
+      .map((f) => ({ ...f, name: f.file }))
+      // Oldest commit first.
+      .sort((a, b) => compare(order.get(a.commit!)!, order.get(b.commit!)!) || byPlace(a, b));
+    const inTip = await stillThere(git, o.program, tip!, own, tree);
     const names = findingIds(own.map((f) => [f.kind, f.commit!, f.file ?? '', String(f.line), String(f.column)]));
     const findings = own.map((f, i) => ({
       id: names[i]!, kind: f.kind, title: f.title, confidence: f.confidence, commit: f.commit!, file: f.file, line: f.line, inTip: inTip[i]!,
@@ -202,8 +296,10 @@ export async function scanText(o: { program: string; files: { file: string; text
     const texts = o.files.filter((f) => !LEFT_OUT.test(f.file)).map((f) => ({ name: f.file as string | null, file: f.file, bytes: f.text }));
     if (o.message !== '') texts.push({ name: null, file: 'commit-message.txt', bytes: o.message });
     if (texts.length === 0) return { ok: true, findings: [] };
-    const found = unique(await scanContents(o.program, texts), (f) => [f.index, f.kind, f.line, f.column]);
-    return { ok: true, findings: found.map((f) => ({ kind: f.kind, title: f.title, confidence: f.confidence, file: texts[f.index]!.name, line: f.line })) };
+    const found = unique(await scanContents(o.program, texts), (f) => [f.index, f.kind, f.line, f.column])
+      .map((f) => ({ ...f, name: texts[f.index]!.name }))
+      .sort(byPlace);
+    return { ok: true, findings: found.map((f) => ({ kind: f.kind, title: f.title, confidence: f.confidence, file: f.name, line: f.line })) };
   } catch (e) {
     return { ok: false, detail: reason(e) };
   }

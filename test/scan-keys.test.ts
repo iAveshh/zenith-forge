@@ -1,11 +1,15 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildProgram } from '../scripts/bundle.mjs';
 import { runBetterleaks } from '../src/scan/betterleaks.js';
-import { findingIds, scanKeys, scanText, type KeyFinding, type KeyScan } from '../src/scan/keys.js';
-import { fakeToken, newRepo, standIn, type Repo } from './helpers/scan.js';
+import { rulesText } from '../src/scan/rules.js';
+import { BETTERLEAKS_VERSION } from '../src/scan/tool.js';
+import { findingIds, safeName, scanKeys, scanText, type KeyFinding, type KeyScan } from '../src/scan/keys.js';
+import { fakeToken, newRepo, standIn, zipOf, type Repo } from './helpers/scan.js';
 
 const program = process.env['ZFORGE_BETTERLEAKS'] ?? '';
 const required = process.env['ZFORGE_BETTERLEAKS_REQUIRED'] === '1';
@@ -122,6 +126,94 @@ describe.skipIf(program === '' && !required)('keys in the commits of a change, w
     repo.write('m.txt', `${repo.git('show', 'main:m.txt')}\nb = "${fakeToken()}"\n`);
     repo.commit('merge');
     expect(places(await found({ base: repo.git('rev-parse', 'main') }))).toEqual(['m.txt:2']);
+  });
+
+  /** A commit on the default branch while the change goes on, then a merge of it into the change. */
+  function mainThenMerge(onMain: () => void): string {
+    repo.git('checkout', '-q', 'main');
+    onMain();
+    const main = repo.commit('on main');
+    repo.git('checkout', '-q', 'change');
+    repo.git('merge', '-q', '--no-ff', '-m', 'merge main', 'main');
+    return main;
+  }
+
+  it.each(['b.txt', 'b \u00e9 "q".txt'])('gives nothing for a key of the default branch in a file the change renamed to %s', async (to) => {
+    repo.write('a.txt', '1\n2\n3\n4\n5\n6\n7\n8\n');
+    repo.commit('a');
+    repo.git('checkout', '-q', 'main');
+    repo.git('merge', '-q', '--ff-only', 'change');
+    repo.git('checkout', '-q', 'change');
+    repo.git('mv', 'a.txt', to);
+    repo.commit('rename');
+    const main = mainThenMerge(() => repo.write('a.txt', `1\n2\n3\n4\n5\n6\n7\n8\nt = "${fakeToken()}"\n`));
+    expect(await found({ base: main })).toEqual([]);
+  });
+
+  it('gives nothing for an archive with a key that a merge brought in', async () => {
+    repo.write('own.txt', 'x\n');
+    repo.commit('own');
+    const main = mainThenMerge(() => repo.write('lib.jar', zipOf('in.txt', `t = "${fakeToken()}"\n`)));
+    expect(await found({ base: main })).toEqual([]);
+  });
+
+  it('finds an archive with a key that a merge itself added', async () => {
+    repo.write('own.txt', 'x\n');
+    repo.commit('own');
+    repo.git('checkout', '-q', 'main');
+    repo.write('m', 'm\n');
+    const main = repo.commit('main');
+    repo.git('checkout', '-q', 'change');
+    repo.git('merge', '-q', '--no-ff', '--no-commit', 'main');
+    repo.write('lib.jar', zipOf('in.txt', `t = "${fakeToken()}"\n`));
+    repo.commit('merge');
+    expect((await found({ base: main })).map((f) => [f.file, f.inTip])).toEqual([['lib.jar!in.txt', true]]);
+  });
+
+  it.skipIf(process.platform !== 'linux')('gives nothing that a merge brought in under a name that is not UTF-8', async () => {
+    repo.write('own.txt', 'x\n');
+    repo.commit('own');
+    const main = mainThenMerge(() => writeFileSync(Buffer.concat([Buffer.from(`${repo.dir}/f`), Buffer.from([0xff])]), `t = "${fakeToken()}"\n`));
+    expect(await found({ base: main })).toEqual([]);
+  });
+
+  it('keeps inTip for a key in a file that was renamed later', async () => {
+    repo.write('a.ts', `const one = 1;\nconst two = 2;\nt = "${fakeToken()}"\n`);
+    repo.commit('add');
+    repo.git('mv', 'a.ts', 'moved.ts');
+    repo.commit('rename');
+    repo.write('lib.jar', zipOf('in.txt', `t = "${fakeToken()}"\n`));
+    repo.commit('jar');
+    repo.git('mv', 'lib.jar', 'other.jar');
+    repo.commit('rename jar');
+    expect((await found()).map((f) => [f.file, f.inTip])).toEqual([['a.ts', true], ['lib.jar!in.txt', true]]);
+  });
+
+  it('reads source files that the program would skip by itself, and no others of them', async () => {
+    const read = ['src/bootstrap.js', 'src/angular-app.js', 'jquery.init.js', 'plotly.js', 'swagger-ui.config.js', 'app/env/lib/db.py', 'venv/lib64/a.py', 'x.gitleaks.toml', 'gitleaks.toml'];
+    const skipped = ['node_modules/m.js', 'package-lock.json', 'logo.png', 'a.woff2', 'vendor/github.com/a/b.go'];
+    for (const f of [...read, ...skipped]) repo.write(f, `t = "${fakeToken()}"\n`);
+    repo.commit('add');
+    const f = await found();
+    expect(f.map((x) => x.file).sort()).toEqual([...read].sort());
+    expect(f.every((x) => x.inTip)).toBe(true);
+    const text = await scanText({ program, files: [...read, ...skipped].map((file) => ({ file, text: `t = "${fakeToken()}"\n` })), message: '' });
+    expect(text.ok && text.findings.map((x) => x.file).sort()).toEqual([...read].sort());
+  });
+
+  it('gives the findings in the order of commit, file, line and column', async () => {
+    const line = (): string => `a = "${fakeToken()}"; b = "${fakeToken()}"\n`;
+    repo.write('z.ts', line());
+    const first = repo.commit('one');
+    for (const f of ['m.ts', 'b.ts', 'k.ts', 'a.ts', 'c.ts']) repo.write(f, line() + line());
+    const second = repo.commit(`two ${fakeToken()}`);
+    const f = await found();
+    const expected = [
+      [first, 'z.ts', 1], [first, 'z.ts', 1],
+      [second, null, 1],
+      ...['a.ts', 'b.ts', 'c.ts', 'k.ts', 'm.ts'].flatMap((n) => [[second, n, 1], [second, n, 1], [second, n, 2], [second, n, 2]]),
+    ];
+    expect(f.map((x) => [x.commit, x.file, x.line])).toEqual(expected);
   });
 
   it('reads a key beside an allow comment', async () => {
@@ -335,6 +427,29 @@ describe.skipIf(!posix)('a run of the program that gives no result, with a stand
       expect(await scan({ program, ...bad })).toEqual({ ok: false, detail: 'a commit was not given as a full id' });
     }
     expect(await scan({ program, tip: '1'.repeat(40) })).toMatchObject({ ok: false });
+  });
+});
+
+describe('the rules of the scan', () => {
+  it('are those of the pinned version', () => {
+    expect(rulesText()).toMatch(new RegExp(`^# zforge: the default rules of Betterleaks ${BETTERLEAKS_VERSION.replace(/\./g, '\\.')}\\b`));
+    expect(rulesText()).toContain('MIT');
+  });
+
+  it('are inside a bundled program', async () => {
+    const out = join(root, 'rules.mjs');
+    await buildProgram('src/scan/rules.ts', out);
+    const bundled = (await import(pathToFileURL(out).href)) as { rulesText: () => string };
+    expect(bundled.rulesText()).toBe(rulesText());
+    expect(readFileSync(out, 'utf8')).toContain('[[rules]]');
+  });
+});
+
+describe('the name of a file that is written for a scan', () => {
+  it('is one that every system can write', () => {
+    expect(safeName('a/con/NUL.txt/com1.tar.gz/lpt9')).toEqual(['a', '_con', '_NUL.txt', '_com1.tar.gz', '_lpt9']);
+    expect(safeName('a./b /c. ./.env/../console.ts')).toEqual(['a_', 'b_', 'c___', '.env', '_', 'console.ts']);
+    expect(safeName('a:b|c.ts')).toEqual(['a_b_c.ts']);
   });
 });
 

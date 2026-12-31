@@ -3,8 +3,9 @@
  * that it can be replaced. The report's `match` (the value, its hash) is never taken over.
  */
 import { spawn } from 'node:child_process';
-import { readFileSync, rmSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { rulesText } from './rules.js';
 
 export type Confidence = 'low' | 'medium' | 'high';
 
@@ -89,9 +90,12 @@ function read(path: string): RawFinding[] | null {
 /** `mode` is the subcommand with its target and options. `cwd` is a private folder, which also gets the report. */
 export async function runBetterleaks(o: { program: string; mode: string[]; cwd: string; timeoutMs?: number }): Promise<Report> {
   const out = join(o.cwd, 'report.json');
+  // zforge's own rules: the built-in ones do not read some ordinary source files. Written for each run.
+  const rules = join(o.cwd, 'rules.toml');
+  writeFileSync(rules, rulesText());
   const failure = await new Promise<string | null>((done) => {
     try {
-      const child = spawn(o.program, [...o.mode, ...ARGS, '-o', out], {
+      const child = spawn(o.program, [...o.mode, ...ARGS, '--config', rules, '-o', out], {
         cwd: o.cwd, env: cleanEnv(o.cwd), stdio: 'ignore', timeout: o.timeoutMs ?? RUN_MS, killSignal: 'SIGKILL',
       });
       child.on('error', (e: NodeJS.ErrnoException) => done(`the program did not start (${e.code ?? 'unknown'})`));

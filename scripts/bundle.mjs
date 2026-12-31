@@ -9,8 +9,9 @@ const banner = {
 };
 
 // Each build returns esbuild's metafiles: what went into the file (test/third-party.test.ts reads them).
-async function buildProgram(entry, outfile) {
-  const { metafile } = await build({ metafile: true, entryPoints: [entry], bundle: true, platform: 'node', format: 'esm', target: 'node22', outfile, banner, logLevel: 'warning' });
+export async function buildProgram(entry, outfile) {
+  const { metafile } = await build({ metafile: true, entryPoints: [entry], bundle: true, platform: 'node', format: 'esm', target: 'node22', outfile, banner, logLevel: 'warning',
+    define: { __ZFORGE_BETTERLEAKS_RULES__: JSON.stringify(readFileSync('src/scan/betterleaks.toml', 'utf8')) } });
   chmodSync(outfile, 0o755);
   return [metafile];
 }

@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { randomInt } from 'node:crypto';
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { crc32 } from 'node:zlib';
 
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 
@@ -17,7 +18,7 @@ export function fakeToken(): string {
 export interface Repo {
   dir: string;
   git: (...args: string[]) => string;
-  write: (file: string, text: string) => void;
+  write: (file: string, text: string | Buffer) => void;
   remove: (file: string) => void;
   /** Stages everything and commits; returns the full id. */
   commit: (message: string) => string;
@@ -32,7 +33,7 @@ export function newRepo(dir: string): Repo {
   git('config', 'user.email', 'test@example.invalid');
   git('config', 'user.name', 'test');
   git('config', 'core.autocrlf', 'false');
-  const write = (file: string, text: string): void => {
+  const write = (file: string, text: string | Buffer): void => {
     mkdirSync(dirname(join(dir, file)), { recursive: true });
     writeFileSync(join(dir, file), text);
   };
@@ -48,6 +49,34 @@ export function newRepo(dir: string): Repo {
     },
     head: () => git('rev-parse', 'HEAD'),
   };
+}
+
+/** A zip archive with one file, stored as it is. */
+export function zipOf(name: string, text: string): Buffer {
+  const data = Buffer.from(text);
+  const header = (signature: number, length: number): Buffer => {
+    const b = Buffer.alloc(length);
+    b.writeUInt32LE(signature, 0);
+    return b;
+  };
+  const sizes = (b: Buffer, at: number): void => {
+    b.writeUInt32LE(crc32(data), at);
+    b.writeUInt32LE(data.length, at + 4);
+    b.writeUInt32LE(data.length, at + 8);
+    b.writeUInt16LE(name.length, at + 12);
+  };
+  const local = header(0x04034b50, 30);
+  sizes(local, 14);
+  const central = header(0x02014b50, 46);
+  sizes(central, 16);
+  const entry = Buffer.concat([local, Buffer.from(name), data]);
+  const directory = Buffer.concat([central, Buffer.from(name)]);
+  const end = header(0x06054b50, 22);
+  end.writeUInt16LE(1, 8);
+  end.writeUInt16LE(1, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(entry.length, 16);
+  return Buffer.concat([entry, directory, end]);
 }
 
 /** A shell program in the place of Betterleaks. In `body`, "$out" is the report file it was asked for. */
