@@ -38,7 +38,8 @@ beforeAll(() => {
   const r = spawnSync(process.execPath, ['scripts/bundle.mjs', bundle], { encoding: 'utf8' });
   if (r.status !== 0) throw new Error(`bundle failed: ${r.stderr}`);
 }, 120_000);
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+// It removes the folders of every test of this file: more than the usual 10 s on a slow runner.
+afterAll(() => rmSync(root, { recursive: true, force: true }), 120_000);
 
 const gitEnv = {
   GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null',
