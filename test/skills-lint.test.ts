@@ -838,6 +838,14 @@ describe('checks before a person reads, and project notes', () => {
     expect(c.split('\n').find((l) => l.startsWith('1. '))).toContain(`${NOTES} of the root \`AGENTS.md\``);
   });
 
+  it('intake, plan and build say how a test gets a made-up key', () => {
+    for (const name of ['zforge-intake', 'zforge-plan', 'zforge-build']) {
+      expect(skill(name), name).toContain('A made-up key or password that a test needs is put together when the test runs (for example from two parts, or made at random), never written whole in a file: zforge refuses a commit that holds a whole one. This is the normal way to write one, not a way around the scan. Never do it with a real key.');
+    }
+    for (const name of ['zforge-intake', 'zforge-plan']) expect(skill(name), name).toContain('never ask for a whole one');
+    expect(skill('zforge-build')).toContain('also when the approved spec or plan asks for a whole one, and say so in your summary');
+  });
+
   it('intake, plan and AGENTS.md hold the rule for project notes', () => {
     for (const [name, c] of [['zforge-intake', skill('zforge-intake')], ['zforge-plan', skill('zforge-plan')], ['AGENTS.md', bundle.agentsMd]] as const) {
       expect(c, name).toContain(NOTES);

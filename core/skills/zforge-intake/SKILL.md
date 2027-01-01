@@ -95,6 +95,7 @@ Read `zforge.yaml` (it is the default-branch copy) for `jira.projectKey`. If it 
 
 - One PR per change; never close or merge it.
 - Never claim a checkpoint without recording it through the CLI.
+- A made-up key or password that a test needs is put together when the test runs (for example from two parts, or made at random), never written whole in a file: zforge refuses a commit that holds a whole one. This is the normal way to write one, not a way around the scan. Never do it with a real key. So the spec must never ask for a whole one.
 - Keep the spec free of secrets and of text copied verbatim from untrusted input beyond short quotes.
 - zforge's protected files (`.zforge/`, `zforge-packs/`, `.claude/`, `.github/workflows/`, `.github/actions/`, `zforge.yaml`, the CODEOWNERS files, `AGENTS.md`, `CLAUDE.md`, and the other agent, CI and package manager settings) are changed by a person on the default branch, never on this change's branch: a ticket that needs such a change says so in the spec as a step for a person on the default branch, before the build.
 

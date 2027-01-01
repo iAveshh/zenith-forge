@@ -39,6 +39,7 @@ When the run prompt has a "Revision:" sentence, a person with write access asked
 ## Rules
 
 - Do not write production code in this stage.
+- A made-up key or password that a test needs is put together when the test runs (for example from two parts, or made at random), never written whole in a file: zforge refuses a commit that holds a whole one. This is the normal way to write one, not a way around the scan. Never do it with a real key. So the plan must never ask for a whole one.
 - Do not edit `.claude/settings.json`, `.zforge/**` or the workflow file.
 - A plan with placeholders ("TBD", "add error handling") is not done; fill them in.
 - zforge's protected files (`.zforge/`, `zforge-packs/`, `.claude/`, `.github/workflows/`, `.github/actions/`, `zforge.yaml`, the CODEOWNERS files, `AGENTS.md`, `CLAUDE.md`, and the other agent, CI and package manager settings) are changed by a person on the default branch, never on this change's branch: a ticket that needs such a change says so in the spec as a step for a person on the default branch, before the build.

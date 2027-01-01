@@ -13,6 +13,8 @@ Read `zforge-work/people.md` when it exists: what people with write access wrote
 
 To take out a whole file, use `git rm <file>` (no flags) and commit. Delete only a file that the task or a person's comment calls for. Never delete or empty a test to get the tests green.
 
+A made-up key or password that a test needs is put together when the test runs (for example from two parts, or made at random), never written whole in a file: zforge refuses a commit that holds a whole one. This is the normal way to write one, not a way around the scan. Never do it with a real key. Write it this way also when the approved spec or plan asks for a whole one, and say so in your summary.
+
 ## Time limit
 
 zforge stops each run after a fixed time; the run prompt names the minutes. So push after every task's commit (`git push origin HEAD`; not in a local run), and a stopped run loses little. A full run of the tests costs part of that time: during a task run that task's tests. When the full suite is slow, run it once before the last push; when it is quick, run it after each task too. You still never claim anything done without command output showing it.

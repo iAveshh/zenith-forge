@@ -67,7 +67,7 @@ describe('hook pre-commit', () => {
   it('stops git commit -am with a key in a changed file, at the line of the file', () => {
     const t = fakeToken();
     repo.write('src/mail.ts', `one\ntwo\nconst k = '${t}';\n`);
-    stops(hook('git commit -am x'), t, '"src/mail.ts", line 3', 'environment', 'zforge-work/say.md');
+    stops(hook('git commit -am x'), t, '"src/mail.ts", line 3', 'environment', 'zforge-work/say.md', 'A made-up value: put it together when the test runs, also when the plan shows it whole.');
   });
 
   it('stops git add && git commit with a new untracked file', () => {

@@ -159,7 +159,7 @@ zforge looks for keys and passwords in every commit of a change ([what it finds 
 1. Replace each key at its provider.
 2. Comment `/zforge allow <id> <reason>`, one comment for each finding. The reason is shown on the pull request with your name.
 
-**A false alarm.** Use the same command and give that as the reason, for example `/zforge allow leak-3f9a2c test data`. An allow counts for that one finding in that one commit. The same key written again in a later commit is a new finding.
+**A false alarm.** Use the same command and give that as the reason, for example `/zforge allow leak-3f9a2c test data`. An allow counts for that one finding in that one commit. The same key written again in a later commit is a new finding. When a file must hold a whole made-up key, a person has to push that file and then allow it with `/zforge allow`.
 
 **A scan that could not run.** The comment gives the reason. Comment `/zforge` to try again. "the temporary folder does not allow programs to run" means that the computer needs `TMPDIR` set to a folder where programs can run.
 

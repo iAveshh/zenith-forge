@@ -267,7 +267,7 @@ export async function preCommit(o: { command: string; cwd: string; changeId: str
     'commit refused: a key or password would be committed.',
     ...list.slice(0, LISTED),
     ...(list.length > LISTED ? [`and ${list.length - LISTED} more`] : []),
-    "What to do: take each value out and read it from the environment or the project's secret store. For test data, make the value when the test runs. Stage the file again, then commit.",
+    "What to do: take each value out and read it from the environment or the project's secret store. A made-up value: put it together when the test runs, also when the plan shows it whole. Stage the file again, then commit.",
     'If a value is certainly no secret, write it so that it is built when the code runs. If you cannot, stop and say so in zforge-work/say.md.',
   ];
 }
