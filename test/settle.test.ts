@@ -197,6 +197,15 @@ describe('zforge settle', () => {
     expect(await after()).toEqual(JSON.parse(scanRecord({ fixRounds: 2 })));
   });
 
+  it('a cancelled fix run keeps its second round: the count stays, and no commit is noted to compare with', async () => {
+    before({ [`${EV}/security-scan.json`]: scanRecord({}) });
+    commit({ [`${EV}/security-scan.json`]: scanRecord({ fixRounds: 1, fixFrom: 'b'.repeat(40) }) }, `zforge: evidence for ${ID} (scan)`);
+    push(150);
+    const r = await after();
+    expect(r).toEqual(JSON.parse(scanRecord({ fixRounds: 1 })));
+    expect(r).not.toHaveProperty('fixFrom');
+  });
+
   it('does not lower the rounds to what the dead job left', async () => {
     before({ [`${EV}/security-scan.json`]: scanRecord({ fixRounds: 2 }) });
     commit({ [`${EV}/security-scan.json`]: scanRecord({ fixRounds: 0 }) });

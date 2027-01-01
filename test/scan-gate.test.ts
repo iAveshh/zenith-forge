@@ -209,6 +209,11 @@ describe('a package that the lock file does not hold', () => {
     expect(text).toContain('bring the lock file up to date with your package manager and push. When that is not needed, comment `/zforge allow <id> <reason>`.');
     expect(text).not.toContain('brings in a package');
   });
+  it('with more than can be recorded, the first line says what is open', async () => {
+    posts.length = 0;
+    const text = shown((await post(record({ keys: [], packages: part([stale], { more: 5, moreSerious: 5 }) })))!);
+    expect(text).toContain('**zforge stopped: this change names a package that its lock file does not hold.**');
+  });
   it('is in the builder note', () => {
     expect(builderNote(record({ packages: part([stale]) }), { secrets: 'stop', packages: 'stop' }))
       .toContain('- pkg-000008: the file "package.json" names "semver" "7.3.7", but the lock file does not hold it');

@@ -64,6 +64,12 @@ describe('mergePackages', () => {
     expect(parseScanRecord(recordText(withPackages(first)))?.packages?.found[0]?.kind).toBe('stale');
     expect(scanFact(withPackages(first), { modes: both, covered: true })?.state).toBe('fix');
   });
+  it('a package the lock file does not hold, altered again, is not repaired and open at once', () => {
+    const of = (n: number, version: string, file = 'package.json'): PackageFinding => pkg(n, { kind: 'stale', name: 'x', version, problem: '', fixed: [], severity: null, file });
+    const first = mergePackages(undefined, checked(of(1, '^1')));
+    expect(states(mergePackages(first, checked(of(2, '^2'))))).toEqual([[pkg(2).id, 'open']]);
+    expect(states(mergePackages(first, checked(of(2, '^2', 'web/package.json'))))).toEqual([[pkg(1).id, 'gone'], [pkg(2).id, 'open']]);
+  });
   const unreadable = (o: Partial<PackageFinding>): PackageFinding => pkg(9, { kind: 'unreadable', ecosystem: '', name: '', version: '', problem: '', ...o });
   it('a finding of a file that was read but for an include can be repaired', () => {
     const first = mergePackages(undefined, checked(pkg(1)));

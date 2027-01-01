@@ -100,7 +100,7 @@ function afterList(keys: Held<Key>, packages: Held<Package>): string[] {
 /** What the change has of packages, in the words of the first line: the worst of it. */
 function packagesFound({ tooMany, open }: Held<Package>): string[] {
   const has = (kind: Package['kind']): boolean => open.some((f) => f.kind === kind);
-  if (tooMany || has('problem')) return ['brings in a package with a known problem'];
+  if (has('problem') || (tooMany && open.length === 0)) return ['brings in a package with a known problem'];
   if (has('stale')) return ['names a package that its lock file does not hold'];
   return has('unreadable') ? ['has a package file that can no longer be read'] : [];
 }

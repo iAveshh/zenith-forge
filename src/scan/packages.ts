@@ -14,7 +14,7 @@ import { removeQuietly } from './betterleaks.js';
 import { findingIds, hardenedGit, type Git } from './keys.js';
 import { packageName, runOsv, TOTAL_MS, type OsvProblem, type OsvRun } from './osv.js';
 import { readRequirements, type Requirements } from './requirements.js';
-import { isManifest, isStaleHelper, staleEntries, type OsvPackage } from './stale.js';
+import { isStaleSource, isStaleHelper, staleEntries, type OsvPackage } from './stale.js';
 import { OSV_VERSION, type ToolResult } from './tool.js';
 
 export interface PackageFinding { id: string; kind: 'problem' | 'unreadable' | 'stale'; level: 'stop' | 'warn'; ecosystem: string; name: string; version: string; file: string; problem: string; title: string; severity: number | null; fixed: string[]; first?: true; partial?: true }
@@ -300,7 +300,7 @@ async function texts(git: Git, { files }: Listing, wanted: (path: string) => boo
 async function stalePackages(git: Git, before: Listing, change: Listing, side: Side): Promise<Draft[]> {
   const old = new Map(before.files.map(([path, blob]) => [path, blob.id]));
   const unchanged = new Set(change.files.filter(([path, blob]) => old.get(path) === blob.id).map(([path]) => path));
-  const changed = new Set(side.paths.filter((path) => isManifest(path) && !unchanged.has(path) && writable(path)));
+  const changed = new Set(side.paths.filter((path) => isStaleSource(path) && !unchanged.has(path) && writable(path)));
   if (changed.size === 0) return [];
   const was = await texts(git, before, (path) => changed.has(path));
   const now = await texts(git, change, isStaleHelper);
