@@ -149,7 +149,7 @@ Wiz was looked at and dropped because of its price. Design: `../specs/2026-12-31
 
 - [x] The owner approved the design on 2026-12-31, with one addition: the numbers of the scan are always visible on the pull request, also when nothing is found.
 - [x] Pull request 1: leaked keys (Betterleaks), with the table of numbers on the pull request. Built (PR 129) and tried on real GitHub on 2027-01-01 (`acceptance/security-scan.md`, plan `2026-12-31-security-scan-keys.md`), merged on 2027-01-01.
-- [ ] Pull request 2: vulnerable packages (OSV-Scanner), with their row in the table. Plan: `2027-01-01-security-scan-packages.md`. Built (PR 130) and tried on real GitHub on 2027-01-01 (`acceptance/security-scan.md`), not merged.
+- [x] Pull request 2: vulnerable packages (OSV-Scanner), with their row in the table. Plan: `2027-01-01-security-scan-packages.md`. Built (PR 130) and tried on real GitHub on 2027-01-01 (`acceptance/security-scan.md`), merged with PR 130.
 - [x] Seen on real GitHub in a trial repository.
 - [ ] One local run on Windows.
 
