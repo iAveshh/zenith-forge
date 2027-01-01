@@ -43,11 +43,11 @@
 
 ## Tasks
 
-- [ ] **1. Pictures.** `architecture-light.svg` (overview), `architecture-detail.svg`, `banner.svg`.
-- [ ] **2. Split `daily-use.md`** into the four guides.
-- [ ] **3. Best practices.**
-- [ ] **4. Technical overview.**
-- [ ] **5. README, docs front page, how it works, headers, the other pages.**
-- [ ] **6. Maintainer pages.**
+- [x] **1. Pictures.** `architecture-light.svg` (overview), `architecture-detail.svg`, `banner.svg`.
+- [x] **2. Split `daily-use.md`** into the four guides.
+- [x] **3. Best practices.**
+- [x] **4. Technical overview.**
+- [x] **5. README, docs front page, how it works, headers, the other pages.**
+- [x] **6. Maintainer pages.**
 - [ ] **7. Independent check** by Opus 5.6 on high effort; repairs; second look at the repairs.
 - [ ] **8. Full tests**; pull request.

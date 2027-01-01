@@ -1,3 +1,5 @@
+<p><a href="README.md"><img src="images/zforge-logo.svg" alt="zforge documentation" width="40" align="middle"></a>&nbsp; <a href="get-started.md">Get started</a> · <a href="daily-use.md">Daily use</a> · <a href="best-practices.md">Best practices</a> · <a href="how-it-works.md">How it works</a> · <a href="technical-overview.md">Technical overview</a> · <b>Security</b> · <a href="README.md">All pages</a></p>
+
 # Security model and limits
 
 This page tells you what zforge protects, what it does not, and what you must set up.

@@ -1,3 +1,5 @@
+<p><a href="README.md"><img src="images/zforge-logo.svg" alt="zforge documentation" width="40" align="middle"></a>&nbsp; <a href="get-started.md">Get started</a> · <a href="daily-use.md">Daily use</a> · <a href="best-practices.md">Best practices</a> · <a href="how-it-works.md">How it works</a> · <a href="technical-overview.md">Technical overview</a> · <a href="security.md">Security</a> · <a href="README.md">All pages</a></p>
+
 # zenith-forge: third-party registry
 
 Spec rule: every third-party skill or plugin is reviewed and version-pinned before it enters a client install. `third-party.json` is the owner's record of what was reviewed. `zforge third-party check` and `zforge validate-config` (for a client's `thirdParty`) enforce the mechanical part.

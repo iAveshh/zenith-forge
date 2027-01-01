@@ -61,7 +61,7 @@ More: [Daily use](docs/daily-use.md) and [update zforge](docs/guides/updating.md
 - **Approvals that fit the risk.** Spec, plan, named reviewer and deploy, by [risk tier](docs/how-it-works.md#risk-tiers).
 - **Tests zforge runs itself**, not the agent's word for them ([how](docs/how-it-works.md#zforge)).
 - **An AI review** of each change against its spec and plan, with Claude Code ([AI review](docs/guides/ai-review.md)).
-- **A scan for leaked keys and bad packages**, not in release 2.3.0 yet ([security scan](docs/guides/security-scan.md)).
+- **A scan for leaked keys and bad packages**, from release 2.4.0 ([security scan](docs/guides/security-scan.md)).
 - **A merge line** that tests finished changes together before they land ([merge line](docs/guides/merge-line.md)).
 - **A short road for small tickets**, with one approval less ([small tickets](docs/guides/small-tickets.md)).
 - **Free numbers** for files such as migrations ([numbered files](docs/guides/numbered-files.md)).
@@ -76,13 +76,13 @@ As one example, a small trial ticket with an API key cost about 2 US dollars. Wi
 
 ## Status
 
-zenith-forge is early. Version 2 has run whole tickets on real GitHub in trial repositories, not yet for a client. `zforge setup` has been run for real only without a terminal, and Copilot has been tested offline only. [What has been tried for real](docs/status.md).
+zenith-forge is early. Version 2 has run whole tickets on real GitHub in trial repositories, not yet for a client. Copilot has been tested offline only. [What has been tried for real](docs/status.md).
 
 ## Limits and safety
 
 - A person merges, or asks zforge to with `/zforge merge`. GitHub only. A deploy happens before the merge, so point it at staging or a sandbox, never production.
 - The trusted test run is a QUALITY CONTROL, not a security gate.
-- The two scans below are merged but not in release 2.3.0, the one you install above.
+- The two scans below come with release 2.4.0.
 - zforge looks for keys and passwords in every commit of a change. It catches mistakes, not a key hidden on purpose ([what it misses](docs/security.md#keys-and-passwords)).
 - zforge also looks for packages with known problems that a change brings in. It compares names and versions with a public list ([what it misses](docs/security.md#packages-with-known-problems)).
 - `deploy.secrets` do reach agent-authored code during the deploy step: use narrow, low-limit credentials.

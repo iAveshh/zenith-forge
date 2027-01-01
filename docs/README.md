@@ -1,3 +1,5 @@
+<p><a href="README.md"><img src="images/zforge-logo.svg" alt="zforge documentation" width="40" align="middle"></a>&nbsp; <a href="get-started.md">Get started</a> · <a href="daily-use.md">Daily use</a> · <a href="best-practices.md">Best practices</a> · <a href="how-it-works.md">How it works</a> · <a href="technical-overview.md">Technical overview</a> · <a href="security.md">Security</a> · <b>All pages</b></p>
+
 # zforge documentation
 
 zforge turns a ticket into a reviewed pull request, with a person at every gate. Pick where to start.

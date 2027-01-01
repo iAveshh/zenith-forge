@@ -1,3 +1,5 @@
+<p><a href="README.md"><img src="images/zforge-logo.svg" alt="zforge documentation" width="40" align="middle"></a>&nbsp; <a href="get-started.md">Get started</a> · <a href="daily-use.md">Daily use</a> · <a href="best-practices.md">Best practices</a> · <a href="how-it-works.md">How it works</a> · <b>Technical overview</b> · <a href="security.md">Security</a> · <a href="README.md">All pages</a></p>
+
 # zforge: technical overview
 
 zforge turns a ticket into a reviewed, tested pull request. It runs on GitHub Actions in your repository.
@@ -153,7 +155,7 @@ The stage names in the code are `draft-spec`, `await-spec-approval`, `await-spec
 | Own name and logo | zforge posts as your GitHub App | off (`github.app`) | [Identity](guides/identity.md) |
 | Sign-in choices | API key, subscription, OpenRouter, Copilot | API key (Claude Code) | [Sign-in](guides/sign-in.md) |
 
-**Not yet in a release:** 2.3.0 is the last published release. The two security scans, and the putting back of tests when zforge solves a merge conflict, are on the main branch after it.
+**From release 2.4.0:** the two security scans, and the putting back of tests when zforge solves a merge conflict.
 
 Copilot support is early: offline tests only, no AI review, no network limits, no cost figures. See [status](status.md).
 

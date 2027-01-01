@@ -1,3 +1,5 @@
+<p><a href="README.md"><img src="images/zforge-logo.svg" alt="zforge documentation" width="40" align="middle"></a>&nbsp; <a href="get-started.md">Get started</a> · <a href="daily-use.md">Daily use</a> · <a href="best-practices.md">Best practices</a> · <b>How it works</b> · <a href="technical-overview.md">Technical overview</a> · <a href="security.md">Security</a> · <a href="README.md">All pages</a></p>
+
 # How zenith-forge works
 
 This page shows who does what from ticket to merge, and what zforge protects on the way. In short: AI agents do the work, people approve, and zforge, plain code, keeps the rules. For the technical depth, read the [technical overview](technical-overview.md).
@@ -51,7 +53,7 @@ zforge is plain code, not AI. It runs as workflow steps around the agents.
 - **Merges in turn** when you ask ([the merge line](guides/merge-line.md)).
 - **Deploys verified code only,** and only before the merge.
 
-The two scans are not in release 2.3.0 yet.
+The two scans come with release 2.4.0.
 
 The tool and settings that judge a run always come from your default branch, never from the change under work.
 

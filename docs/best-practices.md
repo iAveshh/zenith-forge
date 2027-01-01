@@ -1,3 +1,5 @@
+<p><a href="README.md"><img src="images/zforge-logo.svg" alt="zforge documentation" width="40" align="middle"></a>&nbsp; <a href="get-started.md">Get started</a> · <a href="daily-use.md">Daily use</a> · <b>Best practices</b> · <a href="how-it-works.md">How it works</a> · <a href="technical-overview.md">Technical overview</a> · <a href="security.md">Security</a> · <a href="README.md">All pages</a></p>
+
 # Get good results with zforge
 
 Give zforge a clear, small ticket and a test command you trust, and read what it asks you to approve. This page is for team leads and developers.
@@ -136,7 +138,7 @@ zforge checks the changed paths as the change grows, and a tier only goes up.
 
 ## Keep it safe
 
-**Do not use GitHub's merge button on a held change.** The [security scan](guides/security-scan.md) holds zforge, not the button. Check that your version has the scans: release 2.3.0 does not ([status](status.md)).
+**Do not use GitHub's merge button on a held change.** The [security scan](guides/security-scan.md) holds zforge, not the button. Check your version: the scans come with release 2.4.0.
 
 **Replace a leaked key at its provider.** Removing it from the file does not undo the leak. Then use `/zforge allow <id> <reason>`. The reason is shown with your name, so write one that a colleague can check.
 
