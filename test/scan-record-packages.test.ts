@@ -18,7 +18,7 @@ const checked = (...findings: PackageFinding[]): PackageScan => ({ ok: true, sta
 const down: PackageScan = { ok: false, of: of('z'), detail: 'the list of known problems could not be downloaded' };
 const back: PackageScan = { ok: true, state: 'unchanged', of: of('b') };
 const same = { ok: true, state: 'same' } as const;
-const allowed = { by: 'alice', at: '2027-01-01T10:00:00Z', reason: 'r'.repeat(300), comment: 5 };
+const allowed = { by: 'alice', at: '2027-01-01T10:00:00Z', reason: '\u20ac'.repeat(300), comment: 5 };
 const allow = (p: PackagesPart, id: string): PackagesPart => ({ ...p, found: p.found.map((f) => (f.id === id ? { ...f, state: 'allowed' as const, allowed } : f)) });
 const states = (p: PackagesPart): [string, string][] => p.found.map((f) => [f.id, f.state]);
 
@@ -69,6 +69,27 @@ describe('mergePackages', () => {
     expect(mergePackages(failed, same)).toEqual(first);
     expect(mergePackages(undefined, down)).toMatchObject({ of: '', failed: expect.any(String), found: [] });
   });
+  const broken = (file: string): PackageFinding => pkg(9, { kind: 'unreadable', ecosystem: '', name: '', version: '', problem: '', severity: null, fixed: [], file });
+  it('an open finding stays open while its file cannot be read, and is gone once it reads well without it', () => {
+    const first = mergePackages(undefined, checked(pkg(1), pkg(2)));
+    const unread = mergePackages(allow(first, pkg(2).id), checked(broken('package-lock.json')));
+    expect(states(unread)).toEqual([[pkg(1).id, 'open'], [pkg(2).id, 'allowed'], [pkg(9).id, 'open']]);
+    // The lock file is removed and the manifest stays: the same finding about the file.
+    const removed = mergePackages(unread, checked(broken('package-lock.json')));
+    expect(states(removed)).toEqual(states(unread));
+    const readable = mergePackages(removed, checked());
+    expect(states(readable)).toEqual([[pkg(1).id, 'gone'], [pkg(2).id, 'allowed'], [pkg(9).id, 'gone']]);
+  });
+  it('another file that cannot be read keeps nothing open', () => {
+    const r = mergePackages(mergePackages(undefined, checked(pkg(1))), checked(broken('web/yarn.lock')));
+    expect(states(r)[0]).toEqual([pkg(1).id, 'gone']);
+  });
+  it('with no lock file left to read the open ones stay open; unchanged clears them', () => {
+    const none: PackageScan = { ok: true, state: 'no-lock-file', of: of('c'), files: 0, existing: 0, findings: [] };
+    const r = mergePackages(mergePackages(undefined, checked(pkg(1), pkg(2, { level: 'warn' }))), none);
+    expect(states(r)).toEqual([[pkg(1).id, 'open']]);
+    expect(states(mergePackages(r, back))).toEqual([[pkg(1).id, 'gone']]);
+  });
   it('keeps at most 150, the serious and open first, and counts the others', () => {
     const many = Array.from({ length: 160 }, (_, i) => pkg(i, { level: i < 20 ? 'warn' : 'stop' }));
     const r = mergePackages(undefined, checked(...many));
@@ -81,16 +102,18 @@ describe('mergePackages', () => {
   });
   it('cuts long texts, and both full parts with an allow on each stay readable under the limit', () => {
     const long = 'x'.repeat(5000);
-    const p = mergePackages(undefined, checked(...Array.from({ length: 200 }, (_, i) => pkg(i, { ecosystem: long, name: long, version: long, file: long, problem: long, title: long, fixed: [long, long, long, long, long, long] }))));
-    expect(p.found[0]!.fixed).toHaveLength(5);
-    const k = keys(...Array.from({ length: 600 }, (_, i) => key(i, { file: 'f'.repeat(900), title: long, kind: long })));
-    const r: ScanRecord = {
-      ...k, keys: k.keys.map((x) => ({ ...x, state: 'allowed' as const, allowed })),
-      packages: p.found.reduce((part, f) => allow(part, f.id), p),
-    };
-    const text = recordText(r);
-    expect(Buffer.byteLength(text)).toBeLessThan(SCAN_RECORD_MAX);
-    expect(parseScanRecord(text)).toEqual(r);
+    const part = (text: string): PackagesPart => mergePackages(undefined, checked(...Array.from({ length: 200 }, (_, i) =>
+      pkg(i, { ecosystem: text, name: text, version: text, file: text, problem: text, title: text, fixed: [text, text, text, text, text, text] }))));
+    expect(part(long).found[0]!.fixed).toHaveLength(5);
+    const full = (part: PackagesPart): PackagesPart => part.found.reduce((acc, f) => allow(acc, f.id), part);
+    // Long texts fill the byte limits; short ones fill the counts, where the reasons weigh most.
+    for (const text of [long, 'a']) {
+      const k = keys(...Array.from({ length: 600 }, (_, i) => key(i, { file: text, title: text, kind: text })));
+      const r: ScanRecord = { ...k, keys: k.keys.map((x) => ({ ...x, state: 'allowed' as const, allowed })), packages: full(part(text)) };
+      const written = recordText(r);
+      expect(Buffer.byteLength(written), text.slice(0, 1)).toBeLessThan(SCAN_RECORD_MAX);
+      expect(parseScanRecord(written)).toEqual(r);
+    }
   });
 });
 

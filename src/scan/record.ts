@@ -49,7 +49,7 @@ export const SCAN_RECORD_MAX = 1024 * 1024;
 const FINDINGS_MAX = 500;
 const PACKAGES_MAX = 150;
 /** Bytes of the findings of each part, which leaves room for an allow on each of them. */
-const FINDINGS_BYTES = 350 * 1024;
+const FINDINGS_BYTES = 250 * 1024;
 const PACKAGES_BYTES = 150 * 1024;
 const CAP = { kind: 100, title: 200, file: 500, failed: 200, by: 100, ecosystem: 100, name: 200, version: 100, problem: 100, fixed: 5 } as const;
 
@@ -210,9 +210,12 @@ export function mergePackages(prev: PackagesPart | undefined, scan: PackageScan 
     return was?.allowed !== undefined && samePackage(was, next) ? { ...next, state: 'allowed', allowed: was.allowed } : { ...next, state: 'open' };
   });
   const given = new Set(now.map((f) => f.id));
+  // Not seen is not repaired: nothing was read at all, or the finding's file was not.
+  const unread = new Set(now.filter((f) => f.kind === 'unreadable').map((f) => f.file));
+  const notSeen = (f: Package): boolean => scan.state === 'no-lock-file' || unread.has(f.file);
   const left = old.found
     .filter((f) => !given.has(f.id) && (f.state === 'allowed' || f.level === 'stop'))
-    .map((f): Package => (f.state === 'open' ? { ...f, state: 'gone' } : f));
+    .map((f): Package => (f.state === 'open' && !notSeen(f) ? { ...f, state: 'gone' } : f));
   const all = [...left, ...now];
   const found = fitting(all, packageRank, PACKAGES_MAX, PACKAGES_BYTES);
   return {

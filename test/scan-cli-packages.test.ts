@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { scanRun, scanStartFix } from '../src/cli/scan.js';
-import { parseScanRecord, type ScanRecord } from '../src/scan/record.js';
+import { parseScanRecord, recordText, type ScanRecord } from '../src/scan/record.js';
 import type { ToolResult } from '../src/scan/tool.js';
 import { lookingOsv, lookingStandIn, fakeToken, newRepo, type Repo } from './helpers/scan.js';
 
@@ -164,6 +164,30 @@ describe('scan run: the two parts', () => {
     expect(await scan(f)).toBe('changed');
     expect(rec(f).packages).toMatchObject({ failed: null, found: [{ state: 'open' }] });
     expect(f.asked).toBe(2);
+  });
+
+  it('a new level of a finding is a change; the order of the findings alone is none', async () => {
+    const f = fixture('off', 'stop');
+    f.repo.write('Gemfile.lock', '[["rack","1.0",["GHSA-x","9.8"],["GHSA-y","9.8"]]]\n');
+    f.repo.commit('two');
+    await scan(f);
+    const r = rec(f);
+    writeFileSync(f.record, recordText({ ...r, packages: { ...r.packages!, of: '', found: [...r.packages!.found].reverse() } }));
+    expect(await scan(f)).toBe('tip');
+    f.repo.write('Gemfile.lock', '[["rack","1.0",["GHSA-x","5"],["GHSA-y","9.8"]]]\n');
+    f.repo.commit('lower');
+    expect(await scan(f)).toBe('changed');
+  });
+
+  it.each([['stop', 'changed'], ['warn', 'tip']] as const)('packages %s: a look that fails is answered %s', async (mode, want) => {
+    const f = fixture('off', mode);
+    expect(await scan(f, { osv: NO_LIST })).toBe(want);
+  });
+
+  it.each([['stop', 'changed'], ['warn', 'tip']] as const)('secrets %s: a key scan that fails is answered %s', async (mode, want) => {
+    const f = fixture(mode, 'off');
+    f.keys = '';
+    expect(await scan(f)).toBe(want);
   });
 
   it('--local: a held package change is saved for a new tip', async () => {

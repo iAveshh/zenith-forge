@@ -56,11 +56,15 @@ export async function scanInstall(argv: string[]): Promise<number> {
   return 0;
 }
 
-/** What a person or the next stage sees of a record. No packages part reads as a clean one. */
-const seen = (r: ScanRecord | null): string =>
+/**
+ * What a person or the next stage sees of a record. No packages part reads as a clean one. A failed look counts in `stop`
+ * mode only, so that an outage makes no commits where it holds nothing.
+ */
+const seen = (r: ScanRecord | null, modes: ScanModes): string =>
   JSON.stringify([
-    r !== null && r.failed !== null, r?.fixRounds ?? 0, (r?.keys ?? []).map((k) => [k.id, k.state, k.inTip, k.confidence]), (r?.moreSerious ?? 0) > 0,
-    (r?.packages?.failed ?? null) !== null, (r?.packages?.found ?? []).map((f) => [f.id, f.state]), (r?.packages?.moreSerious ?? 0) > 0,
+    modes.secrets === 'stop' && r !== null && r.failed !== null, r?.fixRounds ?? 0, (r?.keys ?? []).map((k) => [k.id, k.state, k.inTip, k.confidence]), (r?.moreSerious ?? 0) > 0,
+    modes.packages === 'stop' && (r?.packages?.failed ?? null) !== null,
+    (r?.packages?.found ?? []).map((f) => [f.id, f.state, f.level]).sort(([a], [b]) => (a! < b! ? -1 : 1)), (r?.packages?.moreSerious ?? 0) > 0,
   ]);
 
 /** OSV-Scanner for one run: in the runner's own folder, or in one that is removed afterwards. */
@@ -138,7 +142,7 @@ export async function scanRun(argv: string[], deps: { gh?: AllowGh; osv?: () => 
   if (typeof v['pr'] === 'string') next = await allows(deps.gh ?? ghClient(v), parsePr(v['pr']), next);
   const moved = prev === null || recordText(prev) !== recordText(next);
   // Not for a covered tip: a scan that keeps failing would add a commit in each run.
-  const changed = seen(prev) !== seen(next) || (v['local'] === true && !covered && scanHolds(next, modes));
+  const changed = seen(prev, modes) !== seen(next, modes) || (v['local'] === true && !covered && scanHolds(next, modes));
   if (moved) writeRecord(path, next);
   process.stdout.write(`${changed ? 'changed' : moved ? 'tip' : 'same'}\n`);
   return 0;
