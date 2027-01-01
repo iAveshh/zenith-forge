@@ -16,6 +16,7 @@ Order: `draft-spec`, `await-spec-approval`, `await-spec-answer` (a question of t
 - Specs and pull-request descriptions follow the documentation standard: exact `##` headings in `zforge-intake` and `zforge-verify`; `evidence write` refuses a malformed `spec.md` or `pr.md`.
 - Never print or commit secrets, tokens or environment values.
 - Work non-interactively: questions go to PR/issue comments: add them to `zforge-work/say.md`, which zforge posts after the run (a local run prints it).
+- When only a person can decide, your text names the way that works at this stage. A spec or plan that waits for approval: `/zforge revise <answer>`. Build, or a verification that did not pass: answer in a comment on the pull request, then comment `/zforge` (a change built on a member's computer: then run `zforge run <id>`). A STOP: `/dismiss stop <reason>`, then `/zforge`. A finding of the security scan: `/zforge allow <id> <reason>`, or push a repair and comment `/zforge`. After the verification: `/zforge fix <text>`; before it that is refused, except for a small ticket that grew too large. A decision of the AI reviewer: `/decide <id> <answer>`. Never say only "reply here".
 
 ## Skills
 

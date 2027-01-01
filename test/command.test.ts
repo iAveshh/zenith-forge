@@ -660,8 +660,133 @@ describe('peopleFor: which comments each stage gets (R6, W36)', () => {
   it('the build gets the comments between the plan draft and its approval; other stages do not', async () => {
     const build = await peopleFor(gh, { pr: 7, stage: 'build', planAt: at(4) });
     expect(build).toContain('between draft and approval');
-    expect(build).not.toContain('later remark');
-    for (const stage of ['ai-review', 'verify', 'ai-fix'] as const) expect(await peopleFor(gh, { pr: 7, stage, planAt: at(4) }), stage).toBeNull();
+    for (const stage of ['ai-review', 'verify', 'ai-fix'] as const) expect(await peopleFor(gh, { pr: 7, stage, planAt: at(4) }), stage).toContain(', after the plan was written');
+  });
+});
+
+describe('peopleFor: answers after the plan was written', () => {
+  const at = (h: number): string => `2026-12-20T${String(h).padStart(2, '0')}:00:00Z`;
+  const say = (id: number, login: string, h: number, body: string, o: Partial<IssueComment> = {}): IssueComment => ({ id, login, at: at(h), updatedAt: at(h), body, bot: false, ...o });
+  const gh = (comments: IssueComment[], more: Partial<ReviewComment>[] = []) => ({
+    issueComments: async (n: number) => (n === 3 ? [] : comments),
+    listReviewComments: async () => more as ReviewComment[],
+    reviewBodies: async (): Promise<ReviewBody[]> => [],
+    permission: async (l: string) => (l === 'eve' || l.startsWith('reader') ? 'read' : 'write'),
+    labelEvents: async () => [{ label: 'zforge:plan-approved', actor: 'amy', action: 'labeled' as const, createdAt: at(8) }],
+  });
+  const LABEL = ', after the plan was written';
+  const readers = Array.from({ length: 12 }, (_, i) => say(300 + i, `reader${i}`, 20, `me too ${i}`, { association: 'NONE' }));
+
+  it('the build gets a later plain comment and the words below a bare /zforge, each marked', async () => {
+    const text = (await peopleFor(gh([say(1, 'amy', 9, 'Use the old table.'), say(2, 'bo', 10, '/zforge\nAnd keep 90 days.')]), { pr: 7, stage: 'build', planAt: at(4) }))!;
+    expect(text).toContain(`### amy, pull request comment, ${at(9)}${LABEL}\nUse the old table.\n`);
+    expect(text).toContain(`### bo, pull request comment, ${at(10)}${LABEL}\nAnd keep 90 days.\n`);
+    expect(text).not.toContain('/zforge');
+  });
+  it('what the window of the plan already passes on is not taken twice; one edited after it is an answer', async () => {
+    const text = (await peopleFor(gh([say(1, 'amy', 5, 'before the approval'), say(2, 'amy', 2, 'Old words, new answer.', { updatedAt: at(9) })]), { pr: 7, stage: 'build', planAt: at(4) }))!;
+    expect(text).toContain(`${at(5)}\nbefore the approval`);
+    expect(text).toContain(`${at(2)}${LABEL} (edited after it was written)\nOld words, new answer.`);
+    expect(text.split('before the approval')).toHaveLength(2);
+    expect(await peopleFor(gh([say(1, 'amy', 5, 'between')]), { pr: 7, stage: 'verify', planAt: at(4) })).toContain(`${at(5)}${LABEL}\nbetween`);
+  });
+  it('leaves out an outsider, a bot, zforge and review threads, and keeps the rules of other commands', async () => {
+    const comments = [
+      say(1, 'eve', 9, 'outsider'), say(2, 'ci', 9, 'a bot', { bot: true }), say(3, 'github-actions[bot]', 9, 'zforge itself'), say(4, 'amy', 9, '<!-- zforge:note -->\nmarked'),
+      say(5, 'amy', 9, '/zforge merge'), say(6, 'amy', 9, '/zforge fix edited', { updatedAt: at(10) }), say(7, 'amy', 9, '/decide d1 edited', { updatedAt: at(10) }),
+      say(8, 'amy', 9, '/zforge'), say(9, 'amy', 9, '/dismiss d1 no'), say(10, 'amy', 9, '/zforge on one line'),
+    ];
+    const thread = { id: 1, login: 'amy', at: at(9), updatedAt: at(9), body: 'in a thread', path: 'a.ts' };
+    expect(await peopleFor(gh(comments, [thread]), { pr: 7, stage: 'verify', planAt: at(4) })).toBeNull();
+  });
+  it('build and verify read them without an end', async () => {
+    const late = gh([say(1, 'amy', 23, 'much later')]);
+    for (const stage of ['build', 'verify'] as const) expect(await peopleFor(late, { pr: 7, stage, planAt: at(4), firstReviewAt: at(11) }), stage).toContain('much later');
+    expect(await peopleFor(late, { pr: 7, stage: 'draft-plan', planAt: at(4) })).toBeNull();
+  });
+  it('ai-review and ai-fix get those written before the first round of the reviewer, and say when one was edited after it', async () => {
+    const c = gh([say(1, 'amy', 9, 'before the round'), say(2, 'amy', 12, 'after the round'), say(3, 'amy', 10, 'changed later', { updatedAt: at(13) })]);
+    for (const stage of ['ai-review', 'ai-fix'] as const) {
+      const text = (await peopleFor(c, { pr: 7, stage, planAt: at(4), firstReviewAt: at(11) }))!;
+      expect(text, stage).toContain('before the round');
+      expect(text, stage).not.toContain('after the round');
+      expect(text, stage).not.toContain('changed later');
+      expect(text, stage).toContain('(Comments left out: 1. They were edited after the first round of the AI reviewer.)');
+      expect(await peopleFor(c, { pr: 7, stage, planAt: at(4) }), `${stage}, no round yet`).toContain('after the round');
+    }
+    const only = (await peopleFor(gh([say(3, 'amy', 10, 'changed later', { updatedAt: at(13) })]), { pr: 7, stage: 'ai-review', planAt: at(4), firstReviewAt: at(11) }))!;
+    expect(only).toContain('Comments left out: 1.');
+  });
+  it('without a plan they are the comments after the words of the spec approval; with neither time, none', async () => {
+    const later = gh([say(1, 'amy', 9, 'an answer')]);
+    expect(await peopleFor(later, { pr: 7, stage: 'verify', specWindow: { since: at(3), until: at(8) } })).toContain(`${at(9)}${LABEL}\nan answer`);
+    expect(await peopleFor(later, { pr: 7, stage: 'verify' })).toBeNull();
+  });
+  it('the words below /zforge reach the build of a small ticket without plan and window', async () => {
+    const text = (await peopleFor({ ...gh([say(1, 'amy', 9, '/zforge\nuse the old table')]), labelEvents: async () => [] }, { pr: 7, stage: 'build' }))!;
+    expect(text).toContain(`${at(9)}\nuse the old table`);
+  });
+  const REVIEWERS_ONLY = (n: number): string => `(Comments left out: ${n}. After the plan was written only unedited comments of people who may approve it count here.)`;
+  it('with approvers only their unedited answers count, no others are looked up, and the file says how many are left out', async () => {
+    const asked: string[] = [];
+    const c = { ...gh([say(1, 'Amy', 9, 'from a reviewer'), say(2, 'bo', 10, 'from another writer'), say(3, 'amy', 10, 'edited by somebody', { updatedAt: at(11) }), ...readers]), permission: async (l: string) => { asked.push(l); return 'write'; } };
+    const text = (await peopleFor(c, { pr: 7, stage: 'verify', planAt: at(4), approvers: ['amy'] }))!;
+    expect(text).toContain('from a reviewer');
+    for (const t of ['from another writer', 'edited by somebody', 'me too']) expect(text).not.toContain(t);
+    expect(text).toContain(REVIEWERS_ONLY(14));
+    expect(asked).toEqual(['Amy']);
+    const none = (await peopleFor(c, { pr: 7, stage: 'verify', planAt: at(4), approvers: [] }))!;
+    expect(none).toContain(REVIEWERS_ONLY(15));
+    expect(none).not.toContain('###');
+  });
+  it('with approvers, words of the spec edited after their time are left out and counted', async () => {
+    const c = gh([say(1, 'amy', 5, 'kept words', { updatedAt: at(6) }), say(2, 'amy', 5, 'rewritten words', { updatedAt: at(12) })]);
+    const o = { pr: 7, stage: 'verify' as const, planAt: at(4), specWindow: { since: at(3), until: at(8) } };
+    const text = (await peopleFor(c, { ...o, approvers: ['amy'] }))!;
+    expect(text).toContain('kept words');
+    expect(text).not.toContain('rewritten words');
+    expect(text).toContain(REVIEWERS_ONLY(1));
+    expect(await peopleFor(c, o)).toContain('rewritten words');
+  });
+  it('comments of strangers never take the lookups of an answer or of the older texts', async () => {
+    const comments = [
+      say(1, 'dana', 5, 'spec words', { association: 'MEMBER' }), say(2, 'bo', 6, '/zforge fix sort by name', { association: 'MEMBER' }),
+      say(3, 'cy', 6, '/decide d1 keep 90 days', { association: 'MEMBER' }), say(4, 'amy', 9, 'the answer', { association: 'COLLABORATOR' }), ...readers,
+      ...Array.from({ length: 12 }, (_, i) => say(400 + i, `reader${50 + i}`, 21, `/decide d${i} no`, { association: 'NONE' })),
+    ];
+    for (const stage of ['verify', 'ai-review'] as const) {
+      const text = (await peopleFor(gh(comments), { pr: 7, stage, planAt: at(7), specWindow: { since: at(3), until: at(8) } }))!;
+      for (const want of ['spec words', 'sort by name', 'keep 90 days', 'the answer']) expect(text, `${stage}: ${want}`).toContain(want);
+      expect(text).toContain('older or unchecked texts left out');
+      expect(text, 'the unchecked strangers wrote no words of the spec').not.toContain('approval of the spec are left out or cut');
+    }
+  });
+  it('never returns no file while authors stayed unchecked', async () => {
+    const text = (await peopleFor(gh(readers), { pr: 7, stage: 'verify', planAt: at(4) }))!;
+    expect(text).toMatch(/\(2 older or unchecked texts left out\)/);
+  });
+  it('throws when a permission lookup for an answer fails', async () => {
+    const down = { ...gh([say(1, 'amy', 9, 'answer')]), permissionStrict: async (): Promise<string> => { throw new Error('down'); } };
+    await expect(peopleFor(down, { pr: 7, stage: 'verify', planAt: at(4) })).rejects.toThrow('down');
+  });
+  it('the newest five answers, by writing or editing, have 8 KB of their own and take nothing from the words of the spec', async () => {
+    const early = Array.from({ length: 20 }, (_, i) => say(100 + i, 'amy', 5, `spec words ${i}.`));
+    const long = (n: number) => `answer ${n} ${'x'.repeat(3000)}`;
+    const later = [say(200, 'amy', 9, 'answer edited last', { updatedAt: at(22) }), ...[1, 2, 3, 4, 5].map((i) => say(200 + i, 'amy', 9 + i, long(i))), say(210, 'amy', 9, 'short oldest')];
+    const text = (await peopleFor(gh([...early, ...later]), { pr: 7, stage: 'verify', planAt: at(7), specWindow: { since: at(3), until: at(8) } }))!;
+    for (let i = 0; i < 20; i++) expect(text).toContain(`spec words ${i}.`);
+    expect(text).toContain('answer edited last');
+    for (const i of [5, 4]) expect(text).toContain(`answer ${i} `);
+    // The third long one does not fit 8 KB.
+    for (const i of [3, 2, 1]) expect(text).not.toContain(`answer ${i} `);
+    expect(text).toContain('(Some comments written after the plan are left out or cut.)');
+    expect(text).not.toContain('approval of the spec are left out or cut');
+  });
+  it('a shorter answer still finds room after one that did not fit', async () => {
+    const later = [say(1, 'amy', 9, 'short one'), ...[2, 3, 4].map((i) => say(i, 'amy', 9 + i, `long ${i} ${'x'.repeat(3900)}`))];
+    const text = (await peopleFor(gh(later), { pr: 7, stage: 'verify', planAt: at(4) }))!;
+    expect(text).toContain('short one');
+    expect(text).not.toContain('long 2 ');
   });
 });
 
@@ -682,7 +807,11 @@ describe('peopleFor after an approved spec (documentation standard 3)', () => {
       const text = (await peopleFor(gh, { pr: 7, stage, issue: 3, specWindow }))!;
       for (const want of ['count sick leave', 'on the ticket', 'in a review', 'fixed a typo here', '(edited after it was written)']) expect(text, `${stage}: ${want}`).toContain(want);
       expect(text).not.toContain('left out or cut');
-      if (stage !== 'build') expect(text).not.toContain('after the approval');
+      // A review body has no edit time: it is not called edited.
+      expect(text).toContain(`review (unknown), ${at(6)}\nin a review`);
+      // Written after the window: not the plan's; the build's plain comments hold it; later stages get it as an answer.
+      if (stage === 'draft-plan') expect(text).not.toContain('after the approval');
+      else expect(text, stage).toContain(stage === 'build' ? `${at(9)}\nafter the approval` : ', after the plan was written\nafter the approval');
     }
     expect(await peopleFor(gh, { pr: 7, stage: 'draft-plan', issue: 3 })).toBeNull();
   });

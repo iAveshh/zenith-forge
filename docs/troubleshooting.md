@@ -53,7 +53,7 @@ A comment about a stop starts `zforge stopped: ...` and says in a box what to do
 | `re-run the zforge install and commit the workflow` | you changed commands, agent or sign-in by hand; run `zforge install --target .` and merge the result. `zforge settings set` does this for you |
 | `zforge was installed again on main` | comment `/zforge` |
 | `zforge stopped: protected files ... differ from ...` | comment `/zforge update`; if workflow files changed, run `gh pr update-branch <number>` |
-| `zforge stopped: the last step made no progress ...` | read the run log, correct the ticket or spec, comment `/zforge` |
+| `zforge stopped: the last step made no progress ...` | when the build or verification asked something, answer in a comment on the pull request, then comment `/zforge`. For a spec or plan step, correct the ticket. Else read the run log and comment `/zforge` |
 | `zforge stopped: this run used all its rounds ...` | comment `/zforge` |
 | `zforge stopped: ... points of /zforge fix have no answer` | the fix run did not answer every point of your `/zforge fix`: read the list, then comment `/zforge` to try again (at most twice), or write a new `/zforge fix` that says it more clearly |
 | `This change was taken out of the merge line:` a `/zforge fix` still has points without an answer | as in the row above, then comment `/zforge merge` again |

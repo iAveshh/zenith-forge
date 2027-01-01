@@ -62,6 +62,13 @@ The text after "If you approve" says what the spec does now. **Approving the spe
 
 **Your own words win.** A comment that you write before the build starts (up to the plan approval; on a small ticket without a plan, until the current code is verified), on the pull request or the ticket, goes to the later steps: plan, build, verify and AI review. A plain comment counts too. You need write access. Where your words differ from the spec's answer, your words win.
 
+**Answer a run that asked something.** Write a comment on the pull request, then comment `/zforge` (for a change built on your computer: then run `zforge run <id>`). A plain comment starts no run. You can also put the words on the lines below `/zforge`. `/zforge some words` on one line is an unknown command.
+
+- The build, verification, AI review and AI fix read what you wrote in the pull request's conversation after the plan was written. Review threads, reviews and ticket comments are not read for this.
+- The AI review and AI fix read only what was written before the first round of the AI reviewer. After that use `/decide` or `/zforge fix`.
+- An edited comment counts and is marked. With `approvals.reviewersOnly: true` only unedited comments of the `reviewers` count.
+- Your answer can correct the plan. More work than the ticket asks for needs a new ticket.
+
 If your project has no spec approval (`gates`), nothing is answered this way, and the AI review asks each question.
 
 ### Needs an answer
@@ -125,7 +132,7 @@ Write the command on the first line of a new comment. You need write, maintain o
 
 | Comment | What happens |
 |---|---|
-| `/zforge` | runs the current stage again, and resumes a paused AI review |
+| `/zforge` | runs the current stage again, and resumes a paused AI review. The run [reads your answer](#if-you-approve) |
 | `/zforge revise <what to change>` | redrafts the spec or plan that waits for approval, at most 3 times each. It also answers a [question of the spec that needs an answer](#open-questions-of-a-spec) |
 | `/zforge fix <what to fix>` | one fix run after verification (for a small ticket also when it [turns out larger](#when-the-change-turns-out-larger)), for your text, unresolved review threads and requests for changes. zforge then lists each point as fixed or not fixed |
 | `/zforge update` | merges the default branch into the change now; the code is then verified again |

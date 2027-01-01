@@ -1118,6 +1118,22 @@ echo fixed > app.txt && git add app.txt && git commit -qm fix`;
     expect(readFileSync(join(s.dir, 'people-copy'), 'utf8'), r.out + r.err).toContain('keep the old name');
   }, 60_000);
 
+  it('the build gets the answers written after the approval of the plan, with reviewersOnly only an approver\'s', async () => {
+    const s = scenario('people-answers', `cp zforge-work/people.md "$DIR/people-copy"`, { yaml: (y) => `${y.replace('  - octocat', '  - alice')}approvals:\n  reviewersOnly: true\n` });
+    sh(s.work, `git switch -q -c ${BR} && mkdir -p zforge-evidence/${ID} && echo '{"zforgeVersion":"0","harness":null,"auth":null,"tier":"medium","gates":["spec","plan","deploy"]}' > zforge-evidence/${ID}/meta.json && printf '%s' '${GOOD_SPEC}' > zforge-evidence/${ID}/spec.md && echo '# Plan' > zforge-evidence/${ID}/plan.md && git add -A && GIT_COMMITTER_DATE='2020-01-01T00:00:00Z' git commit -qm plan && git push -q origin ${BR} && git switch -q main && git branch -q -D ${BR}`);
+    const at = '2099-01-02T00:00:00Z';
+    const gh = fakeGh({ pr: 7, events: approved, prComments: [
+      { id: 601, login: 'alice', at, updatedAt: at, body: '/zforge\nuse the old table' },
+      { id: 602, login: 'bob', at, updatedAt: at, body: 'use a new table' },
+    ] });
+    const r = await run(s, {}, gh);
+    expect(r.out, r.err).toContain('Running build for issue-1');
+    const people = readFileSync(join(s.dir, 'people-copy'), 'utf8');
+    expect(people, r.out + r.err).toContain('after the plan was written\nuse the old table');
+    expect(people).not.toContain('use a new table');
+    expect(people).toContain('(Comments left out: 1. After the plan was written only unedited comments of people who may approve it count here.)');
+  }, 60_000);
+
   it('W37: a /zforge fix with points that have no answer is not handled; the third time it is used up', async () => {
     const s = scenario('fix-unanswered', 'true');
     sh(s.work, `git switch -q -c ${BR} && echo code > app.txt && git add app.txt && git commit -qm code && mkdir -p zforge-evidence/${ID} && echo '{"zforgeVersion":"0","harness":null,"auth":null,"tier":"medium","gates":["spec","plan","deploy"]}' > zforge-evidence/${ID}/meta.json && echo '# Spec' > zforge-evidence/${ID}/spec.md && echo '# Plan' > zforge-evidence/${ID}/plan.md && echo ok > zforge-evidence/${ID}/test-output.txt && git add -A && git commit -qm 'zforge: evidence for issue-1 (verify)' -m 'Zforge-Verified-Code: ${'a'.repeat(64)}' && git push -q origin ${BR} && git switch -q main && git branch -q -D ${BR}`);
@@ -2498,11 +2514,13 @@ exit \${SL_EXIT:-0} ;; esac
     const scanned = (): string => `T="$(git rev-parse HEAD)" && echo '{"version":1,"scannedTip":"'"$T"'","base":"'"$T"'","commits":1,"failed":null,"fixRounds":0,"keys":[${JSON.stringify(KEY)}],"readTo":0}' > ${EV}/security-scan.json && git add -A && GIT_COMMITTER_NAME=zforge-bot GIT_COMMITTER_EMAIL=zforge-bot@zforge.invalid git commit -qm "zforge: evidence for ${ID} (scan)"`;
 
     it('scan-fix: counts the round on the branch, hands the builder the findings and no value, and pushes the fix', async () => {
-      const s = scenario('scan-fix', 'cp zforge-work/security-scan.md "$DIR/scan-copy" && git show HEAD:zforge-evidence/issue-1/security-scan.json > "$DIR/record-before" && echo clean > code.txt && git commit -qam fix');
+      const s = scenario('scan-fix', '{ [ ! -f zforge-work/people.md ] || cp zforge-work/people.md "$DIR/people-copy"; } && cp zforge-work/security-scan.md "$DIR/scan-copy" && git show HEAD:zforge-evidence/issue-1/security-scan.json > "$DIR/record-before" && echo clean > code.txt && git commit -qam fix');
       await verifiedBranch(s, scanned);
-      const r = await run(s, {}, fakeGh({ pr: 7, events: approved }));
+      const said = { id: 601, login: 'alice', at: '2099-01-02T00:00:00Z', updatedAt: '2099-01-02T00:00:00Z', body: 'The key is a test one.' };
+      const r = await run(s, {}, fakeGh({ pr: 7, events: approved, prComments: [said] }));
       expect(r.code, r.err).toBe(0);
       expect(r.out).toContain('Running scan-fix for issue-1');
+      expect(readFileSync(join(s.dir, 'people-copy'), 'utf8')).toContain('The key is a test one.');
       const args = readFileSync(join(s.dir, 'args'), 'utf8');
       expect(args).toContain('Run the zforge-build skill for change issue-1. Stage: ai-fix.');
       expect(args).toContain('Security fix:');

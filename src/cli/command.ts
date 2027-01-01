@@ -25,6 +25,7 @@ import { idsNote } from '../local/prompt.js';
 import { GhCliClient } from '../github/client.js';
 import { voiceFromEnv } from '../github/voice.js';
 import { STAGES, type Stage } from '../gates/gates.js';
+import { specPlanApprovers } from '../config/schema.js';
 import { config, identityFrom, parse, parseChangeId, parsePr, required, UsageError } from './context.js';
 import { isZforge } from '../github/identity.js';
 import { planMoved, planMovedComment, planNote } from '../github/plan-moved.js';
@@ -156,7 +157,14 @@ export async function commandPeople(argv: string[], run = spawnRunner): Promise<
   if (stage === 'build' || stage === 'verify') await planMovedSay(run, gh, repo, pr);
   const a = facts.specQuestions?.approved;
   const issue = issueNumberOf(process.env['ZFORGE_CHANGE_ID'] ?? '') ?? undefined;
-  const text = await peopleFor(gh, { pr, stage, planAt: facts.planWrittenAt, issue, ...(a === undefined ? {} : { specWindow: { since: a.since, until: a.until }, who: identityFrom(trusted({})) }) });
+  // A config that cannot be read cannot say who may approve: then nobody's answer after the approval is passed on.
+  let approvers: string[] | undefined;
+  try {
+    approvers = specPlanApprovers(config(trusted({})));
+  } catch {
+    approvers = [];
+  }
+  const text = await peopleFor(gh, { pr, stage, planAt: facts.planDrafted ? facts.planUnraisedAt ?? facts.planWrittenAt : undefined, firstReviewAt: facts.aiFirstReviewAt, approvers, issue, who: identityFrom(trusted({})), ...(a === undefined ? {} : { specWindow: { since: a.since, until: a.until } }) });
   if (text !== null) writeFileSync(out, text, { mode: 0o600 });
   return 0;
 }

@@ -1337,7 +1337,8 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
     if (pr !== null) {
       try {
         const a = st.facts.specQuestions?.approved;
-        const people = await peopleFor(d.gh, { pr, stage, planAt: st.facts.planWrittenAt, issue: issueNumberOf(id) ?? undefined, ...(a === undefined ? {} : { specWindow: { since: a.since, until: a.until }, who: identityOf(config) }) });
+        // As CI: a fix run of the security scan reads as an ai-fix.
+        const people = await peopleFor(d.gh, { pr, stage: scanFix ? 'ai-fix' : stage, planAt: st.facts.planDrafted ? st.facts.planUnraisedAt ?? st.facts.planWrittenAt : undefined, firstReviewAt: st.facts.aiFirstReviewAt, approvers: specPlanApprovers(config), issue: issueNumberOf(id) ?? undefined, who: identityOf(config), ...(a === undefined ? {} : { specWindow: { since: a.since, until: a.until } }) });
         if (people !== null) writeFileSync(join(path, 'zforge-work', 'people.md'), people);
       } catch (e) {
         err(`warning: what people wrote on the pull request could not be read (${firstLine(e)}); the agent runs without it`);
