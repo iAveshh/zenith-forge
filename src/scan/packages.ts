@@ -306,7 +306,7 @@ async function stalePackages(git: Git, before: Listing, change: Listing, side: S
   const now = await texts(git, change, isStaleHelper);
   for (const [path, text] of await texts(git, change, (path) => changed.has(path))) now.set(path, text);
   const found = staleEntries({ paths: side.paths, read: side.read, unchanged, packages: side.packages, before: (path) => was.get(path), text: (path) => now.get(path) });
-  return found.map((e) => ({ kind: 'stale', level: 'stop', ...e, problem: '', title: 'the lock file does not hold it', severity: null, fixed: [] }));
+  return found.map((e) => ({ kind: 'stale', ...e, problem: '', title: 'the lock file does not hold it', severity: null, fixed: [] }));
 }
 
 function withIds(drafts: Draft[]): PackageFinding[] {

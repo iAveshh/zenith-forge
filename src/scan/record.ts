@@ -29,6 +29,8 @@ export interface ScanRecord {
   /** Why the newest scan gave no result; null after a good one. */
   failed: string | null;
   fixRounds: number;
+  /** The commit the running fix round started on, until the next scan has seen what it changed. */
+  fixFrom?: string;
   keys: (KeyFinding & { state: 'open' | 'allowed'; allowed?: Allow })[];
   /** The newest `/zforge allow` comment that was handled. */
   readTo: number;
@@ -105,6 +107,7 @@ const record = z.strictObject({
   commits: whole,
   failed: z.string().max(CAP.failed).nullable(),
   fixRounds: whole.max(99),
+  fixFrom: sha.optional(),
   keys: z.array(finding).max(FINDINGS_MAX),
   readTo: whole,
   more: whole.optional(),

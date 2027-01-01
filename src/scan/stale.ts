@@ -23,7 +23,8 @@ export interface StaleInput {
   text: (path: string) => string | undefined;
 }
 
-export interface StaleEntry { file: string; ecosystem: 'npm' | 'Packagist'; name: string; version: string }
+/** `warn` below a lock file that no workspace ties the manifest to, as of an example or a fixture. */
+export interface StaleEntry { level: 'stop' | 'warn'; file: string; ecosystem: 'npm' | 'Packagist'; name: string; version: string }
 
 const KINDS = {
   'package.json': {
@@ -104,8 +105,8 @@ const keysOf = (v: unknown): string[] => Object.entries(record(v)).flatMap(([key
 /** The package a key of `overrides` or `resolutions` is for: the last name of "a>b@^1" and of "parent/b". */
 const targetOf = (key: string): string => /(?:^|[>/])((?:@[^>/@]+\/)?[^>/@]+)(?:@[^>/]*)?$/.exec(key)?.[1] ?? key;
 
-/** The names that the project of a lock file folder overrides, and those of its workspace packages. */
-function project(input: StaleInput, folder: string): { overridden: Set<string>; own: Set<string> } {
+/** What the project of a lock file folder overrides, whether it declares a workspace, and that workspace's own packages. */
+function project(input: StaleInput, folder: string): { overridden: Set<string>; own: Set<string>; workspace: boolean } {
   const root = record(json(input.text(inFolder(folder, 'package.json'))));
   const pnpmFile = inFolder(folder, 'pnpm-workspace.yaml');
   const pnpm = yaml(input.text(pnpmFile));
@@ -114,7 +115,7 @@ function project(input: StaleInput, folder: string): { overridden: Set<string>; 
   const own = !workspace ? [] : input.paths
     .filter((p) => posix.basename(p) === 'package.json' && (folder === '' || p.startsWith(`${folder}/`)))
     .flatMap((p) => json(input.text(p))?.['name'] ?? []);
-  return { overridden: new Set(settings.flatMap(keysOf).map(targetOf)), own: new Set(own.filter((n): n is string => typeof n === 'string')) };
+  return { overridden: new Set(settings.flatMap(keysOf).map(targetOf)), own: new Set(own.filter((n): n is string => typeof n === 'string')), workspace };
 }
 
 /** yarn 1 has one entry for each `name@range` that any package asks for, so that a new asker can leave it as it is. */
@@ -129,7 +130,8 @@ function staleIn(input: StaleInput, file: string, locks: string[], kind: Kind): 
   const old = new Set(entries(record(json(input.before(file))), kind).map((e) => JSON.stringify(e)));
   const changed = entries(now, kind).filter((e) => !old.has(JSON.stringify(e)));
   if (changed.length === 0) return [];
-  const { overridden, own } = project(input, folderOf(locks[0]!));
+  const { overridden, own, workspace } = project(input, folderOf(locks[0]!));
+  const level = workspace || folderOf(locks[0]!) === folderOf(file) ? 'stop' : 'warn';
   const held = locks.map((lock) => {
     const packages = input.packages.filter((p) => p.file === lock);
     const other = kind.ecosystem === 'Packagist' ? replaced(input.text(lock)) : [];
@@ -150,7 +152,7 @@ function staleIn(input: StaleInput, file: string, locks: string[], kind: Kind): 
       return (base === 'yarn.lock' && hasKey(input.text(lock), `${name}@${spec}`)) || (base === 'pnpm-lock.yaml' && over);
     });
   });
-  return [...new Map(out.map((e) => [JSON.stringify(e), e])).values()].map(([name, version]) => ({ file, ecosystem: kind.ecosystem, name, version }));
+  return [...new Map(out.map((e) => [JSON.stringify(e), e])).values()].map(([name, version]) => ({ level, file, ecosystem: kind.ecosystem, name, version }));
 }
 
 export function staleEntries(input: StaleInput): StaleEntry[] {

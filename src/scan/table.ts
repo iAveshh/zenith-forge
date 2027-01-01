@@ -35,7 +35,10 @@ export function packageEntry(f: Package, secrets: string[]): string {
   const file = literal(safe(f.file));
   const unreadable = f.kind === 'unreadable';
   const allowed = f.allowed === undefined ? '' : `: ${allowedBy(f.allowed, safe)}`;
-  if (f.kind === 'stale') return `- \`${f.id}\` ${file} names ${text(f.name)} ${text(f.version)}, but the lock file does not hold it${allowed === '' ? ': open' : allowed}`;
+  if (f.kind === 'stale') {
+    const said = `${file} names ${text(f.name)} ${text(f.version)}, but the lock file does not hold it`;
+    return f.level === 'warn' ? `- Warning: ${said}${allowed}` : `- \`${f.id}\` ${said}${allowed === '' ? ': open' : allowed}`;
+  }
   const severity = f.severity === null ? 'unknown' : f.severity.toFixed(1);
   const what = unreadable ? file : `${text(f.name)} ${text(f.version)} (${text(f.problem)}, severity ${severity}), ${file}`;
   const unread = unreadable ? ' could not be read' : '';

@@ -70,6 +70,57 @@ describe('scan start-fix', () => {
   });
 });
 
+describe('a fix round that changes nothing', () => {
+  const startFix = async (f: Fixture, extra: string[] = [], deps?: Parameters<typeof scanStartFix>[1]): Promise<void> => {
+    expect(await scanStartFix(['--record', f.record, '--out', join(f.repo.dir, '..', 'note'), '--config', f.config, ...extra], deps)).toBe(0);
+  };
+  const fixed = async (change: (f: Fixture) => void) => {
+    const f = fixture('off', 'stop');
+    await scan(f);
+    const from = rec(f).scannedTip;
+    await startFix(f);
+    expect(rec(f)).toMatchObject({ fixRounds: 1, fixFrom: from });
+    change(f);
+    return { f, out: await scan(f) };
+  };
+
+  it.each<[string, (f: Fixture) => void]>([
+    ['no commit', () => {}],
+    ['commits of records only', (f) => commit(f, 'zforge-evidence/c1/say.md')],
+  ])('spends both rounds: %s', async (_name, change) => {
+    const { f, out } = await fixed(change);
+    expect(out).toBe('changed');
+    expect(rec(f).fixRounds).toBe(2);
+    expect(rec(f)).not.toHaveProperty('fixFrom');
+    expect(await scan(f)).toBe('same');
+  });
+
+  it('keeps the second round when the code changed, also where the findings are the same', async () => {
+    const { f, out } = await fixed((f) => commit(f, 'src/other.ts'));
+    expect(out).toBe('changed');
+    expect(rec(f)).toMatchObject({ fixRounds: 1, packages: { found: [{ state: 'open' }] } });
+    expect(rec(f)).not.toHaveProperty('fixFrom');
+  });
+
+  it('spends none where nothing is left open', async () => {
+    const { f } = await fixed((f) => commit(f, 'Gemfile.lock', '[]\n'));
+    expect(rec(f).fixRounds).toBe(1);
+    expect(rec(f)).not.toHaveProperty('fixFrom');
+  });
+
+  it('--undo takes the mark back with the round; a local run sets none', async () => {
+    const f = fixture('off', 'stop');
+    await scan(f);
+    await startFix(f);
+    await startFix(f, ['--undo']);
+    expect(rec(f).fixRounds).toBe(0);
+    expect(rec(f)).not.toHaveProperty('fixFrom');
+    await startFix(f, [], { modes: { secrets: 'off', packages: 'stop' }, local: true });
+    expect(rec(f).fixRounds).toBe(1);
+    expect(rec(f)).not.toHaveProperty('fixFrom');
+  });
+});
+
 describe('scan run: the two parts', () => {
   it.each(modes.flatMap((s) => modes.map((p) => [s, p] as const)))('secrets %s, packages %s: each part runs unless it is off', async (secrets, packages) => {
     const f = fixture(secrets, packages);

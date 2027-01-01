@@ -23,7 +23,7 @@ function stale({ before = {}, change, held = [], unread = [] }: Case): string[] 
     before: (p) => before[p],
     text: (p) => change[p],
   };
-  return staleEntries(input).map((e) => `${e.file}: ${e.name} ${e.version}`);
+  return staleEntries(input).map((e) => `${e.file}: ${e.name} ${e.version}${e.level === 'warn' ? ' (warn)' : ''}`);
 }
 
 const LOCK = 'package-lock.json';
@@ -73,12 +73,20 @@ describe('staleEntries', () => {
 
   it('takes the lock files of the nearest folder that has one, and none that was not read', () => {
     const change = { 'web/app/package.json': deps({ a: '1' }), [LOCK]: 'x' };
-    expect(stale({ change })).toEqual(['web/app/package.json: a 1']);
+    expect(stale({ change })).toEqual(['web/app/package.json: a 1 (warn)']);
     expect(stale({ change, held: [[LOCK, 'a', '1.0.0']] })).toEqual([]);
-    expect(stale({ change: { ...change, 'web/yarn.lock': 'y' }, held: [[LOCK, 'a', '1.0.0']] })).toEqual(['web/app/package.json: a 1']);
+    expect(stale({ change: { ...change, 'web/yarn.lock': 'y' }, held: [[LOCK, 'a', '1.0.0']] })).toEqual(['web/app/package.json: a 1 (warn)']);
     expect(stale({ change: { ...change, 'web/yarn.lock': 'y' }, unread: ['web/yarn.lock'] })).toEqual([]);
     expect(stale({ change: { 'web/package.json': deps({ a: '1' }) } })).toEqual([]);
     expect(stale({ change: { 'package.json': deps({ a: '1' }), 'sub/package-lock.json': 'x' } })).toEqual([]);
+  });
+
+  it('stops below a lock file only where its folder declares a workspace, and always in its own folder', () => {
+    const change = { 'examples/x/package.json': deps({ a: '1' }), 'package.json': manifest({}), [LOCK]: 'x' };
+    expect(stale({ change })).toEqual(['examples/x/package.json: a 1 (warn)']);
+    expect(stale({ change: { ...change, 'package.json': manifest({ workspaces: ['packages/*'] }) } })).toEqual(['examples/x/package.json: a 1']);
+    expect(stale({ change: { ...change, 'pnpm-workspace.yaml': 'packages:\n  - examples/*\n' } })).toEqual(['examples/x/package.json: a 1']);
+    expect(stale({ change: { 'examples/x/package.json': deps({ a: '1' }), 'examples/x/package-lock.json': 'x' } })).toEqual(['examples/x/package.json: a 1']);
   });
 
   it('is content when one of the lock files of the folder holds it', () => {
@@ -123,7 +131,7 @@ describe('staleEntries', () => {
     const pnpm = { ...change, 'package.json': manifest({}), 'pnpm-workspace.yaml': 'packages:\n  - packages/*\n' };
     expect(stale({ change: pnpm })).toEqual([]);
     // Without a workspace, a package of that name is nothing of this project.
-    expect(stale({ change: { ...change, 'package.json': manifest({}) } })).toEqual(['packages/a/package.json: @x/b *']);
+    expect(stale({ change: { ...change, 'package.json': manifest({}) } })).toEqual(['packages/a/package.json: @x/b * (warn)']);
   });
 
   it('reads composer.json too, without the platform packages, and counts what replaces or provides a package', () => {

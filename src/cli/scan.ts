@@ -5,10 +5,10 @@ import { secretValuesFrom } from '../evidence/secrets.js';
 import { readAllows, strictPerson } from '../github/command.js';
 import type { GhCliClient } from '../github/client.js';
 import { removeQuietly } from '../scan/betterleaks.js';
-import { scanCovered } from '../scan/covered.js';
+import { codeChanged, scanCovered } from '../scan/covered.js';
 import { scanKeys } from '../scan/keys.js';
 import { scanPackages } from '../scan/packages.js';
-import { mergePackages, mergeScan, parseScanRecord, recordText, type ScanModes, type ScanRecord } from '../scan/record.js';
+import { mergePackages, mergeScan, openKeys, openPackages, parseScanRecord, recordText, SCAN_FIX_ROUNDS, type ScanModes, type ScanRecord } from '../scan/record.js';
 import { ensureBetterleaks, ensureOsv, type ToolResult } from '../scan/tool.js';
 import { builderNote, scanHolds } from '../scan/text.js';
 import { config, parse, parsePr, required, UsageError } from './context.js';
@@ -62,7 +62,7 @@ export async function scanInstall(argv: string[]): Promise<number> {
  */
 const seen = (r: ScanRecord | null, modes: ScanModes): string =>
   JSON.stringify([
-    modes.secrets === 'stop' && r !== null && r.failed !== null, r?.fixRounds ?? 0, (r?.keys ?? []).map((k) => [k.id, k.state, k.inTip, k.confidence]), (r?.moreSerious ?? 0) > 0,
+    modes.secrets === 'stop' && r !== null && r.failed !== null, r?.fixRounds ?? 0, r?.fixFrom ?? '', (r?.keys ?? []).map((k) => [k.id, k.state, k.inTip, k.confidence]), (r?.moreSerious ?? 0) > 0,
     modes.packages === 'stop' && (r?.packages?.failed ?? null) !== null,
     (r?.packages?.found ?? []).map((f) => [f.id, f.state, f.level]).sort(([a], [b]) => (a! < b! ? -1 : 1)), (r?.packages?.moreSerious ?? 0) > 0,
   ]);
@@ -76,6 +76,16 @@ async function withOsv<T>(use: (program: () => Promise<ToolResult>) => Promise<T
   } finally {
     if (own !== undefined) removeQuietly(own);
   }
+}
+
+/**
+ * The record once the scan has seen what a fix round pushed. One that changed no code while something is still open was
+ * the last: another would end the same way, and it costs money.
+ */
+async function endRound(r: ScanRecord, modes: ScanModes, o: { gitDir: string; from: string; tip: string }): Promise<ScanRecord> {
+  const { fixFrom: _, ...rest } = r;
+  const open = (modes.secrets === 'stop' && openKeys(r).length > 0) || (modes.packages === 'stop' && openPackages(r).length > 0);
+  return open && !(await codeChanged(o)) ? { ...rest, fixRounds: Math.max(r.fixRounds, SCAN_FIX_ROUNDS) } : rest;
 }
 
 type AllowGh = Pick<GhCliClient, 'issueComments' | 'permissionStrict' | 'comment'>;
@@ -140,6 +150,7 @@ export async function scanRun(argv: string[], deps: { gh?: AllowGh; osv?: () => 
   }
 
   if (typeof v['pr'] === 'string') next = await allows(deps.gh ?? ghClient(v), parsePr(v['pr']), next);
+  if (prev?.fixFrom !== undefined) next = await endRound(next, modes, { gitDir, from: prev.fixFrom, tip });
   const moved = prev === null || recordText(prev) !== recordText(next);
   // Not for a covered tip: a scan that keeps failing would add a commit in each run.
   const changed = seen(prev, modes) !== seen(next, modes) || (v['local'] === true && !covered && scanHolds(next, modes));
@@ -160,19 +171,23 @@ export async function scanCoveredCmd(argv: string[]): Promise<number> {
  * `zforge scan start-fix`: counts one fix round in the record and writes the builder's input, security-scan.md, which
  * lists only what a part in `stop` mode holds. `modes`: the caller's settings, in place of `--config`. With `--undo` it
  * takes a round back that a usage limit stopped.
+ * `local`: a round of `zforge run`, which pushes the count before its agent starts: CI scans that push, and would take the
+ * round as one that changed nothing. So no commit is noted there.
  */
-export async function scanStartFix(argv: string[], deps: { modes?: ScanModes } = {}): Promise<number> {
+export async function scanStartFix(argv: string[], deps: { modes?: ScanModes; local?: boolean } = {}): Promise<number> {
   const v = parse(argv, { change: { type: 'string' }, record: { type: 'string' }, out: { type: 'string' }, undo: { type: 'boolean' } });
   const path = required(v, 'record');
   const record = readRecord(path);
   if (record === null) throw new UsageError('there is no scan record to fix');
   if (v['undo'] === true) {
-    writeRecord(path, { ...record, fixRounds: Math.max(0, record.fixRounds - 1) });
+    const { fixFrom: _, ...rest } = record;
+    writeRecord(path, { ...rest, fixRounds: Math.max(0, record.fixRounds - 1) });
     return 0;
   }
   const out = required(v, 'out');
   const modes = deps.modes ?? config(v).securityScan;
-  writeRecord(path, { ...record, fixRounds: record.fixRounds + 1 });
+  // The scanned commit: what follows it up to the round is zforge's records only.
+  writeRecord(path, { ...record, fixRounds: record.fixRounds + 1, ...(deps.local ? {} : { fixFrom: record.scannedTip }) });
   mkdirSync(out, { recursive: true });
   writeFileSync(join(out, 'security-scan.md'), builderNote(record, modes, typeof v['change'] === 'string' ? v['change'] : undefined));
   return 0;
