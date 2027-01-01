@@ -47,7 +47,7 @@ The numbers are always on the pull request, also when nothing was found (the own
 
 > **Security scan** · 6 commits and 2 package files checked · nothing open
 >
-> | | Found | Repaired by the agent | Allowed by a person | Open | Warnings |
+> | | Found | Repaired | Allowed by a person | Open | Warnings |
 > |---|---|---|---|---|---|
 > | Leaked keys | 1 | 0 | 1 | **0** | 1 |
 > | Vulnerable packages | 3 | 3 | 0 | **0** | 2 |

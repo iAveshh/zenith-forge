@@ -28,7 +28,7 @@ const part = (found: Pkg[], over: Partial<NonNullable<ScanRecord['packages']>> =
 const section = (r: ScanRecord | null, mode: 'stop' | 'warn' | 'off' = 'stop', why?: string) => scanSection(r, set(mode), { secrets: [], ...(why === undefined ? {} : { why }) });
 /** The text as a reader sees it. */
 const shown = (s: string): string => s.replace(/&#(\d+);/g, (_, n: string) => String.fromCharCode(Number(n))).replace(/<\/?code>/g, '`').replace(/\u200b/g, '');
-const HEAD = '| | Found | Repaired by the agent | Allowed by a person | Open | Warnings |\n|---|---|---|---|---|---|\n';
+const HEAD = '| | Found | Repaired | Allowed by a person | Open | Warnings |\n|---|---|---|---|---|---|\n';
 
 describe('the security scan on the pull request', () => {
   it('clean: numbers, no list', () => {

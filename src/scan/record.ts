@@ -196,7 +196,7 @@ const packageRank = (f: Package): number => (f.level === 'stop' ? { open: 0, all
 
 /**
  * The part after a look at the packages. What a good look no longer gives is `gone` when it held the change, stays when a
- * person allowed it, and is dropped otherwise. A failed look keeps all, and `same` says that the newest good one holds.
+ * person allowed it, and is dropped otherwise, as is an open problem that the package now has at another version. A failed look keeps all, and `same` says that the newest good one holds.
  */
 export function mergePackages(prev: PackagesPart | undefined, scan: PackageScan | { ok: true; state: 'same' }): PackagesPart {
   const old = prev ?? { state: 'checked' as const, of: '', failed: null, files: 0, existing: 0, found: [] };
@@ -213,8 +213,11 @@ export function mergePackages(prev: PackagesPart | undefined, scan: PackageScan 
   // Not seen is not repaired: nothing was read at all, or the finding's file was not.
   const unread = new Set(now.filter((f) => f.kind === 'unreadable').map((f) => f.file));
   const notSeen = (f: Package): boolean => scan.state === 'no-lock-file' || unread.has(f.file);
+  // The same problem at another version is the finding now: not repaired and open at once.
+  const moved = (f: Package): boolean =>
+    f.state === 'open' && f.kind === 'problem' && now.some((n) => n.ecosystem === f.ecosystem && n.name === f.name && n.problem === f.problem && n.version !== f.version);
   const left = old.found
-    .filter((f) => !given.has(f.id) && (f.state === 'allowed' || f.level === 'stop'))
+    .filter((f) => !given.has(f.id) && !moved(f) && (f.state === 'allowed' || f.level === 'stop'))
     .map((f): Package => (f.state === 'open' && !notSeen(f) ? { ...f, state: 'gone' } : f));
   const all = [...left, ...now];
   const found = fitting(all, packageRank, PACKAGES_MAX, PACKAGES_BYTES);

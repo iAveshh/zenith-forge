@@ -1,7 +1,8 @@
+import picomatch from 'picomatch';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runOsv, type OsvRun } from '../src/scan/osv.js';
 import { readRequirements } from '../src/scan/requirements.js';
@@ -54,7 +55,7 @@ const vulnerability = (id: string, name: string, ranges: unknown[], over: object
 describe.skipIf(!posix)('runOsv', () => {
   it('ends with 0: the files that were read and no problem', async () => {
     const r = await good([log(scanned('a/package-lock.json', 2)), report({ results: [result('a/package-lock.json', [entry('x'), entry('y')])] }), 'exit 0'].join('\n'));
-    expect(r).toEqual({ ok: true, read: ['a/package-lock.json'], empty: [], broken: [], packages: 2, problems: [] });
+    expect(r).toEqual({ ok: true, read: ['a/package-lock.json'], empty: [], broken: [], problems: [] });
   });
 
   it('ends with 1: the problems, with one name, a title, the severity and the repaired versions', async () => {
@@ -124,8 +125,20 @@ describe.skipIf(!posix)('runOsv', () => {
     expect(r.problems[0]?.severity).toBeNull();
   });
 
-  it('ends with 127: no result, even with a report that looks clean', async () => {
-    expect(await run([log(scanned('a.lock')), report({ results: [] }), 'exit 127'].join('\n'))).toEqual({ ok: false, detail: DOWNLOAD });
+  it('ends with 127: no result, even with a report that looks clean, and no word of a download', async () => {
+    expect(await run([log(scanned('a.lock')), report({ results: [] }), 'exit 127'].join('\n'))).toEqual({ ok: false, detail: 'the program ended with 127' });
+  });
+
+  it('ends with 127 after a list that did not load: the download is the reason', async () => {
+    expect(await run([log('could not load db for npm ecosystem: x'), 'exit 127'].join('\n'))).toEqual({ ok: false, detail: DOWNLOAD });
+  });
+
+  it('turns call analysis off and gives the program a PATH with nothing on it', async () => {
+    const seen = join(root, 'seen');
+    await run(`printf '%s\\n' "$given_path" "$PWD" "$@" > '${seen}'\nexit 128`);
+    const [path, cwd, ...args] = readFileSync(seen, 'utf8').split('\n');
+    expect(path).toBe(cwd);
+    expect(args).toEqual(expect.arrayContaining(['--no-call-analysis=go', '--no-call-analysis=rust']));
   });
 
   it('a list that did not load is no result, also when the other lists found something', async () => {
@@ -135,8 +148,8 @@ describe.skipIf(!posix)('runOsv', () => {
   });
 
   it('ends with 128: files without packages were read, and without any line nothing was', async () => {
-    expect(await good([log(scanned('a.lock', 0)), 'exit 128'].join('\n'))).toEqual({ ok: true, read: ['a.lock'], empty: ['a.lock'], broken: [], packages: 0, problems: [] });
-    expect(await good([log('No package sources found, --help for usage information.'), 'exit 128'].join('\n'))).toEqual({ ok: true, read: [], empty: [], broken: [], packages: 0, problems: [] });
+    expect(await good([log(scanned('a.lock', 0)), 'exit 128'].join('\n'))).toEqual({ ok: true, read: ['a.lock'], empty: ['a.lock'], broken: [], problems: [] });
+    expect(await good([log('No package sources found, --help for usage information.'), 'exit 128'].join('\n'))).toEqual({ ok: true, read: [], empty: [], broken: [], problems: [] });
   });
 
   it('any other end is no result', async () => {
@@ -170,7 +183,7 @@ describe.skipIf(!posix)('runOsv', () => {
     );
     const outside = { source: { path: '/etc/other.lock' }, packages: [entry('y', [{ ids: ['A'], aliases: [], max_severity: '9' }], [])] };
     const r = await good([lines, report({ results: [result('a.lock', [entry('x')]), outside] }), 'exit 1'].join('\n'));
-    expect(r).toEqual({ ok: true, read: ['a.lock'], empty: [], broken: [], packages: 1, problems: [] });
+    expect(r).toEqual({ ok: true, read: ['a.lock'], empty: [], broken: [], problems: [] });
   });
 
   it.each<[string, string]>([
@@ -237,7 +250,7 @@ describe.skipIf(!posix)('runOsv', () => {
     expect(env).toContain(`HOME=${dirname(db)}\n`);
     expect(existsSync(dirname(db))).toBe(false);
     expect(readFileSync(`${seen}.args`, 'utf8')).toMatch(
-      /^scan source -r --no-ignore --no-resolve --all-packages --config \S+ --offline-vulnerabilities --download-offline-databases --format json --output-file \S+ \S+\n$/,
+      /^scan source -r --no-ignore --no-resolve --all-packages --no-call-analysis=go --no-call-analysis=rust --config \S+ --offline-vulnerabilities --download-offline-databases --format json --output-file \S+ \S+\n$/,
     );
   });
 
@@ -533,7 +546,7 @@ describe.skipIf(!posix)('scanPackages', () => {
 
   it('does not look at a .in file beside a .txt of the same name, unless -r names it', async () => {
     repo.write('requirements.in', 'flask\n');
-    lock('requirements.txt', vulnerable('a'));
+    repo.write('requirements.txt', 'django==3.2\n');
     const first = await done();
     repo.write('requirements.in', 'flask>=1\n');
     expect(await scan({ known: first.of })).toEqual({ ok: true, state: 'same' });
@@ -612,7 +625,11 @@ describe.skipIf(!posix)('scanPackages', () => {
 
   it('has a language family for every kind of package file', () => {
     const patterns = Object.values(PACKAGE_FILE_FAMILIES).flat();
-    expect(PACKAGE_FILES.filter((p) => !patterns.includes(p))).toEqual([]);
+    const covered = picomatch(patterns, { dot: true });
+    // One name that each pattern stands for.
+    const name = (p: string): string => p.replace('**/', 'd/').replace('**/', '').replace(/\{(\w+)[^}]*\}/g, '$1').replaceAll('*', 'x');
+    expect(PACKAGE_FILES.filter((p) => !covered(name(p)))).toEqual([]);
+    expect(patterns).not.toContain('**/requirements*.txt');
   });
 
   it.each(['-r ../out.txt', '-r missing.txt', '-r link.txt', '-r https://example.com/r.txt'])('a requirements file with %j, new, is a warning', async (line) => {
@@ -651,12 +668,53 @@ describe.skipIf(!posix)('scanPackages', () => {
     expect(await done()).toMatchObject({ state: 'checked', findings: [] });
   });
 
+  it.each(['-r https://example.com/r.txt', '-r missing.txt', '-r ../outside'])('compares the other lines of a file where only %j is lost', async (line) => {
+    repo.write('requirements.txt', `${line}\ndjango==3.2\n`);
+    const r = await done();
+    expect(levels(r.findings).sort()).toEqual([['problem', 'stop', 'requirements.txt'], ['unreadable', 'warn', 'requirements.txt']]);
+    expect(r).toMatchObject({ state: 'checked', files: 1 });
+  });
+
+  it('a file that had a lost include before stops for a package it gets, and for no longer being readable at all', async () => {
+    onMain(() => repo.write('requirements.txt', '-r https://example.com/r.txt\n'));
+    repo.write('requirements.txt', '-r https://example.com/r.txt\ndjango==3.2\n');
+    expect(levels((await done()).findings).sort()).toEqual([['problem', 'stop', 'requirements.txt'], ['unreadable', 'warn', 'requirements.txt']]);
+    repo.write('requirements.txt', Buffer.from([0x66, 0xff, 0x0a]));
+    expect(levels((await done()).findings)).toEqual([['unreadable', 'stop', 'requirements.txt']]);
+  });
+
+  it.each(['Gemfile.lock', 'gems.locked'])('removing %s that held no package is no finding', async (name) => {
+    onMain(() => {
+      repo.write('Gemfile', 'x\n');
+      lock(name);
+    });
+    repo.remove(name);
+    expect((await done()).findings).toEqual([]);
+  });
+
+  it('renaming a file that held no package is no finding', async () => {
+    onMain(() => lock('Gemfile.lock'));
+    repo.remove('Gemfile.lock');
+    lock('gems.locked');
+    expect((await done()).findings).toEqual([]);
+  });
+
+  it.each(['a link', 'a submodule'])('a lock file that becomes %s is unreadable', async (kind) => {
+    onMain(() => lock('Gemfile.lock', ['a', '1']));
+    repo.remove('Gemfile.lock');
+    if (kind === 'a link') symlinkSync('README.md', join(repo.dir, 'Gemfile.lock'));
+    else repo.git('update-index', '--add', '--cacheinfo', `160000,${base},Gemfile.lock`);
+    // `add -A` would drop the entry of a submodule that has no folder.
+    if (kind === 'a submodule') mkdirSync(join(repo.dir, 'Gemfile.lock'));
+    expect(levels((await done()).findings)).toEqual([['unreadable', 'stop', 'Gemfile.lock']]);
+  });
+
   it('says why there is no result, and leaves no folder behind', async () => {
     lock('Gemfile.lock', ['a', '1']);
     const r = await scan({ program: async () => ({ ok: false, why: 'download', detail: 'github.com: status 503' }) });
     expect(r).toEqual({ ok: false, of: expect.stringMatching(/^[0-9a-f]{64}$/), detail: 'the scan program was not installed (download): github.com: status 503' });
     const seen = join(root, 'seen');
-    const failing = osvStandIn(join(root, 'failing'), `echo "$folder" > '${seen}'\nexit 127`);
+    const failing = osvStandIn(join(root, 'failing'), `echo "$folder" > '${seen}'\necho 'could not load db for npm ecosystem: x' >&2\nexit 127`);
     expect(await scan({ program: async () => ({ ok: true, path: failing }) })).toMatchObject({ ok: false, detail: DOWNLOAD });
     expect(existsSync(readFileSync(seen, 'utf8').trim())).toBe(false);
   });
@@ -700,16 +758,32 @@ describe('readRequirements', () => {
   it.each(['-r ../x', '-r /etc/passwd', '-r a/../../x', '-r missing', '-r', '-r ""', '-r https://example.com/x', '-r file:x', '-r ${HOME}/x', '-r "x', '--requirement=../x', '\u2028-r ../x', 'a==1\u000c-r ../x'])(
     '%j is broken',
     (line) => {
-      expect(read(`${line}\n`).broken).toBe(true);
+      // The other lines are still read.
+      expect(read(`${line}\nfoo==1\n`)).toMatchObject({ broken: true, text: expect.stringMatching(/(^|\n)foo==1\n$/) });
     },
   );
+
+  it.each(['-i "x', "--index-url 'x", '-c "x', '--constraint "x', '--pre -r "x'])('a line that cannot be split, %j, is left out', (line) => {
+    expect(read(`${line}\nfoo==1\n`)).toEqual({ broken: false, text: 'foo==1\n', includes: [], constraints: [] });
+  });
+
+  it.each<[string, string]>([
+    ['django==3.2', 'django==3.2'], ['django == 3.2', 'django==3.2'], ['django===3.2', 'django==3.2'], ['django (==3.2)', 'django==3.2'], ['django(==3.2)', 'django==3.2'],
+    ['django==3.2,>=3.0', 'django==3.2'], ['django>=3.0, ==3.2', 'django==3.2'], ['django[bcrypt] ==3.2 ; python_version >= "3"', 'django==3.2'], ['django==3.2;os_name=="x"', 'django==3.2'],
+    ['django>=3.2', 'django'], ['jinja2~=2.10', 'jinja2'], ['django==3.*', 'django'], ['django==${V}', 'django'], ['django!=3.2', 'django'], ['django', 'django'],
+    ['django[a, b]', 'django'], ['django; python_version == "3.2"', 'django'], ['y @ https://example.com/y.tar.gz#egg=y', 'y'], ['django@https://example.com/a==1', 'django'],
+    ['zope.interface_x-y==1.0+local.1', 'zope.interface_x-y==1.0+local.1'],
+    ['git+https://github.com/x/y@v1#egg=y', ''], ['https://example.com/y.tar.gz', ''], ['./local', ''], ['/abs/x', ''], ['.', ''],
+  ])('writes %j as %j', (line, written) => {
+    expect(read(`${line}\n`).text).toBe(written === '' ? '' : `${written}\n`);
+  });
 
   it('keeps what the program can read, without options and comments', () => {
     const text = [
       '# top', '-e git+https://github.com/x/y@v1#egg=y', '--editable=.', '--find-links /tmp', 'flask==0.12 \\', '    --hash=sha256:aa \\', '    --hash=sha256:bb', 'six == 1 ; python_version >= "3"  # why',
       'y @ https://example.com/y.tar.gz#egg=y', 'attrs==1 \\', '# note', 'foo\\ --pre', 'last==1 \\',
     ].join('\r\n');
-    expect(read(text).text).toBe('flask==0.12\nsix == 1 ; python_version >= "3"\ny @ https://example.com/y.tar.gz#egg=y\nattrs==1\nfoo\nlast==1\n');
+    expect(read(text).text).toBe('flask==0.12\nsix==1\ny\nattrs==1\nfoo\nlast==1\n');
   });
 
   it('decodes UTF-8 and UTF-16 with a mark, and nothing else', () => {
@@ -718,7 +792,7 @@ describe('readRequirements', () => {
     const be = Buffer.from(le).swap16();
     for (const bytes of [Buffer.from(`\ufeff${text}`), le, be]) expect(read(bytes)).toEqual({ broken: false, text: 'foo==1\n', includes: ['x'], constraints: [] });
     for (const bytes of [Buffer.from(text, 'utf16le'), Buffer.from([0x66, 0xff, 0x0a]), Buffer.from('a\0b'), Buffer.from(`a==1 ${' '.repeat(4096)}`)]) {
-      expect(read(bytes)).toEqual({ broken: true, text: '', includes: [], constraints: [] });
+      expect(read(bytes)).toEqual({ broken: true, text: null, includes: [], constraints: [] });
     }
   });
 
@@ -799,5 +873,37 @@ describe.skipIf(real === '' && !required)('scanPackages with the real program (Z
     repo.write('composer.lock', '{ broken\n');
     const broken = await scan(old, repo.commit('broken'));
     expect(broken.findings.filter((f) => f.kind === 'unreadable').map((f) => f.file)).toEqual(['composer.lock']);
+  });
+
+  it('reads a version only where a file pins one', { timeout: 120_000 }, async () => {
+    if (real === '') throw new Error('ZFORGE_OSV_REQUIRED=1 but ZFORGE_OSV names no program');
+    const repo = newRepo(join(root, 'repo'));
+    repo.write('README.md', 'start\n');
+    const base = repo.commit('base');
+    const lines = ['django>=3.2', 'jinja2~=2.10', 'django==3.2,>=3.0', 'django (==3.2)', 'django[bcrypt]===3.2 ; python_version >= "3"', 'django==3.*'];
+    lines.forEach((line, i) => repo.write(`p${i}/requirements.txt`, `${line}\nrequests @ https://example.com/requests-2.0.tar.gz\n./local\n`));
+    const r = await scanPackages({ program: async () => ({ ok: true, path: real }), gitDir: join(repo.dir, '.git'), base, tip: repo.commit('all') });
+    if (!r.ok || r.state !== 'checked') throw new Error(JSON.stringify(r));
+    // The same finding in several files is listed once, with the first.
+    expect([...new Set(r.findings.map((f) => `${f.name} ${f.version} ${f.file}`))]).toEqual(['django 3.2 p2/requirements.txt']);
+    expect(r.files).toBe(lines.length);
+  });
+
+  it('is clean for a Go module and starts no go', { timeout: 120_000 }, async () => {
+    if (real === '') throw new Error('ZFORGE_OSV_REQUIRED=1 but ZFORGE_OSV names no program');
+    const bin = join(root, 'path');
+    const mark = join(root, 'go-ran');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'go'), `#!/bin/sh\n: > '${mark}'\nexit 1\n`, { mode: 0o755 });
+    vi.stubEnv('PATH', `${bin}${delimiter}${process.env['PATH']}`);
+    const repo = newRepo(join(root, 'repo'));
+    const mod = 'module example.com/x\n\ngo 1.22\n';
+    repo.write('go.mod', mod);
+    repo.write('main.go', 'package main\n\nfunc main() {}\n');
+    const base = repo.commit('base');
+    repo.write('go.mod', `${mod}toolchain go1.99.0\n\nrequire github.com/google/uuid v1.6.0\n`);
+    const r = await scanPackages({ program: async () => ({ ok: true, path: real }), gitDir: join(repo.dir, '.git'), base, tip: repo.commit('uuid') });
+    expect(r).toMatchObject({ ok: true, state: 'checked', files: 1, findings: [] });
+    expect(existsSync(mark)).toBe(false);
   });
 });

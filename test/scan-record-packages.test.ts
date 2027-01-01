@@ -47,6 +47,13 @@ describe('mergePackages', () => {
     expect(states(second)).toEqual([[pkg(1).id, 'gone'], [pkg(2).id, 'allowed']]);
     expect(states(mergePackages(second, checked()))).toEqual(states(second));
   });
+  it('an open one whose package has the same problem at another version is dropped, not repaired', () => {
+    const again = (n: number, version: string): PackageFinding => pkg(n, { name: 'x', version });
+    const first = allow(mergePackages(undefined, checked(again(1, '1'), again(2, '2'))), pkg(2).id);
+    expect(states(mergePackages(first, checked(again(3, '3'))))).toEqual([[pkg(2).id, 'allowed'], [pkg(3).id, 'open']]);
+    const other = [pkg(3, { name: 'x', version: '3', problem: 'GHSA-y' }), pkg(4, { name: 'x', version: '3', ecosystem: 'PyPI' })];
+    expect(states(mergePackages(mergePackages(undefined, checked(again(1, '1'))), checked(...other)))[0]).toEqual([pkg(1).id, 'gone']);
+  });
   it('one that comes back is open again, or allowed when it was', () => {
     const first = allow(mergePackages(undefined, checked(pkg(1), pkg(2))), pkg(2).id);
     const third = mergePackages(mergePackages(first, checked()), checked(pkg(1), pkg(2)));

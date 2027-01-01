@@ -13,7 +13,7 @@ import picomatch from 'picomatch';
 import { removeQuietly } from './betterleaks.js';
 import { findingIds, hardenedGit, type Git } from './keys.js';
 import { packageName, runOsv, TOTAL_MS, type OsvProblem, type OsvRun } from './osv.js';
-import { readRequirements } from './requirements.js';
+import { readRequirements, type Requirements } from './requirements.js';
 import { OSV_VERSION, type ToolResult } from './tool.js';
 
 export interface PackageFinding { id: string; kind: 'problem' | 'unreadable'; level: 'stop' | 'warn'; ecosystem: string; name: string; version: string; file: string; problem: string; title: string; severity: number | null; fixed: string[]; first?: true }
@@ -32,7 +32,7 @@ const STOP_FROM = 7;
 export const PACKAGE_FILE_FAMILIES: Readonly<Record<string, readonly string[]>> = {
   node: ['**/package.json', '**/package-lock.json', '**/npm-shrinkwrap.json', '**/pnpm-lock.yaml', '**/yarn.lock', '**/bun.lock', '**/bun.lockb', '**/pnpm-workspace.yaml'],
   python: [
-    '**/requirements*.txt', '**/requirements/**/*.{txt,in}', '**/setup.py', '**/setup.cfg', '**/pdm.lock', '**/pyproject.toml', '**/Pipfile', '**/Pipfile.lock',
+    '**/requirements/**/*.{txt,in}', '**/setup.py', '**/setup.cfg', '**/pdm.lock', '**/pyproject.toml', '**/Pipfile', '**/Pipfile.lock',
     '**/poetry.lock', '**/uv.lock', '**/pylock.toml', '**/pylock.*.toml', '**/*requirements*.txt', '**/*requirements*.in',
   ],
   go: ['**/go.work', '**/go.work.sum', '**/go.mod', '**/go.sum'],
@@ -86,8 +86,10 @@ type Listed = [path: string, blob: Blob];
 
 interface Listing {
   files: Listed[];
-  /** The text the program gets for each requirements file; null for one that is broken. */
-  requirements: Map<string, string | null>;
+  /** What was read of each requirements file; the text is null for one that cannot be given to the program. */
+  requirements: Map<string, Pick<Requirements, 'broken' | 'text'>>;
+  /** Links and submodules. */
+  other: Set<string>;
 }
 
 interface Blob { id: string; size: number }
@@ -108,23 +110,25 @@ async function eachBlob(git: Git, wanted: Blob[], each: (bytes: Buffer, i: numbe
 }
 
 /**
- * The package files of a commit, plain files only (no links, no submodules), in the order of their paths. No limit holds
+ * The package files of a commit, plain files only (links and submodules are only noted), in the order of their paths. No limit holds
  * here, so that two sides can be compared whatever their sizes are.
  */
 async function packageFiles(git: Git, commit: string): Promise<Listing> {
   const tree = new Map<string, Blob>();
+  const other = new Set<string>();
   for (const entry of (await git(['ls-tree', '-r', '-z', '-l', '--full-tree', commit])).toString('utf8').split('\0')) {
     // "<mode> <type> <id> <size>\t<path>"
     const tab = entry.indexOf('\t');
     if (tab < 0) continue;
     const [mode, , id, size] = entry.slice(0, tab).split(/ +/);
     if (mode!.startsWith('100')) tree.set(entry.slice(tab + 1), { id: id!, size: Number(size) });
+    else other.add(entry.slice(tab + 1));
   }
   // A .in file beside the .txt made from it is only its input.
   const isInput = (path: string): boolean => path.endsWith('.in') && isRequirements(path) && tree.has(`${path.slice(0, -3)}.txt`);
   const found = new Set([...tree.keys()].filter((path) => isPackageFile(path) && !installed(path) && !isInput(path)));
 
-  const requirements = new Map<string, string | null>();
+  const requirements: Listing['requirements'] = new Map();
   const plain = (path: string): boolean => tree.has(path) && writable(path);
   /** The files to read for what they name; true for a requirements file, false for one that only `-c` names. */
   let round = new Map([...found].filter(isRequirements).map((path) => [path, true]));
@@ -139,12 +143,12 @@ async function packageFiles(git: Git, commit: string): Promise<Listing> {
     };
     const files = [...round];
     // A file over the limit is not read, and cannot be given to the program.
-    for (const [path, isOne] of files) if (isOne && tree.get(path)!.size > MAX_FILE) requirements.set(path, null);
+    for (const [path, isOne] of files) if (isOne && tree.get(path)!.size > MAX_FILE) requirements.set(path, { broken: true, text: null });
     const small = files.filter(([path]) => tree.get(path)!.size <= MAX_FILE);
     await eachBlob(git, small.map(([path]) => tree.get(path)!), (bytes, i) => {
       const [from, isOne] = small[i]!;
       const read = readRequirements(from, bytes, plain);
-      if (isOne) requirements.set(from, read.broken ? null : read.text);
+      if (isOne) requirements.set(from, { broken: read.broken, text: read.text });
       for (const path of read.includes.filter((p) => !installed(p))) {
         found.add(path);
         queue(path, true);
@@ -154,7 +158,7 @@ async function packageFiles(git: Git, commit: string): Promise<Listing> {
     round = next;
   }
   const files = [...found].sort().map((path): Listed => [path, tree.get(path)!]);
-  return { files, requirements };
+  return { files, requirements, other };
 }
 
 /** The limits of a scan, which hold once the two sides differ. A file that is the same on both sides is scanned whatever its size. */
@@ -179,7 +183,7 @@ async function writeSide(git: Git, dir: string, { files, requirements }: Listing
   const asTheyAre = files.filter(([path]) => writable(path) && !isRequirements(path));
   await eachBlob(git, asTheyAre.map(([, blob]) => blob), (bytes, i) => write(asTheyAre[i]![0], bytes));
   const names = new Map<string, string>();
-  for (const [path, text] of requirements) {
+  for (const [path, { text }] of requirements) {
     if (text === null || !writable(path)) continue;
     // A name the program surely reads, in the folder of the file.
     const name = `${path.slice(0, path.lastIndexOf('/') + 1)}zforge-requirements-${names.size}.txt`;
@@ -201,8 +205,11 @@ async function runOnBoth(program: string, git: Git, before: Listing, change: Lis
   }
 }
 
-/** `full`: the read files that hold a package. */
-interface Side { paths: string[]; read: Set<string>; full: Set<string>; broken: Set<string>; problems: OsvProblem[] }
+/**
+ * `full`: the read files that hold a package. `broken`: files that could not be read; `partial`: requirements files that
+ * were read but for an include, which are in `read` too.
+ */
+interface Side { paths: string[]; other: Set<string>; read: Set<string>; full: Set<string>; broken: Set<string>; partial: Set<string>; problems: OsvProblem[] }
 
 /** What the run says about the files below `name`, with paths of the repository. */
 function side(run: Extract<OsvRun, { ok: true }>, name: 'before' | 'change', listing: Listing, names: Map<string, string>): Side {
@@ -211,13 +218,15 @@ function side(run: Extract<OsvRun, { ok: true }>, name: 'before' | 'change', lis
   const own = (paths: string[]): string[] => paths.filter((p) => p.startsWith(prefix)).map((p) => original(p.slice(prefix.length)));
   const problems = run.problems.filter((p) => p.file.startsWith(prefix)).map((p) => ({ ...p, file: original(p.file.slice(prefix.length)) }));
   const empty = new Set(run.empty);
-  const broken = new Set([...own(run.broken), ...[...listing.requirements].filter(([, text]) => text === null).map(([path]) => path)]);
+  const requirements = [...listing.requirements];
+  const broken = new Set([...own(run.broken), ...requirements.filter(([, r]) => r.text === null).map(([path]) => path)]);
   const read = new Set(own(run.read));
   // What the program should read and says nothing about is unreadable, as are the files that were not written.
   for (const [path] of listing.files) if ((isRead(path) || listing.requirements.has(path)) && !read.has(path)) broken.add(path);
   for (const file of broken) read.delete(file);
   const full = new Set(own(run.read.filter((p) => !empty.has(p))).filter((p) => read.has(p)));
-  return { paths: listing.files.map(([path]) => path), read, full, broken, problems };
+  const partial = new Set(requirements.filter(([path, r]) => r.broken && read.has(path)).map(([path]) => path));
+  return { paths: listing.files.map(([path]) => path), other: listing.other, read, full, broken, partial, problems };
 }
 
 const folderOf = (path: string): string => path.slice(0, Math.max(path.lastIndexOf('/'), 0));
@@ -258,12 +267,16 @@ const unreadable = (file: string, level: 'stop' | 'warn'): Draft => ({
 /** The files that were read before and can no longer be, and the broken ones that never were. */
 function unreadableFiles(before: Side, change: Side): Draft[] {
   const there = new Set(change.paths);
+  const replaced = [...before.read].filter((file) => change.other.has(file));
   // Another file of the folder with packages, or one above, can hold what a gone file held, as when a project changes
   // its package manager or moves to the one lock file of a workspace. Nothing excuses a broken file.
-  const gone = [...before.read].filter((file) => !there.has(file) && ofFamily(there, file, same).length > 0 && ofFamily(change.full, file, same).length === 0);
+  const gone = [...before.full].filter((file) => !there.has(file) && !change.other.has(file) && ofFamily(there, file, same).length > 0 && ofFamily(change.full, file, same).length === 0);
+  // A file that was read but for an include, and still is, lost nothing that was compared before.
+  const stops = (file: string): boolean => before.read.has(file) && !(before.partial.has(file) && change.partial.has(file));
   return [
     ...gone.map((file) => unreadable(file, ofFamily(change.full, file, isAbove).length > 0 ? 'warn' : 'stop')),
-    ...[...change.broken].map((file) => unreadable(file, before.read.has(file) ? 'stop' : 'warn')),
+    ...replaced.map((file) => unreadable(file, 'stop')),
+    ...[...change.broken, ...change.partial].map((file) => unreadable(file, stops(file) ? 'stop' : 'warn')),
   ];
 }
 

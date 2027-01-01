@@ -13,13 +13,14 @@ import { isPinnedOsv } from './tool.js';
 
 export interface OsvProblem { ecosystem: string; name: string; version: string; file: string; problem: string; names: string[]; title: string; severity: number | null; fixed: string[] }
 /** `empty`: the files that were read and hold no package. */
-export type OsvRun = { ok: true; read: string[]; empty: string[]; broken: string[]; packages: number; problems: OsvProblem[] } | { ok: false; detail: string };
+export type OsvRun = { ok: true; read: string[]; empty: string[]; broken: string[]; problems: OsvProblem[] } | { ok: false; detail: string };
 
 const RUN_MS = 4 * 60_000;
 /** For the program, its lists and both tries. */
 export const TOTAL_MS = 6 * 60_000;
 const FIXED_MAX = 5;
-const ARGS = ['scan', 'source', '-r', '--no-ignore', '--no-resolve', '--all-packages'];
+// Call analysis of Go starts `go` on the scanned module, which fails there and can download a toolchain.
+const ARGS = ['scan', 'source', '-r', '--no-ignore', '--no-resolve', '--all-packages', '--no-call-analysis=go', '--no-call-analysis=rust'];
 const OUTPUT = ['--offline-vulnerabilities', '--download-offline-databases', '--format', 'json'];
 const PASSED_ON = ['HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'https_proxy', 'http_proxy', 'no_proxy', 'SSL_CERT_FILE', 'SSL_CERT_DIR'];
 const NO_LIST = 'the list of known problems could not be downloaded';
@@ -31,6 +32,8 @@ const PRE_RELEASE = /^[.-]?(alpha|beta|preview|pre|rc|dev|snapshot|a|b|m)(?![a-z
 function environment(dir: string): NodeJS.ProcessEnv {
   const env = cleanEnv(dir);
   for (const k of PASSED_ON) if (process.env[k] !== undefined) env[k] = process.env[k];
+  // Its private folder, which holds no program: it can start no other.
+  env['PATH'] = dir;
   env['OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY'] = join(dir, 'db');
   return env;
 }
@@ -193,11 +196,10 @@ function packageProblems(v: unknown, file: string): OsvProblem[] | null {
 }
 
 /** Null unless every file and package of the report can be read. Files outside the folder are left out. */
-function readReport(path: string, within: (path: string) => string | null): { packages: number; problems: OsvProblem[] } | null {
+function readReport(path: string, within: (path: string) => string | null): { problems: OsvProblem[] } | null {
   try {
     const report: unknown = JSON.parse(readFileSync(path, 'utf8'));
     if (!isRecord(report) || !Array.isArray(report['results'])) return null;
-    let packages = 0;
     const problems: OsvProblem[] = [];
     for (const result of report['results']) {
       if (!isRecord(result) || !isRecord(result['source']) || typeof result['source']['path'] !== 'string' || !Array.isArray(result['packages'])) return null;
@@ -206,11 +208,10 @@ function readReport(path: string, within: (path: string) => string | null): { pa
       for (const entry of result['packages']) {
         const found = packageProblems(entry, file);
         if (found === null) return null;
-        packages++;
         problems.push(...found);
       }
     }
-    return { packages, problems };
+    return { problems };
   } catch {
     return null;
   }
@@ -218,11 +219,11 @@ function readReport(path: string, within: (path: string) => string | null): { pa
 
 function outcome(end: End, log: ReturnType<typeof logReader>, out: string, within: (path: string) => string | null): OsvRun {
   if (end.failure !== undefined) return { ok: false, detail: end.failure };
-  // 127: a list could not be loaded, and the report then looks clean.
-  if (end.code === 127 || log.seen.listFailed) return { ok: false, detail: NO_LIST };
+  // A list that did not load; the report then looks clean.
+  if (log.seen.listFailed) return { ok: false, detail: NO_LIST };
   // 0: nothing found, 1: found, 128: no package in any file, and no report.
   if (end.code !== 0 && end.code !== 1 && end.code !== 128) return { ok: false, detail: `the program ended with ${end.code}` };
-  if (end.code === 128) return { ok: true, ...log.files(), packages: 0, problems: [] };
+  if (end.code === 128) return { ok: true, ...log.files(), problems: [] };
   const report = log.seen.lines === 0 ? null : readReport(out, within);
   return report === null ? { ok: false, detail: NO_REPORT } : { ok: true, ...log.files(), ...report };
 }

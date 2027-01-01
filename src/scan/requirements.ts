@@ -1,15 +1,15 @@
 /**
  * A requirements file as pip reads it: the files it names with `-r` and `-c`, and the text the program gets, which names
- * none.
- * So nothing rests on how the program reads `-r`, and it never follows one out of its folder.
+ * none and gives a version only where the file pins one.
+ * So nothing rests on how the program reads `-r` or versions, and it never follows a file out of its folder.
  */
 import { posix } from 'node:path';
 
 export interface Requirements {
   /** Cannot be read, or names with `-r` something outside the repository, an address or nothing. */
   broken: boolean;
-  /** Without the lines that start with `-` and without options; empty when broken. */
-  text: string;
+  /** One `name` or `name==version` line for each requirement; null where the file cannot be read at all. */
+  text: string | null;
   /** The files that `-r` names, as paths of the repository. */
   includes: string[];
   /** Those that `-c` names and the repository has. Constraints install nothing, but pip follows a `-r` in them. */
@@ -23,6 +23,9 @@ const SPACE = /\s/;
 /** A first or second line by which Python reads the file in that encoding (PEP 263). */
 const CODING = /^#.*coding[:=]\s*([-\w.]+)/;
 const PLAIN_CODING = /^(utf-?8|(us-)?ascii|latin-?1|iso-8859-1)$/i;
+/** A name with its extras, and what can follow one: so an address or a path has no name. */
+const NAMED = /^([A-Za-z0-9][\w.-]*)\s*(?:\[[^\]]*\])?(?=$|[\s=<>!~;@(,])(.*)$/;
+const PIN = /^===?\s*([\w.+!-]+)$/;
 
 /** UTF-8 with or without a mark, or UTF-16 with one; null for other bytes, another coding line and a text with a NUL. */
 function decode(bytes: Buffer): string | null {
@@ -132,12 +135,21 @@ function inside(from: string, target: string): string | null {
   return path === '..' || path.startsWith('../') ? null : path;
 }
 
-const broken = (includes: string[], constraints: string[]): Requirements => ({ broken: true, text: '', includes, constraints });
+/** `name==version` where a line pins one, else the name. A floor as `>=` installs the newest version, which is no finding. */
+function written(requirement: string): string | null {
+  const parts = NAMED.exec(requirement);
+  if (parts === null) return null;
+  const rest = parts[2]!.split(';')[0]!.trim();
+  // After `@` comes an address.
+  const clauses = rest.startsWith('@') ? [] : rest.replace(/[()]/g, '').split(',');
+  const version = clauses.map((c) => PIN.exec(c.trim())?.[1]).find((v) => v !== undefined);
+  return version === undefined ? parts[1]! : `${parts[1]!}==${version}`;
+}
 
 /** `from`: the file's path in the repository. `plain`: whether the repository has such a file, which can be written. */
 export function readRequirements(from: string, bytes: Buffer, plain: (path: string) => boolean): Requirements {
   const lines = decode(bytes)?.split(BREAK);
-  if (lines === undefined || lines.some((line) => line.length > MAX_LINE)) return broken([], []);
+  if (lines === undefined || lines.some((line) => line.length > MAX_LINE)) return { broken: true, text: null, includes: [], constraints: [] };
   let lost = false;
   const includes: string[] = [];
   const constraints: string[] = [];
@@ -147,6 +159,8 @@ export function readRequirements(from: string, bytes: Buffer, plain: (path: stri
     if (line.startsWith('-')) {
       const found = named(line);
       if (found === undefined) continue;
+      // pip cannot split it either; only a `-r` would name packages.
+      if (found === null && !/^(-r|--r)/.test(line)) continue;
       const path = found === null ? null : inside(from, found.target);
       const there = path !== null && plain(path);
       // A `-c` never breaks a file.
@@ -156,8 +170,8 @@ export function readRequirements(from: string, bytes: Buffer, plain: (path: stri
       else lost = true;
       continue;
     }
-    const requirement = withoutBackslashes(before(line, '-').trim(), false).trim();
-    if (requirement !== '') kept.push(`${requirement}\n`);
+    const requirement = written(withoutBackslashes(before(line, '-').trim(), false).trim());
+    if (requirement !== null) kept.push(`${requirement}\n`);
   }
-  return lost ? broken(includes, constraints) : { broken: false, text: kept.join(''), includes, constraints };
+  return { broken: lost, text: kept.join(''), includes, constraints };
 }

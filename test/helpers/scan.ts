@@ -159,18 +159,19 @@ fs.writeFileSync(out, JSON.stringify({ scan: { state: 'complete' }, findings }))
 `;
 
 /**
- * A shell program in the place of OSV-Scanner. In `body`, "$folder" is the folder it was asked to look at and "$out" the
- * report file.
+ * A shell program in the place of OSV-Scanner. In `body`, "$folder" is the folder it was asked to look at, "$out" the
+ * report file and "$given_path" the PATH it was started with.
  */
 export function osvStandIn(dir: string, body: string): string {
-  const text = `#!/bin/sh\nfor a in "$@"; do [ "$prev" = --output-file ] && out="$a"; prev="$a"; folder="$a"; done\n${body}\n`;
+  const text = `#!/bin/sh\ngiven_path="$PATH"; PATH=/usr/bin:/bin\nfor a in "$@"; do [ "$prev" = --output-file ] && out="$a"; prev="$a"; folder="$a"; done\n${body}\n`;
   return writeProgram(dir, 'osv-scanner', text);
 }
 
 /**
  * A program in the place of OSV-Scanner that reads the folder. A lock file holds JSON: a list of
  * `[name, version, ...[problem, severity, repaired version]]`; other text holds no package, and a file that starts with
- * BROKEN cannot be read. `package.json`, `*.in` and `*.list` files are no lock files.
+ * BROKEN cannot be read. `package.json`, `*.in` and `*.list` files are no lock files. In a requirements file as zforge
+ * writes it, each `name==version` line is a package, and `django==3.2` has a serious problem.
  *
  * A pipeline test steers it with a folder `osv-control` two levels above the program's own temporary folder: each start
  * is noted in its file `runs`, and while it holds `no-list` the lists cannot be loaded.
@@ -186,7 +187,8 @@ function writeProgram(dir: string, name: string, text: string): string {
   return path;
 }
 
-const LOOKING_OSV = `#!/usr/bin/env node
+// The program gets a PATH with nothing on it.
+const LOOKING_OSV = `#!${process.execPath}
 const fs = require('fs'), path = require('path');
 const a = process.argv.slice(2), out = a[a.indexOf('--output-file') + 1], folder = a[a.length - 1];
 const control = path.resolve('..', '..', 'osv-control');
@@ -202,7 +204,9 @@ const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => {
   if (e.name === 'package.json' || /[.](in|list)$/.test(e.name)) return;
   const text = fs.readFileSync(p, 'utf8');
   if (text.startsWith('BROKEN')) return console.error('Error running ruby/gemfilelock extractor: ' + p.slice(1) + ': could not extract: bad');
-  const list = text.startsWith('[') ? JSON.parse(text) : [];
+  const pinned = (l) => l.split('==').concat(l === 'django==3.2' ? [['GHSA-django', '9.8', '4.0']] : []);
+  const list = /^zforge-requirements-/.test(e.name) ? text.split('\\n').filter((l) => l.includes('==')).map(pinned)
+    : text.startsWith('[') ? JSON.parse(text) : [];
   read++;
   console.error('Scanned ' + p + ' file and found ' + list.length + ' packages');
   const packages = list.map(([name, version, ...problems]) => {

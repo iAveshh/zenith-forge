@@ -100,7 +100,7 @@ Commits made without the `git commit` hook are found only after the commit exist
 
 zforge also looks for packages with known problems that a change brings in, with [OSV-Scanner](third-party.md) 2.8.1. Plain code does it, not an agent. The setting `securityScan.packages` is `stop` (the default), `warn` (findings are only listed) or `off`. It is read from your default branch, and it is independent of `securityScan.secrets`.
 
-**What is read.** The names and versions in lock files and requirements files, and in `go.mod`, `pom.xml` and .NET project and package files. zforge compares the change with the commit of your default branch that it left from, in one run with one list. Only a problem that the change alone has counts. Nothing about your project leaves the machine. The list of known problems is downloaded from `osv-vulnerabilities.storage.googleapis.com`, only when a package file changed, and it is large (226 MB for npm). A later run may download it again.
+**What is read.** The names and versions in lock files and requirements files, and in `go.mod`, `pom.xml` and .NET project and package files. zforge compares the change with the commit of your default branch that it left from, in one run with one list. Only a problem that the change alone has counts. A requirements file gives a version only where it pins one with `==`: a floor such as `>=` installs the newest version, so it is no finding. Nothing about your project leaves the machine. The list of known problems is downloaded from `osv-vulnerabilities.storage.googleapis.com`, only when a package file changed, and it is large (226 MB for npm). A later run may download it again.
 
 **When.** On GitHub, at each step of a run. The deploy job and a run that a `/zforge merge` comment starts scan for themselves when needed. Not in local runs and not before a `git commit`: GitHub finds these after the push.
 
@@ -114,7 +114,7 @@ zforge also looks for packages with known problems that a change brings in, with
 | Any problem in a first lock file (the folder had package files but no lock file, and none of that language could be read) | warns |
 | A file that could be read before and is broken now | stops |
 | A broken file that could not be read before | warns |
-| A lock file that is removed while its folder keeps other package files, and no file of that language in the folder lists packages | stops; warns when a lock file in a folder above was read |
+| A lock file that listed packages and is removed while its folder keeps other package files, and no file of that language in the folder lists packages | stops; warns when a lock file in a folder above was read |
 | No lock file that can be read | shown as "not checked, no readable lock file" |
 
 A scan that cannot run holds the change, and is never shown as clean. This includes a list that cannot be downloaded, a changed package file over 50 MB and more than 5,000 package files. A stop holds the change as a key does. GitHub's own merge button is not blocked.

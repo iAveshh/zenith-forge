@@ -8,7 +8,7 @@ import type { PackagesPart, ScanRecord } from './record.js';
 const LISTED = 10;
 /** So that ten entries stay far below GitHub's limit on a description, however they are escaped. */
 const TEXT_MAX = 150;
-const HEAD = '| | Found | Repaired by the agent | Allowed by a person | Open | Warnings |\n|---|---|---|---|---|---|';
+const HEAD = '| | Found | Repaired | Allowed by a person | Open | Warnings |\n|---|---|---|---|---|---|';
 
 type Key = ScanRecord['keys'][number];
 type Package = PackagesPart['found'][number];

@@ -152,7 +152,7 @@ Details that matter:
 
 zforge looks for keys and passwords in every commit of a change ([what it finds and what it misses](security.md#keys-and-passwords)).
 
-**On the pull request.** The table "Is it safe?" has a row `Security scan`. Below the table stands the count of leaked keys: found, repaired by the agent, allowed by a person, open and warnings, with at most 10 findings by file and line. "Repaired by the agent" stays 0: taking a key out of a file does not undo the leak. "gave no result" or "not run yet" means just that, never "clean".
+**On the pull request.** The table "Is it safe?" has a row `Security scan`. Below the table stands the count of leaked keys: found, repaired, allowed by a person, open and warnings, with at most 10 findings by file and line. "Repaired" stays 0: taking a key out of a file does not undo the leak. "gave no result" or "not run yet" means just that, never "clean".
 
 **When it holds a change.** While a key is still in a file, the builder takes it out, in at most two rounds. Then zforge comments `zforge stopped: this change contains a leaked key` and waits. zforge merges and deploys nothing meanwhile. GitHub's own merge button is not blocked by the scan, so do not merge by hand.
 
@@ -169,7 +169,7 @@ zforge looks for keys and passwords in every commit of a change ([what it finds 
 
 zforge also looks for packages with known problems that a change brings in ([what stops and what it misses](security.md#packages-with-known-problems)).
 
-**On the pull request.** The count below the table has a second line, `Vulnerable packages`, with the same numbers. "Repaired by the agent" counts the findings that are gone, also when a person repaired them. In place of numbers it can say "not changed" (no package file changed), "not checked, no readable lock file", "not run yet", "gave no result" or "off". The row `Security scan` then says, for example, `nothing open, packages not checked`. A line says how many packages your project already had with known problems. They do not stop the change.
+**On the pull request.** The count below the table has a second line, `Vulnerable packages`, with the same numbers. "Repaired" counts the findings that are gone, whoever repaired them. In place of numbers it can say "not changed" (no package file changed), "not checked, no readable lock file", "not run yet", "gave no result" or "off". The row `Security scan` then says, for example, `nothing open, packages not checked`. A line says how many packages your project already had with known problems. They do not stop the change.
 
 **When it holds a change.** When there is a repaired version, the builder takes it, in at most two rounds. Then zforge comments `zforge stopped: this change brings in a package with a known problem` and waits. Without a repaired version it asks you at once. A package file that can no longer be read holds the change too. Do one of these:
 
