@@ -72,7 +72,7 @@ const escape = (s) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replace
 const overlap = (p, q, pad = 0) => p[0] < q[2] + pad && q[0] < p[2] + pad && p[1] < q[3] && q[1] < p[3];
 
 /** One picture: the drawing helpers, and what is needed to warn about a crowded result. */
-function picture(name, W, H, title, description) {
+function picture(name, W, H, title, description, pad = 6) {
   let svg = '';
   const texts = []; // [x1, y1, x2, y2, the text]
   const boxes = []; // [x1, y1, x2, y2]: no text may cross its edge, no line may run through it
@@ -101,6 +101,16 @@ function picture(name, W, H, title, description) {
     });
     out(`<g fill="${fill}" transform="translate(${n(x)} ${n(y)}) scale(${+(size / face.unitsPerEm).toFixed(5)})">${uses}</g>`);
     return w;
+  };
+
+  // A label that reads from bottom to top, centred on (x, y).
+  const upright = (s, x, y, options) => {
+    const size = options.size;
+    out(`<g transform="rotate(-90 ${x} ${y})">`);
+    text(s, x, y + size * 0.26, { ...options, anchor: 'middle' });
+    out('</g>');
+    const half = width(s, size, options.font) / 2;
+    texts[texts.length - 1] = [x - size / 2, y - half, x + size / 2, y + half, s];
   };
 
   // A Lucide icon, centred on (x, y).
@@ -161,8 +171,8 @@ function picture(name, W, H, title, description) {
     }
     for (const t of texts) {
       for (const b of boxes) {
-        const inside = t[0] >= b[0] + 6 && t[2] <= b[2] - 6 && t[1] >= b[1] + 2 && t[3] <= b[3] - 2;
-        if (overlap(t, b, 4) && !inside) warn('crosses a box edge', t[4]);
+        const inside = t[0] >= b[0] + pad && t[2] <= b[2] - pad && t[1] >= b[1] + 2 && t[3] <= b[3] - 2;
+        if (overlap(t, b, 4) && !inside) warn('crosses or is near a box edge', t[4]);
       }
     }
     for (const s of segments) {
@@ -174,7 +184,7 @@ function picture(name, W, H, title, description) {
   };
 
   rect(0, 0, W, H, WHITE, { radius: 0 });
-  return { out, width, text, icon, mark, rect, line, finish };
+  return { out, width, text, upright, icon, mark, rect, line, finish };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -196,15 +206,21 @@ function overview() {
     ['sliders-horizontal', 'settings', 'change them'],
     ['refresh-cw', 'update', 'new version'],
   ];
+  const question = '“Why is change 31 stuck?”';
+  const bubble = 964 - (width(question, 14.5, 'b') + 28);
+  const wide = commands.map(([, command, words]) => Math.max(23 + width(command, 15, 'm'), width(words, 13)));
+  const start = 108 + width('one command to learn', 13);
+  const gap = (bubble - start - wide.reduce((sum, w) => sum + w, 0)) / (commands.length + 1);
+  let at = start + gap;
   commands.forEach(([name, command, words], k) => {
-    const x = [276, 366, 478, 590][k];
-    icon(name, x + 8, 66, 16, ON_NAVY, 1.8);
-    text(command, x + 23, 72, { size: 15, font: 'm', fill: CREAM });
-    text(words, x, 98, { size: 13, fill: ON_NAVY });
+    icon(name, at + 8, 66, 16, ON_NAVY, 1.8);
+    text(command, at + 23, 72, { size: 15, font: 'm', fill: CREAM });
+    text(words, at, 98, { size: 13, fill: ON_NAVY });
+    at += wide[k] + gap;
   });
-  out(`<path d="M708 38H956a8 8 0 0 1 8 8V92a8 8 0 0 1-8 8H724l-14 11V100h-2a8 8 0 0 1-8-8V46a8 8 0 0 1 8-8z" fill="${CREAM}"/>`);
-  text('or just ask the assistant', 716, 63, { size: 13, fill: MUTE });
-  text('“Why is change 31 stuck?”', 716, 86, { size: 14.5, font: 'b' });
+  out(`<path d="M${n(bubble + 8)} 38H956a8 8 0 0 1 8 8V92a8 8 0 0 1-8 8H${n(bubble + 24)}l-14 11V100h-2a8 8 0 0 1-8-8V46a8 8 0 0 1 8-8z" fill="${CREAM}"/>`);
+  text('or just ask the assistant', bubble + 14, 63, { size: 13, fill: MUTE });
+  text(question, bubble + 14, 86, { size: 14.5, font: 'b' });
 
   // --- The repository box, with the arrow from the command into it.
   const top = 170;
@@ -336,13 +352,13 @@ function overview() {
 // workflow, with `run` opened up. Right: what is outside. Bottom: your repository.
 function detail() {
   const p = picture('detail', 1600, 1420, 'zforge architecture in detail',
-    'People and their tools, on the left. A ticket is a GitHub issue or a Jira ticket. Approvals are the labels for spec and plan, the deploy approval (the GitHub environment, or a label) and a named reviewer for high risk. Comments are /zforge revise, fix, update, merge and allow, /decide and /dismiss. On a member\'s computer: the zforge command (setup, check, settings, update, identity), the assistant (Claude Code with zforge\'s tools), zforge run for local runs, and the read-only status app. '
+    'People and their tools, on the left. A ticket is a GitHub issue or a Jira ticket. Approvals are the labels for spec and plan, the deploy approval (the GitHub environment, or a label) and a named reviewer for high risk. A person merges by hand or with /zforge merge. Comments are /zforge revise, fix, update, merge and allow, /decide and /dismiss. On a member\'s computer: the zforge command (setup, check, settings, update, identity), the assistant (Claude Code with zforge\'s tools), zforge run for local runs, and the read-only status app. '
     + 'In the centre, GitHub Actions runs .github/workflows/zforge.yml. The jobs in order: gate finds the change, and one run of a change goes at a time; run does the agent stages; deploy-check decides whether to ask for the environment approval; deploy waits for the approval, runs the tests again and deploys only the verified code; line merges finished changes into the default branch one at a time, when a person asks. '
     + 'Inside run, trusted steps surround one AI agent. The job first takes the tool and settings from the default branch and reads the ticket as untrusted data. Then, up to 6 rounds in a job: work out the risk tier; scan for keys (Betterleaks) and packages (OSV-Scanner); pick the next stage, or stop to wait for a person; one AI agent run for the stage (spec, plan, build, verify, AI review by a read-only reviewer, or fix), with a second opinion from the advisor or the reviewer agent at checkpoints; check the protected files and rewind the branch if they changed; run the tests itself after build and verify; save evidence and spend. '
     + 'Jobs around it: settle and settle-deploy take back what a job that did not succeed left unchecked; restart starts the next AI review run; jira-report tells the Jira ticket; health checks the settings every week. '
     + 'Your GitHub repository, at the bottom. The pull request holds the description, comments, AI review threads and spend. The change branch zforge/<id> holds code, tests and zforge-evidence/<id>/ with spec, plan, tests, reviews, scans and cost. The trusted default branch holds zforge.yaml, the .zforge tool, the workflow, the skills and project notes in AGENTS.md. '
-    + 'Outside, on the right: staging or sandbox (your deploy command); the model provider (Claude with an API key or subscription, OpenRouter, or with Copilot, which is early, also your own endpoint); package registries; the OSV list of known problems; your own CI checks (optional); Jira Cloud (optional). The network limit (off, report or enforce) stands between install, tests and agent and the outside. It works in GitHub runs with Claude Code only, and does not limit the AI reviewer or the deploy command.');
-  const { text, rect, line, out, icon, width } = p;
+    + 'Outside, on the right: staging or sandbox (your deploy command); the model provider (Claude with an API key or subscription, OpenRouter, or with Copilot, which is early, also your own endpoint); package registries; the OSV list of known problems; your own CI checks (optional); Jira Cloud (optional). The network limit (off, report or enforce) stands between install, tests and agent and the outside. It works in GitHub runs with Claude Code only, and does not limit the AI reviewer or the deploy command.', 14);
+  const { text, upright, rect, line, out, icon, width } = p;
 
   const S = 21; // the smallest text: 13 units on a 1000-wide canvas
   const small = { size: S, fill: MUTE };
@@ -355,29 +371,30 @@ function detail() {
   text('zforge architecture in detail', 108, 66, { size: 34, font: 'h' });
 
   // --- Left: people and their tools.
-  text('People and their tools', 32, 140, head);
+  text('People and their tools', 32, 145, head);
   const person = (y, h, title, list, options = small) => {
     rect(32, y, 292, h, WHITE, { stroke: EMBER, strokeWidth: 2, check: true });
     text(title, 50, y + 34, { size: 22, font: 'h' });
     lines(list, 50, y + 65, options);
   };
-  person(178, 106, 'Ticket', ['GitHub issue or Jira']);
-  person(304, 166, 'Approvals', ['labels: spec, plan', 'deploy: environment', 'or a label', 'named reviewer']);
-  person(490, 166, 'Comments', ['/zforge revise', '/zforge fix, update', '/zforge merge, allow', '/decide, /dismiss'], { size: S, font: 'm', fill: NAVY });
+  // Each box is as high as its words; the gaps between them are the same.
+  person(170, 88, 'Ticket', ['GitHub issue or Jira']);
+  person(274, 222, 'Approvals and merge', ['labels: spec, plan', 'deploy: environment', 'or a label', 'named reviewer', 'merge: by hand, or', '/zforge merge']);
+  person(512, 168, 'Comments', ['/zforge revise', '/zforge fix, update', '/zforge merge, allow', '/decide, /dismiss'], { size: S, font: 'm', fill: NAVY });
 
-  rect(32, 680, 292, 362, WHITE, { stroke: LINE, check: true });
-  text('Member’s computer', 50, 716, { size: 22, font: 'h' });
+  rect(32, 695, 292, 353, WHITE, { stroke: LINE, check: true });
+  text('Member’s computer', 50, 729, { size: 22, font: 'h' });
   const tool = (y, name, list, font = 'm') => {
     text(name, 50, y, { size: S, font });
     lines(list, 50, y + 26, small, 25);
   };
-  tool(754, 'zforge', ['setup, check, settings,', 'update, identity']);
-  tool(840, 'assistant', ['Claude Code with', 'zforge’s tools'], 'b');
-  tool(926, 'zforge run', ['local runs']);
-  tool(990, 'status app', ['read-only cards'], 'b');
+  tool(767, 'zforge', ['setup, check, settings,', 'update, identity']);
+  tool(853, 'assistant', ['Claude Code with', 'zforge’s tools'], 'b');
+  tool(939, 'zforge run', ['local runs']);
+  tool(1000, 'status app', ['read-only cards'], 'b');
 
   // --- Centre: GitHub Actions.
-  rect(368, 106, 820, 940, WHITE, { stroke: NAVY, strokeWidth: 2, radius: 8 });
+  rect(368, 106, 820, 942, WHITE, { stroke: NAVY, strokeWidth: 2, radius: 8 });
   const used = (() => { text('GitHub Actions', 388, 145, head); return width('GitHub Actions', 23, 'h'); })();
   text('.github/workflows/zforge.yml', 388 + used + 18, 145, { size: S, font: 'm', fill: MUTE });
 
@@ -389,25 +406,25 @@ function detail() {
     text(name, x + w / 2, JOB_Y + 34, { size: 22, font: 'm', fill: CREAM, anchor: 'middle' });
     lines(list, x + w / 2, JOB_Y + 65, { ...onNavy, anchor: 'middle' }, 25);
   };
-  job(384, 128, 'gate', ['finds the', 'change,', 'one queue']);
-  job(534, 112, 'run', ['agent', 'stages']);
-  job(668, 172, 'deploy-check', ['ask for', 'approval?']);
-  job(862, 160, 'deploy', ['approval,', 'tests again,', 'verified code']);
-  job(1044, 128, 'line', ['merges', 'in turn,', 'if asked']);
+  job(380, 128, 'gate', ['finds the', 'change,', 'one queue']);
+  job(529, 104, 'run', ['agent', 'stages']);
+  job(654, 188, 'deploy-check', ['ask for', 'approval?']);
+  job(863, 164, 'deploy', ['approval,', 'tests again,', 'verified code']);
+  job(1048, 128, 'line', ['merges', 'in turn,', 'if asked']);
   // A person approves the deploy: an ember ring.
-  rect(858, JOB_Y - 4, 168, JOB_H + 8, 'none', { radius: 8, stroke: EMBER, strokeWidth: 2.5, dash: '6 5' });
+  rect(859, JOB_Y - 4, 172, JOB_H + 8, 'none', { radius: 8, stroke: EMBER, strokeWidth: 2.5, dash: '6 5' });
   const mid = JOB_Y + JOB_H / 2;
-  for (const [a, b] of [[512, 534], [646, 668], [840, 858]]) line([[a, mid], [b, mid]], { colour: NAVY });
-  line([[1026, mid], [1044, mid]], { colour: NAVY, dash: '4 3' });
+  for (const [a, b] of [[508, 529], [633, 654], [842, 859]]) line([[a, mid], [b, mid]], { colour: NAVY });
+  line([[1031, mid], [1048, mid]], { colour: NAVY, dash: '4 3' });
 
   // People start and steer a run: the ticket's path, in ember.
   const trunk = { colour: EMBER, strokeWidth: 2.5 };
-  line([[324, mid], [384, mid]], trunk);
+  line([[324, mid], [380, mid]], trunk);
   line([[324, 387], [350, 387], [350, mid]], { ...trunk, head: false });
   line([[324, 573], [350, 573], [350, 372]], { ...trunk, head: false });
 
   // --- Inside run.
-  line([[590, JOB_Y + JOB_H], [590, 320]], { colour: NAVY, head: false });
+  line([[581, JOB_Y + JOB_H], [581, 320]], { colour: NAVY, head: false });
   rect(380, 320, 796, 582, PALE);
   text('Inside run', 398, 356, { size: 22, font: 'h' });
   text('up to 6 rounds in one job', 1158, 356, { ...small, anchor: 'end' });
@@ -454,37 +471,37 @@ function detail() {
   line([[412, 810], [412, 576]], { colour: NAVY });
 
   // --- Jobs around these.
-  const around = (x, name, list) => {
-    rect(x, 914, 187, 122, NAVY, { check: true });
-    text(name, x + 93.5, 946, { size: S, font: 'm', fill: CREAM, anchor: 'middle' });
-    lines(list, x + 93.5, 975, { ...onNavy, anchor: 'middle' }, 24);
+  const around = (x, w, name, list) => {
+    rect(x, 914, w, 122, NAVY, { check: true });
+    text(name, x + w / 2, 946, { size: S, font: 'm', fill: CREAM, anchor: 'middle' });
+    lines(list, x + w / 2, 975, { ...onNavy, anchor: 'middle' }, 24);
   };
-  around(380, 'settle', ['and settle-deploy:', 'take back what', 'was not checked']);
-  around(583, 'restart', ['starts the next', 'AI review run']);
-  around(786, 'health', ['weekly check', 'of the settings']);
-  around(989, 'jira-report', ['tells the Jira', 'ticket']);
+  around(380, 220, 'settle', ['and settle-deploy:', 'take back what', 'was not checked']);
+  around(616, 180, 'restart', ['starts the next', 'AI review run']);
+  around(812, 180, 'health', ['weekly check', 'of the settings']);
+  around(1008, 168, 'jira-report', ['tells the Jira', 'ticket']);
 
   // --- Right: outside.
-  text('Outside', 1316, 150, head);
+  text('Outside', 1316, 145, head);
   const outside = (y, h, title, list) => {
     rect(1316, y, 252, h, WHITE, { stroke: LINE, check: true });
     text(title, 1330, y + 32, { size: S, font: 'h' });
     lines(list, 1330, y + 60, small, 25);
   };
-  outside(174, 128, 'Staging or sandbox', ['your deploy', 'command']);
-  outside(320, 120, 'Package registries', ['used by the', 'install command']);
-  outside(458, 120, 'Known problems', ['OSV list, for the', 'package scan']);
-  outside(596, 172, 'Model provider', ['Claude: API key', 'or subscription;', 'OpenRouter;', 'Copilot (early)']);
-  outside(786, 110, 'Your CI checks', ['optional:', 'ci.enabled']);
-  outside(914, 122, 'Jira Cloud', ['optional']);
+  outside(170, 82, 'Staging or sandbox', ['your deploy command']);
+  outside(304, 107, 'Package registries', ['used by the', 'install command']);
+  outside(463, 107, 'Known problems', ['OSV list, for the', 'package scan']);
+  outside(622, 157, 'Model provider', ['Claude: API key', 'or subscription;', 'OpenRouter;', 'Copilot (early)']);
+  outside(831, 82, 'Your CI checks', ['optional: ci.enabled']);
+  outside(965, 82, 'Jira Cloud', ['optional']);
   line([[940, JOB_Y - 4], [940, 154]], { colour: NAVY, head: false });
-  line([[940, 154], [1296, 154], [1296, 229], [1316, 229]], { colour: NAVY });
+  line([[940, 154], [1296, 154], [1296, 211], [1316, 211]], { colour: NAVY });
+
+  // The network limit: a pale band between the agent and tests, and the outside. Before the
+  // arrow to the model provider, which is drawn over it.
+  rect(1238, 170, 44, 878, PALE, { radius: 8 });
+  upright('network limit', 1260, 450, { size: S, font: 'b' });
   line([[1154, 687], [1316, 687]], { colour: NAVY, tail: true });
-
-  // The network limit: a thin line between the agent and tests, and the outside.
-  line([[1264, 366], [1264, 1042]], { colour: NAVY, strokeWidth: 1.5, dash: '3 6', head: false });
-
-  lines(['network', 'limit'], 1264, 326, { ...small, anchor: 'middle' }, 25);
 
   // --- Bottom: your repository.
   rect(32, 1098, 1536, 210, PALE);
@@ -509,16 +526,16 @@ function detail() {
   text('AGENTS.md: project notes', 1120, 1276, small);
 
   // The repository and the jobs.
-  line([[174, 1042], [174, 1150]], { colour: NAVY });
+  line([[174, 1048], [174, 1150]], { colour: NAVY });
   text('pull requests, pushes', 190, 1076, small);
-  line([[500, 1046], [500, 1150]], { colour: NAVY });
+  line([[500, 1048], [500, 1150]], { colour: NAVY });
   text('comments, spend', 516, 1076, small);
-  line([[730, 1046], [730, 1150]], { colour: NAVY, tail: true });
+  line([[730, 1048], [730, 1150]], { colour: NAVY, tail: true });
   text('code, evidence', 746, 1076, small);
-  line([[1130, 1150], [1130, 1046]], { colour: NAVY });
+  line([[1130, 1150], [1130, 1048]], { colour: NAVY });
   text('tool and settings', 1114, 1076, { ...small, anchor: 'end' });
-  line([[1172, 250], [1204, 250], [1204, 1150]], { colour: NAVY, dash: '4 3' });
-  text('merge', 1220, 1076, small);
+  line([[1176, 250], [1208, 250], [1208, 1150]], { colour: NAVY });
+  text('merge', 1224, 1076, small);
 
   // --- The legend, and the network limit said in words.
   const legend = [
@@ -531,7 +548,7 @@ function detail() {
     rect(x, 1335, 30, 22, fill, { radius: 4, stroke, strokeWidth: stroke === EMBER ? 2.5 : 1.5 });
     text(words, x + 42, 1354, { size: S });
   }
-  line([[56, 1389], [86, 1389]], { colour: NAVY, strokeWidth: 1.5, dash: '3 6', head: false });
+  rect(56, 1379, 30, 22, PALE, { radius: 4 });
   text('network limit (off, report or enforce; Claude Code on GitHub): covers install, tests and agent, not the AI reviewer or the deploy command', 98, 1396, small);
   return p.finish();
 }
@@ -541,10 +558,13 @@ function detail() {
 function banner() {
   const p = picture('banner', 1280, 280, 'zforge', 'zforge: from ticket to reviewed pull request, with a person at every gate.');
   p.rect(0, 0, 1280, 280, NAVY, { radius: 0 });
-  p.mark(186, 66, 148);
-  p.text('zforge', 402, 142, { size: 104, font: 'h', fill: CREAM });
-  p.rect(408, 168, 56, 4, EMBER, { radius: 2 });
-  p.text('From ticket to reviewed pull request, with a person at every gate', 406, 216, { size: 27, fill: ON_NAVY });
+  const words = 'From ticket to reviewed pull request, with a person at every gate';
+  // The mark, 220 to the left of the words' edge: the group stands with equal margins.
+  const left = (1280 - (220 + p.width(words, 27))) / 2;
+  p.mark(left, 66, 148);
+  p.text('zforge', left + 216, 142, { size: 104, font: 'h', fill: CREAM });
+  p.rect(left + 222, 168, 56, 4, EMBER, { radius: 2 });
+  p.text(words, left + 220, 216, { size: 27, fill: ON_NAVY });
   return p.finish();
 }
 

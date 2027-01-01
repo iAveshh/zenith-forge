@@ -12,17 +12,35 @@ The AI review is on by default when your agents are Claude Code, both in CI and 
 2. The reviewer reads the change and writes findings. You see them as a review on the pull request.
 3. The builder (the agent that wrote the code) fixes the findings.
 4. The reviewer looks again. This repeats until the review is green.
-5. You review the pull request yourself. Then you merge it, or comment `/zforge merge` ([the merge line](../daily-use.md#the-merge-line)). The AI review never merges.
+5. You review the pull request yourself. Then you merge it, or comment `/zforge merge` ([the merge line](merge-line.md)). The AI review never merges.
 
 The reviewer also gives each numbered acceptance criterion of the spec a verdict: met, not met or unverified. The review is not green while one is missing a verdict. Write criteria as a numbered list to get this check.
 
 A "met" says how it is shown, and zforge checks it. The posted table shows the kind:
 
 - `live`: a request the reviewer really sent to the running app, or a screenshot it took. The table shows the status the app answered. A request that was only ever answered with a 5xx, 401, 403 or 404 proves nothing, unless the evidence names that status.
-- `test`: a test in a test file of the reviewed commit, when zforge's own test run passed. It is named as it stands in the file or as the run prints it. In JavaScript and TypeScript the groups around it and the file may stand in front, and a case of a table or loop is found when the values of one row, each under its own column or name, are written in that table or list in the same file (a list that is filtered or cut there does not count). A row with `skip` or `todo`, and a case of a loop that may pass rows over, count as skipped. In Python `test_x[case]` needs a parametrize decorator; in Go `TestX/sub case` needs the text in a `.Run` call or in a table of names in `TestX`. If zforge does not find the name, the table says which name it looked for. A skipped, todo or commented-out test does not count, nor does a JavaScript test without a body or a `describe` with no running test inside it. zforge reads the test file as text, so it can miss a skip set elsewhere (a config file, a build tag). This counts also where the app cannot be tried, for example behind a sign-in.
+- `test`: a test in a test file of the reviewed commit, when zforge's own test run passed. This counts also where the app cannot be tried, for example behind a sign-in. [How zforge finds the test](#how-zforge-finds-a-named-test).
 - `code`: a file and line, only for what nothing can run (documentation, configuration, wording), with the reason. The table shows the reason.
 
 A "met" whose proof does not hold counts as unverified, and the table says why.
+
+### How zforge finds a named test
+
+The test is named as it stands in the file or as the run prints it. If zforge does not find the name, the table says which name it looked for.
+
+| Language | What is needed |
+|---|---|
+| JavaScript and TypeScript | the groups around the test and the file may stand in front. A case of a table or loop is found when the values of one row, each under its own column or name, are written in that table or list in the same file. A list that is filtered or cut there does not count |
+| Python | `test_x[case]` needs a parametrize decorator |
+| Go | `TestX/sub case` needs the text in a `.Run` call or in a table of names in `TestX` |
+
+These do not count:
+
+- a skipped, todo or commented-out test;
+- a row with `skip` or `todo`, and a case of a loop that may pass rows over;
+- a JavaScript test without a body, or a `describe` with no running test inside it.
+
+zforge reads the test file as text, so it can miss a skip set elsewhere (a config file, a build tag).
 
 With numbered criteria the reviewer also says whether the change can fail under many requests at once (locks, counters, shared writes and the like). It tests that with a burst of up to 100 requests while it watches whether the app still answers, or explains why it only read the code. Without that answer the review is not green. The posted review shows the answer and its reason, also when no burst was sent, so you can question it.
 
@@ -105,7 +123,7 @@ The exception: after you add the label and then comment `/zforge merge`, zforge 
 
 ## On the short road
 
-A [small ticket on the short road](../daily-use.md#small-tickets) has no plan, and its builder did not check its own work. So the reviewer also does the security review, and it is told which changed files were not counted toward the size limit.
+A [small ticket on the short road](small-tickets.md) has no plan, and its builder did not check its own work. So the reviewer also does the security review, and it is told which changed files were not counted toward the size limit.
 
 The label `zforge:ai-review-override` does not count there. To override a review, first take the change back to the normal road: remove `zforge:small`, comment `/zforge`, and accept the change as zforge asks. If you switch the AI review off, a change on the short road stops and waits for the same choice.
 
@@ -138,9 +156,7 @@ A tier is the risk level of a change: low, medium or high. Without `levels`, the
 
 A change usually gets the low tier only from `tiers.default: low` or an issue label rule. `secondLook.level` picks another level's model. With an OpenRouter key, each model id must start with `anthropic/`.
 
-A failing `e2e.command` does not stop the review. The reviewer reads the output and reports the failures.
-
-The second look is one more short run that checks each new high or medium finding. It closes the ones it cannot confirm and shows why.
+**Second look** (`secondLook.enabled`): one more short run checks each new high or medium finding. It closes the ones it cannot confirm and shows why.
 
 After you change `enabled`, `levelByTier`, `secondLook.enabled`, `e2e.start`, `e2e.use` or `e2e.command` by hand, run `zforge install --target .` and commit the result. See [Set up by hand](set-up-by-hand.md). `zforge settings set` does this for you. `level` and `levels` apply from the next run.
 
@@ -162,6 +178,8 @@ aiReview:
     use: [api]                  # api: send requests. browser: take screenshots.
     command: npm run test:e2e   # optional end-to-end tests
 ```
+
+A failing `e2e.command` does not stop the review. The reviewer reads the output and reports the failures.
 
 `start` must keep the app in the foreground. `ready` must be a `localhost` or `127.0.0.1` address. The reviewer can reach any path on that host and port, and no other. The app has 120 seconds to answer (`readyTimeoutSeconds`). For screenshots on your own computer, see [Local runs](local-runs.md).
 

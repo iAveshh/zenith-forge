@@ -2,7 +2,7 @@
 
 zforge can open pull requests, comment, review and commit under its own name and logo, in place of `github-actions[bot]`. For that you make a GitHub App that belongs to your own account or organisation. `zforge identity` makes it for you. Nothing goes through our systems.
 
-`zforge identity` and the App ran on real GitHub on 2026-12-31, in one trial project of a personal account. Not tried yet: an organisation, a second repository, a renamed App and a replaced key (see [status](../status.md)).
+`zforge identity` and the App ran on real GitHub in one trial project of a personal account. Not tried yet: an organisation, a second repository, a renamed App and a replaced key (see [status](../status.md)).
 
 ## Without an App
 
@@ -96,7 +96,7 @@ Switching it off does not end the key. For that, delete the key or the App on Gi
 ## What still shows github-actions[bot]
 
 - Labels, reviewer requests and later edits of a title or description.
-- Merges by zforge, and the comments of [the merge line](../daily-use.md#the-merge-line)'s own job.
+- Merges by zforge, and the comments of [the merge line](merge-line.md)'s own job.
 - Deployments, and all comments of the deploy job.
 - The records that a gate reads: "approvals revoked" and the stamp of spec, plan and ticket.
 - zforge's pushes in the activity list, and the Actions tab.

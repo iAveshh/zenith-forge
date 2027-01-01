@@ -37,17 +37,19 @@ npm install -g https://github.com/iAveshh/zenith-forge/releases/download/v2.3.0/
 zforge setup
 ```
 
-4. Answer the questions. Enter takes the answer in brackets. Some questions appear only for some projects.
+4. Answer the questions. Enter takes the answer in brackets. Some questions appear only for some projects. The table below shows them.
 
 | zforge asks | A good answer |
 |---|---|
 | `Use these commands? [Y/n]` (it guessed your commands) | read them, then Enter if they are right. `n` to type your own |
+| If it found no install command: `Command that installs its dependencies first (press Enter for none):` | the command, or Enter for none |
 | After `n`: `Command that runs all the tests [npm test]:`, `Command that installs dependencies first [npm ci] (- for none):`, `Command that builds the project` | Enter keeps the command in brackets. `-` means none (not for tests) |
 | If no test command was found (also when `package.json` has no test script that works): `Command that runs all its tests:`, `Command that installs its dependencies first` | your commands, such as `npm test` and `npm ci`. Enter takes the install command in brackets, if there is one |
 | `Type 1, 2 or 3 [1]:` (who runs the agents) | `1` for an API key, `2` for one person's subscription, `3` for each member's own computer |
 | `Type the command that deploys, or press Enter for no:` | Enter, for a first try |
 | `Use the label? [y/N]` (a deploy, on a plan without required reviewers) | read [deploy](guides/deploy.md) first. Enter stops the setup |
 | `Have a person approve every change in them? [Y/n]` (risky folders) | Enter. After `n`, type the folders, or Enter for none |
+| `Give each such file a free number? [Y/n]` (numbered files, such as migrations) | Enter. Answer `n` if a tool links these files to each other or lists their names ([numbered files](guides/numbered-files.md)) |
 | `Who approves changes in those folders and deploys?` then `Their logins [you]:` | your GitHub login or a teammate's. These people also approve deploys |
 | `Their GitHub login (press Enter for nobody):` (answer `3` with risky folders) | someone else's login: you cannot approve your own pull request |
 
@@ -59,7 +61,7 @@ A test command must be one plain command, without `;`, `|`, `&`, `$` or redirect
 6. At `Make these changes and open the pull request with zforge's files? [y/N]`, type `y`.
 7. When `gh` asks for the secret, paste your API key or token. It goes straight to GitHub. You then see `Opened pull request` with its address.
 
-**Not an admin?** zforge lists the settings for an admin and asks `Open the pull request?`. After the merge, the admin runs `zforge setup`.
+**Not an admin?** zforge lists the settings for an admin and asks `Open the pull request? [Y/n]`. After the merge, the admin runs `zforge setup`.
 
 ## Merge the setup
 
@@ -91,15 +93,19 @@ Acceptance criteria:
 
 3. Add the label `zforge` and submit. A workflow run starts in the Actions tab.
 
+   For a very small change, you can also add `zforge:small` before you approve the spec ([small tickets](guides/small-tickets.md)).
+
    **Answer `3` only:** no agent runs on GitHub. Run `zforge run --issue <number>` again after each approval. Run it too whenever a zforge comment says `Your turn: run the next step on your computer.` See [local runs](guides/local-runs.md).
 4. Wait for a pull request from zforge. An agent step takes minutes, and one agent run stops after 20 minutes at most. What a stopped build had done is saved on the branch, and the next run goes on from it.
 5. Read `spec.md` in `zforge-evidence/issue-<number>/` on that pull request. Read its open questions too: approving answers those that say "If you approve". A question under "Needs an answer" must be answered first, with `/zforge revise <answer>` ([open questions](daily-use.md#open-questions-of-a-spec)).
 6. Add the label `zforge:spec-approved` to the **pull request**, not the issue. A review approval does not count.
 7. Wait for the comment `Plan ready`. Read `plan.md`, then add `zforge:plan-approved`. A low-risk change skips this gate.
 8. Wait. The agent builds and verifies, and zforge runs your tests itself.
-9. With Claude Code, an AI reviewer then comments on the pull request. It loops with the builder until it posts `AI review: approved, nothing open.` If it asks for a decision, see [daily use](daily-use.md).
+9. With Claude Code, an AI reviewer then comments on the pull request. It loops with the builder until it posts `AI review: approved, nothing open.` If it asks for a decision, see [decisions](daily-use.md#when-the-ai-reviewer-asks-for-a-decision).
 10. Wait for the comment `The change is built and its checks passed`, or `Ready for review: high-risk change`. A high-risk change or a deploy asks you for one more step, and the comment says which.
 11. Read the diff. If GitHub asks for a review, approve the pull request. If the change was deployed, approve after the deploy: the deploy adds a commit that can dismiss an earlier approval. Then merge. The merge closes the issue.
+
+Your first change is merged. Before you give zforge work that matters, read [best practices](best-practices.md).
 
 ## If your own checks do not start
 
@@ -112,6 +118,7 @@ The setup commands are the same. For runs on your own computer, read [local runs
 ## See also
 
 - [Daily use](daily-use.md)
+- [Best practices](best-practices.md)
 - [How it works](how-it-works.md)
 - [Troubleshooting](troubleshooting.md)
 - [Set up by hand](guides/set-up-by-hand.md)

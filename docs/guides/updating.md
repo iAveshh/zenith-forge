@@ -24,7 +24,7 @@ It works for projects set up with 2.0.0 or later. You need the `workflow` permis
 
 6. Run `zforge check`. It lists anything that is still missing. If it says your own `zforge` command is older, it gives the install command.
 
-The label `zforge:small` is new, for [small tickets](../daily-use.md#small-tickets). `zforge update` does not create labels. To use it, run `gh label create zforge:small --repo <owner>/<repo>`.
+`zforge update` does not create labels. For [small tickets](small-tickets.md) you need one: run `gh label create zforge:small --repo <owner>/<repo>`.
 
 `zforge update` is not the same as the comment `/zforge update`. The comment only merges the default branch into one change.
 
@@ -49,7 +49,9 @@ It leaves out a change that is already deployed: merge that one. It names a chan
 | `--version <v>` | goes to that version instead of the newest |
 | `--allow-older` | allows an older version; 2.0.0 is the oldest |
 | `--replace <file>` | overwrites a zforge file that you edited by hand |
-| `--yes` | downloads without asking |
+| `--yes` | says yes without asking: to downloading a version, and with `--open-changes` to updating open changes, which starts paid runs |
+| `--owner <@owner>` | who owns zforge's files in CODEOWNERS |
+| `--repo <owner>/<name>` | the repository (default: that of `origin`) |
 
 A zforge file that you edited is left alone and named. If it is `zforge.yml`, `prelude.sh` or `zforge.mjs`, the update stops until you use `--replace`.
 

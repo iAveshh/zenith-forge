@@ -51,7 +51,7 @@ A comment about a stop starts `zforge stopped: ...` and says in a box what to do
 | The comment or log says | Fix |
 |---|---|
 | `re-run the zforge install and commit the workflow` | you changed commands, agent or sign-in by hand; run `zforge install --target .` and merge the result. `zforge settings set` does this for you |
-| `zforge was installed again on main` | comment `/zforge` |
+| `zforge stopped: this run still had the workflow from before zforge was installed again on ...` | comment `/zforge`. If it comes back, run `gh pr update-branch <number>` once |
 | `zforge stopped: protected files ... differ from ...` | comment `/zforge update`; if workflow files changed, run `gh pr update-branch <number>` |
 | `zforge stopped: the last step made no progress ...` | read the run log, correct the ticket or spec, comment `/zforge` |
 | `zforge stopped: this run used all its rounds ...` | comment `/zforge` |
@@ -60,14 +60,54 @@ A comment about a stop starts `zforge stopped: ...` and says in a box what to do
 | `zforge stopped: the run failed ...`, with a link to the run | open the linked run, then comment `/zforge` (before the pull request exists: remove the label `zforge` from the issue and add it again; a failed `/zforge revise` or `/zforge fix`: comment that command again; a failed CI fix round: comment `/zforge fix <what to do>`) |
 | `... the agent reached its limit of steps before it finished` | comment `/zforge`. For a build or fix, the comment says whether the unfinished work is on the branch; the next run goes on from it. When it says the work was not saved, it names the reason. A stopped `/zforge fix` with work on the branch is given back: `/zforge` runs it again with all its points |
 | `... the agent was stopped after 20 minutes, before it finished` | try the stage again, as in the failed-run row |
-| `zforge stopped: the Claude licence reached its ... limit` | your change is not at fault. Wait for the reset time in the comment, then comment `/zforge` (before the pull request exists: remove the label `zforge` from the issue and add it again) |
+| `zforge stopped: the Claude licence reached its ... limit` (or `account`) | see [a usage limit](#a-usage-limit) |
+| `zforge stopped: the deploy environment is not ready, so nothing was deployed` | add required reviewers to the environment, or set `deploy.approval: label` on the default branch |
+| `zforge stopped: a reviewer said STOP` | change what it is about with `/zforge fix` (`/zforge revise` for the spec or plan), or overrule with `/dismiss stop <reason>`, then `/zforge` |
+| `zforge stopped: the deploy failed` | check whether the version from before still runs. See [after the deploy](guides/deploy.md#after-the-deploy) |
 | `Not marked as verified yet.` | follow the reason and the next step that the comment names; for failing tests it names them |
 | `zforge stopped: the AI review is paused after round ...` | the comment lists the ways on; see [AI review](guides/ai-review.md) |
-| `nothing was deployed` | add required reviewers to the environment, or see [deploy](guides/deploy.md) |
+| any other `nothing was deployed` | do what the box says; open the run log |
+
+## The security scan holds a change
+
+**Why.** The change has a leaked key or a serious package problem, or a scan gave no result. zforge merges and deploys nothing until then. Do not merge it by hand: GitHub's own button is not blocked.
+
+| You see | Why | What to do |
+|---|---|---|
+| `zforge stopped: this change contains a leaked key` | a key or password is in a commit | replace it at its provider, then comment `/zforge allow <id> <reason>` |
+| `zforge stopped: this change brings in a package with a known problem` | the change adds or moves to such a version | take another version or package and push, or `/zforge allow <id> <reason>` |
+| `zforge stopped: this change names a package that its lock file does not hold` | the lock file is behind | update the lock file and push |
+| `zforge stopped: this change has a package file that can no longer be read` | the file is broken | repair it, or make the lock file again, and push |
+| `zforge stopped: ... could not run` | the scan gave no result. It is never shown as clean | comment `/zforge`. The comment gives the reason |
+| `zforge stopped: new commits were not scanned yet` | the scan has not seen them | comment `/zforge` |
+
+More: [the security scan](guides/security-scan.md).
+
+## The change no longer fits the short road
+
+**Why.** A change with `zforge:small` grew past the limits, touches a file it may not, or lost the label. The comment names any other reason. zforge stops after the build and merges and deploys nothing.
+
+| You see | What to do |
+|---|---|
+| `This change no longer fits the short road` | add `zforge:plan-approved` to accept it as built. Add it after that comment. When a smaller change would help, the comment also offers `/zforge fix` |
+| You added the label and nothing happens | remove it and add it again, after the comment. Only a person who may approve counts |
+| In a local run: `needs Git 2.41 or later` | update Git and run again |
+
+More: [small tickets](guides/small-tickets.md#when-the-change-turns-out-larger).
+
+## A usage limit
+
+**Why.** The Claude account or licence ran out of use for a while. Your change is not at fault, and the stop uses up no fix round or redraft.
+
+| You see | What to do |
+|---|---|
+| `zforge stopped: the Claude licence reached its ... limit` (or `account`) | wait for the reset time in the comment, then comment `/zforge`. A run started earlier stops again |
+| The same, before a pull request exists | after the reset, remove the label `zforge` from the issue and add it again |
+| The same, in `zforge run` | run the same command again after the reset ([local runs](guides/local-runs.md#when-zforge-refuses-to-push)) |
 
 ## A numbered file
 
-With [`numberedFiles`](daily-use.md#numbered-files) set.
+With [`numberedFiles`](guides/numbered-files.md) set.
 
 | zforge says | Fix |
 |---|---|
@@ -91,6 +131,8 @@ If the comment says `putting the branch back FAILED`, treat the branch as untrus
 
 ## `/zforge merge` did not merge
 
+The merge line lands a finished change only when zforge can tell that it is safe. How it works: [the merge line](guides/merge-line.md).
+
 | zforge says | Fix |
 |---|---|
 | `not finished yet` | do the next step that the comment names (for example `/zforge`, which verifies a change after your push), then comment `/zforge merge` again when zforge says the change is ready |
@@ -98,7 +140,10 @@ If the comment says `putting the branch back FAILED`, treat the branch as untrus
 | `The builder did not solve them` | merge the default branch in yourself, solve the conflicts and push; then `/zforge` |
 | `a test is gone from ...` | the builder lost a test while it solved the conflict, and the branch was put back; solve the conflict yourself, keep the tests of both changes and push; then `/zforge` |
 | `Changed tests could not be put back` | look at the tests on the branch: the builder changed them while it solved the conflicts. Then comment `/zforge` |
-| files that did not conflict were changed | look at the listed files, then comment `/zforge merge` again |
+| `was not merged:` files changed after your `/zforge merge` comment, and not because of a conflict | look at the listed files, then comment `/zforge merge` again |
+| `gave up its turn in the merge line` | the comment says why: do that. Often the change goes back to its place when it is finished again |
+| `was not merged:` somebody requests changes, or an approval is missing | resolve it, then comment `/zforge merge` again |
+| `You wrote it before this change was finished` | comment `/zforge merge` again |
 | GitHub refused the merge | do what GitHub's reason says (often an approval or a required check), then comment again |
 
 Nothing happens at all? Check that `mergeLine.enabled` is not `false` and that the workflow was updated (`zforge update`).

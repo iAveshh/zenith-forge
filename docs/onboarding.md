@@ -98,7 +98,7 @@ New here? Start with [Get started](get-started.md). What is proven and what is n
 
 ## The documentation standard
 
-[Write a good ticket and read the pull request](daily-use.md).
+[Write a good ticket](daily-use.md#write-a-good-ticket) and [read the pull request](daily-use.md#what-the-pull-request-description-holds).
 
 ## First run
 

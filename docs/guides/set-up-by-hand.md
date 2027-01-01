@@ -88,6 +88,7 @@ If you are an admin, you can now run `zforge setup`: it adds what is missing and
    gh label create zforge:deploy-approved --repo <owner>/<repo>    # only with deploy.approval: label
    gh label create zforge:local --repo <owner>/<repo>              # only with localHarnesses
    gh label create zforge:ai-review-override --repo <owner>/<repo> # AI review: to overrule it
+   gh label create zforge:small --repo <owner>/<repo>              # small tickets, with the AI review on
    ```
 
 3. Open `https://github.com/<owner>/<repo>/settings/actions`. Under "Workflow permissions", turn on "Allow GitHub Actions to create and approve pull requests". Save. An organisation may need to allow this first.

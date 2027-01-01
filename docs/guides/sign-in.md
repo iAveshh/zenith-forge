@@ -20,7 +20,7 @@ zforge has no sign-in for Amazon Bedrock, Google Cloud or Microsoft Foundry.
 
 For a repository that more than one person uses, prefer an API key or `copilot-org`. A subscription or licence token is one person's, and it pays for every run, whoever opened the ticket. Check that its terms allow this.
 
-The API key has run the whole way on real GitHub. The others have had less testing, and Copilot none: see [Status](../status.md).
+The API key and the Claude subscription have each run a ticket from start to merge on real GitHub. The other choices have had less testing, and Copilot none: see [Status](../status.md).
 
 ## Set it up
 

@@ -4,6 +4,22 @@ This page tells you what zforge protects, what it does not, and what you must se
 
 In short: the real gates are the human approvals, the deploy approval, and the check at deploy time that the deployed code is the verified code.
 
+## What stands between an agent and your code
+
+Each layer has a hole. Read the last column.
+
+| Layer | What it stops | What it does not stop |
+|---|---|---|
+| The agent's tool rules (Claude Code) | its tools editing the main protected files and merging | code that the agent writes and runs. Copilot cannot deny edits by path. Some rules are not confirmed on real tools |
+| The check after each run | changes to protected files: the branch is rewound | it looks only at the end state of the branch. Your build and test files and instruction files in subfolders are not protected |
+| [Your branch rule](#what-you-must-set-on-github) | a push or merge to your default branch | nothing, if you set none. `zforge check` does not report missing required checks or people who may bypass it |
+| Human approvals of spec and plan | work going on without a person's label | by default no second person is needed. They do not protect an approved spec or plan from someone who can push to the branch |
+| [Deploy approval](#deploy-approval-by-label) | a deploy that nobody approved | a label is weaker than a protected environment |
+| The verified-code check at deploy | code other than the verified code being deployed | a forged "verified" record, by someone with push access or code that holds a job token |
+| The trusted test run | honest mistakes | code that makes itself pass. It is quality control, not security |
+| The [security scan](#keys-and-passwords) | keys and listed package problems that got in by mistake | a key hidden on purpose, a new or unknown package problem |
+| [Network limits](#network-limits), in `enforce` | calls to hosts you did not list | leaks through listed hosts, the deploy command, the AI reviewer. Many projects have no limit by default |
+
 ## What is trusted
 
 - **People with write access.** Their labels, reviews and commands count. Bots do not.
@@ -98,11 +114,30 @@ Commits made without the `git commit` hook are found only after the commit exist
 
 ## Packages with known problems
 
-zforge also looks for packages with known problems that a change brings in, with [OSV-Scanner](third-party.md) 2.8.1. Plain code does it, not an agent. The setting `securityScan.packages` is `stop` (the default), `warn` (findings are only listed) or `off`. It is read from your default branch, and it is independent of `securityScan.secrets`.
+zforge also looks for packages with known problems that a change brings in, with [OSV-Scanner](third-party.md) 2.8.1. Plain code does it, not an agent.
 
-**What is read.** The names and versions in lock files and requirements files, and in `go.mod`, `pom.xml` and .NET project and package files. zforge compares the change with the commit of your default branch that it left from, in one run with one list. Only a problem that the change alone has counts. A requirements file gives a version only where it pins one with `==`: a floor such as `>=` installs the newest version, so it is no finding. Nothing about your project leaves the machine. The list of known problems is downloaded from `osv-vulnerabilities.storage.googleapis.com`, only when a package file changed, and it is large (226 MB for npm). A later run may download it again.
+The setting `securityScan.packages` is `stop` (the default), `warn` (findings are only listed) or `off`. It is read from your default branch, and it is independent of `securityScan.secrets`.
 
-**A lock file that is behind.** zforge also reads `package.json` and `composer.json` for what the change adds or alters, and stops when the lock file nearest to it does not hold that package (or, for an exact version, that version). An override that puts another package in its place is followed. A `catalog` entry of `pnpm-workspace.yaml` that a `package.json` uses is compared with what the `pnpm-lock.yaml` records. Without this, a package that is in no lock file would not be scanned and could still be installed. Below a lock file in a folder above, it stops only when the manifest's folder is a member of the workspace declared there (`packages` of `pnpm-workspace.yaml` for pnpm, else `workspaces` of `package.json`), and warns otherwise, as for an example project or a template. A workspace that a member declares for itself is not followed: below it, zforge only warns. In a changed lock file a range counts as held when the package is there in any version. `peerDependencies`, package addresses in a package file and overrides changed alone are not compared with the lock file. For the other manifests (`Cargo.toml`, `pyproject.toml`, `Gemfile` and so on) only the lock file is looked at.
+**What is read.**
+
+- The names and versions in lock files and requirements files, and in `go.mod`, `pom.xml` and .NET project and package files.
+- zforge compares the change with the commit of your default branch that it left from, in one run with one list. Only a problem that the change alone has counts.
+- A requirements file gives a version only where it pins one with `==`. A floor such as `>=` installs the newest version, so it is no finding.
+- Nothing about your project leaves the machine. The list of known problems is downloaded from `osv-vulnerabilities.storage.googleapis.com`, only when a package file changed.
+- The list is large (226 MB for npm). A later run may download it again.
+
+**A lock file that is behind.** A package that is in no lock file would not be scanned and could still be installed. So zforge also reads `package.json` and `composer.json` for what the change adds or alters. It stops when the lock file nearest to it does not hold that package (or, for an exact version, that version).
+
+| Case | What zforge does |
+|---|---|
+| An override puts another package in its place | follows it |
+| A `catalog` entry of `pnpm-workspace.yaml` that a `package.json` uses | compares it with what `pnpm-lock.yaml` records |
+| The lock file is in a folder above, and the manifest's folder is a member of the workspace declared there (`packages` of `pnpm-workspace.yaml` for pnpm, else `workspaces` of `package.json`) | stops |
+| The lock file is in a folder above, and the folder is no member, as for an example project or a template | warns |
+| A workspace that a member declares for itself | is not followed: below it, zforge only warns |
+| A range, in a changed lock file | counts as held when the package is there in any version |
+
+`peerDependencies`, package addresses in a package file and overrides changed alone are not compared with the lock file. For the other manifests (`Cargo.toml`, `pyproject.toml`, `Gemfile` and so on) only the lock file is looked at.
 
 **When.** On GitHub, at each step of a run. The deploy job and a run that a `/zforge merge` comment starts scan for themselves when needed. Not in local runs and not before a `git commit`: GitHub finds these after the push.
 
@@ -120,13 +155,29 @@ zforge also looks for packages with known problems that a change brings in, with
 | A lock file that listed packages and is removed while its folder keeps other package files, and no file of that language in the folder lists packages | stops; warns when a lock file in a folder above was read |
 | No lock file that can be read | shown as "not checked, no readable lock file" |
 
-A scan that cannot run holds the change, and is never shown as clean. This includes a list that cannot be downloaded, a changed package file over 50 MB and more than 5,000 package files. A stop holds the change as a key does. GitHub's own merge button is not blocked.
+A scan that cannot run holds the change, and is never shown as clean. This includes:
 
-**Repair.** The builder gets two rounds to take a repaired version, when there is one, to bring a lock file up to date or to repair a broken file. On GitHub, a round that changed no code is the last one. Without a repaired version a person decides at once.
+- a list that cannot be downloaded;
+- a changed package file over 50 MB;
+- more than 5,000 package files.
 
-The agent may run only your configured commands (`stack.testCommand`, `stack.buildCommand` and `stack.installCommand`). When none of them can change the lock file, as with `npm ci`, the builder changes nothing, that round is the last one, and a person decides. To let an npm project's agent do it, set `stack.installCommand` to `npm install` and [run the zforge install again](settings.md). The agent may then run `npm install` with more words after it, such as a package and a version. zforge runs this command itself before the agent, too: what it writes must be committed or ignored, or the deploy refuses. This was read in the code and has not been tried in a real run. pnpm on a build server changes the lock file only with `--no-frozen-lockfile` added, as in `pnpm install --no-frozen-lockfile` (yarn 2 and later: `--no-immutable`); the agent adds it unless your configured command names `--frozen-lockfile` or `--immutable`.
+A stop holds the change as a key does. GitHub's own merge button is not blocked.
 
-**What you do.** Take another version or another package and push, or comment `/zforge allow <id> <reason>` when the problem does not touch your project. You need write access. An allow counts for that problem in that version of the package.
+**Repair.** The builder gets two rounds to do one of these:
+
+- take a repaired version, when there is one;
+- bring a lock file up to date;
+- repair a broken file.
+
+On GitHub, a round that changed no code is the last one. Without a repaired version a person decides at once.
+
+**When the agent cannot change the lock file.** The agent may run only your configured commands (`stack.testCommand`, `stack.buildCommand` and `stack.installCommand`). When none of them can change the lock file, as with `npm ci`, the builder changes nothing. That round is the last one, and a person decides.
+
+- **npm.** To let the agent do it, set `stack.installCommand` to `npm install` and [run the zforge install again](settings.md). The agent may then run `npm install` with more words after it, such as a package and a version.
+- zforge runs this command itself before the agent, too. What it writes must be committed or ignored, or the deploy refuses. This was read in the code and has not been tried in a real run.
+- **pnpm.** On a build server it changes the lock file only with `--no-frozen-lockfile` added, as in `pnpm install --no-frozen-lockfile` (yarn 2 and later: `--no-immutable`). The agent adds it unless your configured command names `--frozen-lockfile` or `--immutable`.
+
+**What you do.** Take another version or another package and push. Or comment `/zforge allow <id> <reason>` when the problem does not touch your project. You need write access. An allow counts for that problem in that version of the package.
 
 **What stays open.**
 
@@ -139,7 +190,41 @@ The agent may run only your configured commands (`stack.testCommand`, `stack.bui
 
 ## The merge line
 
-With `mergeLine.enabled` (the default) zforge can merge a pull request after a person with write access comments `/zforge merge`. A separate trusted job, `line`, does this: it holds no agent credential, checks out the default branch only, and runs nothing of the change. It has write access to contents, pull requests, issues and actions. `refs/zforge/line` is a schedule only, never a permission: an agent could write it, and the most that gives is a wasted or late turn. Every merge is decided again from GitHub and Git, and a read that fails (after a few tries) means no merge. An open "request changes" of a person with write access, or a missing approval on a high-risk change, means no merge. Code that came after the request (the default branch merged in, solved conflicts) is merged only when the run job that reports it verified it itself, or the run it restarted from did: the job outputs carry that, never a commit message or `refs/zforge/line`, both of which an agent can write. This holds for locally run changes (`zforge:local`) too, since the agent's job token can set that label. Since the small repairs, up to 40 lines (`mergeLine.repairLines`) that no person has read can land this way: only next to what the change or the default branch had changed, and only after the same run tested them and its own AI review passed them, or found only criteria it could not check that a person had accepted by label and the repair touches test files alone. The run job's output carries that too (`+green` or `+accepted:<n,...>`), and the job `line` checks the acceptance again. Records, comments, labels and `refs/zforge/line` stay untrusted: they can make a run verify and review once more, not merge. Set `0` to be asked each time. A new `/zforge merge` comment covers the code as it is when written, without a further verification by the run that merges it: a finished-looking change can rest on a forged record, so read what changed before you comment again. The runner's output file is saved and put back around every run of untrusted code, with the same limit as the other outputs: a process that outlives its session as the runner's user is not held off. The merge goes through GitHub's API, so your branch rules apply to it. It does not take a lease on the default branch: a person's merge in the same second is noticed only afterwards. All of this is tested against stand-ins only.
+With `mergeLine.enabled` (the default) zforge can merge a pull request after a person with write access comments `/zforge merge`.
+
+**Who merges.** A separate trusted job, `line`:
+
+- holds no agent credential;
+- checks out the default branch only, and runs nothing of the change;
+- has write access to contents, pull requests, issues and actions.
+
+The merge goes through GitHub's API, so your branch rules apply to it.
+
+**When it does not merge.** Every merge is decided again from GitHub and Git. There is no merge when:
+
+- a read fails (after a few tries);
+- a person with write access has an open "request changes";
+- a high-risk change lacks its approval.
+
+**Code that came after your request** (the default branch merged in, solved conflicts) is merged only when the run job that reports it verified it itself, or the run it restarted from did. The job outputs carry that, never a commit message or `refs/zforge/line`: an agent can write both. This holds for locally run changes (`zforge:local`) too, since the agent's job token can set that label.
+
+**Small repairs can land without a person reading them.** Up to 40 lines (`mergeLine.repairLines`) can land this way. Set `0` to be asked each time. They land only when all of this is true:
+
+- They stand only next to what the change or the default branch had changed.
+- The same run tested them.
+- Its own AI review passed them. Or it found only criteria it could not check, which a person had accepted by label, and the repair touches test files alone.
+
+The run job's output carries that too (`+green` or `+accepted:<n,...>`), and the job `line` checks the acceptance again.
+
+**What is not trusted.** Records, comments, labels and `refs/zforge/line` stay untrusted: they can make a run verify and review once more, not merge. `refs/zforge/line` is a schedule only, never a permission. An agent could write it, and the most that gives is a wasted or late turn.
+
+**Limits.**
+
+- A new `/zforge merge` comment covers the code as it is when written, without a further verification by the run that merges it. A finished-looking change can rest on a forged record, so read what changed before you comment again.
+- The runner's output file is saved and put back around every run of untrusted code. The limit is the same as for the other outputs: a process that outlives its session as the runner's user is not held off.
+- zforge takes no lease on the default branch. A person's merge in the same second is noticed only afterwards.
+
+**What was seen.** On real GitHub, in a trial repository, these were seen: finished changes landing in turn, a change that broke with an earlier one being kept out, solved conflicts, a high-risk change waiting for a new approval, and one small repair landing by itself. Most refusals are tested against stand-ins only, such as a person pushing during a turn, "request changes", or a builder that removes a test. None of those rows forges a record or a line. The list: `acceptance/merge-line.md` and [status](status.md). How to use it: [the merge line](guides/merge-line.md).
 
 ## Numbered files
 
@@ -158,9 +243,22 @@ Two limits stay. A member who can push `zforge/*` branches with an open pull req
 
 With [zforge's name and logo](guides/identity.md), zforge has one more secret: the private key of your own App, `ZFORGE_GITHUB_APP_KEY`. Without an App nothing here applies.
 
-**Who holds what.** One step of the `run` job is given the key. It makes a token for this repository only, good for one hour, with three rights: write pull requests, write issues, read contents. It runs before any code of the repository. The deploy job and the merge line get no key and no token. zforge takes the token out of the environment of the agent, the AI reviewer, your tests and your format command, and blanks it in output. The App needs the network limit, so that the agent's code runs under another account than the step that holds the token.
+**Who holds what.**
 
-**Who is trusted.** zforge knows the App by the number of its bot user (`github.app.botId`, from the default branch), which a rename keeps. "Approvals revoked", the stamp of spec, plan and ticket, and the merge line's records are always written with the job token and read from `github-actions[bot]` only. A renamed, removed or stolen App cannot make an old approval count. An App cannot approve in zforge: any bot is refused.
+| Who | Has |
+|---|---|
+| One step of the `run` job, which runs before any code of the repository | the key. It makes a token for this repository only, good for one hour, with three rights: write pull requests, write issues, read contents |
+| The deploy job and the merge line | no key and no token |
+| The agent, the AI reviewer, your tests and your format command | no token: zforge takes it out of their environment, and blanks it in output |
+
+The App needs the network limit, so that the agent's code runs under another account than the step that holds the token.
+
+**Who is trusted.**
+
+- zforge knows the App by the number of its bot user (`github.app.botId`, from the default branch), which a rename keeps.
+- "Approvals revoked", the stamp of spec, plan and ticket, and the merge line's records are always written with the job token and read from `github-actions[bot]` only.
+- A renamed, removed or stolen App cannot make an old approval count.
+- An App cannot approve in zforge: any bot is refused.
 
 **What the key could do in the wrong hands**, in every repository where the App is installed:
 
