@@ -372,15 +372,43 @@ describe.skipIf(!posix)('scanPackages', () => {
     expect(await scan()).toMatchObject({ state: 'unchanged' });
   });
 
-  it('is not ok for a package file of more than 10 MB', async () => {
-    repo.write('Gemfile.lock', Buffer.alloc((10 << 20) + 1, 32));
-    expect(await scan()).toEqual({ ok: false, of: '', detail: 'a package file is larger than 10 MB' });
+  /** A lock file of the stand-in with one package, made larger than `size`. */
+  const large = (file: string, size: number): void => repo.write(file, `${JSON.stringify([['a', '1']])}${' '.repeat(size)}`);
+  const over = (50 << 20) + 1;
+
+  it('scans a large lock file, up to 50 MB', async () => {
+    large('Gemfile.lock', 11 << 20);
+    expect(await done()).toMatchObject({ state: 'checked', files: 1, findings: [] });
+  });
+
+  it('a change that touches no package file is unchanged or the same, whatever the sizes are', { timeout: 60_000 }, async () => {
+    onMain(() => {
+      large('Gemfile.lock', over);
+      for (let i = 0; i <= 5000; i++) repo.write(`p/${i}/package.json`, '{}');
+    });
+    repo.write('src/a.ts', 'x\n');
+    const r = await scan();
+    expect(r).toMatchObject({ ok: true, state: 'unchanged' });
+    expect(await scan({ known: (r as { of: string }).of })).toEqual({ ok: true, state: 'same' });
     expect(calls).toBe(0);
   });
 
-  it('is not ok for more than 2,000 package files', async () => {
-    for (let i = 0; i <= 2000; i++) repo.write(`p/${i}/package.json`, '{}');
-    expect(await scan()).toEqual({ ok: false, of: '', detail: 'there are more than 2000 package files' });
+  it('scans a file of more than 50 MB that the change did not touch', { timeout: 60_000 }, async () => {
+    onMain(() => large('Gemfile.lock', over));
+    lock('sub/Gemfile.lock', ['b', '1']);
+    expect(await done()).toMatchObject({ state: 'checked', files: 2, findings: [] });
+  });
+
+  it('is not ok for a changed package file of more than 50 MB', async () => {
+    large('Gemfile.lock', over);
+    expect(await scan()).toEqual({ ok: false, of: expect.stringMatching(/^[0-9a-f]{64}$/), detail: 'a package file is larger than 50 MB' });
+    expect(calls).toBe(0);
+  });
+
+  it('is not ok for a change of the package files of a side with more than 5,000', { timeout: 60_000 }, async () => {
+    for (let i = 0; i <= 5000; i++) repo.write(`p/${i}/package.json`, '{}');
+    expect(await scan()).toMatchObject({ ok: false, detail: 'there are more than 5000 package files' });
+    expect(calls).toBe(0);
   });
 
   it.each(['a\nb/Gemfile.lock', 'a\ufffdb/Gemfile.lock'])('does not write the path %j, which is then unreadable', async (path) => {
@@ -593,15 +621,28 @@ describe.skipIf(!posix)('scanPackages', () => {
     expect(levels((await done()).findings)).toContainEqual(['unreadable', 'warn', 'requirements.txt']);
   });
 
-  it('a requirements file that the change breaks stops, and a named file has the limits of a package file', async () => {
+  it('a requirements file that the change breaks stops', async () => {
     onMain(() => {
       repo.write('tools/requirements.txt', '-r ../shared/base.list\n');
       repo.write('shared/base.list', '[]');
     });
     repo.write('shared/base.list', '-r ../../outside\n');
     expect(levels((await done()).findings)).toEqual([['unreadable', 'stop', 'shared/base.list']]);
-    repo.write('shared/base.list', Buffer.alloc((10 << 20) + 1, 32));
-    expect(await scan()).toMatchObject({ ok: false, detail: 'a package file is larger than 10 MB' });
+  });
+
+  it('follows the -r of a file that only -c names, and does not give the program that file', async () => {
+    const seen = join(root, 'texts');
+    const path = osvStandIn(join(root, 'cat'), `cd "$folder/change" && find . -type f | sort | while read f; do echo "== $f"; cat "$f"; done > '${seen}'\nexit 128`);
+    onMain(() => {
+      repo.write('requirements.txt', '-c pins.list\n');
+      repo.write('pins.list', '-c more.list\n');
+      repo.write('more.list', '-r deep.list\n');
+      repo.write('deep.list', 'a==1\n');
+    });
+    repo.write('deep.list', 'a==2\n');
+    // The stand-in reads nothing, so there is no state to expect.
+    expect(await scan({ program: async () => ({ ok: true, path }) })).toMatchObject({ ok: true });
+    expect(readFileSync(seen, 'utf8').replace(/zforge-requirements-\d+/g, 'N')).toBe('== ./deep.list\na==2\n== ./N.txt\n== ./N.txt\na==2\n');
   });
 
   it('says nothing about a file that only -c names', async () => {
@@ -637,6 +678,21 @@ describe('readRequirements', () => {
     expect(read(`${line}\n`)).toMatchObject({ broken: false, includes });
   });
 
+  it.each<[string, string[]]>([
+    ['-c x', ['x']], ['-cx', ['x']], ['--constraint x', ['x']], ['--constraint=x', ['x']], ['--cons x', ['x']], ['--pre -c x', ['x']], ['-c x -c y', ['x']],
+    ['-r y -c x', []], ['-e . -c x', []], ['flask==1 -c x', []], ['--con x', []], ['-c ../x', []], ['-c missing', []], ['-c https://example.com/x', []],
+  ])('%j has the constraints %j, and is never broken by them', (line, constraints) => {
+    expect(read(`${line}\n`)).toMatchObject({ broken: false, constraints });
+  });
+
+  it.each(['utf-8', 'UTF8', 'ascii', 'us-ascii', 'latin-1', 'iso-8859-1'])('reads a file with a coding line for %s', (coding) => {
+    expect(read(`#!/usr/bin/env x\n# -*- coding: ${coding} -*-\nfoo==1\n`)).toMatchObject({ broken: false, text: 'foo==1\n' });
+  });
+
+  it.each(['# coding: utf-7\n', '\n# vim: set fileencoding=cp037 :\n'])('a coding line for another encoding, as %j, is broken', (head) => {
+    expect(read(`${head}foo==1\n`).broken).toBe(true);
+  });
+
   it('names a file from its own folder', () => {
     expect(read('-r ../shared/x\n-r x\n', 'a/requirements.txt')).toMatchObject({ broken: false, includes: ['shared/x', 'a/x'] });
   });
@@ -660,9 +716,9 @@ describe('readRequirements', () => {
     const text = '-r x\nfoo==1\n';
     const le = Buffer.from(`\ufeff${text}`, 'utf16le');
     const be = Buffer.from(le).swap16();
-    for (const bytes of [Buffer.from(`\ufeff${text}`), le, be]) expect(read(bytes)).toEqual({ broken: false, text: 'foo==1\n', includes: ['x'] });
+    for (const bytes of [Buffer.from(`\ufeff${text}`), le, be]) expect(read(bytes)).toEqual({ broken: false, text: 'foo==1\n', includes: ['x'], constraints: [] });
     for (const bytes of [Buffer.from(text, 'utf16le'), Buffer.from([0x66, 0xff, 0x0a]), Buffer.from('a\0b'), Buffer.from(`a==1 ${' '.repeat(4096)}`)]) {
-      expect(read(bytes)).toEqual({ broken: true, text: '', includes: [] });
+      expect(read(bytes)).toEqual({ broken: true, text: '', includes: [], constraints: [] });
     }
   });
 
@@ -706,6 +762,9 @@ describe.skipIf(real === '' && !required)('scanPackages with the real program (Z
     repo.write('n7/requirements.txt', '-r one.list\n');
     repo.write('n7/one.list', '-r two.list\n');
     put('n7/two.list', (pin) => `${pin}\n`);
+    repo.write('n8/requirements.txt', '-c pins.list\n');
+    repo.write('n8/pins.list', '-r three.list\n');
+    put('n8/three.list', (pin) => `${pin}\n`);
     const r = await scanPackages({ program: async () => ({ ok: true, path: real }), gitDir: join(repo.dir, '.git'), base, tip: repo.commit('all') });
     if (!r.ok || r.state !== 'checked') throw new Error(JSON.stringify(r));
     expect([...new Set(r.findings.map((f) => f.file))].sort()).toEqual(expected.sort());

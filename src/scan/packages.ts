@@ -2,7 +2,8 @@
  * The packages with known problems that a change brings in: the package files of the change and of the commit it left
  * from are written into one private folder, one run reads both, and the two sides are compared. The package files are
  * those of `PACKAGE_FILE_FAMILIES` and every file that a requirements file names with `-r`. Files below `node_modules/`
- * are left out. A file named only with `-c` is not looked at: constraints install nothing.
+ * are left out. A file named only with `-c` is read for the files it names with `-r`, and is not looked at itself:
+ * constraints install nothing.
  */
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -22,8 +23,8 @@ export type PackageScan =
   | { ok: false; of: string; detail: string };
 
 const SHA = /^[0-9a-f]{40}$/;
-const MAX_FILE = 10 << 20;
-const MAX_FILES = 2000;
+const MAX_FILE = 50 << 20;
+const MAX_FILES = 5000;
 const MAX_BATCH = 64 << 20;
 const STOP_FROM = 7;
 
@@ -91,26 +92,25 @@ interface Listing {
 
 interface Blob { id: string; size: number }
 
-/** The bytes of these blobs, with one git call for at most MAX_BATCH of them or one file. */
-async function blobs(git: Git, wanted: Blob[]): Promise<Buffer[]> {
-  const out: Buffer[] = [];
-  while (out.length < wanted.length) {
-    let end = out.length;
-    for (let sum = 0; end < wanted.length && (end === out.length || sum + wanted[end]!.size <= MAX_BATCH); end++) sum += wanted[end]!.size;
-    const batch = wanted.slice(out.length, end);
-    const bytes = await git(['cat-file', '--batch'], batch.map((b) => `${b.id}\n`).join(''));
+/** Calls `each` with the bytes of these blobs, with one git call for at most MAX_BATCH of them or one file. */
+async function eachBlob(git: Git, wanted: Blob[], each: (bytes: Buffer, i: number) => void): Promise<void> {
+  for (let at = 0; at < wanted.length; ) {
+    let end = at;
+    for (let sum = 0; end < wanted.length && (end === at || sum + wanted[end]!.size <= MAX_BATCH); end++) sum += wanted[end]!.size;
+    const bytes = await git(['cat-file', '--batch'], wanted.slice(at, end).map((b) => `${b.id}\n`).join(''));
     // "<id> blob <size>\n<bytes>\n" for each.
-    let from = 0;
-    for (const { size } of batch) {
+    for (let from = 0; at < end; at++) {
       const start = bytes.indexOf(10, from) + 1;
-      out.push(bytes.subarray(start, start + size));
-      from = start + size + 1;
+      each(bytes.subarray(start, start + wanted[at]!.size), at);
+      from = start + wanted[at]!.size + 1;
     }
   }
-  return out;
 }
 
-/** The package files of a commit, plain files only (no links, no submodules), in the order of their paths. */
+/**
+ * The package files of a commit, plain files only (no links, no submodules), in the order of their paths. No limit holds
+ * here, so that two sides can be compared whatever their sizes are.
+ */
 async function packageFiles(git: Git, commit: string): Promise<Listing> {
   const tree = new Map<string, Blob>();
   for (const entry of (await git(['ls-tree', '-r', '-z', '-l', '--full-tree', commit])).toString('utf8').split('\0')) {
@@ -120,35 +120,50 @@ async function packageFiles(git: Git, commit: string): Promise<Listing> {
     const [mode, , id, size] = entry.slice(0, tab).split(/ +/);
     if (mode!.startsWith('100')) tree.set(entry.slice(tab + 1), { id: id!, size: Number(size) });
   }
-  const found = new Set<string>();
-  const add = (path: string): void => {
-    if (found.has(path)) return;
-    if (tree.get(path)!.size > MAX_FILE) throw new Failed('a package file is larger than 10 MB');
-    if (found.size === MAX_FILES) throw new Failed(`there are more than ${MAX_FILES} package files`);
-    found.add(path);
-  };
   // A .in file beside the .txt made from it is only its input.
   const isInput = (path: string): boolean => path.endsWith('.in') && isRequirements(path) && tree.has(`${path.slice(0, -3)}.txt`);
-  for (const path of tree.keys()) if (isPackageFile(path) && !installed(path) && !isInput(path)) add(path);
+  const found = new Set([...tree.keys()].filter((path) => isPackageFile(path) && !installed(path) && !isInput(path)));
 
   const requirements = new Map<string, string | null>();
   const plain = (path: string): boolean => tree.has(path) && writable(path);
+  /** The files to read for what they name; true for a requirements file, false for one that only `-c` names. */
+  let round = new Map([...found].filter(isRequirements).map((path) => [path, true]));
+  const seen = new Map(round);
   // Each round reads the files that the one before named.
-  for (let round = [...found].filter(isRequirements); round.length > 0; ) {
-    const texts = await blobs(git, round.map((path) => tree.get(path)!));
-    const next = new Set<string>();
-    for (const [i, from] of round.entries()) {
-      const read = readRequirements(from, texts[i]!, plain);
-      requirements.set(from, read.broken ? null : read.text);
+  while (round.size > 0) {
+    const next = new Map<string, boolean>();
+    const queue = (path: string, isOne: boolean): void => {
+      if (installed(path) || seen.get(path) === true || seen.get(path) === isOne) return;
+      seen.set(path, isOne);
+      next.set(path, isOne);
+    };
+    const files = [...round];
+    // A file over the limit is not read, and cannot be given to the program.
+    for (const [path, isOne] of files) if (isOne && tree.get(path)!.size > MAX_FILE) requirements.set(path, null);
+    const small = files.filter(([path]) => tree.get(path)!.size <= MAX_FILE);
+    await eachBlob(git, small.map(([path]) => tree.get(path)!), (bytes, i) => {
+      const [from, isOne] = small[i]!;
+      const read = readRequirements(from, bytes, plain);
+      if (isOne) requirements.set(from, read.broken ? null : read.text);
       for (const path of read.includes.filter((p) => !installed(p))) {
-        add(path);
-        if (!requirements.has(path) && !round.includes(path)) next.add(path);
+        found.add(path);
+        queue(path, true);
       }
-    }
-    round = [...next];
+      for (const path of read.constraints) queue(path, false);
+    });
+    round = next;
   }
   const files = [...found].sort().map((path): Listed => [path, tree.get(path)!]);
   return { files, requirements };
+}
+
+/** The limits of a scan, which hold once the two sides differ. A file that is the same on both sides is scanned whatever its size. */
+function withinLimits(before: Listing, change: Listing): void {
+  for (const [side, other] of [[before, change], [change, before]] as const) {
+    if (side.files.length > MAX_FILES) throw new Failed(`there are more than ${MAX_FILES} package files`);
+    const there = new Map(other.files.map(([path, blob]) => [path, blob.id]));
+    if (side.files.some(([path, blob]) => blob.size > MAX_FILE && there.get(path) !== blob.id)) throw new Failed('a package file is larger than 50 MB');
+  }
 }
 
 /** Writes one side; gives the paths of the requirements files as they are written, with the paths of the repository. */
@@ -162,8 +177,7 @@ async function writeSide(git: Git, dir: string, { files, requirements }: Listing
   // As they are: all but the requirements files by their name, which the program would take for such.
   // Left: the program follows the relativePath of a pom.xml parent out of this folder; that only adds packages.
   const asTheyAre = files.filter(([path]) => writable(path) && !isRequirements(path));
-  const contents = await blobs(git, asTheyAre.map(([, blob]) => blob));
-  asTheyAre.forEach(([path], i) => write(path, contents[i]!));
+  await eachBlob(git, asTheyAre.map(([, blob]) => blob), (bytes, i) => write(asTheyAre[i]![0], bytes));
   const names = new Map<string, string>();
   for (const [path, text] of requirements) {
     if (text === null || !writable(path)) continue;
@@ -289,6 +303,7 @@ export async function scanPackages(o: { program: () => Promise<ToolResult>; gitD
     of = createHash('sha256').update(JSON.stringify([OSV_VERSION, before.files, change.files])).digest('hex');
     if (of === o.known) return { ok: true, state: 'same' };
     if (JSON.stringify(before.files) === JSON.stringify(change.files)) return { ok: true, state: 'unchanged', of };
+    withinLimits(before, change);
     // The time of the scan counts from here: getting the program and writing the files are part of it.
     const deadline = Date.now() + TOTAL_MS;
     const program = await o.program();

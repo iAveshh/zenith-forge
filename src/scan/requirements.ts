@@ -1,5 +1,6 @@
 /**
- * A requirements file as pip reads it: the files it names with `-r`, and the text the program gets, which names none.
+ * A requirements file as pip reads it: the files it names with `-r` and `-c`, and the text the program gets, which names
+ * none.
  * So nothing rests on how the program reads `-r`, and it never follows one out of its folder.
  */
 import { posix } from 'node:path';
@@ -11,19 +12,25 @@ export interface Requirements {
   text: string;
   /** The files that `-r` names, as paths of the repository. */
   includes: string[];
+  /** Those that `-c` names and the repository has. Constraints install nothing, but pip follows a `-r` in them. */
+  constraints: string[];
 }
 
 const MAX_LINE = 4096;
 /** Where Python's splitlines, which pip uses, ends a line. */
 const BREAK = /\r\n|[\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]/;
 const SPACE = /\s/;
+/** A first or second line by which Python reads the file in that encoding (PEP 263). */
+const CODING = /^#.*coding[:=]\s*([-\w.]+)/;
+const PLAIN_CODING = /^(utf-?8|(us-)?ascii|latin-?1|iso-8859-1)$/i;
 
-/** UTF-8 with or without a mark, or UTF-16 with one; null for other bytes and for a text with a NUL. */
+/** UTF-8 with or without a mark, or UTF-16 with one; null for other bytes, another coding line and a text with a NUL. */
 function decode(bytes: Buffer): string | null {
   const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : 'utf-8';
   try {
     const text = new TextDecoder(encoding, { fatal: true }).decode(bytes);
-    return text.includes('\0') ? null : text;
+    const other = text.split('\n', 2).some((line) => !PLAIN_CODING.test(CODING.exec(line)?.[1] ?? 'utf-8'));
+    return other || text.includes('\0') ? null : text;
   } catch {
     return null;
   }
@@ -92,23 +99,30 @@ function words(line: string): string[] | null {
 /** `name` is the start of the long option `option` that no other option of pip shares. */
 const isOption = (name: string, option: string, shortest: string): boolean => name.startsWith(shortest) && option.startsWith(name);
 
+interface Named { option: 'r' | 'c'; target: string }
+
 /**
- * What an option line names with `-r`: undefined for none, null where it cannot be told. As pip: the first `-r` of the
- * line counts, and none on a line with `-e`.
+ * What an option line names with `-r`, or else with `-c`: undefined for neither, null where the line cannot be split. As
+ * pip: the first of a kind counts, `-r` before `-c`, and none on a line with `-e`.
  */
-function named(line: string): string | null | undefined {
+function named(line: string): Named | null | undefined {
   const all = words(line);
   if (all === null) return null;
-  let found: string | undefined;
+  const found: { r?: string; c?: string } = {};
   for (let i = 0; i < all.length && all[i] !== '--'; i++) {
     const word = all[i]!;
     const equals = word.indexOf('=');
     const name = equals < 0 ? word : word.slice(0, equals);
+    const short = /^-[rc]/.test(word) ? (word[1] as 'r' | 'c') : undefined;
+    const option = short ?? (isOption(name, '--requirement', '--requirem') ? 'r' : isOption(name, '--constraint', '--cons') ? 'c' : undefined);
     if (word.startsWith('-e') || isOption(name, '--editable', '--ed')) return undefined;
-    if (word.startsWith('-r')) found ??= word.length > 2 ? word.slice(2) : (all[++i] ?? '');
-    else if (isOption(name, '--requirement', '--requirem')) found ??= equals < 0 ? (all[++i] ?? '') : word.slice(equals + 1);
+    if (option === undefined) continue;
+    const attached = short === undefined ? (equals < 0 ? undefined : word.slice(equals + 1)) : word.slice(2) || undefined;
+    const target = attached ?? all[++i] ?? '';
+    found[option] ??= target;
   }
-  return found;
+  if (found.r !== undefined) return { option: 'r', target: found.r };
+  return found.c === undefined ? undefined : { option: 'c', target: found.c };
 }
 
 /** The path of the repository that `target` names from the folder of `from`; null for an address or a way out. */
@@ -118,27 +132,32 @@ function inside(from: string, target: string): string | null {
   return path === '..' || path.startsWith('../') ? null : path;
 }
 
-const BROKEN = (includes: string[]): Requirements => ({ broken: true, text: '', includes });
+const broken = (includes: string[], constraints: string[]): Requirements => ({ broken: true, text: '', includes, constraints });
 
 /** `from`: the file's path in the repository. `plain`: whether the repository has such a file, which can be written. */
 export function readRequirements(from: string, bytes: Buffer, plain: (path: string) => boolean): Requirements {
   const lines = decode(bytes)?.split(BREAK);
-  if (lines === undefined || lines.some((line) => line.length > MAX_LINE)) return BROKEN([]);
-  let broken = false;
+  if (lines === undefined || lines.some((line) => line.length > MAX_LINE)) return broken([], []);
+  let lost = false;
   const includes: string[] = [];
+  const constraints: string[] = [];
   const kept: string[] = [];
   for (const whole of joined(lines)) {
     const line = before(whole, '#').trim();
     if (line.startsWith('-')) {
-      const target = named(line);
-      if (target === undefined) continue;
-      const path = target === null ? null : inside(from, target);
-      if (path === null || !plain(path)) broken = true;
-      else includes.push(path);
+      const found = named(line);
+      if (found === undefined) continue;
+      const path = found === null ? null : inside(from, found.target);
+      const there = path !== null && plain(path);
+      // A `-c` never breaks a file.
+      if (found?.option === 'c') {
+        if (there) constraints.push(path!);
+      } else if (there) includes.push(path!);
+      else lost = true;
       continue;
     }
     const requirement = withoutBackslashes(before(line, '-').trim(), false).trim();
     if (requirement !== '') kept.push(`${requirement}\n`);
   }
-  return broken ? BROKEN(includes) : { broken, text: kept.join(''), includes };
+  return lost ? broken(includes, constraints) : { broken: false, text: kept.join(''), includes, constraints };
 }
