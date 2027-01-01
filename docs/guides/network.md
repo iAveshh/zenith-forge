@@ -1,3 +1,5 @@
+<p><a href="../README.md"><img src="../images/zforge-logo.svg" alt="zforge documentation" width="40" align="middle"></a>&nbsp; <a href="../get-started.md">Get started</a> · <a href="../daily-use.md">Daily use</a> · <a href="../best-practices.md">Best practices</a> · <a href="../how-it-works.md">How it works</a> · <a href="../technical-overview.md">Technical overview</a> · <a href="../security.md">Security</a> · <a href="../README.md">All pages</a></p>
+
 # Limit what agent-written code can reach
 
 Network limits stop your tests and the agent from calling hosts you did not list. You first watch what would be refused, then refuse it.
@@ -102,7 +104,7 @@ The full record is `zforge-evidence/<id>/network.json`. A refused telemetry call
 - A tool that writes to a folder every user can write to fails, because that right is removed.
 - A runner without the `acl` tools (`getfacl`, `setfacl`) stops the run. GitHub runners have them.
 - `/usr` and `/opt` are read-only from the set-up until the deploy command. A step of yours that installs there before the deploy command fails. The deploy command can install as before.
-- The set-up step adds a short time to each run. The step's log says the seconds of each part. Measured on real runners: 10 to 21 seconds, and 37 to 59 with Rust or .NET files in the repository (a file such as `Cargo.toml`, `global.json` or `*.csproj`), because the two accounts then get their own copy of those tools. Before, it took about 200. If a change brings the first such file, the tools are there from its next run on.
+- The set-up step adds a short time to each run. The step's log says the seconds of each part. Measured on real runners: 10 to 21 seconds. With Rust or .NET files in the repository (such as `Cargo.toml`, `global.json` or `*.csproj`) it took 37 to 59, because the two accounts get their own copy of those tools. If a change brings the first such file, the tools are there from its next run on.
 - Without a .NET file name in the repository, the accounts' home folders have no `.dotnet`. Only global tools in `~/.dotnet` are missing; `dotnet` itself is in `/usr/share`. If you need them, commit a `global.json`.
 - A `/zforge merge` run skips the set-up and the install, because it runs no agent and nothing of your change.
 

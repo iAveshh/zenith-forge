@@ -1,3 +1,5 @@
+<p><a href="../README.md"><img src="../images/zforge-logo.svg" alt="zforge documentation" width="40" align="middle"></a>&nbsp; <a href="../get-started.md">Get started</a> · <a href="../daily-use.md">Daily use</a> · <a href="../best-practices.md">Best practices</a> · <a href="../how-it-works.md">How it works</a> · <a href="../technical-overview.md">Technical overview</a> · <a href="../security.md">Security</a> · <a href="../README.md">All pages</a></p>
+
 # Deploy a change before you merge it
 
 This page turns deploy on or off, and sets who approves it.
@@ -80,7 +82,7 @@ A change deploys once. A fix made after a deploy is verified, but not deployed. 
 
 ## Numbered files and deploys
 
-With [`numberedFiles`](../daily-use.md#numbered-files), zforge looks at the numbers of a change once more right before a deploy. If another change or the default branch has taken one, nothing is deployed: comment `/zforge update`. Otherwise zforge first records on the branch that a deploy begins. From then on the change's numbered files count as deployed, also when your command fails, and zforge renames them only after you comment `/zforge update renumber`. If your test database is built anew at each deploy, set `afterDeploy: renumber`.
+With [`numberedFiles`](numbered-files.md), zforge looks at the numbers of a change once more right before a deploy. If another change or the default branch has taken one, nothing is deployed: comment `/zforge update`. Otherwise zforge first records on the branch that a deploy begins. From then on the change's numbered files count as deployed, also when your command fails, and zforge renames them only after you comment `/zforge update renumber`. If your test database is built anew at each deploy, set `afterDeploy: renumber`.
 
 ## Turn deploy off
 

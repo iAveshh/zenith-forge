@@ -1,3 +1,5 @@
+<p><a href="../README.md"><img src="../images/zforge-logo.svg" alt="zforge documentation" width="40" align="middle"></a>&nbsp; <a href="../get-started.md">Get started</a> · <a href="../daily-use.md">Daily use</a> · <a href="../best-practices.md">Best practices</a> · <a href="../how-it-works.md">How it works</a> · <a href="../technical-overview.md">Technical overview</a> · <a href="../security.md">Security</a> · <a href="../README.md">All pages</a></p>
+
 # Run changes on your own computer
 
 `zforge run` runs the agent stages with your own signed-in agent. CI then needs no model key for that change, and still does the trusted parts.
@@ -65,9 +67,13 @@ Without either, or `model`, your agent's own default is used. That can be an exp
 
 ### Small tickets
 
-A local change can take the [short road](../daily-use.md#small-tickets) too. It needs Git 2.41 or later.
+A local change can take the [short road](small-tickets.md) too. It needs Git 2.41 or later.
 
-After each local build or repair, CI runs the tests and records the result. Your own test result is never the record. Until CI has finished its check, `zforge run` says that it waits and ends. Run it again when the workflow run has finished. When CI verified the change, the next step is the review. When it could not (a failed or unfinished test run, or a missing record), it is verify, with your agent.
+After each local build or repair, CI runs the tests and records the result. Your own test result is never the record.
+
+1. Until CI has finished its check, `zforge run` says that it waits and ends.
+2. Run it again when the workflow run has finished.
+3. When CI verified the change, the next step is the review. When it could not (a failed or unfinished test run, or a missing record), it is verify, with your agent.
 
 When the change turns out larger than small, `zforge run` says what the comment on the pull request says and runs nothing.
 
@@ -91,7 +97,11 @@ Without it, the review skips browser checks and says so.
 
 ### Numbered files
 
-With [`numberedFiles`](../daily-use.md#numbered-files), `zforge run` renames a taken number before it merges the default branch in, and tells the agent. When a deployed file needs a person, it posts the question, runs nothing and ends; do what the comment asks, then run it again.
+With [`numberedFiles`](numbered-files.md), `zforge run` renames a taken number before it merges the default branch in, and tells the agent. When a deployed file needs a person, it posts the question, runs nothing and ends; do what the comment asks, then run it again.
+
+### Keys and passwords
+
+Before zforge pushes, it scans for keys. When it finds one, it asks you in the terminal. If the scan cannot run on your computer, zforge says so and pushes anyway, and GitHub scans after the push. With `securityScan.secrets: warn` it lists what it found and pushes. See [the security scan](security-scan.md#in-a-local-run). Packages are not scanned on your computer.
 
 ## Hand a change back to CI
 
@@ -110,9 +120,13 @@ zforge pushes nothing, and keeps the temporary copy, when:
 - history was rewritten, or the branch moved on GitHub
 - the agent changed records only CI may write
 
-A baseline that CI records during your run (and, with `network.mode` on, its network record) does not stop the push. When something else moved the branch, the message says whether it was zforge's own commit or a push. Your commits stay in the kept folder and on your local branch. zforge does not push them, and the next run does the stage again. The message, and the next start, print the commands that save the commits as `kept/<id>-<commit>` and free the branch. They do not delete the folder.
+A baseline that CI records during your run (and, with `network.mode` on, its network record) does not stop the push. When something else moved the branch, the message says whether it was zforge's own commit or a push.
 
-When the run stopped at your Claude usage limit, zforge says so and when the limit resets. The limit is what stopped it, not this change. Run the same command again after the reset. The temporary copy is removed only when the agent changed nothing. It is kept when there is a commit or any uncommitted file outside `zforge-work/` (ignored files do not count), also a half-written document under `zforge-evidence/`. Copy what you want to keep, then remove it as the message says before you run again.
+Your commits stay in the kept folder and on your local branch. zforge does not push them, and the next run does the stage again. The message, and the next start, print the commands that save the commits as `kept/<id>-<commit>` and free the branch. They do not delete the folder.
+
+**At your Claude usage limit,** zforge says so, and when the limit resets. The limit is what stopped it, not this change. Run the same command again after the reset.
+
+The temporary copy is then removed only when the agent changed nothing. It is kept when there is a commit or any uncommitted file outside `zforge-work/` (ignored files do not count), also a half-written document under `zforge-evidence/`. Copy what you want to keep, then remove it as the message says before you run again.
 
 It also refuses to start when your `zforge.yaml` differs from the default branch. Pull first.
 

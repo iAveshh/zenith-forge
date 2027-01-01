@@ -1,3 +1,5 @@
+<p><a href="../README.md"><img src="../images/zforge-logo.svg" alt="zforge documentation" width="40" align="middle"></a>&nbsp; <a href="../get-started.md">Get started</a> · <a href="../daily-use.md">Daily use</a> · <a href="../best-practices.md">Best practices</a> · <a href="../how-it-works.md">How it works</a> · <a href="../technical-overview.md">Technical overview</a> · <a href="../security.md">Security</a> · <a href="../README.md">All pages</a></p>
+
 # Start changes from Jira tickets
 
 A Jira ticket can start a change. zforge comments back on the ticket and links the pull request. Jira Cloud only.
@@ -62,7 +64,7 @@ You need write access to the repository to start a run. A Jira automation rule c
 
 ## Follow it
 
-zforge posts comments on the ticket for these events: spec or plan ready, a question of the spec that needs an answer, review ready, deploy waiting, started or finished, ticket changed, run failed and usage limit reached. It also adds one link to the pull request.
+zforge posts comments on the ticket for these events: spec or plan ready, a question of the spec that needs an answer, review ready, waiting for a reviewer, deploy waiting, started or finished, ticket changed, run failed and usage limit reached. It also says when a change no longer fits the [short road](small-tickets.md), or was accepted as built. It also adds one link to the pull request.
 
 Approve on GitHub, as for any change. If you edit the ticket's title or description after the spec was drafted, approve the spec again. A [question of the spec](../daily-use.md#open-questions-of-a-spec) that needs an answer is answered on the pull request, and no label is needed for that.
 

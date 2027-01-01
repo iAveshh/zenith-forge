@@ -733,6 +733,14 @@ Design: `docs/superpowers/specs/2026-12-25-github-text-design.md`; plan: `docs/s
 - [ ] Run `acceptance/github-text.md` on real GitHub. Begun on 2026-12-27: GT3, GT4 and GT9 passed; GT1, GT2, GT5 and GT8 in part.
 - [ ] After the release: a status app must be built again to know the new texts.
 
+## Docs in zforge's own style (owner, 2027-01-02)
+
+The owner asked for the docs to be redone in zforge's logo and colors, with a technical doc, best practices and a detailed architecture diagram, checked at the end by a separate Opus 5.6 agent on high effort. Plan: `docs/superpowers/plans/2027-01-02-docs-in-zforge-style.md`.
+
+- [x] Pictures, technical overview, best practices, docs front page, README, `daily-use.md` split into guides, every page checked against the code.
+- [x] Independent check and its repairs.
+- [ ] Merge, with the owner's yes.
+
 ## Not in this plan
 
 Plans 3 (local runs) and 4 (fallback, second-person approval); `opencode-key` and `copilot-licence` on OpenCode (no longer applies: OpenCode support removed (2026-12-16)); the parked trim-before-scrub redaction gap (fixed afterwards in 9aa59bc; see Status above).
