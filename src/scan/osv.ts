@@ -12,7 +12,8 @@ import { checkedCopy, cleanEnv, removeQuietly, startFailure } from './betterleak
 import { isPinnedOsv } from './tool.js';
 
 export interface OsvProblem { ecosystem: string; name: string; version: string; file: string; problem: string; names: string[]; title: string; severity: number | null; fixed: string[] }
-export type OsvRun = { ok: true; read: string[]; broken: string[]; packages: number; problems: OsvProblem[] } | { ok: false; detail: string };
+/** `empty`: the files that were read and hold no package. */
+export type OsvRun = { ok: true; read: string[]; empty: string[]; broken: string[]; packages: number; problems: OsvProblem[] } | { ok: false; detail: string };
 
 const RUN_MS = 4 * 60_000;
 /** For the program, its lists and both tries. */
@@ -20,7 +21,7 @@ export const TOTAL_MS = 6 * 60_000;
 const FIXED_MAX = 5;
 const ARGS = ['scan', 'source', '-r', '--no-ignore', '--no-resolve', '--all-packages'];
 const OUTPUT = ['--offline-vulnerabilities', '--download-offline-databases', '--format', 'json'];
-const PASSED_ON = ['HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'SSL_CERT_FILE', 'SSL_CERT_DIR'];
+const PASSED_ON = ['HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'https_proxy', 'http_proxy', 'no_proxy', 'SSL_CERT_FILE', 'SSL_CERT_DIR'];
 const NO_LIST = 'the list of known problems could not be downloaded';
 const NO_REPORT = 'the program gave no complete report';
 const STOPPED = 'the program did not finish in time';
@@ -77,15 +78,19 @@ function relativeTo(folder: string): (path: string) => string | null {
 /** Which files the program read and which it could not, and whether a list did not load. Only the log says it. */
 function logReader(within: (path: string) => string | null) {
   const read = new Set<string>();
+  const full = new Set<string>();
   const broken = new Set<string>();
   const seen = { lines: 0, listFailed: false };
   const line = (text: string): void => {
     // A list that did not load leaves its packages unchecked, also when the run ends as a good one.
     if (/^(could not load db for |Error running \S+ enricher:)/.test(text)) seen.listFailed = true;
-    const scanned = /^Scanned (.+) file and found \d+ packages?$/.exec(text);
+    const scanned = /^Scanned (.+) file and found (\d+) packages?$/.exec(text);
     if (scanned) {
       const file = within(scanned[1]!);
-      if (file !== null) read.add(file);
+      if (file !== null) {
+        read.add(file);
+        if (scanned[2] !== '0') full.add(file);
+      }
       seen.lines++;
       return;
     }
@@ -96,7 +101,11 @@ function logReader(within: (path: string) => string | null) {
     const file = end > 0 ? within(error.slice(0, end)) : null;
     if (file !== null) broken.add(file);
   };
-  return { line, seen, files: () => ({ read: [...read].filter((f) => !broken.has(f)), broken: [...broken] }) };
+  const files = () => {
+    const good = [...read].filter((f) => !broken.has(f));
+    return { read: good, empty: good.filter((f) => !full.has(f)), broken: [...broken] };
+  };
+  return { line, seen, files };
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);

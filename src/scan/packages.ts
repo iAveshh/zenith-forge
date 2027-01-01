@@ -1,16 +1,18 @@
 /**
  * The packages with known problems that a change brings in: the package files of the change and of the commit it left
  * from are written into one private folder, one run reads both, and the two sides are compared. The package files are
- * those of `PACKAGE_FILE_FAMILIES` and every file that a requirements file names.
+ * those of `PACKAGE_FILE_FAMILIES` and every file that a requirements file names with `-r`. Files below `node_modules/`
+ * are left out. A file named only with `-c` is not looked at: constraints install nothing.
  */
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, posix, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import picomatch from 'picomatch';
 import { removeQuietly } from './betterleaks.js';
 import { findingIds, hardenedGit, type Git } from './keys.js';
 import { packageName, runOsv, TOTAL_MS, type OsvProblem, type OsvRun } from './osv.js';
+import { readRequirements } from './requirements.js';
 import { OSV_VERSION, type ToolResult } from './tool.js';
 
 export interface PackageFinding { id: string; kind: 'problem' | 'unreadable'; level: 'stop' | 'warn'; ecosystem: string; name: string; version: string; file: string; problem: string; title: string; severity: number | null; fixed: string[]; first?: true }
@@ -22,6 +24,7 @@ export type PackageScan =
 const SHA = /^[0-9a-f]{40}$/;
 const MAX_FILE = 10 << 20;
 const MAX_FILES = 2000;
+const MAX_BATCH = 64 << 20;
 const STOP_FROM = 7;
 
 /** The names of package files by language: `PACKAGE_FILES` of the settings, and the other names the program reads. */
@@ -29,7 +32,7 @@ export const PACKAGE_FILE_FAMILIES: Readonly<Record<string, readonly string[]>> 
   node: ['**/package.json', '**/package-lock.json', '**/npm-shrinkwrap.json', '**/pnpm-lock.yaml', '**/yarn.lock', '**/bun.lock', '**/bun.lockb', '**/pnpm-workspace.yaml'],
   python: [
     '**/requirements*.txt', '**/requirements/**/*.{txt,in}', '**/setup.py', '**/setup.cfg', '**/pdm.lock', '**/pyproject.toml', '**/Pipfile', '**/Pipfile.lock',
-    '**/poetry.lock', '**/uv.lock', '**/pylock.toml', '**/pylock.*.toml',
+    '**/poetry.lock', '**/uv.lock', '**/pylock.toml', '**/pylock.*.toml', '**/*requirements*.txt', '**/*requirements*.in',
   ],
   go: ['**/go.work', '**/go.work.sum', '**/go.mod', '**/go.sum'],
   rust: ['**/Cargo.toml', '**/Cargo.lock'],
@@ -48,7 +51,20 @@ export const PACKAGE_FILE_FAMILIES: Readonly<Record<string, readonly string[]>> 
 const matcher = (patterns: readonly string[]): ((path: string) => boolean) => picomatch([...patterns], { dot: true, flags: 's' });
 const FAMILIES = Object.entries(PACKAGE_FILE_FAMILIES).map(([name, patterns]) => [name, matcher(patterns)] as const);
 const isPackageFile = matcher(Object.values(PACKAGE_FILE_FAMILIES).flat());
-const isRequirements = matcher(['**/requirements*.txt', '**/requirements/**/*.{txt,in}']);
+/** The requirements files by their name. */
+const isRequirements = matcher(['**/*requirements*.txt', '**/*requirements*.in', '**/requirements/**/*.{txt,in}']);
+/**
+ * The names the program reads (seen with a run of 2.8.1 over one file of each name); requirements files are given to it
+ * under such a name. Of each it says that it read it or that it could not, so one without either is unreadable. It reads
+ * no `package.json`, `Cargo.toml`, `pyproject.toml`, `setup.py`, `composer.json`, `go.sum`, `bun.lockb`, `deno.lock` or
+ * `*.gemspec`.
+ */
+const isRead = matcher([
+  '**/package-lock.json', '**/npm-shrinkwrap.json', '**/pnpm-lock.yaml', '**/yarn.lock', '**/bun.lock', '**/Gemfile.lock', '**/gems.locked', '**/composer.lock', '**/go.mod',
+  '**/Cargo.lock', '**/poetry.lock', '**/Pipfile.lock', '**/pdm.lock', '**/uv.lock', '**/pylock.toml', '**/pylock.*.toml', '**/pom.xml', '**/gradle.lockfile',
+  '**/buildscript-gradle.lockfile', '**/gradle/verification-metadata.xml', '**/packages.lock.json', '**/packages.config', '**/Directory.Packages.props', '**/*.csproj',
+  '**/*.fsproj', '**/pubspec.lock', '**/mix.lock',
+]);
 /** A file that only a requirements file names is one of Python. */
 const familyOf = (path: string): string => FAMILIES.find(([, is]) => is(path))?.[0] ?? 'python';
 
@@ -61,75 +77,42 @@ const reason = (e: unknown): string => {
   return `the scan could not run (${typeof code === 'string' ? code : 'unknown'})`;
 };
 
-/**
- * The lines of a requirements file, split and joined more ways than pip and the program do, so that nothing they follow
- * is missed.
- */
-function lines(text: string): string[] {
-  const splits = [text.split('\n'), text.split(/\r\n|\r|\n/)].map((split) => split.map((l) => l.replace(/\r$/, '')));
-  const joined = splits.map((split) => split.join('\n').replace(/\\\n/g, '').split('\n'));
-  // By itself, a line that is continued is read without its `\`.
-  return [...new Set([...splits.map((split) => split.map((l) => l.replace(/\\$/, ''))), ...joined].flat())];
-}
+const writable = (path: string): boolean => !/[\u0000-\u001f\u007f\ufffd]/.test(path) && !path.startsWith('/') && !path.split('/').includes('..');
+const installed = (path: string): boolean => path.split('/').slice(0, -1).includes('node_modules');
 
-const unquoted = (s: string): string => s.replace(/^["']+|["']+$/g, '');
-
-/** Leaves the repository, as the path stands and with `\` read as `/`. */
-function escapes(from: string, target: string): boolean {
-  return [target, target.replaceAll('\\', '/')].some((t) => {
-    const path = posix.join(posix.dirname(from), t);
-    return path === '..' || path.startsWith('../');
-  });
-}
-
-/** Absolute, an address, or with a variable: where it leads cannot be told. */
-const elsewhere = (from: string, target: string): boolean => /^[\\/]|^[A-Za-z]:|:\/\/|\$/.test(target) || escapes(from, target);
-
-const writable = (path: string): boolean => !/[\u0000-\u001f\u007f]/.test(path) && !path.startsWith('/') && !path.split('/').includes('..');
-
-interface Named { outside: boolean; files: { path: string; read: boolean }[] }
-
-/**
- * What one `-r` or `-c` line of the file `from` names. `read`: by `-r`, which the program follows. `plain` says whether
- * the repository has such a file. Null for another line.
- */
-function namedBy(from: string, line: string, plain: (path: string) => boolean): Named | null {
-  const option = /^(?:(--requirement|--constraint)(?:\s*=\s*|\s+)?|(-[rc])\s*)(.*)$/s.exec(line.replaceAll('\u0085', ' ').trim());
-  if (!option) return null;
-  const follows = (name: string): boolean => name === '-r' || name === '--requirement';
-  const rest = option[3]!;
-  const uncommented = rest.replace(/(^|\s)#.*$/s, '').trim();
-  // The program takes all that follows for one path; pip takes words, and further options.
-  const whole = unquoted(uncommented);
-  if (whole === '') return null;
-  const target = (name: string, read: boolean) => ({ path: posix.join(posix.dirname(from), name), read, bad: elsewhere(from, name) });
-  const further = [...uncommented.matchAll(/\s(-[rc]|--requirement|--constraint)(?:\s*=\s*|\s*)(\S+)/g)];
-  const words = [target(unquoted(uncommented.split(/\s+/)[0]!), follows(option[1] ?? option[2]!)), ...further.map((m) => target(unquoted(m[2]!), follows(m[1]!)))];
-  const one = target(whole, words[0]!.read);
-  const targets = plain(one.path) ? [one] : words;
-  const outside = escapes(from, unquoted(rest.trim())) || one.bad && escapes(from, whole) || targets.some((t) => t.bad || !plain(t.path));
-  return { outside, files: outside ? [] : targets.map(({ path, read }) => ({ path, read })) };
-}
-
-/** Path and blob id of a package file. */
-type Listed = [path: string, id: string];
+/** Path and blob of a package file. */
+type Listed = [path: string, blob: Blob];
 
 interface Listing {
   files: Listed[];
-  /** Requirements files that name a file outside the repository or one that is not there: not given to the program. */
-  broken: Set<string>;
-  /** The files that each requirements file names with `-r`, which are read where it is. */
-  follows: Map<string, string[]>;
-  /**
-   * Files that only `-c` names and the program does not read by their name. Constraints install nothing by themselves,
-   * so what cannot be read there is no finding.
-   */
-  constraints: Set<string>;
+  /** The text the program gets for each requirements file; null for one that is broken. */
+  requirements: Map<string, string | null>;
+}
+
+interface Blob { id: string; size: number }
+
+/** The bytes of these blobs, with one git call for at most MAX_BATCH of them or one file. */
+async function blobs(git: Git, wanted: Blob[]): Promise<Buffer[]> {
+  const out: Buffer[] = [];
+  while (out.length < wanted.length) {
+    let end = out.length;
+    for (let sum = 0; end < wanted.length && (end === out.length || sum + wanted[end]!.size <= MAX_BATCH); end++) sum += wanted[end]!.size;
+    const batch = wanted.slice(out.length, end);
+    const bytes = await git(['cat-file', '--batch'], batch.map((b) => `${b.id}\n`).join(''));
+    // "<id> blob <size>\n<bytes>\n" for each.
+    let from = 0;
+    for (const { size } of batch) {
+      const start = bytes.indexOf(10, from) + 1;
+      out.push(bytes.subarray(start, start + size));
+      from = start + size + 1;
+    }
+  }
+  return out;
 }
 
 /** The package files of a commit, plain files only (no links, no submodules), in the order of their paths. */
 async function packageFiles(git: Git, commit: string): Promise<Listing> {
-  const tree = new Map<string, { id: string; size: number }>();
+  const tree = new Map<string, Blob>();
   for (const entry of (await git(['ls-tree', '-r', '-z', '-l', '--full-tree', commit])).toString('utf8').split('\0')) {
     // "<mode> <type> <id> <size>\t<path>"
     const tab = entry.indexOf('\t');
@@ -144,68 +127,83 @@ async function packageFiles(git: Git, commit: string): Promise<Listing> {
     if (found.size === MAX_FILES) throw new Failed(`there are more than ${MAX_FILES} package files`);
     found.add(path);
   };
-  for (const path of tree.keys()) if (isPackageFile(path)) add(path);
+  // A .in file beside the .txt made from it is only its input.
+  const isInput = (path: string): boolean => path.endsWith('.in') && isRequirements(path) && tree.has(`${path.slice(0, -3)}.txt`);
+  for (const path of tree.keys()) if (isPackageFile(path) && !installed(path) && !isInput(path)) add(path);
 
-  const broken = new Set<string>();
-  const follows = new Map<string, string[]>();
-  const requirements = new Set([...found].filter(isRequirements));
+  const requirements = new Map<string, string | null>();
   const plain = (path: string): boolean => tree.has(path) && writable(path);
-  // A set that grows is walked to its end: the named files are read for names too.
-  for (const from of requirements) {
-    const text = (await git(['cat-file', 'blob', tree.get(from)!.id])).toString('utf8');
-    for (const line of lines(text)) {
-      const named = namedBy(from, line, plain);
-      if (named?.outside) broken.add(from);
-      for (const { path, read } of named?.files ?? []) {
+  // Each round reads the files that the one before named.
+  for (let round = [...found].filter(isRequirements); round.length > 0; ) {
+    const texts = await blobs(git, round.map((path) => tree.get(path)!));
+    const next = new Set<string>();
+    for (const [i, from] of round.entries()) {
+      const read = readRequirements(from, texts[i]!, plain);
+      requirements.set(from, read.broken ? null : read.text);
+      for (const path of read.includes.filter((p) => !installed(p))) {
         add(path);
-        requirements.add(path);
-        if (read) follows.set(from, [...(follows.get(from) ?? []), path]);
+        if (!requirements.has(path) && !round.includes(path)) next.add(path);
       }
     }
+    round = [...next];
   }
-  const followed = new Set([...follows.values()].flat());
-  // The program also reads a name such as "dev-requirements.txt".
-  const constraints = new Set([...found].filter((path) => !isPackageFile(path) && !followed.has(path) && !/requirements[^/]*\.txt$/.test(path)));
-  const files = [...found].sort().map((path): Listed => [path, tree.get(path)!.id]);
-  return { files, broken, follows, constraints };
+  const files = [...found].sort().map((path): Listed => [path, tree.get(path)!]);
+  return { files, requirements };
 }
 
-async function writeSide(git: Git, dir: string, { files, broken }: Listing): Promise<void> {
+/** Writes one side; gives the paths of the requirements files as they are written, with the paths of the repository. */
+async function writeSide(git: Git, dir: string, { files, requirements }: Listing): Promise<Map<string, string>> {
   mkdirSync(dir, { recursive: true });
-  for (const [path, id] of files.filter(([path]) => writable(path) && !broken.has(path))) {
+  const write = (path: string, bytes: Buffer | string): void => {
     const to = join(dir, ...path.split('/'));
     mkdirSync(dirname(to), { recursive: true });
-    writeFileSync(to, await git(['cat-file', 'blob', id]));
+    writeFileSync(to, bytes);
+  };
+  // As they are: all but the requirements files by their name, which the program would take for such.
+  // Left: the program follows the relativePath of a pom.xml parent out of this folder; that only adds packages.
+  const asTheyAre = files.filter(([path]) => writable(path) && !isRequirements(path));
+  const contents = await blobs(git, asTheyAre.map(([, blob]) => blob));
+  asTheyAre.forEach(([path], i) => write(path, contents[i]!));
+  const names = new Map<string, string>();
+  for (const [path, text] of requirements) {
+    if (text === null || !writable(path)) continue;
+    // A name the program surely reads, in the folder of the file.
+    const name = `${path.slice(0, path.lastIndexOf('/') + 1)}zforge-requirements-${names.size}.txt`;
+    write(name, text);
+    names.set(name, path);
   }
+  return names;
 }
 
-async function runOnBoth(program: string, git: Git, before: Listing, change: Listing, totalMs: number): Promise<OsvRun> {
+async function runOnBoth(program: string, git: Git, before: Listing, change: Listing, deadline: number): Promise<{ run: OsvRun; names: Map<string, string>[] }> {
   // mkdtemp makes it with mode 700.
   const dir = mkdtempSync(join(tmpdir(), 'zforge-packages-'));
   try {
     const scan = join(dir, 'scan');
-    await writeSide(git, join(scan, 'before'), before);
-    await writeSide(git, join(scan, 'change'), change);
-    return await runOsv({ program, folder: scan, totalMs });
+    const names = [await writeSide(git, join(scan, 'before'), before), await writeSide(git, join(scan, 'change'), change)];
+    return { run: await runOsv({ program, folder: scan, totalMs: Math.max(1, deadline - Date.now()) }), names };
   } finally {
     removeQuietly(dir);
   }
 }
 
-interface Side { paths: string[]; read: Set<string>; broken: Set<string>; problems: OsvProblem[] }
+/** `full`: the read files that hold a package. */
+interface Side { paths: string[]; read: Set<string>; full: Set<string>; broken: Set<string>; problems: OsvProblem[] }
 
 /** What the run says about the files below `name`, with paths of the repository. */
-function side(run: Extract<OsvRun, { ok: true }>, name: 'before' | 'change', listing: Listing): Side {
+function side(run: Extract<OsvRun, { ok: true }>, name: 'before' | 'change', listing: Listing, names: Map<string, string>): Side {
   const prefix = `${name}/`;
-  const own = (paths: string[]): string[] => paths.filter((p) => p.startsWith(prefix)).map((p) => p.slice(prefix.length));
-  const problems = run.problems.filter((p) => p.file.startsWith(prefix)).map((p) => ({ ...p, file: p.file.slice(prefix.length) }));
-  const broken = new Set([...own(run.broken), ...listing.broken]);
+  const original = (path: string): string => names.get(path) ?? path;
+  const own = (paths: string[]): string[] => paths.filter((p) => p.startsWith(prefix)).map((p) => original(p.slice(prefix.length)));
+  const problems = run.problems.filter((p) => p.file.startsWith(prefix)).map((p) => ({ ...p, file: original(p.file.slice(prefix.length)) }));
+  const empty = new Set(run.empty);
+  const broken = new Set([...own(run.broken), ...[...listing.requirements].filter(([, text]) => text === null).map(([path]) => path)]);
   const read = new Set(own(run.read));
-  // The log names only the file that the program started with, not the files that it names.
-  for (const file of read) for (const named of listing.follows.get(file) ?? []) read.add(named);
+  // What the program should read and says nothing about is unreadable, as are the files that were not written.
+  for (const [path] of listing.files) if ((isRead(path) || listing.requirements.has(path)) && !read.has(path)) broken.add(path);
   for (const file of broken) read.delete(file);
-  for (const file of listing.constraints) broken.delete(file);
-  return { paths: listing.files.map(([path]) => path), read, broken, problems };
+  const full = new Set(own(run.read.filter((p) => !empty.has(p))).filter((p) => read.has(p)));
+  return { paths: listing.files.map(([path]) => path), read, full, broken, problems };
 }
 
 const folderOf = (path: string): string => path.slice(0, Math.max(path.lastIndexOf('/'), 0));
@@ -217,7 +215,6 @@ function ofFamily(files: Iterable<string>, file: string, where: (folder: string,
   return [...files].filter((f) => familyOf(f) === family && where(folderOf(f), folderOf(file)));
 }
 const same = (folder: string, own: string): boolean => folder === own;
-const near = (folder: string, own: string): boolean => folder === own || isAbove(folder, own);
 
 type Draft = Omit<PackageFinding, 'id'>;
 
@@ -225,11 +222,8 @@ type Draft = Omit<PackageFinding, 'id'>;
 function newProblems(before: Side, change: OsvProblem[]): Draft[] {
   const keys = (p: OsvProblem): string[] => p.names.map((n) => JSON.stringify([p.ecosystem, packageName(p.name, p.ecosystem), n]));
   const known = new Set(before.problems.flatMap(keys));
-  // A first lock file: there were package files of its language near it, and none could be read.
-  const isFirst = (file: string): boolean => {
-    const there = ofFamily(before.paths, file, near);
-    return there.length > 0 && !there.some((f) => before.read.has(f));
-  };
+  // A first lock file: its folder had a package file of its language, and no file of the language could be read anywhere.
+  const isFirst = (file: string): boolean => ofFamily(before.paths, file, same).length > 0 && ofFamily(before.read, file, () => true).length === 0;
   const out = new Map<string, Draft>();
   // The first file in order stands for a finding that is in several, one that is no first lock file before the others.
   const ordered = change.map((p) => ({ p, first: isFirst(p.file) })).sort((a, b) => Number(a.first) - Number(b.first) || (a.p.file < b.p.file ? -1 : 1));
@@ -250,11 +244,11 @@ const unreadable = (file: string, level: 'stop' | 'warn'): Draft => ({
 /** The files that were read before and can no longer be, and the broken ones that never were. */
 function unreadableFiles(before: Side, change: Side): Draft[] {
   const there = new Set(change.paths);
-  // Another file of the folder that reads well, or one above, can hold what a gone file held, as when a project changes
+  // Another file of the folder with packages, or one above, can hold what a gone file held, as when a project changes
   // its package manager or moves to the one lock file of a workspace. Nothing excuses a broken file.
-  const gone = [...before.read].filter((file) => !there.has(file) && ofFamily(there, file, same).length > 0 && ofFamily(change.read, file, same).length === 0);
+  const gone = [...before.read].filter((file) => !there.has(file) && ofFamily(there, file, same).length > 0 && ofFamily(change.full, file, same).length === 0);
   return [
-    ...gone.map((file) => unreadable(file, ofFamily(change.read, file, isAbove).length > 0 ? 'warn' : 'stop')),
+    ...gone.map((file) => unreadable(file, ofFamily(change.full, file, isAbove).length > 0 ? 'warn' : 'stop')),
     ...[...change.broken].map((file) => unreadable(file, before.read.has(file) ? 'stop' : 'warn')),
   ];
 }
@@ -267,9 +261,9 @@ function withIds(drafts: Draft[]): PackageFinding[] {
   return sorted.map((f, i) => ({ id: ids[i]!, ...f }));
 }
 
-function compare(run: Extract<OsvRun, { ok: true }>, listings: { before: Listing; change: Listing }, of: string): PackageScan {
-  const before = side(run, 'before', listings.before);
-  const change = side(run, 'change', listings.change);
+function compare(run: Extract<OsvRun, { ok: true }>, names: Map<string, string>[], listings: { before: Listing; change: Listing }, of: string): PackageScan {
+  const before = side(run, 'before', listings.before, names[0]!);
+  const change = side(run, 'change', listings.change, names[1]!);
   // All package files removed is a result; otherwise no file that can be read on either side is not.
   const state = change.paths.length > 0 && before.read.size === 0 && change.read.size === 0 ? 'no-lock-file' : 'checked';
   const existing = new Set(before.problems.map((p) => JSON.stringify([p.ecosystem, p.name, p.version]))).size;
@@ -295,13 +289,13 @@ export async function scanPackages(o: { program: () => Promise<ToolResult>; gitD
     of = createHash('sha256').update(JSON.stringify([OSV_VERSION, before.files, change.files])).digest('hex');
     if (of === o.known) return { ok: true, state: 'same' };
     if (JSON.stringify(before.files) === JSON.stringify(change.files)) return { ok: true, state: 'unchanged', of };
-    // The time of the scan counts from here: getting the program is part of it.
-    const started = Date.now();
+    // The time of the scan counts from here: getting the program and writing the files are part of it.
+    const deadline = Date.now() + TOTAL_MS;
     const program = await o.program();
     if (!program.ok) throw new Failed(`the scan program was not installed (${program.why}): ${program.detail}`);
-    const run = await runOnBoth(program.path, git, before, change, Math.max(1, TOTAL_MS - (Date.now() - started)));
+    const { run, names } = await runOnBoth(program.path, git, before, change, deadline);
     if (!run.ok) throw new Failed(run.detail);
-    return compare(run, { before, change }, of);
+    return compare(run, names, { before, change }, of);
   } catch (e) {
     return { ok: false, of, detail: reason(e) };
   }

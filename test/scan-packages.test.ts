@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runOsv, type OsvRun } from '../src/scan/osv.js';
+import { readRequirements } from '../src/scan/requirements.js';
 import { PACKAGE_FILE_FAMILIES, scanPackages, type PackageFinding } from '../src/scan/packages.js';
 import { PACKAGE_FILES } from '../src/config/schema.js';
 import type { ToolResult } from '../src/scan/tool.js';
@@ -53,7 +54,7 @@ const vulnerability = (id: string, name: string, ranges: unknown[], over: object
 describe.skipIf(!posix)('runOsv', () => {
   it('ends with 0: the files that were read and no problem', async () => {
     const r = await good([log(scanned('a/package-lock.json', 2)), report({ results: [result('a/package-lock.json', [entry('x'), entry('y')])] }), 'exit 0'].join('\n'));
-    expect(r).toEqual({ ok: true, read: ['a/package-lock.json'], broken: [], packages: 2, problems: [] });
+    expect(r).toEqual({ ok: true, read: ['a/package-lock.json'], empty: [], broken: [], packages: 2, problems: [] });
   });
 
   it('ends with 1: the problems, with one name, a title, the severity and the repaired versions', async () => {
@@ -134,8 +135,8 @@ describe.skipIf(!posix)('runOsv', () => {
   });
 
   it('ends with 128: files without packages were read, and without any line nothing was', async () => {
-    expect(await good([log(scanned('a.lock', 0)), 'exit 128'].join('\n'))).toEqual({ ok: true, read: ['a.lock'], broken: [], packages: 0, problems: [] });
-    expect(await good([log('No package sources found, --help for usage information.'), 'exit 128'].join('\n'))).toEqual({ ok: true, read: [], broken: [], packages: 0, problems: [] });
+    expect(await good([log(scanned('a.lock', 0)), 'exit 128'].join('\n'))).toEqual({ ok: true, read: ['a.lock'], empty: ['a.lock'], broken: [], packages: 0, problems: [] });
+    expect(await good([log('No package sources found, --help for usage information.'), 'exit 128'].join('\n'))).toEqual({ ok: true, read: [], empty: [], broken: [], packages: 0, problems: [] });
   });
 
   it('any other end is no result', async () => {
@@ -169,7 +170,7 @@ describe.skipIf(!posix)('runOsv', () => {
     );
     const outside = { source: { path: '/etc/other.lock' }, packages: [entry('y', [{ ids: ['A'], aliases: [], max_severity: '9' }], [])] };
     const r = await good([lines, report({ results: [result('a.lock', [entry('x')]), outside] }), 'exit 1'].join('\n'));
-    expect(r).toEqual({ ok: true, read: ['a.lock'], broken: [], packages: 1, problems: [] });
+    expect(r).toEqual({ ok: true, read: ['a.lock'], empty: [], broken: [], packages: 1, problems: [] });
   });
 
   it.each<[string, string]>([
@@ -225,11 +226,13 @@ describe.skipIf(!posix)('runOsv', () => {
     for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN']) vi.stubEnv(k, 'not-for-the-program');
     vi.stubEnv('HTTPS_PROXY', 'http://proxy.invalid:1');
     vi.stubEnv('SSL_CERT_FILE', '/ca.crt');
+    for (const k of ['https_proxy', 'http_proxy', 'no_proxy']) vi.stubEnv(k, `http://${k}.invalid:1`);
     await good([`env > '${seen}'; echo "$@" > '${seen}.args'`, 'exit 128'].join('\n'));
     const env = readFileSync(seen, 'utf8');
     expect(env).not.toContain('not-for-the-program');
     expect(env).toContain('HTTPS_PROXY=http://proxy.invalid:1\n');
     expect(env).toContain('SSL_CERT_FILE=/ca.crt\n');
+    for (const k of ['https_proxy', 'http_proxy', 'no_proxy']) expect(env).toContain(`${k}=http://${k}.invalid:1\n`);
     const db = /^OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=(.*)$/m.exec(env)![1]!;
     expect(env).toContain(`HOME=${dirname(db)}\n`);
     expect(existsSync(dirname(db))).toBe(false);
@@ -380,9 +383,11 @@ describe.skipIf(!posix)('scanPackages', () => {
     expect(await scan()).toEqual({ ok: false, of: '', detail: 'there are more than 2000 package files' });
   });
 
-  it('does not write a path with a control character, which is then not read', async () => {
-    lock('a\nb/Gemfile.lock', vulnerable('a'));
-    expect(await done()).toMatchObject({ state: 'no-lock-file', files: 0, findings: [] });
+  it.each(['a\nb/Gemfile.lock', 'a\ufffdb/Gemfile.lock'])('does not write the path %j, which is then unreadable', async (path) => {
+    lock(path, vulnerable('a'));
+    const r = await done();
+    expect(r).toMatchObject({ state: 'no-lock-file', files: 0 });
+    expect(r.findings.map((f) => [f.kind, f.level, f.file])).toEqual([['unreadable', 'warn', path]]);
   });
 
   const levels = (f: PackageFinding[]) => f.map((x) => [x.kind, x.level, x.file]);
@@ -470,6 +475,59 @@ describe.skipIf(!posix)('scanPackages', () => {
     ]);
   });
 
+  it('a gone file is not excused by a file without packages', async () => {
+    onMain(() => lock('Gemfile.lock', ['a', '1']));
+    repo.remove('Gemfile.lock');
+    lock('gems.locked');
+    expect(levels((await done()).findings)).toEqual([['unreadable', 'stop', 'Gemfile.lock']]);
+  });
+
+  it('a file the program should read and says nothing about is unreadable; a manifest is not', async () => {
+    onMain(() => lock('Gemfile.lock', ['a', '1']));
+    lock('Gemfile.lock', ['a', '2']);
+    for (const f of ['yarn.lock', 'x/pom.xml', 'requirements.txt', 'package.json', 'pyproject.toml', 'setup.py', 'go.sum', 'deno.lock']) repo.write(f, '[]');
+    // It reads Gemfile.lock before and then says nothing about any file of the change.
+    const silent = osvStandIn(join(root, 'silent'), 'echo "Scanned $folder/before/Gemfile.lock file and found 1 package" >&2\necho \'{"results":[]}\' > "$out"\nexit 0');
+    const r = await done({ program: async () => ({ ok: true, path: silent }) });
+    expect(levels(r.findings)).toEqual([
+      ['unreadable', 'stop', 'Gemfile.lock'],
+      ['unreadable', 'warn', 'requirements.txt'],
+      ['unreadable', 'warn', 'x/pom.xml'],
+      ['unreadable', 'warn', 'yarn.lock'],
+    ]);
+  });
+
+  it('leaves out what is below node_modules on both sides', async () => {
+    repo.write('node_modules/a/yarn.lock', 'BROKEN');
+    repo.write('web/node_modules/b/requirements.txt', 'x==1\n');
+    expect(await scan()).toMatchObject({ state: 'unchanged' });
+  });
+
+  it('does not look at a .in file beside a .txt of the same name, unless -r names it', async () => {
+    repo.write('requirements.in', 'flask\n');
+    lock('requirements.txt', vulnerable('a'));
+    const first = await done();
+    repo.write('requirements.in', 'flask>=1\n');
+    expect(await scan({ known: first.of })).toEqual({ ok: true, state: 'same' });
+    repo.write('dev-requirements.txt', '-r requirements.in\n');
+    const named = await done({ known: first.of });
+    repo.write('requirements.in', 'flask>=2\n');
+    expect(await scan({ known: named.of })).not.toEqual({ ok: true, state: 'same' });
+  });
+
+  it('gives the program each requirements file under a name it reads, without the lines that start with -', async () => {
+    const seen = join(root, 'texts');
+    const path = osvStandIn(join(root, 'cat'), `cd "$folder/change" && find . -type f | sort | while read f; do echo "== $f"; cat "$f"; done > '${seen}'\nexit 128`);
+    repo.write('requirements.txt', '\ufeff-r base.list\r\n  -e .\r\nflask==0.12 \\\r\n    --hash=sha256:aa # why\r\n--index-url https://example.com\r\n');
+    repo.write('base.list', '-c pins.list\nsix==1\\\n');
+    repo.write('pins.list', 'attrs==1\n');
+    expect(await scan({ program: async () => ({ ok: true, path }) })).toMatchObject({ ok: true });
+    const given = readFileSync(seen, 'utf8');
+    expect(given.replace(/zforge-requirements-\d+/g, 'zforge-requirements-N')).toBe(
+      '== ./base.list\n-c pins.list\nsix==1\\\n== ./zforge-requirements-N.txt\nflask==0.12\n== ./zforge-requirements-N.txt\nsix==1\n',
+    );
+  });
+
   it('with no file read on either side there is no lock file', async () => {
     repo.write('package.json', '{}');
     repo.write('Gemfile.lock', 'BROKEN');
@@ -484,7 +542,16 @@ describe.skipIf(!posix)('scanPackages', () => {
     lock('web/yarn.lock', vulnerable('b'));
     lock('Gemfile.lock', vulnerable('c'));
     const r = await done();
-    expect(r.findings.map((f) => [f.name, f.level, f.first])).toEqual([['c', 'stop', undefined], ['a', 'warn', true], ['b', 'warn', true]]);
+    expect(r.findings.map((f) => [f.name, f.level, f.first])).toEqual([['c', 'stop', undefined], ['a', 'warn', true], ['b', 'stop', undefined]]);
+  });
+
+  it('is no first lock file when a file of the language was read anywhere before', async () => {
+    onMain(() => {
+      repo.write('package.json', '{}');
+      lock('tool/yarn.lock', ['x', '1']);
+    });
+    lock('package-lock.json', vulnerable('a'));
+    expect((await done()).findings.map((f) => [f.level, f.first])).toEqual([['stop', undefined]]);
   });
 
   it('a lock file beside one that was read, or a new part of the project, is no first one', async () => {
@@ -520,63 +587,25 @@ describe.skipIf(!posix)('scanPackages', () => {
     expect(PACKAGE_FILES.filter((p) => !patterns.includes(p))).toEqual([]);
   });
 
-  /** A run that notes which files it was given. */
-  async function given(): Promise<string[]> {
-    const seen = join(root, 'given');
-    const path = osvStandIn(join(root, 'listing'), `cd "$folder" && find . -type f | sort > '${seen}'\necho "Scanned $folder/change/requirements.txt file and found 0 packages" >&2\nexit 128`);
-    const r = await scan({ program: async () => ({ ok: true, path }) });
-    if (!r.ok) throw new Error(r.detail);
-    return readFileSync(seen, 'utf8').split('\n').filter((l) => l.startsWith('./change/')).map((l) => l.slice('./change/'.length));
-  }
-
-  it('gives the program the files that a requirements file names, in every spelling, and theirs', async () => {
-    repo.write(
-      'requirements.txt',
-      [
-        '-ra/1.in', '--requirement=a/2.in', '--requirement a/3.in', '-c a/4.in', '--constraint=a/5.in', '  -r "a/6.in"  # note', '-r\t\\', 'a/7.in', '# x \\', "-r 'a/8.in'", '\u00a0-r a/9.in --hash=1', '-r a/10.in -c a/11.in',
-        'flask==1.0',
-      ].join('\r\n'),
-    );
-    for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]) repo.write(`a/${n}.in`, n === 1 ? '-r ../b/deep.list\n' : '');
-    repo.write('b/deep.list', '');
-    repo.write('b/other.list', '');
-    expect(await given()).toEqual(['a/1.in', 'a/10.in', 'a/11.in', 'a/2.in', 'a/3.in', 'a/4.in', 'a/5.in', 'a/6.in', 'a/7.in', 'a/8.in', 'a/9.in', 'b/deep.list', 'requirements.txt']);
-  });
-
-  it.each([
-    '-r ../out.txt', '-r/etc/passwd', '-r ..\\out.txt', '--requirement=a/../../out.txt', '-c "../out.txt"', '# note \\\n-r ../out.txt', '-\\\nr ../out.txt', '-r https://example.com/r.txt',
-    '-r ${HOME}/r.txt', '-r missing.txt', '-r link.txt', '-r x.txt -c/../../out',
-  ])('a requirements file with %j is broken and is not given to the program', async (line) => {
+  it.each(['-r ../out.txt', '-r missing.txt', '-r link.txt', '-r https://example.com/r.txt'])('a requirements file with %j, new, is a warning', async (line) => {
     symlinkSync('/etc/hostname', join(repo.dir, 'link.txt'));
-    repo.write('x.txt', '');
     repo.write('requirements.txt', `${line}\n`);
-    repo.write('ok/requirements.txt', 'a==1\n');
-    expect(await given()).not.toContain('requirements.txt');
+    expect(levels((await done()).findings)).toContainEqual(['unreadable', 'warn', 'requirements.txt']);
   });
 
-  it('a change to a named file is looked at, and its count and limits are those of a package file', async () => {
-    onMain(() => {
-      repo.write('requirements.txt', '-r base.list\n');
-      repo.write('base.list', '[]');
-    });
-    repo.write('base.list', '[] ');
-    expect(await scan()).toMatchObject({ state: 'checked' });
-    repo.write('base.list', Buffer.alloc((10 << 20) + 1, 32));
-    expect(await scan()).toMatchObject({ ok: false, detail: 'a package file is larger than 10 MB' });
-  });
-
-  it('a named file that is broken by the change stops, as the file that names it was read', async () => {
+  it('a requirements file that the change breaks stops, and a named file has the limits of a package file', async () => {
     onMain(() => {
       repo.write('tools/requirements.txt', '-r ../shared/base.list\n');
       repo.write('shared/base.list', '[]');
     });
-    // The stand-in does not read *.list files: the real program reads this one through the file that names it.
     repo.write('shared/base.list', '-r ../../outside\n');
     expect(levels((await done()).findings)).toEqual([['unreadable', 'stop', 'shared/base.list']]);
+    repo.write('shared/base.list', Buffer.alloc((10 << 20) + 1, 32));
+    expect(await scan()).toMatchObject({ ok: false, detail: 'a package file is larger than 10 MB' });
   });
 
-  it('says nothing about a file that only -c names and the program does not read', async () => {
-    repo.write('requirements.txt', '-c pins.list\n');
+  it('says nothing about a file that only -c names', async () => {
+    repo.write('requirements.txt', '-c pins.list\n-c ../outside\n-c missing\n');
     repo.write('pins.list', '-r ../outside\n');
     expect(await done()).toMatchObject({ state: 'checked', findings: [] });
   });
@@ -592,8 +621,96 @@ describe.skipIf(!posix)('scanPackages', () => {
   });
 });
 
+describe('readRequirements', () => {
+  const files = ['x', 'y', '=x', 'x y', 'x#c', 'a/x', 'shared/x'];
+  const read = (text: string | Buffer, from = 'requirements.txt') => readRequirements(from, Buffer.from(text), (p) => files.includes(p));
+
+  // What pip 24.0 follows, seen with its own parser.
+  it.each<[string, string[]]>([
+    ['-r x', ['x']], ['-rx', ['x']], ['-r=x', ['=x']], ['-r\tx', ['x']], ['  -r   x', ['x']], ['\u00a0-r x', ['x']],
+    ['--requirement x', ['x']], ['--requirement=x', ['x']], ['--requirem x', ['x']], ['--requiremen=x', ['x']],
+    ['-r "x y"', ['x y']], ["-r 'x'", ['x']], ['-r x\\ y', ['x y']], ['-r ""x', ['x']], ['-r x # note', ['x']], ['-r x#c', ['x#c']],
+    ['-r x --pre', ['x']], ['--pre -r x', ['x']], ['-f /tmp -r x', ['x']], ['-i http://e -rx', ['x']], ['--index-url=http://e --requirement x', ['x']],
+    ['-r x -r y', ['x']], ['-r x -c y', ['x']], ['-r \\\nx', ['x']], ['-\\\nr x', ['x']], ['--no-index\t-r x', ['x']],
+    ['flask==1 -r x', []], ['-e . -r x', []], ['-- -r x', []], ['--req x', []], ['-c x', []], ['-cx', []], ['--constraint=x', []], ['# -r x', []], ['# c \\\n-r x', ['x']],
+  ])('%j names %j', (line, includes) => {
+    expect(read(`${line}\n`)).toMatchObject({ broken: false, includes });
+  });
+
+  it('names a file from its own folder', () => {
+    expect(read('-r ../shared/x\n-r x\n', 'a/requirements.txt')).toMatchObject({ broken: false, includes: ['shared/x', 'a/x'] });
+  });
+
+  it.each(['-r ../x', '-r /etc/passwd', '-r a/../../x', '-r missing', '-r', '-r ""', '-r https://example.com/x', '-r file:x', '-r ${HOME}/x', '-r "x', '--requirement=../x', '\u2028-r ../x', 'a==1\u000c-r ../x'])(
+    '%j is broken',
+    (line) => {
+      expect(read(`${line}\n`).broken).toBe(true);
+    },
+  );
+
+  it('keeps what the program can read, without options and comments', () => {
+    const text = [
+      '# top', '-e git+https://github.com/x/y@v1#egg=y', '--editable=.', '--find-links /tmp', 'flask==0.12 \\', '    --hash=sha256:aa \\', '    --hash=sha256:bb', 'six == 1 ; python_version >= "3"  # why',
+      'y @ https://example.com/y.tar.gz#egg=y', 'attrs==1 \\', '# note', 'foo\\ --pre', 'last==1 \\',
+    ].join('\r\n');
+    expect(read(text).text).toBe('flask==0.12\nsix == 1 ; python_version >= "3"\ny @ https://example.com/y.tar.gz#egg=y\nattrs==1\nfoo\nlast==1\n');
+  });
+
+  it('decodes UTF-8 and UTF-16 with a mark, and nothing else', () => {
+    const text = '-r x\nfoo==1\n';
+    const le = Buffer.from(`\ufeff${text}`, 'utf16le');
+    const be = Buffer.from(le).swap16();
+    for (const bytes of [Buffer.from(`\ufeff${text}`), le, be]) expect(read(bytes)).toEqual({ broken: false, text: 'foo==1\n', includes: ['x'] });
+    for (const bytes of [Buffer.from(text, 'utf16le'), Buffer.from([0x66, 0xff, 0x0a]), Buffer.from('a\0b'), Buffer.from(`a==1 ${' '.repeat(4096)}`)]) {
+      expect(read(bytes)).toEqual({ broken: true, text: '', includes: [] });
+    }
+  });
+
+  it('is quick for a long run of the characters that a pattern would try again and again', () => {
+    const line = `${'"'.repeat(2000)}${' '.repeat(2000)}#`;
+    const started = Date.now();
+    read(`${line}\\\n`.repeat(2000));
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+});
+
 describe.skipIf(real === '' && !required)('scanPackages with the real program (ZFORGE_OSV)', () => {
   if (real === '' && !required) console.log('skipped: ZFORGE_OSV names no program');
+
+  it('finds a package in a requirements file of each spelling and kind, and in every file that one names', { timeout: 120_000 }, async () => {
+    if (real === '') throw new Error('ZFORGE_OSV_REQUIRED=1 but ZFORGE_OSV names no program');
+    const repo = newRepo(join(root, 'repo'));
+    repo.write('README.md', 'start\n');
+    const base = repo.commit('base');
+    const ways = [
+      '-r dep.list', '-rdep.list', '--requirement dep.list', '--requirement=dep.list', '--requirem dep.list', '-r "dep.list"', "-r 'dep.list'", '-r dep.list # note', '-r dep.list --pre', '--pre -r dep.list',
+      '--index-url https://example.com/simple -r dep.list', '-r \\\ndep.list', '  -r\tdep.list', '-r ./sub/../dep.list',
+    ];
+    // One version of django for each file, so that each file has findings of its own.
+    const expected: string[] = [];
+    let minor = 0;
+    const put = (file: string, text: (pin: string) => string | Buffer): void => {
+      repo.write(file, text(`django==1.${++minor}`));
+      expected.push(file);
+    };
+    ways.forEach((way, i) => {
+      repo.write(`w${i}/requirements.txt`, `${way}\n`);
+      put(`w${i}/dep.list`, (pin) => `${pin}\n`);
+    });
+    put('n1/dev-requirements.txt', (pin) => `${pin}\n`);
+    put('n2/requirements-x.in', (pin) => `${pin}\n`);
+    put('n3/requirements/base.txt', (pin) => `${pin}\n`);
+    put('n4/requirements.txt', (pin) => Buffer.from(`\ufeff${pin}\r\n`, 'utf16le'));
+    put('n5/requirements.txt', (pin) => `\ufeff${pin} \\\n    --hash=sha256:${'a'.repeat(64)}\n`);
+    put('n6/requirements.txt', (pin) => `${pin} --config-settings a=b\n-e .\n`);
+    repo.write('n7/requirements.txt', '-r one.list\n');
+    repo.write('n7/one.list', '-r two.list\n');
+    put('n7/two.list', (pin) => `${pin}\n`);
+    const r = await scanPackages({ program: async () => ({ ok: true, path: real }), gitDir: join(repo.dir, '.git'), base, tip: repo.commit('all') });
+    if (!r.ok || r.state !== 'checked') throw new Error(JSON.stringify(r));
+    expect([...new Set(r.findings.map((f) => f.file))].sort()).toEqual(expected.sort());
+    expect(r.findings.filter((f) => f.kind !== 'problem')).toEqual([]);
+  });
 
   it('an old package is new on one side, known on both, and a broken lock file stops', { timeout: 120_000 }, async () => {
     if (real === '') throw new Error('ZFORGE_OSV_REQUIRED=1 but ZFORGE_OSV names no program');
