@@ -3387,7 +3387,8 @@ scan_persist() {
 }
 # Before the facts: the commits of the change not scanned yet, and a person's /zforge allow. What a person or the next
 # stage sees of it is committed at once. A record that only moves in what it covers is never a reason for a commit: a new
-# commit has no checks of the client's CI, so it would block the merge. The deploy job and a merge command's run save nothing.
+# commit has no checks of the client's CI, so it would block the merge. In a local change a record with open findings
+# is the exception (scan run --local). The deploy job and a merge command's run save nothing.
 scan_branch() {
   local out main at="$EV/security-scan.json"
   [ -z "$SCAN_OFF" ] && [ -n "\${TIP_SHA:-}" ] && [ -d "$EV" ] && [ ! -L "$EV" ] || return 0
@@ -3398,7 +3399,7 @@ scan_branch() {
   fi
   # Without the default branch the CLI gets no base: it still says "off", and a scan that is on fails.
   main="$(fgit fetch -q --no-tags "$ORIGIN_URL" "+refs/heads/$DEFAULT_BRANCH:refs/remotes/main" && fgit rev-parse refs/remotes/main)" || main=""
-  if ! out="$(tcli scan run --change "$ID" --git-dir "$FR" --base "$main" --tip "$TIP_SHA" --record "$at" --program "\${ZFORGE_SCAN_PROGRAM:-}" --why "\${ZFORGE_SCAN_WHY:-}" \${SCAN_TRIED:+--no-retry} --repo "$GITHUB_REPOSITORY" \${PR:+--pr "$PR"} --config "$ZFORGE_CONFIG")"; then
+  if ! out="$(tcli scan run --change "$ID" --git-dir "$FR" --base "$main" --tip "$TIP_SHA" --record "$at" --program "\${ZFORGE_SCAN_PROGRAM:-}" --why "\${ZFORGE_SCAN_WHY:-}" \${SCAN_TRIED:+--no-retry} --repo "$GITHUB_REPOSITORY" \${PR:+--pr "$PR"} \${LOCAL_MODE:+--local} --config "$ZFORGE_CONFIG")"; then
     echo "::error::the scan for leaked keys could not be run"
     return 1
   fi

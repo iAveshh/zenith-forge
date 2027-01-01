@@ -7,7 +7,7 @@ import { scanCovered } from '../scan/covered.js';
 import { scanKeys } from '../scan/keys.js';
 import { mergeScan, parseScanRecord, recordText, type ScanRecord } from '../scan/record.js';
 import { ensureBetterleaks } from '../scan/tool.js';
-import { builderNote } from '../scan/text.js';
+import { builderNote, openKeys } from '../scan/text.js';
 import { config, parse, parsePr, required, UsageError } from './context.js';
 import { ghClient } from './stage.js';
 
@@ -73,12 +73,13 @@ async function allows(gh: AllowGh, pr: number, record: ScanRecord): Promise<Scan
 /**
  * `zforge scan run`: scans base..tip when the record does not cover the tip, then reads the allows, then writes the
  * record. Prints what the workflow has to do with it: `changed` (commit it now), `tip` (with the next commit), `same`
- * or `off`.
+ * or `off`. With `--local` a `tip` record with open findings is `changed`: the member's `zforge run` reads the branch's
+ * record, and CI holds such a change anyway.
  */
 export async function scanRun(argv: string[], deps: { gh?: AllowGh } = {}): Promise<number> {
   const v = parse(argv, {
     change: { type: 'string' }, 'git-dir': { type: 'string' }, base: { type: 'string' }, tip: { type: 'string' }, record: { type: 'string' },
-    program: { type: 'string' }, why: { type: 'string' }, 'no-retry': { type: 'boolean' }, repo: { type: 'string' }, pr: { type: 'string' },
+    program: { type: 'string' }, why: { type: 'string' }, 'no-retry': { type: 'boolean' }, repo: { type: 'string' }, pr: { type: 'string' }, local: { type: 'boolean' },
   });
   if (config(v).securityScan.secrets === 'off') {
     process.stdout.write('off\n');
@@ -95,8 +96,9 @@ export async function scanRun(argv: string[], deps: { gh?: AllowGh } = {}): Prom
     next = mergeScan(next, scan, { base, tip });
   }
   if (typeof v['pr'] === 'string') next = await allows(deps.gh ?? ghClient(v), parsePr(v['pr']), next);
-  const changed = seen(prev) !== seen(next);
   const moved = prev === null || recordText(prev) !== recordText(next);
+  const held = openKeys(next).length > 0 || (next.moreSerious ?? 0) > 0;
+  const changed = seen(prev) !== seen(next) || (v['local'] === true && moved && held);
   if (moved) writeRecord(path, next);
   process.stdout.write(`${changed ? 'changed' : moved ? 'tip' : 'same'}\n`);
   return 0;

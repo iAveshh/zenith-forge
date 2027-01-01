@@ -1631,9 +1631,9 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-30 (numbered files before a deploy): numbers_begin in the deploy step, --config for deploy-check, the loop looks again at await-deploy-approval, and the prelude's sha256 (render diff checked: only those lines).
     // Re-pinned 2026-12-31 (key scan, a local change): the prelude's sha256 (render diff checked: only those lines).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', 'e04a5a856971bc139877153e05bfe70b9ebdb35dbe1b4202377edc9c88ccbc88'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '89a8d4c5e106ea97ef54e8a54bbce11123297a23db348512de8ce0837df33698'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', 'b511a9ee5babda591b44345fe0f77c9b5d368415d59334d37c31f5be7f1687c7'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '4f65c15712951fcd2b1758bedf9ef937f0039899f6ca904ff1dd2a57047896b7'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', 'a689a2be429da8ac14a319fc5058374fa56eba3c1c4fe9853126cae887c0865b'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', 'f4c560de34036ddb1301d472467d57e2f9c95902554c706687126fc2a6fe92b7'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -1813,9 +1813,9 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-30 (numbered files before a deploy): numbers_begin in the deploy step, --config for deploy-check, the loop looks again at await-deploy-approval, and the prelude's sha256 (render diff checked: only those lines).
     // Re-pinned 2026-12-31 (key scan, a local change): the prelude's sha256 (render diff checked: only those lines).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '4137a5672890f43b18528c8ca0521f7919e6ac933ef925a777c2061c46cc8ea4'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '61aa3953ed925c7f0bab0317c1e8f7d73ce21e9844fa24d2a02d965f2b7564fd'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', 'efa84d823a936d3e4c7a5b64c7045b56c3999ba0b80b0a032e11101194e5de51'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '5accec4ca7aebe95bde7534b873c9addaf0ebbf0a1edeb5882b72ed5b284d91d'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', 'd8db23aa11f1cd40c7e7bcf8706ad3dc9b0f1ce7e4726bff861c4ee8049846fc'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '59f34a564a9e715917e91047116d59b8c4ae66a24f8b105132158933eba5dcb4'],
     ];
     for (const [c, h, want] of cases) {
       const a = getAdapter(h as never);

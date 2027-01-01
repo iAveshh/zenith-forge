@@ -126,7 +126,7 @@ export function mergeScan(prev: ScanRecord | null, scan: KeyScan, o: { base: str
 }
 
 /** Files of a change's evidence folder that only zforge writes. They are put back after each agent run. */
-const OWN_FILES = /^(ticket\.md|baseline\.json|cost\.json|network\.json|security-scan\.json|ai-review(-replies|-decisions|-posted)?\.json)$/;
+const OWN_FILES = /^(ticket\.md|baseline\.json|cost\.json|network\.json|security-scan\.json|ai-review(-replies|-decisions|-posted)?\.json|deploy\.json)$/;
 
 /** True for a finding no agent can repair: it is in such a file of change `change`, so a person deals with it. */
 export function onlyZforgeWrites(file: string | null, change: string | undefined): boolean {

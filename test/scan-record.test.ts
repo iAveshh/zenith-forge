@@ -140,7 +140,7 @@ describe('a finding in a file that only zforge writes', () => {
   const o = { mode: 'stop' as const, covered: true, change: 'c1' };
   const state = (...files: string[]): string | undefined => scanFact(merge(null, good(...files.map((file, i) => finding(i, { file })))), o)?.state;
   it.each([
-    'ticket.md', 'baseline.json', 'cost.json', 'network.json', 'security-scan.json', 'ai-review.json', 'ai-review-replies.json', 'ai-review-decisions.json', 'ai-review-posted.json',
+    'ticket.md', 'baseline.json', 'cost.json', 'network.json', 'security-scan.json', 'ai-review.json', 'ai-review-replies.json', 'ai-review-decisions.json', 'ai-review-posted.json', 'deploy.json',
   ])('%s: a person deals with it, no fix round', (name) => expect(state(`zforge-evidence/c1/${name}`)).toBe('person'));
   it.each(['src/ticket.md', 'zforge-evidence/c2/ticket.md', 'zforge-evidence/c1/spec.md', 'zforge-evidence/c1/checkpoints.json'])('%s: the builder gets a fix round', (file) => expect(state(file)).toBe('fix'));
   it('another open finding still gets its fix round', () => expect(state('zforge-evidence/c1/ticket.md', 'src/a.ts')).toBe('fix'));

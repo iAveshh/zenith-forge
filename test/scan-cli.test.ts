@@ -62,6 +62,20 @@ describe('scan run', () => {
     expect((await capture(() => scanRun(args(f, p)))).out).toBe('same');
   });
 
+  it.each([
+    ['an open finding', 'changed', 'high'], ['no finding', 'tip', null], ['a low finding', 'tip', 'low'],
+  ] as const)('--local with %s: a new commit with the same findings is answered %s', async (_n, want, confidence) => {
+    const f = fixture();
+    const list = confidence === null ? [] : [{ ...found(f.tip), confidence }];
+    const p = standIn(join(f.dir, 'bin'), report(list));
+    await capture(() => scanRun(args(f, p)));
+    f.repo.write('src/other.ts', 'x\n');
+    f.tip = f.repo.commit('more');
+    expect((await capture(() => scanRun([...args(f, p), '--local']))).out).toBe(want);
+    // Nothing moved: nothing to save.
+    expect((await capture(() => scanRun([...args(f, p), '--local']))).out).toBe('same');
+  });
+
   it('a finding is a change; a commit of trusted records only is not scanned again', async () => {
     const f = fixture();
     const p = standIn(join(f.dir, 'bin'), report([found(f.tip)]));

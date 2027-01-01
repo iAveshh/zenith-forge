@@ -79,6 +79,27 @@ describe('the key scan on other ways through the workflow', { timeout: 900_000 }
     expect(stages(ok(p.job('run', LABELED)).out)).toEqual(['scan-fix']);
   });
 
+  it('a local scan-fix leaves the key: the second round is offered, then await-scan with its comment', () => {
+    const p = pipeline('scan-local-rounds', { scan: true });
+    toLocalBuild(p);
+    const token = fakeToken();
+    const built = ok(localPush(p, 'build', { 'src/feature.js': key(token) }));
+    expect(stages(built.out).at(-1), built.out).toBe('scan-fix');
+    const first = ok(localPush(p, 'scan-fix', { 'src/feature.js': `${key(token)}// one\n` }));
+    expect(stages(first.out).at(-1), first.out).toBe('scan-fix');
+    // The branch's record covers the fix, so the member's zforge run offers the next round and does not wait for CI.
+    expect(git(p, `log -1 --format=%s ${BR}`)).toBe('zforge: evidence for issue-1 (scan)');
+    expect(record(p)).toMatchObject({ fixRounds: 1, scannedTip: git(p, `rev-parse ${BR}~1`), keys: [{ state: 'open', inTip: true }] });
+    const second = ok(localPush(p, 'scan-fix', { 'src/feature.js': `${key(token)}// two\n` }));
+    expect(stages(second.out).at(-1), second.out).toBe('await-scan');
+    expect(record(p)).toMatchObject({ fixRounds: 2 });
+    expect((p.gh()['comments'] as string[]).filter((c) => c.includes('<!-- zforge:await-scan '))).toHaveLength(1);
+    // A later push that leaves the findings as they are: the record still follows it.
+    const byHand = ok(localPush(p, 'build', { 'src/other.js': 'module.exports = 1;\n' }));
+    expect(stages(byHand.out), byHand.out).toEqual(['await-scan']);
+    expect(git(p, `log -1 --format=%s ${BR}`)).toBe('zforge: evidence for issue-1 (scan)');
+  });
+
   it.skipIf(!REAL && !REQUIRED)('with the real program a key of a build is found and no value is kept', () => {
     expect(existsSync(REAL), 'ZFORGE_BETTERLEAKS names no program').toBe(true);
     const p = pipeline('scan-real', { scan: true, scanProgram: REAL });
