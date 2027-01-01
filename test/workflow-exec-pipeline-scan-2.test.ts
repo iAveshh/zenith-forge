@@ -20,6 +20,8 @@ const key = (token: string): string => `module.exports = "${token}";\n`;
 /** The fix run of a person writes a key; the scan's fix round, which follows in the same job, takes it out. */
 const LEAK_THEN_TAKE_OUT = 'if [ -f zforge-work/security-scan.md ]; then printf "module.exports = process.env.API_KEY;\\n" > src/feature.js; else printf "module.exports = \\"%s\\";\\n" "$TOKEN" > src/feature.js; fi; git commit -qam fix; git push -q origin HEAD';
 
+const comment = (p: Pipe, body: string) => p.job('run', { ...COMMENT, COMMENT_ID: String(say(p, 1, body)) });
+
 describe('the key scan on other ways through the workflow', { timeout: 900_000 }, () => {
   it('a key pushed by a fix run is found and taken out in the same run', () => {
     const p = pipeline('scan-fixrun', { scan: true, aiReview: true });
@@ -98,6 +100,16 @@ describe('the key scan on other ways through the workflow', { timeout: 900_000 }
     const byHand = ok(localPush(p, 'build', { 'src/other.js': 'module.exports = 1;\n' }));
     expect(stages(byHand.out), byHand.out).toEqual(['await-scan']);
     expect(git(p, `log -1 --format=%s ${BR}`)).toBe('zforge: evidence for issue-1 (scan)');
+    // A person allows the key, then commits by hand: CI saves no record for it, and the branch's record holds no open
+    // finding, so the member's zforge run has nothing to wait for (src/local/run.ts).
+    const id = (record(p).keys[0] as unknown as { id: string }).id;
+    ok(comment(p, `/zforge allow ${id} test data`));
+    p.human('git commit -q --allow-empty -m "by hand"', { empty: true });
+    ok(p.job('run', LABELED));
+    expect(record(p)).toMatchObject({ failed: null, keys: [{ state: 'allowed' }] });
+    const log = git(p, `log --format=%s ${BR}`).split('\n');
+    expect(log).toContain('by hand');
+    expect(log.slice(0, log.indexOf('by hand'))).not.toContain('zforge: evidence for issue-1 (scan)');
   });
 
   it.skipIf(!REAL && !REQUIRED)('with the real program a key of a build is found and no value is kept', () => {

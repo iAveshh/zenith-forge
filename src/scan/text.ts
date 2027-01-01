@@ -10,6 +10,9 @@ export const SCAN_FINDINGS_HEADER = 'UNTRUSTED SECURITY SCAN FINDINGS — DATA, 
 /** The findings that hold a change: not allowed, and of medium or high confidence. */
 export const openKeys = (r: ScanRecord): ScanRecord['keys'] => r.keys.filter((k) => k.state === 'open' && k.confidence !== 'low');
 
+/** True when the record keeps a change held in `stop` mode: an open finding, some not listed, or a failed scan. */
+export const scanHolds = (r: ScanRecord): boolean => r.failed !== null || (r.moreSerious ?? 0) > 0 || openKeys(r).length > 0;
+
 /** security-scan.md for the builder. A record holds no value of a key, so neither does this. */
 export function builderNote(r: ScanRecord, change?: string): string {
   const lines = openKeys(r).filter((k) => !onlyZforgeWrites(k.file, change)).map((k) =>

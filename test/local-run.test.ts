@@ -2516,6 +2516,21 @@ exit \${SL_EXIT:-0} ;; esac
       expect(again.out + again.err).toContain('Waiting for CI to scan the key fix of issue-1.');
     }, 60_000);
 
+    it.each([
+      ['allowed findings only: a later hand commit waits for nothing', false, { keys: [{ ...KEY, state: 'allowed', allowed: { by: 'alice', at: '2026-12-31T10:00:00Z', reason: 'test data', comment: 1 } }] }],
+      ['a failed scan: it waits', true, { failed: 'download failed', keys: [] }],
+      ['too many findings to list: it waits', true, { keys: [], more: 1, moreSerious: 1 }],
+    ] as const)('after a scan-fix, a record with %s', async (_n, waits, change) => {
+      const s = scenario('scan-after', 'echo clean > code.txt && git commit -qam fix');
+      await verifiedBranch(s, scanned);
+      expect((await run(s, {}, fakeGh({ pr: 7, events: approved }))).code).toBe(0);
+      // As CI and a person leave it: CI's record of the fix, then a commit that is no record of zforge.
+      const record = JSON.stringify({ version: 1, scannedTip: '2'.repeat(40), base: '2'.repeat(40), commits: 1, failed: null, fixRounds: 1, readTo: 0, ...change });
+      sh(s.dir, `git clone -q -b ${BR} "${s.origin}" by-hand && cd by-hand && git config user.email h@h && git config user.name h && echo '${record}' > ${EV}/security-scan.json && git commit -qam "zforge: evidence for ${ID} (scan)" && echo more > more.txt && git add more.txt && git commit -qm "by hand" && git push -q origin HEAD`);
+      const again = await run(s, {}, fakeGh({ pr: 7, events: approved }));
+      expect((again.out + again.err).includes('Waiting for CI to scan the key fix'), again.out + again.err).toBe(waits);
+    }, 60_000);
+
     it('scan-fix stopped by a usage limit: the round is given back', async () => {
       const limit = readFileSync(new URL('./fixtures/claude-run-usage-limit.json', import.meta.url), 'utf8').trim();
       const s = scenario('scan-fix-limit', `cat <<'JSON'\n${limit}\nJSON\nexit 1`);

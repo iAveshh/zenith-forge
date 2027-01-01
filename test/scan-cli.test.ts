@@ -76,6 +76,31 @@ describe('scan run', () => {
     expect((await capture(() => scanRun([...args(f, p), '--local']))).out).toBe('same');
   });
 
+  it('--local with secrets: warn holds nothing, so an open finding is answered tip', async () => {
+    const f = fixture('warn');
+    const p = standIn(join(f.dir, 'bin'), report([found(f.tip)]));
+    await capture(() => scanRun(args(f, p)));
+    f.repo.write('src/other.ts', 'x\n');
+    f.tip = f.repo.commit('more');
+    expect((await capture(() => scanRun([...args(f, p), '--local']))).out).toBe('tip');
+  });
+
+  it('--local: a scan that failed again is saved for a new tip, not for a record commit', async () => {
+    const f = fixture();
+    const local = (): Promise<{ code: number; out: string }> => capture(() => scanRun(args(f, '', ['--why', 'download failed', '--local'])));
+    expect((await local()).out).toBe('changed');
+    f.repo.write('src/other.ts', 'x\n');
+    f.tip = f.repo.commit('more');
+    expect((await capture(() => scanRun(args(f, '', ['--why', 'download failed'])))).out).toBe('tip');
+    f.repo.write('src/third.ts', 'x\n');
+    f.tip = f.repo.commit('more still');
+    expect((await local()).out).toBe('changed');
+    expect(rec(f)).toMatchObject({ scannedTip: f.tip, failed: 'download failed' });
+    // The record's own commit covers the tip: the retry of the next run makes no commit of it, or each run would.
+    botCommit(f, 'zforge-evidence/c1/cost.json');
+    expect((await local()).out).toBe('tip');
+  });
+
   it('a finding is a change; a commit of trusted records only is not scanned again', async () => {
     const f = fixture();
     const p = standIn(join(f.dir, 'bin'), report([found(f.tip)]));

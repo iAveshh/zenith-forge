@@ -7,7 +7,7 @@ import { scanCovered } from '../scan/covered.js';
 import { scanKeys } from '../scan/keys.js';
 import { mergeScan, parseScanRecord, recordText, type ScanRecord } from '../scan/record.js';
 import { ensureBetterleaks } from '../scan/tool.js';
-import { builderNote, openKeys } from '../scan/text.js';
+import { builderNote, scanHolds } from '../scan/text.js';
 import { config, parse, parsePr, required, UsageError } from './context.js';
 import { ghClient } from './stage.js';
 
@@ -73,15 +73,16 @@ async function allows(gh: AllowGh, pr: number, record: ScanRecord): Promise<Scan
 /**
  * `zforge scan run`: scans base..tip when the record does not cover the tip, then reads the allows, then writes the
  * record. Prints what the workflow has to do with it: `changed` (commit it now), `tip` (with the next commit), `same`
- * or `off`. With `--local` a `tip` record with open findings is `changed`: the member's `zforge run` reads the branch's
- * record, and CI holds such a change anyway.
+ * or `off`. With `--local` and `stop`, a new tip's record that holds the change (an open finding, or a failed scan) is
+ * `changed`: the member's `zforge run` reads the branch's record, and CI holds such a change anyway.
  */
 export async function scanRun(argv: string[], deps: { gh?: AllowGh } = {}): Promise<number> {
   const v = parse(argv, {
     change: { type: 'string' }, 'git-dir': { type: 'string' }, base: { type: 'string' }, tip: { type: 'string' }, record: { type: 'string' },
     program: { type: 'string' }, why: { type: 'string' }, 'no-retry': { type: 'boolean' }, repo: { type: 'string' }, pr: { type: 'string' }, local: { type: 'boolean' },
   });
-  if (config(v).securityScan.secrets === 'off') {
+  const mode = config(v).securityScan.secrets;
+  if (mode === 'off') {
     process.stdout.write('off\n');
     return 0;
   }
@@ -89,7 +90,8 @@ export async function scanRun(argv: string[], deps: { gh?: AllowGh } = {}): Prom
   if (![base, tip].every((s) => /^[0-9a-f]{40}$/.test(s))) throw new UsageError('--base and --tip must be full commit ids');
   const prev = readRecord(path);
   let next = prev;
-  if (next === null || !(await scanCovered(next, { gitDir, tip, change })) || (next.failed !== null && v['no-retry'] !== true)) {
+  const covered = await scanCovered(prev, { gitDir, tip, change });
+  if (next === null || !covered || (next.failed !== null && v['no-retry'] !== true)) {
     const program = typeof v['program'] === 'string' ? v['program'] : '';
     const why = typeof v['why'] === 'string' && v['why'] !== '' ? v['why'] : 'the scan program is not installed';
     const scan = program === '' ? ({ ok: false, detail: oneLine(why) } as const) : await scanKeys({ program, gitDir, base, tip });
@@ -97,8 +99,8 @@ export async function scanRun(argv: string[], deps: { gh?: AllowGh } = {}): Prom
   }
   if (typeof v['pr'] === 'string') next = await allows(deps.gh ?? ghClient(v), parsePr(v['pr']), next);
   const moved = prev === null || recordText(prev) !== recordText(next);
-  const held = openKeys(next).length > 0 || (next.moreSerious ?? 0) > 0;
-  const changed = seen(prev) !== seen(next) || (v['local'] === true && moved && held);
+  // Not for a covered tip: a scan that keeps failing would add a commit in each run.
+  const changed = seen(prev) !== seen(next) || (v['local'] === true && mode === 'stop' && !covered && scanHolds(next));
   if (moved) writeRecord(path, next);
   process.stdout.write(`${changed ? 'changed' : moved ? 'tip' : 'same'}\n`);
   return 0;
