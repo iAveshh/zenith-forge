@@ -1,6 +1,6 @@
 // Fake keys, throwaway repositories and a stand-in for the Betterleaks program.
 import { execFileSync } from 'node:child_process';
-import { createHash, randomInt } from 'node:crypto';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -28,6 +28,16 @@ export function fakeToken(): string {
   let body = '';
   while (body.length < 36) body += left.splice(randomInt(left.length), 1)[0];
   return 'gh' + 'p_' + body;
+}
+
+/** The lines of the body of a private key that does not exist. */
+export function fakeKeyBody(): string[] {
+  return randomBytes(768).toString('base64').match(/.{1,64}/g)!;
+}
+/** A file with one private key block; the first line is built so that this file holds none. */
+export function keyBlock(body: string[]): string {
+  const edge = (word: string): string => `-----${word} RSA PRIVATE ${'KEY'}-----`;
+  return `${[edge('BEGIN'), ...body, edge('END')].join('\n')}\n`;
 }
 
 export interface Repo {

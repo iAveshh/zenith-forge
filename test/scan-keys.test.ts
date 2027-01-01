@@ -9,7 +9,7 @@ import { runBetterleaks } from '../src/scan/betterleaks.js';
 import { rulesText } from '../src/scan/rules.js';
 import { BETTERLEAKS_VERSION } from '../src/scan/tool.js';
 import { findingIds, safeName, scanKeys, scanText, type KeyFinding, type KeyScan } from '../src/scan/keys.js';
-import { fakeToken, newRepo, standIn, zipOf, type Repo } from './helpers/scan.js';
+import { fakeKeyBody, fakeToken, keyBlock, newRepo, standIn, zipOf, type Repo } from './helpers/scan.js';
 
 const program = process.env['ZFORGE_BETTERLEAKS'] ?? '';
 const required = process.env['ZFORGE_BETTERLEAKS_REQUIRED'] === '1';
@@ -210,6 +210,83 @@ describe.skipIf(program === '' && !required)('keys in the commits of a change, w
     repo.git('mv', 'k2.txt', 'k3.txt');
     repo.commit('rename again');
     expect((await found()).map((f) => [f.file, f.inTip])).toEqual([['k.txt', true]]);
+  });
+
+  /** `k.pem` on the default branch with a block of short placeholder lines, so that the first line is there already. */
+  function placeholder(): void {
+    repo.git('checkout', '-q', 'main');
+    repo.write('k.pem', keyBlock(['replace me']));
+    base = repo.commit('placeholder');
+    repo.git('checkout', '-q', 'change');
+    repo.git('merge', '-q', '--ff-only', 'main');
+  }
+  const brief = (f: KeyFinding[]): unknown[] => f.map((x) => [x.kind, x.commit, x.file, x.line, x.inTip]);
+
+  it('finds a private key whose body was written under a first line that was there', async () => {
+    placeholder();
+    repo.write('k.pem', keyBlock(fakeKeyBody()));
+    const commit = repo.commit('the real key');
+    const first = await found();
+    expect(brief(first)).toEqual([['private-key', commit, 'k.pem', 2, true]]);
+    repo.write('k.pem', `# one\n# two\n${readFileSync(join(repo.dir, 'k.pem'), 'utf8')}`);
+    repo.commit('lines above');
+    repo.git('mv', 'k.pem', 'moved.pem');
+    repo.commit('rename');
+    expect((await found()).map((x) => [x.id, x.commit, x.file, x.line])).toEqual([[first[0]!.id, commit, 'k.pem', 2]]);
+  });
+
+  it('gives a second finding when the body of a key of the change is replaced', async () => {
+    repo.write('k.pem', keyBlock(fakeKeyBody()));
+    const one = repo.commit('one key');
+    repo.write('k.pem', keyBlock(fakeKeyBody()));
+    const two = repo.commit('another key');
+    expect(brief(await found())).toEqual([['private-key', one, 'k.pem', 1, true], ['private-key', two, 'k.pem', 2, true]]);
+  });
+
+  it('gives a private key that was added whole only once, also when lines then move above it', async () => {
+    repo.write('k.pem', keyBlock(fakeKeyBody()));
+    const commit = repo.commit('add');
+    repo.write('k.pem', `# above\n${readFileSync(join(repo.dir, 'k.pem'), 'utf8')}`);
+    repo.commit('above');
+    expect(brief(await found())).toEqual([['private-key', commit, 'k.pem', 1, true]]);
+  });
+
+  it('does not count a key body that came from the default branch, or a key the change did not write', async () => {
+    placeholder();
+    repo.write('k.pem', `${keyBlock(['replace me'])}own line\n`);
+    repo.commit('own');
+    repo.git('checkout', '-q', 'main');
+    repo.write('k.pem', keyBlock(fakeKeyBody()));
+    const main = repo.commit('main writes a key');
+    repo.git('checkout', '-q', 'change');
+    repo.git('merge', '-q', '-m', 'merge main', 'main');
+    expect(await found({ base: main })).toEqual([]);
+    repo.write('k.pem', `${readFileSync(join(repo.dir, 'k.pem'), 'utf8')}another line\n`);
+    repo.commit('touch the file');
+    expect(await found({ base: main })).toEqual([]);
+  });
+
+  it('finds a key body that a merge itself wrote under a first line that was there', async () => {
+    placeholder();
+    repo.write('own.txt', 'x\n');
+    repo.commit('own');
+    repo.git('checkout', '-q', 'main');
+    repo.write('m', 'm\n');
+    const main = repo.commit('main');
+    repo.git('checkout', '-q', 'change');
+    repo.git('merge', '-q', '--no-ff', '--no-commit', 'main');
+    repo.write('k.pem', keyBlock(fakeKeyBody()));
+    const merge = repo.commit('merge');
+    expect(brief(await found({ base: main }))).toEqual([['private-key', merge, 'k.pem', 2, true]]);
+  });
+
+  it('places the key by the history, whatever the repository says blame should pass over', async () => {
+    placeholder();
+    repo.write('k.pem', keyBlock(fakeKeyBody()));
+    const commit = repo.commit('the real key');
+    writeFileSync(join(root, 'ignore'), `${commit}\n`);
+    repo.git('config', 'blame.ignoreRevsFile', join(root, 'ignore'));
+    expect(brief(await found())).toEqual([['private-key', commit, 'k.pem', 2, true]]);
   });
 
   it('reads source files that the program would skip by itself, and no others of them', async () => {

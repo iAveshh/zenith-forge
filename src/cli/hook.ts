@@ -178,13 +178,17 @@ export async function hookPreCommit(_argv: string[]): Promise<number> {
   process.once('SIGINT', stop);
   try {
     parseChangeId(changeId);
-    const input = await readHookJson();
-    const command = (input['tool_input'] as { command?: unknown } | undefined)?.command;
-    if (typeof command !== 'string') return ALLOW;
-    const cwd = typeof input['cwd'] === 'string' ? input['cwd'] : process.cwd();
     // The variable can only shorten the limit.
     const ms = Math.min(Number(process.env['ZFORGE_PRE_COMMIT_MS']) || PRE_COMMIT_MS, PRE_COMMIT_MS);
     const signal = AbortSignal.any([end.signal, AbortSignal.timeout(ms)]);
+    // An input that is never closed must not keep the hook.
+    const close = (): void => void process.stdin.destroy();
+    signal.addEventListener('abort', close);
+    const input = await readHookJson();
+    signal.removeEventListener('abort', close);
+    const command = (input['tool_input'] as { command?: unknown } | undefined)?.command;
+    if (typeof command !== 'string') return ALLOW;
+    const cwd = typeof input['cwd'] === 'string' ? input['cwd'] : process.cwd();
     const reasons = await preCommit({ command, cwd, changeId, env: process.env, signal });
     if (signal.aborted || reasons.length === 0) return ALLOW;
     process.stderr.write(`zforge: ${reasons.join('\n')}\n`);

@@ -85,6 +85,7 @@ zforge looks for keys and passwords in the commits of a change, with the program
 **What stays open.** The scan catches mistakes, not a key hidden on purpose. It does not see:
 
 - a key split into two strings;
+- a key over several lines, such as a private key, written under a first line that was already there (only the lines below `-----BEGIN` change) and replaced or removed again by a later commit of the change;
 - files that hold a NUL byte, UTF-16 files, and files over 64 MiB;
 - lock files (`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `go.sum` and others), `go.mod`, pictures (SVG included) and fonts;
 - `node_modules/`, many `vendor/` folders and Python library folders;

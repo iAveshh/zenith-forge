@@ -49,7 +49,7 @@ function segments(command: string): Word[][] {
     }
     // A backslash before a letter stays: it may be a Windows path.
     if (c === '\\' && /[\s;&|()<>'"`\\]/.test(command[i + 1] ?? '')) add(command[++i]!);
-    else if (';&|\n\r()`'.includes(c)) {
+    else if (';&|\n\r()`<>'.includes(c)) {
       end();
       out.push([]);
     } else if (/\s/.test(c)) end();
@@ -235,19 +235,26 @@ export async function preCommit(o: { command: string; cwd: string; changeId: str
   const allowed = allowedOf(root, o.changeId, o.env);
   const secrets = secretValuesFrom(o.env);
   const found = new Set<string>();
-  const scan = async (files: { file: string; text: string }[], message: string, where: (file: string | null, line: number | null) => Promise<string | null>): Promise<void> => {
+  const scan = async (files: { file: string; text: string }[], message: string, where: (file: string | null, line: number | null, endLine?: number) => Promise<string | null>): Promise<void> => {
     const r = await scanText({ program, files, message, ...(o.signal === undefined ? {} : { signal: o.signal }) });
     if (!r.ok) return;
     for (const f of r.findings) {
       if (f.confidence === 'low' || allowed.some((k) => k.file === f.file && k.kind === f.kind && k.line === f.line)) continue;
-      const place = await where(f.file, f.line);
+      const place = await where(f.file, f.line, f.endLine);
       if (place !== null) found.add(`- ${place}: ${f.title} (${f.kind})`);
     }
   };
-  const inFile = (cached: boolean) => async (file: string | null, line: number | null): Promise<string | null> => {
+  /** True when one of the lines from `first` to `last` is new. */
+  const addedIn = async (file: string, first: number, last: number, cached: boolean): Promise<boolean> => {
+    for (let line = first; line <= last; line++) if (await added(file, line, cached)) return true;
+    return false;
+  };
+  const inFile = (cached: boolean) => async (file: string | null, line: number | null, endLine?: number): Promise<string | null> => {
     if (file === null) return 'the commit command or its message';
     const text = (cached ? staged : work).find((f) => f.file === file)?.text.split('\n')[(line ?? 1) - 1] ?? '';
-    return (await added(file, line ?? 0, cached)) && !(await moved(text)) ? `${JSON.stringify(scrubSecrets(file, secrets))}, line ${line}` : null;
+    // A key over several lines can be new below a first line that was there.
+    const isNew = endLine === undefined ? (await added(file, line ?? 0, cached)) && !(await moved(text)) : await addedIn(file, line ?? 0, endLine, cached);
+    return isNew ? `${JSON.stringify(scrubSecrets(file, secrets))}, line ${line}` : null;
   };
   // The whole command is read as the message: -m, --message and a heredoc stand in it.
   await scan(work, o.command, inFile(false));

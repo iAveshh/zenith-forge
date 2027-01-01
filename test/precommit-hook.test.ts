@@ -7,7 +7,7 @@ import { claudeCodeAdapter } from '../src/harness/claude-code.js';
 import { loadCoreBundle } from '../src/harness/bundle.js';
 import { loadConfig } from '../src/config/load.js';
 import { holdsGitCommit, preCommit } from '../src/scan/precommit.js';
-import { fakeToken, lookingStandIn, newRepo, standIn, testBundle, type Repo } from './helpers/scan.js';
+import { fakeKeyBody, fakeToken, keyBlock, lookingStandIn, newRepo, standIn, testBundle, type Repo } from './helpers/scan.js';
 
 const real = process.env['ZFORGE_BETTERLEAKS'] ?? '';
 const required = process.env['ZFORGE_BETTERLEAKS_REQUIRED'] === '1';
@@ -49,7 +49,7 @@ describe('which commands hold a git commit', () => {
     '(cd x; git commit)', 'true\ngit commit -m x', 'git \\\n commit -m x', '/usr/bin/git commit', 'git.exe commit', 'git "commit"',
     'x=$(git commit -m y)', 'git -C "a;b" commit', 'echo "$(git commit -m y)"', 'sh -c "git commit -m x"', "bash -lc 'git add . && git commit'",
     'eval "git commit -m x"', 'eval git commit', 'git --git-dir d --work-tree=w commit', 'git -c alias.ci=commit ci', 'if git commit; then :; fi',
-    "cat <<E > f\nit's\nE\ngit commit -m x", '"C:\\Program Files\\Git\\bin\\git.exe" commit', '\\git commit',
+    "cat <<E > f\nit's\nE\ngit commit -m x", 'git commit>log', 'git commit<msg -F -', 'git add x&&git commit>>log', '"C:\\Program Files\\Git\\bin\\git.exe" commit', '\\git commit',
   ])('scans %j', (c) => expect(holdsGitCommit(c)).toBe(true));
   it.each(['ls -la', 'git status', 'git log --oneline', 'git log --grep commit', 'grep -rn "git commit" docs', 'git show HEAD | grep commit', 'git status; echo commit',
     'git log --grep="fix" -- commit', 'sh -c "git log" commit', 'npm test', 'echo commit', 'git commit-tree x', 'node .zforge/zforge.mjs hook pre-commit', 'cat .git/x commit'])(
@@ -244,6 +244,36 @@ describe('hook pre-commit', () => {
     repo.write('moved.ts', `const other = '${t}';\n`);
     expect(hook('git add -A && git commit -m x').code).toBe(2);
   });
+
+  it.skipIf(!real && !required)('finds a private key written under a first line that was there, with the real program', async () => {
+    expect(existsSync(real), 'ZFORGE_BETTERLEAKS names no program').toBe(true);
+    repo.write('k.pem', keyBlock(['replace me']));
+    repo.commit('placeholder');
+    const body = fakeKeyBody();
+    repo.write('k.pem', keyBlock(body));
+    const env = { ...process.env, ZFORGE_SCAN_PROGRAM: real };
+    for (const command of ['git commit -am x', 'git add k.pem && git commit -m x']) {
+      const reasons = await preCommit({ command, cwd: repo.dir, changeId: 'c1', env });
+      expect(reasons.join('\n')).toContain('"k.pem", line 1');
+      expect(reasons.join('\n')).not.toContain(body[1]);
+    }
+    repo.commit('key');
+    repo.write('k.pem', `${keyBlock(body)}more\n`);
+    expect(await preCommit({ command: 'git commit -am x', cwd: repo.dir, changeId: 'c1', env })).toEqual([]);
+  });
+
+  it('ends when it is told to while its input is still open', async () => {
+    const child = spawn(process.execPath, [bundle, 'hook', 'pre-commit'], {
+      cwd: repo.dir, env: { ...process.env, ZFORGE_CHANGE_ID: 'c1', ZFORGE_SCAN_PROGRAM: program }, stdio: ['pipe', 'ignore', 'ignore'],
+    });
+    const ended = new Promise<number | null>((done) => child.on('close', done));
+    child.stdin.write('{');
+    await new Promise((r) => setTimeout(r, 1500));
+    child.kill('SIGTERM');
+    const late = setTimeout(() => child.kill('SIGKILL'), 5000);
+    expect(await ended).toBe(0);
+    clearTimeout(late);
+  }, 20_000);
 
   it.skipIf(!real && !required)('finds a key with the real program', async () => {
     expect(existsSync(real), 'ZFORGE_BETTERLEAKS names no program').toBe(true);
