@@ -739,7 +739,7 @@ The owner asked for the docs to be redone in zforge's logo and colors, with a te
 
 - [x] Pictures, technical overview, best practices, docs front page, README, `daily-use.md` split into guides, every page checked against the code.
 - [x] Independent check and its repairs.
-- [ ] Merge, with the owner's yes.
+- [x] Merge, with the owner's yes (PR 131, 2027-01-02).
 
 ## Not in this plan
 

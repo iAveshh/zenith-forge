@@ -88,6 +88,7 @@ The stage names in the code are `draft-spec`, `await-spec-approval`, `await-spec
 |---|---|---|---|
 | Spec and plan gates | a person approves with a label before the work starts | spec on every tier; plan on medium and high (`gates`) | [Daily use](daily-use.md) |
 | Open questions | each question says what approving means, or that it needs an answer | on | [Daily use](daily-use.md#open-questions-of-a-spec) |
+| Answer by comment | the build and verification read a plain comment written after the plan, the AI review one from before its first round; then comment `/zforge` | on | [Daily use](daily-use.md#if-you-approve) |
 | Redraft and fix by comment | `/zforge revise` rewrites a spec or plan; `/zforge fix` changes built code | on, 3 redrafts per document | [Daily use](daily-use.md) |
 | Project notes | facts in `AGENTS.md` that every agent reads | on when written | [Project notes](guides/project-notes.md) |
 | Risk tiers | paths and labels set the tier; agents can only raise it | medium (`tiers`) | [Settings](settings.md) |

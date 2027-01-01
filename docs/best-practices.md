@@ -89,6 +89,8 @@ The table "Is it safe?" is measured by zforge. The text below it, including how 
 
 **Correct with a command.** Use `/zforge revise` for a spec or plan and `/zforge fix` for built code ([commands](daily-use.md#commands-on-the-pull-request)).
 
+**Answer a stuck build in a comment.** When a build asks something, write the answer on the pull request, then comment `/zforge`. The comment alone starts no run ([details](daily-use.md#if-you-approve)).
+
 ## Choose risk tiers, the short road and models
 
 **Add path rules for risky code.** A tier (low, medium, high) decides which approvals a change needs. A high-risk change waits for a person named in `reviewers`. In `zforge.yaml`:
