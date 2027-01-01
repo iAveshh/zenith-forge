@@ -170,7 +170,7 @@ describe('hook pre-commit', () => {
     const tmp = mkdtempSync(join(root, 'tmp-'));
     repo.write('src/mail.ts', `${fakeToken()}\n`);
     const start = Date.now();
-    const r = hook('git commit -am x', { ZFORGE_SCAN_PROGRAM: standIn(join(root, 'slow'), SLOW), ZFORGE_PRE_COMMIT_MS: '1500', TMPDIR: tmp });
+    const r = hook('git commit -am x', { ZFORGE_SCAN_PROGRAM: standIn(join(root, 'slow'), SLOW), ZFORGE_SCAN_COMMIT_MS: '1500', TMPDIR: tmp });
     expect(r.code, r.err).toBe(0);
     expect(Date.now() - start).toBeLessThan(10_000);
     expect(temps(tmp)).toEqual([]);

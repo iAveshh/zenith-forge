@@ -20,7 +20,7 @@ export const RESERVED_RESOURCE_NAMES: readonly string[] = [
  * zforge's own variables under a first word that a resource may use (a project may have a resource called github or voice): only
  * these whole names are refused.
  */
-export const RESERVED_VARIABLES: readonly string[] = ['ZFORGE_GITHUB_APP_KEY', 'ZFORGE_GITHUB_APP_BOT_ID', 'ZFORGE_GITHUB_VOICE_TOKEN', 'ZFORGE_VOICE_AT', 'ZFORGE_VOICE_SLUG', 'ZFORGE_SCAN_PROGRAM', 'ZFORGE_SCAN_WHY', 'ZFORGE_SCAN_MODE'];
+export const RESERVED_VARIABLES: readonly string[] = ['ZFORGE_GITHUB_APP_KEY', 'ZFORGE_GITHUB_APP_BOT_ID', 'ZFORGE_GITHUB_VOICE_TOKEN', 'ZFORGE_VOICE_AT', 'ZFORGE_VOICE_SLUG', 'ZFORGE_SCAN_PROGRAM', 'ZFORGE_SCAN_WHY', 'ZFORGE_SCAN_MODE', 'ZFORGE_SCAN_COMMIT_MS'];
 
 /** ('worker-vm', 'host') => 'ZFORGE_WORKER_VM_HOST' */
 export function envVarName(resource: string, output: string): string {

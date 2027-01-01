@@ -179,7 +179,7 @@ export async function hookPreCommit(_argv: string[]): Promise<number> {
   try {
     parseChangeId(changeId);
     // The variable can only shorten the limit.
-    const ms = Math.min(Number(process.env['ZFORGE_PRE_COMMIT_MS']) || PRE_COMMIT_MS, PRE_COMMIT_MS);
+    const ms = Math.min(Number(process.env['ZFORGE_SCAN_COMMIT_MS']) || PRE_COMMIT_MS, PRE_COMMIT_MS);
     const signal = AbortSignal.any([end.signal, AbortSignal.timeout(ms)]);
     // An input that is never closed must not keep the hook.
     const close = (): void => void process.stdin.destroy();
