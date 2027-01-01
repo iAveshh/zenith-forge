@@ -132,7 +132,7 @@ const HELP = [
   "| `/zforge update renumber` | An update that may also rename this change's numbered files that were already deployed. An earlier request to merge no longer counts. |",
   '| `/zforge merge` | Once the change is finished, puts it in the merge line: zforge tests it with everything before it and merges it. |',
   '| `/zforge merge off` | Takes the change out of the merge line. |',
-  '| `/zforge allow <id> <reason>` | Settles one key or password that the scan found in this change, and runs zforge again. |',
+  '| `/zforge allow <id> <reason>` | Settles one key, password or package problem that the security scan found in this change, and runs zforge again. |',
 ];
 export const COMMANDS_HELP = HELP.join('\n');
 /** Without the merge line (mergeLine.enabled: false) its commands are not offered. */

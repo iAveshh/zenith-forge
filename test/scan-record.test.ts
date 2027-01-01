@@ -148,7 +148,7 @@ describe('a finding in a file that only zforge writes', () => {
   it('another open finding still gets its fix round', () => expect(state('zforge-evidence/c1/ticket.md', 'src/a.ts')).toBe('fix'));
   it('the builder is not told about it', () => {
     const r = merge(null, good(finding(1, { file: 'zforge-evidence/c1/ticket.md' }), finding(2, { file: 'src/a.ts' })));
-    const note = builderNote(r, 'c1');
+    const note = builderNote(r, keysOnly('stop'), 'c1');
     expect(note).toContain(finding(2).id);
     expect(note).not.toContain(finding(1).id);
   });

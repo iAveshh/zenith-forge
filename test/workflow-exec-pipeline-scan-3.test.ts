@@ -102,7 +102,7 @@ git push -q origin HEAD
     expect(record(p).fixRounds, limited.out).toBe(0);
     const failed = p.job('run', LABELED, { AGENT_DO_AT: 'ai-fix', AGENT_DO: 'exit 1' });
     expect(failed.rc, failed.out).not.toBe(0);
-    expect(about(p, 'the run failed while taking a leaked key out of the change')).toHaveLength(1);
+    expect(about(p, 'the run failed while repairing what the security scan found')).toHaveLength(1);
     const rest = ok(p.job('run', LABELED));
     expect(stages(rest.out).at(-1), rest.out).toBe('await-scan');
     expect(record(p)).toMatchObject({ fixRounds: 2, keys: [{ state: 'open', inTip: true }] });

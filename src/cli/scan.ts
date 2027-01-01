@@ -8,7 +8,7 @@ import { removeQuietly } from '../scan/betterleaks.js';
 import { scanCovered } from '../scan/covered.js';
 import { scanKeys } from '../scan/keys.js';
 import { scanPackages } from '../scan/packages.js';
-import { mergePackages, mergeScan, parseScanRecord, recordText, type ScanRecord } from '../scan/record.js';
+import { mergePackages, mergeScan, parseScanRecord, recordText, type ScanModes, type ScanRecord } from '../scan/record.js';
 import { ensureBetterleaks, ensureOsv, type ToolResult } from '../scan/tool.js';
 import { builderNote, scanHolds } from '../scan/text.js';
 import { config, parse, parsePr, required, UsageError } from './context.js';
@@ -153,10 +153,11 @@ export async function scanCoveredCmd(argv: string[]): Promise<number> {
 }
 
 /**
- * `zforge scan start-fix`: counts one fix round in the record and writes the builder's input, security-scan.md. With
- * `--undo` it takes a round back that a usage limit stopped.
+ * `zforge scan start-fix`: counts one fix round in the record and writes the builder's input, security-scan.md, which
+ * lists only what a part in `stop` mode holds. `modes`: the caller's settings, in place of `--config`. With `--undo` it
+ * takes a round back that a usage limit stopped.
  */
-export async function scanStartFix(argv: string[]): Promise<number> {
+export async function scanStartFix(argv: string[], deps: { modes?: ScanModes } = {}): Promise<number> {
   const v = parse(argv, { change: { type: 'string' }, record: { type: 'string' }, out: { type: 'string' }, undo: { type: 'boolean' } });
   const path = required(v, 'record');
   const record = readRecord(path);
@@ -166,8 +167,9 @@ export async function scanStartFix(argv: string[]): Promise<number> {
     return 0;
   }
   const out = required(v, 'out');
+  const modes = deps.modes ?? config(v).securityScan;
   writeRecord(path, { ...record, fixRounds: record.fixRounds + 1 });
   mkdirSync(out, { recursive: true });
-  writeFileSync(join(out, 'security-scan.md'), builderNote(record, typeof v['change'] === 'string' ? v['change'] : undefined));
+  writeFileSync(join(out, 'security-scan.md'), builderNote(record, modes, typeof v['change'] === 'string' ? v['change'] : undefined));
   return 0;
 }

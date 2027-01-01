@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { scanRun } from '../src/cli/scan.js';
+import { scanRun, scanStartFix } from '../src/cli/scan.js';
 import { parseScanRecord, type ScanRecord } from '../src/scan/record.js';
 import type { ToolResult } from '../src/scan/tool.js';
 import { lookingOsv, lookingStandIn, fakeToken, newRepo, type Repo } from './helpers/scan.js';
@@ -52,6 +52,23 @@ const commit = (f: Fixture, file: string, text = 'x\n'): string => {
 };
 const NO_LIST: ToolResult = { ok: false, why: 'download', detail: 'github.com: timed out' };
 const modes = ['stop', 'warn', 'off'] as const;
+
+describe('scan start-fix', () => {
+  it('lists what the settings of --config hold, or what the caller says they are', async () => {
+    const f = fixture();
+    await scan(f);
+    const out = join(f.repo.dir, '..', 'note');
+    const note = async (secrets: Mode, packages: Mode, deps?: Parameters<typeof scanStartFix>[1]): Promise<string> => {
+      writeFileSync(f.config, yaml(secrets, packages));
+      expect(await scanStartFix(['--record', f.record, '--out', out, '--config', f.config], deps)).toBe(0);
+      return readFileSync(join(out, 'security-scan.md'), 'utf8');
+    };
+    expect(await note('stop', 'stop')).toMatch(/leak-[\s\S]*pkg-/);
+    expect(await note('stop', 'warn')).not.toContain('pkg-');
+    expect(await note('off', 'stop')).not.toContain('leak-');
+    expect(await note('off', 'off', { modes: { secrets: 'off', packages: 'stop' } })).toContain('pkg-');
+  });
+});
 
 describe('scan run: the two parts', () => {
   it.each(modes.flatMap((s) => modes.map((p) => [s, p] as const)))('secrets %s, packages %s: each part runs unless it is off', async (secrets, packages) => {
