@@ -2531,6 +2531,16 @@ exit \${SL_EXIT:-0} ;; esac
       expect((again.out + again.err).includes('Waiting for CI to scan the key fix'), again.out + again.err).toBe(waits);
     }, 60_000);
 
+    it('a package with a repaired version is a fix round here too', async () => {
+      const found = { id: 'pkg-abcdef', kind: 'problem', level: 'stop', ecosystem: 'npm', name: 'a', version: '1', file: 'package-lock.json', problem: 'GHSA-x', title: 't', severity: 9, fixed: ['2'], state: 'open' };
+      const part = JSON.stringify({ state: 'checked', of: 'f'.repeat(64), failed: null, files: 1, existing: 0, found: [found] });
+      const s = scenario('scan-package', 'echo clean > code.txt && git commit -qam fix');
+      await verifiedBranch(s, () => scanned().replace(`"keys":[${JSON.stringify(KEY)}]`, `"keys":[],"packages":${part}`));
+      const r = await run(s, {}, fakeGh({ pr: 7, events: approved }));
+      expect(r.code, r.err).toBe(0);
+      expect(r.out).toContain('Running scan-fix for issue-1');
+    }, 60_000);
+
     it('scan-fix stopped by a usage limit: the round is given back', async () => {
       const limit = readFileSync(new URL('./fixtures/claude-run-usage-limit.json', import.meta.url), 'utf8').trim();
       const s = scenario('scan-fix-limit', `cat <<'JSON'\n${limit}\nJSON\nexit 1`);

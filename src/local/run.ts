@@ -1193,14 +1193,14 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
     const pending = await pendingLocalRun(wt, start, baseSha, id, identityOf(config));
     // A key fix that CI has not scanned yet: the record says nothing about it, and no later step starts on it. A record
     // that holds nothing is not one of before the fix, and CI saves none for a later commit: nothing to wait for.
-    if (config.securityScan.secrets === 'stop' && command === null) {
+    if ((config.securityScan.secrets === 'stop' || config.securityScan.packages === 'stop') && command === null) {
       const newest = (await wt(['log', '--topo-order', '--format=%s', start, '--not', baseSha])).split('\n')
         .find((s) => s.startsWith(`zforge: evidence for ${id} (`) && !/ \((scan|baseline|await-decision|ticket[^)]*)\)$/.test(s));
       if (newest === `zforge: evidence for ${id} (scan-fix)`) {
         const common = resolve(path, (await wt(['rev-parse', '--git-common-dir'])).trim());
         const scan = await scanOfTip(wt, common, start, id);
         const record = scan.text === null ? null : parseScanRecord(scan.text);
-        if (!scan.covered && (record === null || scanHolds(record))) throw new Stop(`Waiting for CI to scan the key fix of ${id}.`, 0, true);
+        if (!scan.covered && (record === null || scanHolds(record, config.securityScan))) throw new Stop(`Waiting for CI to scan the key fix of ${id}.`, 0, true);
       }
     }
     // A fix that is given back runs again: CI records nothing for a person's fix that it could wait for.

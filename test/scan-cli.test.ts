@@ -135,8 +135,8 @@ describe('scan run', () => {
     expect(rec(f).failed).toBeNull();
   });
 
-  it('off: nothing is scanned or written', async () => {
-    const f = fixture('off');
+  it('both off: nothing is scanned or written', async () => {
+    const f = fixture('off, packages: off');
     expect((await capture(() => scanRun(args(f, '/nonexistent')))).out).toBe('off');
     expect(existsSync(f.record)).toBe(false);
   });

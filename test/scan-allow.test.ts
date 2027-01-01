@@ -165,3 +165,31 @@ describe('an allow says nothing to the agent', () => {
     expect(await said('/zforge allowed to say this')).toBe(true);
   });
 });
+
+describe('readAllows and packages', () => {
+  const pkg = (id: string, more: object = {}) => ({
+    id, kind: 'problem', level: 'stop', ecosystem: 'npm', name: 'a', version: '1', file: 'package-lock.json', problem: 'GHSA-x', title: 't', severity: 9, fixed: [], state: 'open', ...more,
+  });
+  const packages = (...found: object[]) => ({ state: 'checked', of: 'f'.repeat(64), failed: null, files: 1, existing: 0, found }) as NonNullable<ScanRecord['packages']>;
+  const OPEN = 'pkg-111111';
+  const GONE = 'pkg-222222';
+  const WARN = 'pkg-333333';
+  const r = record({ packages: packages(pkg(OPEN), pkg(GONE, { state: 'gone' }), pkg(WARN, { level: 'warn' })) });
+
+  it('allows a package finding, and leaves what was given unchanged', async () => {
+    const out = await readAllows([ic(1, 'alice', `/zforge allow ${OPEN} not used here`)], isPerson, r);
+    expect(out.answers).toEqual([]);
+    expect(out.record.packages!.found[0]).toMatchObject({ state: 'allowed', allowed: { by: 'alice', reason: 'not used here', comment: 1 } });
+    expect(out.record.keys).toEqual(r.keys);
+    expect(r.packages!.found[0]!.state).toBe('open');
+  });
+  it.each([GONE, WARN])('%s does not hold the change, so it is not allowed', async (id) => {
+    const out = await readAllows([ic(1, 'alice', `/zforge allow ${id} x`)], isPerson, r);
+    expect(out.record.packages).toEqual(r.packages);
+    expect(out.answers[0]!.text).toContain('this finding does not hold the change.');
+  });
+  it('an unknown package id is answered as an unknown id', async () => {
+    const out = await readAllows([ic(1, 'alice', '/zforge allow pkg-999999 x')], isPerson, r);
+    expect(out.answers[0]!.text).toContain('no finding with this id');
+  });
+});

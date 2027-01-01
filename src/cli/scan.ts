@@ -1,12 +1,15 @@
-import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { secretValuesFrom } from '../evidence/secrets.js';
 import { readAllows, strictPerson } from '../github/command.js';
 import type { GhCliClient } from '../github/client.js';
+import { removeQuietly } from '../scan/betterleaks.js';
 import { scanCovered } from '../scan/covered.js';
 import { scanKeys } from '../scan/keys.js';
-import { mergeScan, parseScanRecord, recordText, type ScanRecord } from '../scan/record.js';
-import { ensureBetterleaks, ensureOsv } from '../scan/tool.js';
+import { scanPackages } from '../scan/packages.js';
+import { mergePackages, mergeScan, parseScanRecord, recordText, type ScanRecord } from '../scan/record.js';
+import { ensureBetterleaks, ensureOsv, type ToolResult } from '../scan/tool.js';
 import { builderNote, scanHolds } from '../scan/text.js';
 import { config, parse, parsePr, required, UsageError } from './context.js';
 import { ghClient } from './stage.js';
@@ -53,9 +56,23 @@ export async function scanInstall(argv: string[]): Promise<number> {
   return 0;
 }
 
-/** What a person or the next stage sees of a record. */
+/** What a person or the next stage sees of a record. No packages part reads as a clean one. */
 const seen = (r: ScanRecord | null): string =>
-  JSON.stringify([r !== null && r.failed !== null, r?.fixRounds ?? 0, (r?.keys ?? []).map((k) => [k.id, k.state, k.inTip, k.confidence]), (r?.moreSerious ?? 0) > 0]);
+  JSON.stringify([
+    r !== null && r.failed !== null, r?.fixRounds ?? 0, (r?.keys ?? []).map((k) => [k.id, k.state, k.inTip, k.confidence]), (r?.moreSerious ?? 0) > 0,
+    (r?.packages?.failed ?? null) !== null, (r?.packages?.found ?? []).map((f) => [f.id, f.state]), (r?.packages?.moreSerious ?? 0) > 0,
+  ]);
+
+/** OSV-Scanner for one run: in the runner's own folder, or in one that is removed afterwards. */
+async function withOsv<T>(use: (program: () => Promise<ToolResult>) => Promise<T>): Promise<T> {
+  const runner = process.env['RUNNER_TEMP'];
+  let own: string | undefined;
+  try {
+    return await use(() => ensureOsv({ dir: runner ? join(runner, 'zforge-scan') : (own = mkdtempSync(join(tmpdir(), 'zforge-scan-'))) }));
+  } finally {
+    if (own !== undefined) removeQuietly(own);
+  }
+}
 
 type AllowGh = Pick<GhCliClient, 'issueComments' | 'permissionStrict' | 'comment'>;
 
@@ -78,36 +95,50 @@ async function allows(gh: AllowGh, pr: number, record: ScanRecord): Promise<Scan
 }
 
 /**
- * `zforge scan run`: scans base..tip when the record does not cover the tip, then reads the allows, then writes the
- * record. Prints what the workflow has to do with it: `changed` (commit it now), `tip` (with the next commit), `same`
- * or `off`. With `--local` and `stop`, a new tip's record that holds the change (an open finding, or a failed scan) is
- * `changed`: the member's `zforge run` reads the branch's record, and CI holds such a change anyway.
+ * `zforge scan run`: looks for keys in base..tip when the record does not cover the tip, and for packages with known
+ * problems in every run (cheap while no package file changed), then reads the allows, then writes the record. A part
+ * that is off is not run. Prints what the workflow has to do with the record: `changed` (commit it now), `tip` (with the
+ * next commit), `same` or `off` (both parts). With `--local`, a new tip's record that holds the change is `changed`: the
+ * member's `zforge run` reads the branch's record, and CI holds such a change anyway.
  */
-export async function scanRun(argv: string[], deps: { gh?: AllowGh } = {}): Promise<number> {
+export async function scanRun(argv: string[], deps: { gh?: AllowGh; osv?: () => Promise<ToolResult> } = {}): Promise<number> {
   const v = parse(argv, {
     change: { type: 'string' }, 'git-dir': { type: 'string' }, base: { type: 'string' }, tip: { type: 'string' }, record: { type: 'string' },
     program: { type: 'string' }, why: { type: 'string' }, 'no-retry': { type: 'boolean' }, repo: { type: 'string' }, pr: { type: 'string' }, local: { type: 'boolean' },
   });
-  const mode = config(v).securityScan.secrets;
-  if (mode === 'off') {
+  const modes = config(v).securityScan;
+  if (modes.secrets === 'off' && modes.packages === 'off') {
     process.stdout.write('off\n');
     return 0;
   }
   const [change, gitDir, base, tip, path] = ['change', 'git-dir', 'base', 'tip', 'record'].map((n) => required(v, n)) as [string, string, string, string, string];
   if (![base, tip].every((s) => /^[0-9a-f]{40}$/.test(s))) throw new UsageError('--base and --tip must be full commit ids');
   const prev = readRecord(path);
-  let next = prev;
   const covered = await scanCovered(prev, { gitDir, tip, change });
-  if (next === null || !covered || (next.failed !== null && v['no-retry'] !== true)) {
+  const retry = v['no-retry'] !== true;
+
+  let next: ScanRecord = prev ?? { version: 1, scannedTip: tip, base, commits: 0, failed: null, fixRounds: 0, keys: [], readTo: 0 };
+  if (modes.secrets === 'off') {
+    if (!next.keysOff) next = { ...next, keysOff: true };
+    if (!covered) next = { ...next, scannedTip: tip, base };
+  } else if (prev === null || !covered || prev.keysOff || (prev.failed !== null && retry)) {
     const program = typeof v['program'] === 'string' ? v['program'] : '';
     const why = typeof v['why'] === 'string' && v['why'] !== '' ? v['why'] : 'the scan program is not installed';
     const scan = program === '' ? ({ ok: false, detail: oneLine(why) } as const) : await scanKeys({ program, gitDir, base, tip });
-    next = mergeScan(next, scan, { base, tip });
+    next = mergeScan(prev, scan, { base, tip });
   }
+
+  if (modes.packages !== 'off' && !(covered && !retry && (next.packages?.failed ?? null) !== null)) {
+    const known = next.packages?.of;
+    const scan = await withOsv((own) => scanPackages({ program: deps.osv ?? own, gitDir, base, tip, ...(known === undefined ? {} : { known }) }));
+    const stillHolds = scan.ok && scan.state === 'same' && next.packages?.failed === null;
+    if (!stillHolds || !covered) next = { ...next, scannedTip: tip, base, packages: mergePackages(next.packages, scan) };
+  }
+
   if (typeof v['pr'] === 'string') next = await allows(deps.gh ?? ghClient(v), parsePr(v['pr']), next);
   const moved = prev === null || recordText(prev) !== recordText(next);
   // Not for a covered tip: a scan that keeps failing would add a commit in each run.
-  const changed = seen(prev) !== seen(next) || (v['local'] === true && mode === 'stop' && !covered && scanHolds(next));
+  const changed = seen(prev) !== seen(next) || (v['local'] === true && !covered && scanHolds(next, modes));
   if (moved) writeRecord(path, next);
   process.stdout.write(`${changed ? 'changed' : moved ? 'tip' : 'same'}\n`);
   return 0;

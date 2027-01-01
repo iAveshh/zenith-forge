@@ -532,7 +532,7 @@ export async function localStage(o: {
     gitDir: resolve(dirname(o.evidenceDir), (await o.git(['rev-parse', '--git-common-dir'])).trim()), tip: (await o.git(['rev-parse', `${o.tip}^{commit}`])).trim(), change: o.changeId,
   });
   const facts = await deriveFacts({
-    ...(scanned ? { scan: { record, covered: true } } : {}),
+    ...(scanned ? { scan: { record, covered: true, presentOnly: true } } : {}),
     road: {
       lines: road.lines, stopAt: road.stopAt, fullStopAt: road.fullStopAt, planned: road.planned, diff: road.diff,
       // Without a pull request nothing is approved yet, so no label can change the next step.

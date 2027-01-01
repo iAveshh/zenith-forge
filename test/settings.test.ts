@@ -280,6 +280,7 @@ describe('reinstall', () => {
     ['numberedFiles[].files', (o) => { o.numberedFiles[0].files = ['db/*.sql']; }, numbered],
     ['numberedFiles[].afterDeploy', (o) => { o.numberedFiles[0].afterDeploy = 'renumber'; }, numbered],
     ['securityScan.secrets', (o) => { o.securityScan = { secrets: 'warn' }; }],
+    ['securityScan.packages', (o) => { o.securityScan = { packages: 'warn' }; }],
   ];
 
   it('has a row for every setting', () => {

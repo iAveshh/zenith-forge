@@ -17,7 +17,7 @@ const key = (over: Partial<Key> = {}): Key => ({
 const allowed = (over: Partial<Key> = {}): Key => key({ state: 'allowed', allowed: { by: 'iAveshh', at: '2026-01-01', reason: 'replaced', comment: 1 }, ...over });
 const record = (keys: Key[], over: Partial<ScanRecord> = {}): ScanRecord => ({ version: 1, scannedTip: 'a'.repeat(40), base: 'b'.repeat(40), commits: 6, failed: null, fixRounds: 0, keys, readTo: 0, ...over });
 const config = loadConfig('test/fixtures/zforge.valid.yaml');
-const set = (secrets: 'stop' | 'warn' | 'off') => ({ ...config, securityScan: { secrets } });
+const set = (secrets: 'stop' | 'warn' | 'off') => ({ ...config, securityScan: { secrets, packages: 'stop' as const } });
 const section = (r: ScanRecord | null, mode: 'stop' | 'warn' | 'off' = 'stop', why?: string) => scanSection(r, set(mode), { secrets: [], ...(why === undefined ? {} : { why }) });
 /** The text as a reader sees it. */
 const shown = (s: string): string => s.replace(/&#(\d+);/g, (_, n: string) => String.fromCharCode(Number(n))).replace(/<\/?code>/g, '`').replace(/\u200b/g, '');

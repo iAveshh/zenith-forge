@@ -15,6 +15,8 @@ const finding = (n: number, o: Partial<KeyFinding> = {}): KeyFinding => ({
   id: `leak-${n.toString(16).padStart(6, '0')}`, kind: 'github-pat', title: 'GitHub token', confidence: 'high', commit: sha('1'), file: 'src/a.ts', line: n + 1, inTip: true, ...o,
 });
 const good = (...findings: KeyFinding[]): KeyScan => ({ ok: true, commits: 3, findings });
+/** The key scan alone: packages are off. */
+const keysOnly = (secrets: 'stop' | 'warn' | 'off') => ({ secrets, packages: 'off' as const });
 const merge = (prev: ScanRecord | null, scan: KeyScan, tip = TIP): ScanRecord => mergeScan(prev, scan, { base: BASE, tip });
 const allow = (r: ScanRecord, id: string): ScanRecord => ({
   ...r, keys: r.keys.map((k) => (k.id === id ? { ...k, state: 'allowed' as const, allowed: { by: 'alice', at: '2026-12-31T10:00:00Z', reason: 'test data', comment: 5 } } : k)),
@@ -66,15 +68,15 @@ describe('mergeScan', () => {
     const r = merge(null, good(...Array.from({ length: 501 }, (_, i) => finding(i, { confidence: 'medium' }))));
     expect([r.more, r.moreSerious]).toEqual([1, 1]);
     const allowed = r.keys.reduce((acc, k) => ({ ...acc, keys: acc.keys.map((x) => (x.id === k.id ? allow(acc, k.id).keys.find((y) => y.id === k.id)! : x)) }), r);
-    expect(scanFact(allowed, { mode: 'stop', covered: true })).toEqual({ state: 'person', rounds: 0 });
-    expect(scanFact(r, { mode: 'stop', covered: true })?.state).toBe('person');
+    expect(scanFact(allowed, { modes: keysOnly('stop'), covered: true })).toEqual({ state: 'person', rounds: 0 });
+    expect(scanFact(r, { modes: keysOnly('stop'), covered: true })?.state).toBe('person');
     expect(parseScanRecord(recordText(r))).toEqual(r);
     expect(merge(r, { ok: false, detail: 'x' }).moreSerious).toBe(1);
   });
   it('does not hold a change for low findings that did not fit', () => {
     const r = merge(null, good(...Array.from({ length: 502 }, (_, i) => finding(i, { confidence: 'low' }))));
     expect([r.more, r.moreSerious]).toEqual([2, undefined]);
-    expect(scanFact(r, { mode: 'stop', covered: true })?.state).toBe('clean');
+    expect(scanFact(r, { modes: keysOnly('stop'), covered: true })?.state).toBe('clean');
   });
   it.each([
     ['kind', { kind: 'other' }], ['commit', { commit: sha('2') }], ['file', { file: 'src/b.ts' }], ['line', { line: 99 }],
@@ -116,15 +118,15 @@ describe('parseScanRecord', () => {
 });
 
 describe('scanFact', () => {
-  const stop = { mode: 'stop' as const, covered: true };
+  const stop = { modes: keysOnly('stop'), covered: true };
   const open = merge(null, good(finding(1)));
   const gone = merge(open, good(), TIP2);
   const failed = merge(open, { ok: false, detail: 'x' });
-  const rows: [string, ScanRecord | null, { mode: 'stop' | 'warn' | 'off'; covered: boolean }, ReturnType<typeof scanFact>][] = [
-    ['off', open, { mode: 'off', covered: true }, undefined],
-    ['warn', open, { mode: 'warn', covered: false }, undefined],
+  const rows: [string, ScanRecord | null, { modes: ReturnType<typeof keysOnly>; covered: boolean }, ReturnType<typeof scanFact>][] = [
+    ['off', open, { modes: keysOnly('off'), covered: true }, undefined],
+    ['warn', open, { modes: keysOnly('warn'), covered: false }, undefined],
     ['no record', null, stop, { state: 'unscanned', rounds: 0 }],
-    ['not covered', { ...open, fixRounds: 1 }, { mode: 'stop', covered: false }, { state: 'unscanned', rounds: 1 }],
+    ['not covered', { ...open, fixRounds: 1 }, { modes: keysOnly('stop'), covered: false }, { state: 'unscanned', rounds: 1 }],
     ['failed with open findings', failed, stop, { state: 'failed', rounds: 0 }],
     ['open and in the file', open, stop, { state: 'fix', rounds: 0 }],
     ['medium stops too', merge(null, good(finding(1, { confidence: 'medium' }))), stop, { state: 'fix', rounds: 0 }],
@@ -137,7 +139,7 @@ describe('scanFact', () => {
 });
 
 describe('a finding in a file that only zforge writes', () => {
-  const o = { mode: 'stop' as const, covered: true, change: 'c1' };
+  const o = { modes: keysOnly('stop'), covered: true, change: 'c1' };
   const state = (...files: string[]): string | undefined => scanFact(merge(null, good(...files.map((file, i) => finding(i, { file })))), o)?.state;
   it.each([
     'ticket.md', 'baseline.json', 'cost.json', 'network.json', 'security-scan.json', 'ai-review.json', 'ai-review-replies.json', 'ai-review-decisions.json', 'ai-review-posted.json', 'deploy.json',
@@ -157,7 +159,7 @@ describe('nextStage with the scan', () => {
   const facts = (scan: RunFacts['scan'], o: Partial<RunFacts> = {}): RunFacts => ({ specDrafted: true, planDrafted: true, built: true, verified: false, deployed: false, ...(scan === undefined ? {} : { scan }), ...o });
   const stage = (f: RunFacts) => nextStage([], [], [], f, 'low');
   it('after build and before verify', () => {
-    expect(cfg.securityScan.secrets).toBe('stop');
+    expect(cfg.securityScan).toEqual({ secrets: 'stop', packages: 'stop' });
     expect(stage(facts(undefined))).toBe('verify');
     expect(stage(facts({ state: 'clean', rounds: 2 }))).toBe('verify');
     expect(stage(facts({ state: 'fix', rounds: 0 }, { built: false }))).toBe('build');

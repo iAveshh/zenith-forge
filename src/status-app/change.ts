@@ -8,7 +8,7 @@ import { specPlanApprovers, type ZforgeConfig, type Tier } from '../config/schem
 import { AI_REVIEW_OVERRIDE, aiReviewFactsOf } from '../gates/facts.js';
 import { acceptable, mergeAsked } from '../review/accepted.js';
 import { nextStage, requiredGates, type AiReviewFacts } from '../gates/gates.js';
-import { parseScanRecord, scanFact } from '../scan/record.js';
+import { parseScanRecord, presentModes, scanFact } from '../scan/record.js';
 import { questionFacts } from '../evidence/document.js';
 import { docStandardOf } from '../evidence/folder.js';
 import {
@@ -452,10 +452,12 @@ export async function readChangeAndText(c: ReadClient, repo: string, pr: PullSum
   const spec = docStandardOf(meta) === 3 ? await evidenceText(c, repo, id, 'spec.md', pr.head.sha) : undefined;
   if (spec !== undefined && spec.trim() !== '') facts.specQuestions = questionFacts(spec);
   // The key scan's record, so that a change it holds shows so; how far it covers the branch only zforge's run can tell.
-  if (cfg.securityScan.secrets === 'stop' && facts.built) {
+  const { secrets, packages } = cfg.securityScan;
+  if ((secrets === 'stop' || packages === 'stop') && facts.built) {
     const text = await evidenceText(c, repo, id, 'security-scan.json', pr.head.sha);
     const record = text === undefined ? null : parseScanRecord(text);
-    if (record !== null) facts.scan = scanFact(record, { mode: 'stop', covered: true, change: id })!;
+    const scan = record === null ? undefined : scanFact(record, { modes: presentModes(record, cfg.securityScan), covered: true, change: id });
+    if (scan !== undefined) facts.scan = scan;
   }
   const labelEvents = labelEventsFromRest(rawEvents);
   const seen = reviewsFromRest(rawReviews, rawEvents);

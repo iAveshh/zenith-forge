@@ -235,6 +235,31 @@ describe('zforge settle', () => {
     expect(heldAfterSettle('x/security-scan.json', held, held, 'x')).not.toBeNull();
   });
 
+  it('the same for a package allow, and the packages are looked at again', () => {
+    const found = {
+      id: 'pkg-111111', kind: 'problem', level: 'stop', ecosystem: 'npm', name: 'a', version: '1', file: 'package-lock.json', problem: 'GHSA-x', title: 't', severity: 9, fixed: [],
+      state: 'allowed', allowed: { by: 'a', at: 'x', reason: 'r', comment: 9 },
+    };
+    const part = (state: string) => ({
+      state: 'checked', of: 'f'.repeat(64), failed: null, files: 1, existing: 0,
+      found: [state === 'allowed' ? found : { ...found, state, allowed: undefined }],
+    }) as NonNullable<ScanRecord['packages']>;
+    const held = scanRecord({ packages: part('allowed') });
+    const r = parseScanRecord(heldAfterSettle('x/security-scan.json', held, held, scanRecord({ packages: part('open') }))!)!;
+    expect(r.packages).toMatchObject({ of: '', found: [{ state: 'open' }] });
+    expect(r.readTo).toBe(0);
+    const kept = parseScanRecord(heldAfterSettle('x/security-scan.json', held, '{}', null)!)!;
+    expect(kept.packages).toMatchObject({ of: '', found: [{ state: 'allowed' }] });
+  });
+
+  it('puts a record with packages back as it was', async () => {
+    const old = scanRecord({ packages: { state: 'unchanged', of: 'f'.repeat(64), failed: null, files: 0, existing: 0, found: [] } });
+    before({ [`${EV}/security-scan.json`]: old });
+    commit({ [`${EV}/security-scan.json`]: 'forged' });
+    push(150);
+    expect(show(await settle(), 'security-scan.json')).toBe(old.trimEnd());
+  });
+
   it('removes a record with no rounds when there was none before', async () => {
     before();
     commit({ [`${EV}/security-scan.json`]: scanRecord({ fixRounds: 0 }) });

@@ -71,11 +71,15 @@ export function heldAfterSettle(file: string, held: string, was: string, left: s
     case 'security-scan.json': {
       if (!isObject(h) || !Array.isArray(h['keys'])) break;
       // As anyone can write a settle commit, nothing is taken from it: it only says which allows still stand.
+      const found = (v: unknown, part: 'keys' | 'found'): unknown[] => {
+        const list = !isObject(v) ? undefined : part === 'keys' ? v['keys'] : isObject(v['packages']) ? v['packages']['found'] : undefined;
+        return Array.isArray(list) ? (list as unknown[]) : [];
+      };
       const allows = (v: unknown): Set<string> =>
-        new Set((isObject(v) && Array.isArray(v['keys']) ? (v['keys'] as unknown[]) : []).flatMap((k) => (isObject(k) && k['allowed'] !== undefined ? [key([k['id'], k['allowed']])] : [])));
+        new Set([...found(v, 'keys'), ...found(v, 'found')].flatMap((k) => (isObject(k) && k['allowed'] !== undefined ? [key([k['id'], k['allowed']])] : [])));
       const [before, after] = [allows(w), allows(l)];
       let reopened = false;
-      const keys = (h['keys'] as unknown[]).map((k) => {
+      const reopen = (list: unknown[]): unknown[] => list.map((k) => {
         if (!isObject(k) || k['allowed'] === undefined) return k;
         const id = key([k['id'], k['allowed']]);
         if (!before.has(id) || after.has(id)) return k;
@@ -83,8 +87,11 @@ export function heldAfterSettle(file: string, held: string, was: string, left: s
         const { allowed: _a, ...rest } = k;
         return { ...rest, state: 'open' };
       });
+      const keys = reopen(h['keys'] as unknown[]);
+      // '': the packages are looked at again, as the keys are.
+      const packages = isObject(h['packages']) ? { packages: { ...h['packages'], found: reopen(found(h, 'found')), of: '' } } : {};
       // No commit: nothing counts as scanned, so the next pass scans again.
-      return `${text({ ...h, keys, ...(reopened ? { readTo: 0 } : {}), scannedTip: '0'.repeat(40) })}\n`;
+      return `${text({ ...h, keys, ...packages, ...(reopened ? { readTo: 0 } : {}), scannedTip: '0'.repeat(40) })}\n`;
     }
     case 'checkpoints.json':
       // A STOP only holds work back: none is taken out.
