@@ -36,7 +36,7 @@ zenith-forge is written in TypeScript and bundled, so a workflow can run it with
 
 zenith-forge's own CI is `.github/workflows/ci.yml`. The long pipeline tests (`test/workflow-exec-pipeline-*.test.ts`) do not run on every pull request. They run when workflow code changes, with the label `full-tests`, by hand, and once a week.
 
-The docs use zforge's own look: the logo, navy `#16283F`, ember `#E8743B`, cream `#F4F1EA` and IBM Plex. Every page starts with the same small header, and `docs/README.md` lists every page. A new page needs both.
+The docs use zforge's own look: the logo, navy `#16283F`, ember `#E8743B`, cream `#F4F1EA` and IBM Plex. Every page for readers starts with the same small header, and `docs/README.md` lists it. A new page needs both.
 
 To draw the banner and the two architecture pictures again, read the comment at the top of `scripts/draw-architecture.mjs`.
 

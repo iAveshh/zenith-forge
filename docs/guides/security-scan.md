@@ -2,7 +2,7 @@
 
 # When the security scan holds a change
 
-zforge looks for leaked keys and for packages with known problems. A serious finding holds the change: zforge merges and deploys nothing until it is repaired or a person allows it.
+zforge looks for leaked keys and for packages with known problems. A serious finding holds the change: zforge merges and deploys nothing until the package is repaired or a person allows the finding. A leaked key always needs a person.
 
 | To settle a finding | Do this |
 |---|---|
@@ -57,7 +57,7 @@ A package file that can no longer be read holds the change too, and so does a lo
 
 ## When a scan could not run
 
-The change is held. Comment `/zforge` to try again. For the key scan, the comment gives the reason. "the temporary folder does not allow programs to run" means that the computer needs `TMPDIR` set to a folder where programs can run.
+The change is held. Comment `/zforge` to try again. The comment gives the reason. "the temporary folder does not allow programs to run" means that the computer needs `TMPDIR` set to a folder where programs can run.
 
 ## In a local run
 
@@ -67,6 +67,8 @@ The change is held. Comment `/zforge` to try again. For the key scan, the commen
 |---|---|
 | Yes, no answer or no terminal | nothing is pushed |
 | No | the commits are pushed, and GitHub holds the change until someone allows the finding |
+
+If the scan cannot run on your computer, zforge says so and pushes anyway, and GitHub scans after the push. With `securityScan.secrets: warn` it lists what it found and pushes.
 
 **Packages** are not looked for on your computer. GitHub finds them after the push.
 

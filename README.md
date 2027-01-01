@@ -72,7 +72,7 @@ More: [Daily use](docs/daily-use.md) and [update zforge](docs/guides/updating.md
 ## What it costs
 
 Each stage is its own paid agent run on your key or subscription, plus GitHub Actions minutes. AI review adds runs, [with a cap per run](docs/guides/ai-review.md). Set a spending limit on the key.
-As one example, a small trial ticket with an API key cost about 2 US dollars. With Claude Code, each pull request shows the tokens and dollars of each agent and in total ([how to read it](docs/daily-use.md#what-a-change-used)).
+In our trials a change cost from under 1 US dollar (Haiku 5.5) to 6 to 11 US dollars (Sonnet 5.6, reviewed by Opus 5.6), at API prices. With Claude Code, each pull request shows the tokens and dollars of each agent and in total ([how to read it](docs/daily-use.md#what-a-change-used)).
 
 ## Status
 

@@ -101,7 +101,7 @@ With [`numberedFiles`](numbered-files.md), `zforge run` renames a taken number b
 
 ### Keys and passwords
 
-Before zforge pushes, it scans for keys. When it finds one, it asks you in the terminal. See [the security scan](security-scan.md#in-a-local-run). Packages are not scanned on your computer.
+Before zforge pushes, it scans for keys. When it finds one, it asks you in the terminal. If the scan cannot run on your computer, zforge says so and pushes anyway, and GitHub scans after the push. With `securityScan.secrets: warn` it lists what it found and pushes. See [the security scan](security-scan.md#in-a-local-run). Packages are not scanned on your computer.
 
 ## Hand a change back to CI
 

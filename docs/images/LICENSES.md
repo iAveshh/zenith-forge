@@ -32,6 +32,8 @@ Copyright 2019 IBM Corp. All rights reserved. (IBM Plex Sans)
 
 Copyright 2017 IBM Corp. All rights reserved. (IBM Plex Mono)
 
+The upstream licence file says: Copyright © 2017 IBM Corp. with Reserved Font Name "Plex".
+
 IBM Plex is under the SIL Open Font License, Version 1.1: <https://openfontlicense.org>. No font file is here.
 
 ## The zforge logo

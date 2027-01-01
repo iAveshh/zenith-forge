@@ -66,7 +66,7 @@ Give zforge a clear, small ticket and a test command you trust, and read what it
 | You are still exploring what to build | Each change starts from a spec. It is redrafted at most three times. |
 | Production release, promotion or rollback | zforge has none. It deploys a branch to staging only. |
 | Not on GitHub, or a language it does not set up | GitHub only. TypeScript or JavaScript, Python, Go, Rust, Java (Maven) and .NET. Whole tickets have run on TypeScript and Python only. |
-| Speed under load matters | In a trial, the AI review missed faults that showed only under load. Test load yourself. |
+| Speed under load matters | In an early trial, the AI review missed faults that showed only under load. It now checks for them, with a burst of up to 100 requests where it can. That is not a load test: run your own. |
 
 ## Review at the gates
 

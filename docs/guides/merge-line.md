@@ -30,11 +30,11 @@ After zforge merges, it closes the GitHub issue of the change. A Jira ticket sta
 
 The line is not strictly first come, first served. A finished change that already has the latest default branch can merge before one that asked earlier.
 
-With [numbered files](numbered-files.md), a change also waits for one that has a lower number in the same folder and is in the line. That one goes first. A change that zforge holds, that is paused at a usage limit or that is not in the line holds nobody up.
+With [numbered files](numbered-files.md), a change also waits for one that has a lower number in the same folder and is in the line. That one goes first. A change that zforge holds, that is paused at a usage limit or that is not in the line holds nobody up in this order.
 
 ## When zforge needs you
 
-One comment says what for. The change gives up its turn, so the others go on. When it is finished again it goes back to its old place.
+One comment says what for. Except at a usage limit, the change gives up its turn, so the others go on. When it is finished again it goes back to its old place.
 
 | Situation | What you do |
 |---|---|
@@ -64,7 +64,7 @@ A criterion that you accepted by label does not stop a repair that touches only 
 
 | Rule | Limit |
 |---|---|
-| Size | at most 40 added and removed lines (`mergeLine.repairLines`; `0` asks you every time) |
+| Size | at most 40 added and removed lines (`mergeLine.repairLines`; `0` asks you every time), and at most 100 characters for each allowed line on average: 4,000 in all by default |
 | Which files | only files that this change or the default branch had already changed |
 | Never | a protected, package, lock or Docker file, anything under `.github/`, and any file in any folder that steers the agents or zforge (`CLAUDE.md`, `AGENTS.md`, `.claude/`, `.mcp.json`, `.gitattributes`, `zforge.yaml`) |
 | Tests | no file is removed, no test that zforge can recognise is removed, no skip marker is added, and no line of a test that the default branch has is changed. Only the AI review looks for other ways to switch a test off |

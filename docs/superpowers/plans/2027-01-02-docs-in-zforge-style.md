@@ -49,5 +49,5 @@
 - [x] **4. Technical overview.**
 - [x] **5. README, docs front page, how it works, headers, the other pages.**
 - [x] **6. Maintainer pages.**
-- [ ] **7. Independent check** by Opus 5.6 on high effort; repairs; second look at the repairs.
+- [x] **7. Independent check** by Opus 5.6 on high effort; repairs; second look at the repairs.
 - [ ] **8. Full tests**; pull request.

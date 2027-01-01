@@ -14,13 +14,13 @@ Each layer has a hole. Read the last column.
 |---|---|---|
 | The agent's tool rules (Claude Code) | its tools editing the main protected files and merging | code that the agent writes and runs. Copilot cannot deny edits by path. Some rules are not confirmed on real tools |
 | The check after each run | changes to protected files: the branch is rewound | it looks only at the end state of the branch. Your build and test files and instruction files in subfolders are not protected |
-| [Your branch rule](#what-you-must-set-on-github) | a push or merge to your default branch | nothing, if you set none. `zforge check` does not report missing required checks or people who may bypass it |
+| [Your branch rule](#what-you-must-set-on-github) | direct pushes to your default branch, and merges without the approvals and checks that the rule asks for | everything, if you set no rule. The rule that `zforge setup` adds for a single writer asks for no approval. `zforge check` does not report missing required checks or people who may bypass the rule |
 | Human approvals of spec and plan | work going on without a person's label | by default no second person is needed. They do not protect an approved spec or plan from someone who can push to the branch |
 | [Deploy approval](#deploy-approval-by-label) | a deploy that nobody approved | a label is weaker than a protected environment |
 | The verified-code check at deploy | code other than the verified code being deployed | a forged "verified" record, by someone with push access or code that holds a job token |
 | The trusted test run | honest mistakes | code that makes itself pass. It is quality control, not security |
 | The [security scan](#keys-and-passwords) | keys and listed package problems that got in by mistake | a key hidden on purpose, a new or unknown package problem |
-| [Network limits](#network-limits), in `enforce` | calls to hosts you did not list | leaks through listed hosts, the deploy command, the AI reviewer. Many projects have no limit by default |
+| [Network limits](#network-limits), in `enforce` | calls to hosts you did not list | leaks through listed hosts, the deploy command, the AI reviewer. No project starts in `enforce` |
 
 ## What is trusted
 
@@ -134,8 +134,8 @@ The setting `securityScan.packages` is `stop` (the default), `warn` (findings ar
 |---|---|
 | An override puts another package in its place | follows it |
 | A `catalog` entry of `pnpm-workspace.yaml` that a `package.json` uses | compares it with what `pnpm-lock.yaml` records |
-| The lock file is in a folder above, and the manifest's folder is a member of the workspace declared there (`packages` of `pnpm-workspace.yaml` for pnpm, else `workspaces` of `package.json`) | stops |
-| The lock file is in a folder above, and the folder is no member, as for an example project or a template | warns |
+| The lock file is in a folder above, and the manifest's folder is a member of the workspace declared there (`packages` of `pnpm-workspace.yaml` for pnpm, else `workspaces` of `package.json`) | stops when the lock file does not hold the package |
+| The lock file is in a folder above, and the folder is no member, as for an example project or a template | only warns |
 | A workspace that a member declares for itself | is not followed: below it, zforge only warns |
 | A range, in a changed lock file | counts as held when the package is there in any version |
 
@@ -175,8 +175,7 @@ On GitHub, a round that changed no code is the last one. Without a repaired vers
 
 **When the agent cannot change the lock file.** The agent may run only your configured commands (`stack.testCommand`, `stack.buildCommand` and `stack.installCommand`). When none of them can change the lock file, as with `npm ci`, the builder changes nothing. That round is the last one, and a person decides.
 
-- **npm.** To let the agent do it, set `stack.installCommand` to `npm install` and [run the zforge install again](settings.md). The agent may then run `npm install` with more words after it, such as a package and a version.
-- zforge runs this command itself before the agent, too. What it writes must be committed or ignored, or the deploy refuses. This was read in the code and has not been tried in a real run.
+- **npm.** To let the agent do it, set `stack.installCommand` to `npm install` and [run the zforge install again](settings.md). The agent may then run `npm install` with more words after it, such as a package and a version. zforge runs `stack.installCommand` itself before the agent, too. What it writes must be committed or ignored, or the deploy refuses. This npm advice was read in the code and has not been tried in a real run.
 - **pnpm.** On a build server it changes the lock file only with `--no-frozen-lockfile` added, as in `pnpm install --no-frozen-lockfile` (yarn 2 and later: `--no-immutable`). The agent adds it unless your configured command names `--frozen-lockfile` or `--immutable`.
 
 **What you do.** Take another version or another package and push. Or comment `/zforge allow <id> <reason>` when the problem does not touch your project. You need write access. An allow counts for that problem in that version of the package.
@@ -226,7 +225,7 @@ The run job's output carries that too (`+green` or `+accepted:<n,...>`), and the
 - The runner's output file is saved and put back around every run of untrusted code. The limit is the same as for the other outputs: a process that outlives its session as the runner's user is not held off.
 - zforge takes no lease on the default branch. A person's merge in the same second is noticed only afterwards.
 
-**What was seen.** On real GitHub, in a trial repository, these were seen: finished changes landing in turn, a change that broke with an earlier one being kept out, solved conflicts, a high-risk change waiting for a new approval, and one small repair landing by itself. Most refusals are tested against stand-ins only, such as a person pushing during a turn, "request changes", or a builder that removes a test. None of those rows forges a record or a line. The list: `acceptance/merge-line.md` and [status](status.md). How to use it: [the merge line](guides/merge-line.md).
+**What was seen.** On real GitHub, in a trial repository, these were seen: finished changes landing in turn, a change that broke with an earlier one being kept out, solved conflicts, a high-risk change waiting for a new approval, and one small repair landing by itself. Most refusals are tested against stand-ins only, such as a person pushing during a turn, "request changes", or a builder that removes a test. No run on real GitHub tried a forged record or a forged `refs/zforge/line`: only tests show that these are refused. The list: `acceptance/merge-line.md` and [status](status.md). How to use it: [the merge line](guides/merge-line.md).
 
 ## Numbered files
 

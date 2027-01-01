@@ -219,7 +219,7 @@ function overview() {
     at += wide[k] + gap;
   });
   out(`<path d="M${n(bubble + 8)} 38H956a8 8 0 0 1 8 8V92a8 8 0 0 1-8 8H${n(bubble + 24)}l-14 11V100h-2a8 8 0 0 1-8-8V46a8 8 0 0 1 8-8z" fill="${CREAM}"/>`);
-  text('or just ask the assistant', bubble + 14, 63, { size: 13, fill: MUTE });
+  text('or ask the assistant', bubble + 14, 63, { size: 13, fill: MUTE });
   text(question, bubble + 14, 86, { size: 14.5, font: 'b' });
 
   // --- The repository box, with the arrow from the command into it.
@@ -351,13 +351,13 @@ function overview() {
 // Picture 2: the architecture in detail. Left: people and their tools. Centre: the jobs of the
 // workflow, with `run` opened up. Right: what is outside. Bottom: your repository.
 function detail() {
-  const p = picture('detail', 1600, 1420, 'zforge architecture in detail',
-    'People and their tools, on the left. A ticket is a GitHub issue or a Jira ticket. Approvals are the labels for spec and plan, the deploy approval (the GitHub environment, or a label) and a named reviewer for high risk. A person merges by hand or with /zforge merge. Comments are /zforge revise, fix, update, merge and allow, /decide and /dismiss. On a member\'s computer: the zforge command (setup, check, settings, update, identity), the assistant (Claude Code with zforge\'s tools), zforge run for local runs, and the read-only status app. '
-    + 'In the centre, GitHub Actions runs .github/workflows/zforge.yml. The jobs in order: gate finds the change, and one run of a change goes at a time; run does the agent stages; deploy-check decides whether to ask for the environment approval; deploy waits for the approval, runs the tests again and deploys only the verified code; line merges finished changes into the default branch one at a time, when a person asks. '
+  const p = picture('detail', 1600, 1460, 'zforge architecture in detail',
+    'People and their tools, on the left. A ticket is a GitHub issue or a Jira ticket. Approvals are the labels for spec and plan, the deploy approval (the GitHub environment, or a label) and a named reviewer for high risk. A person merges with the comment /zforge merge, or by hand, straight into the default branch. Comments are /zforge revise, fix, update, merge and allow, /decide and /dismiss. On a member\'s computer: the zforge command (setup, check, settings, update, identity), the assistant (Claude Code with zforge\'s tools), zforge run for local runs, and the read-only status app. '
+    + 'In the centre, GitHub Actions runs .github/workflows/zforge.yml. The jobs in order: gate finds the change, and one run of a change goes at a time; run does the agent stages; deploy-check decides whether to ask for the environment approval; deploy waits for the approval, runs the tests again and deploys only the verified code (it may start one agent run first, to record a last checkpoint); line merges finished changes into the default branch one at a time, when a person asks. '
     + 'Inside run, trusted steps surround one AI agent. The job first takes the tool and settings from the default branch and reads the ticket as untrusted data. Then, up to 6 rounds in a job: work out the risk tier; scan for keys (Betterleaks) and packages (OSV-Scanner); pick the next stage, or stop to wait for a person; one AI agent run for the stage (spec, plan, build, verify, AI review by a read-only reviewer, or fix), with a second opinion from the advisor or the reviewer agent at checkpoints; check the protected files and rewind the branch if they changed; run the tests itself after build and verify; save evidence and spend. '
     + 'Jobs around it: settle and settle-deploy take back what a job that did not succeed left unchecked; restart starts the next AI review run; jira-report tells the Jira ticket; health checks the settings every week. '
     + 'Your GitHub repository, at the bottom. The pull request holds the description, comments, AI review threads and spend. The change branch zforge/<id> holds code, tests and zforge-evidence/<id>/ with spec, plan, tests, reviews, scans and cost. The trusted default branch holds zforge.yaml, the .zforge tool, the workflow, the skills and project notes in AGENTS.md. '
-    + 'Outside, on the right: staging or sandbox (your deploy command); the model provider (Claude with an API key or subscription, OpenRouter, or with Copilot, which is early, also your own endpoint); package registries; the OSV list of known problems; your own CI checks (optional); Jira Cloud (optional). The network limit (off, report or enforce) stands between install, tests and agent and the outside. It works in GitHub runs with Claude Code only, and does not limit the AI reviewer or the deploy command.', 14);
+    + 'Outside, on the right: staging or sandbox (your deploy command); the model provider (Claude with an API key or subscription, OpenRouter, or with Copilot, which is early, also your own endpoint); package registries; the OSV list of known problems; your own CI checks (optional); Jira Cloud (optional). The network limit (off, report or enforce) stands between install, tests and agent and the outside. In the picture it stands before the package registries and the model provider. It works in GitHub runs with Claude Code only, and does not limit the AI reviewer or the deploy command.', 14);
   const { text, upright, rect, line, out, icon, width } = p;
 
   const S = 21; // the smallest text: 13 units on a 1000-wide canvas
@@ -379,8 +379,8 @@ function detail() {
   };
   // Each box is as high as its words; the gaps between them are the same.
   person(170, 88, 'Ticket', ['GitHub issue or Jira']);
-  person(274, 222, 'Approvals and merge', ['labels: spec, plan', 'deploy: environment', 'or a label', 'named reviewer', 'merge: by hand, or', '/zforge merge']);
-  person(512, 168, 'Comments', ['/zforge revise', '/zforge fix, update', '/zforge merge, allow', '/decide, /dismiss'], { size: S, font: 'm', fill: NAVY });
+  person(289, 168, 'Approvals', ['labels: spec, plan', 'deploy: environment', 'or a label', 'named reviewer']);
+  person(488, 168, 'Comments', ['/zforge revise', '/zforge fix, update', '/zforge merge, allow', '/decide, /dismiss'], { size: S, font: 'm', fill: NAVY });
 
   rect(32, 695, 292, 353, WHITE, { stroke: LINE, check: true });
   text('Member’s computer', 50, 729, { size: 22, font: 'h' });
@@ -420,8 +420,8 @@ function detail() {
   // People start and steer a run: the ticket's path, in ember.
   const trunk = { colour: EMBER, strokeWidth: 2.5 };
   line([[324, mid], [380, mid]], trunk);
-  line([[324, 387], [350, 387], [350, mid]], { ...trunk, head: false });
-  line([[324, 573], [350, 573], [350, 372]], { ...trunk, head: false });
+  line([[324, 373], [350, 373], [350, mid]], { ...trunk, head: false });
+  line([[324, 572], [350, 572], [350, 365]], { ...trunk, head: false });
 
   // --- Inside run.
   line([[581, JOB_Y + JOB_H], [581, 320]], { colour: NAVY, head: false });
@@ -489,53 +489,61 @@ function detail() {
     lines(list, 1330, y + 60, small, 25);
   };
   outside(170, 82, 'Staging or sandbox', ['your deploy command']);
-  outside(304, 107, 'Package registries', ['used by the', 'install command']);
-  outside(463, 107, 'Known problems', ['OSV list, for the', 'package scan']);
-  outside(622, 157, 'Model provider', ['Claude: API key', 'or subscription;', 'OpenRouter;', 'Copilot (early)']);
-  outside(831, 82, 'Your CI checks', ['optional: ci.enabled']);
+  outside(304, 82, 'Your CI checks', ['optional: ci.enabled']);
+  outside(438, 107, 'Package registries', ['used by the', 'install command']);
+  outside(597, 157, 'Model provider', ['Claude: API key', 'or subscription;', 'OpenRouter;', 'Copilot (early)']);
+  outside(806, 107, 'Known problems', ['OSV list, for the', 'package scan']);
   outside(965, 82, 'Jira Cloud', ['optional']);
+  const thin = { colour: ARROW, strokeWidth: 1.5, size: 9 };
+  for (const y of [345, 491, 860]) line([[1176, y], [1316, y]], thin);
+  line([[1176, 1006], [1316, 1006]], thin);
   line([[940, JOB_Y - 4], [940, 154]], { colour: NAVY, head: false });
   line([[940, 154], [1296, 154], [1296, 211], [1316, 211]], { colour: NAVY });
 
-  // The network limit: a pale band between the agent and tests, and the outside. Before the
+  // The network limit: a dashed band before what agent-written code reaches. Before the
   // arrow to the model provider, which is drawn over it.
-  rect(1238, 170, 44, 878, PALE, { radius: 8 });
-  upright('network limit', 1260, 450, { size: S, font: 'b' });
+  rect(1238, 422, 44, 348, WHITE, { radius: 8, stroke: NAVY, strokeWidth: 1.5, dash: '7 5' });
+  upright('network limit', 1260, 586, { size: S, font: 'b' });
   line([[1154, 687], [1316, 687]], { colour: NAVY, tail: true });
 
   // --- Bottom: your repository.
-  rect(32, 1098, 1536, 210, PALE);
-  icon('github', 796, 1127, 22, NAVY);
-  text('Your GitHub repository', 818, 1135, head);
+  rect(32, 1138, 1536, 210, PALE);
+  icon('github', 796, 1167, 22, NAVY);
+  text('Your GitHub repository', 818, 1175, head);
   const store = (x, w, title) => {
-    rect(x, 1150, w, 142, WHITE, { stroke: LINE, check: true });
-    text(title, x + 20, 1182, { size: 22, font: 'h' });
+    rect(x, 1190, w, 142, WHITE, { stroke: LINE, check: true });
+    text(title, x + 20, 1222, { size: 22, font: 'h' });
   };
   store(56, 544, 'Pull request');
-  lines(['description and comments,', 'AI review threads, spend'], 76, 1220, small);
+  lines(['description and comments,', 'AI review threads, spend'], 76, 1260, small);
   store(624, 452, 'Change branch');
-  text('zforge/<id>', 624 + 20 + width('Change branch', 22, 'h') + 14, 1182, { size: S, font: 'm' });
-  text('code and tests', 644, 1217, small);
-  text('zforge-evidence/<id>/', 644, 1247, { size: S, font: 'm' });
-  text('spec, plan, tests, reviews, scans, cost', 644, 1276, small);
+  text('zforge/<id>', 624 + 20 + width('Change branch', 22, 'h') + 14, 1222, { size: S, font: 'm' });
+  text('code and tests', 644, 1257, small);
+  text('zforge-evidence/<id>/', 644, 1287, { size: S, font: 'm' });
+  text('spec, plan, tests, reviews, scans, cost', 644, 1316, small);
   store(1100, 444, 'Default branch');
-  icon('lock', 1322, 1174, 20, NAVY);
-  text('trusted', 1340, 1182, small);
-  text('zforge.yaml   .zforge/', 1120, 1217, { size: S, font: 'm' });
-  text('workflow and skills', 1120, 1247, small);
-  text('AGENTS.md: project notes', 1120, 1276, small);
+  icon('lock', 1322, 1214, 20, NAVY);
+  text('trusted', 1340, 1222, small);
+  text('zforge.yaml   .zforge/', 1120, 1257, { size: S, font: 'm' });
+  text('workflow and skills', 1120, 1287, small);
+  text('AGENTS.md: project notes', 1120, 1316, small);
 
   // The repository and the jobs.
-  line([[174, 1048], [174, 1150]], { colour: NAVY });
-  text('pull requests, pushes', 190, 1076, small);
-  line([[500, 1048], [500, 1150]], { colour: NAVY });
-  text('comments, spend', 516, 1076, small);
-  line([[730, 1048], [730, 1150]], { colour: NAVY, tail: true });
-  text('code, evidence', 746, 1076, small);
-  line([[1130, 1150], [1130, 1048]], { colour: NAVY });
-  text('tool and settings', 1114, 1076, { ...small, anchor: 'end' });
-  line([[1176, 250], [1208, 250], [1208, 1150]], { colour: NAVY });
-  text('merge', 1224, 1076, small);
+  line([[174, 1048], [174, 1190]], { colour: NAVY });
+  text('pull requests', 190, 1094, small);
+  line([[500, 1048], [500, 1190]], { colour: NAVY });
+  text('comments, spend', 516, 1094, small);
+  line([[730, 1048], [730, 1190]], { colour: NAVY, tail: true });
+  text('code, evidence', 746, 1094, small);
+  line([[1130, 1190], [1130, 1048]], { colour: NAVY });
+  text('tool and settings', 1114, 1094, { ...small, anchor: 'end' });
+  line([[1176, 250], [1208, 250], [1208, 1190]], { colour: NAVY });
+  text('merge', 1224, 1094, small);
+
+  // A merge by hand goes straight to the default branch.
+  rect(1316, 1072, 252, 52, WHITE, { stroke: EMBER, strokeWidth: 2, check: true });
+  text('merge by hand', 1442, 1105, { size: S, font: 'h', anchor: 'middle' });
+  line([[1420, 1124], [1420, 1190]], { colour: EMBER, strokeWidth: 2.5 });
 
   // --- The legend, and the network limit said in words.
   const legend = [
@@ -545,11 +553,11 @@ function detail() {
     [1006, WHITE, ARROW, 'yours, or outside'],
   ];
   for (const [x, fill, stroke, words] of legend) {
-    rect(x, 1335, 30, 22, fill, { radius: 4, stroke, strokeWidth: stroke === EMBER ? 2.5 : 1.5 });
-    text(words, x + 42, 1354, { size: S });
+    rect(x, 1375, 30, 22, fill, { radius: 4, stroke, strokeWidth: stroke === EMBER ? 2.5 : 1.5 });
+    text(words, x + 42, 1394, { size: S });
   }
-  rect(56, 1379, 30, 22, PALE, { radius: 4 });
-  text('network limit (off, report or enforce; Claude Code on GitHub): covers install, tests and agent, not the AI reviewer or the deploy command', 98, 1396, small);
+  rect(56, 1419, 30, 22, WHITE, { radius: 4, stroke: NAVY, strokeWidth: 1.5, dash: '7 5' });
+  text('network limit (off, report or enforce; Claude Code on GitHub): covers install, tests and agent, not the AI reviewer or the deploy command', 98, 1436, small);
   return p.finish();
 }
 

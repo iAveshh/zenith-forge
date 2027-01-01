@@ -115,7 +115,7 @@ The rename is done: this repository, every part of the product, our projects and
 
 ### Docs
 
-The docs were redone in zforge's own style on 2027-01-02 (plan `superpowers/plans/2027-01-02-docs-in-zforge-style.md`): a docs front page (`docs/README.md`), a [technical overview](technical-overview.md) with a detailed architecture picture, [best practices](best-practices.md), and four guides split out of `daily-use.md`. The rewrite before it was PR 57. It carries out the docs reminder (added 2026-12-21) in the plan `superpowers/plans/2026-12-13-close-decisions-and-real-system-checks.md`.
+The docs were redone in zforge's own style on 2027-01-02 (plan `superpowers/plans/2027-01-02-docs-in-zforge-style.md`): a docs front page (`docs/README.md`), a [technical overview](technical-overview.md) with a detailed architecture picture, [best practices](best-practices.md), and four guides split out of `daily-use.md`. The rewrite before it was PR 57. That one carried out the docs reminder (added 2026-12-21) in the plan `superpowers/plans/2026-12-13-close-decisions-and-real-system-checks.md`.
 
 ### Still to build or fix
 

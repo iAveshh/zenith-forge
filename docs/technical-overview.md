@@ -74,9 +74,9 @@ flowchart TD
   classDef person fill:#FFFFFF,stroke:#E8743B,stroke-width:3px,color:#16283F
 ```
 
-The picture leaves out waits and loops. A change without a deploy gate goes from review to merge. Small tickets have no plan and no verify agent.
+The picture leaves out waits and loops. A change without a deploy gate goes from review to merge. Small tickets have no separate plan, and no verify agent unless a test or a record fails.
 
-The stage names in the code are `draft-spec`, `await-spec-approval`, `await-spec-answer`, `draft-plan`, `await-plan-approval`, `build`, `scan-fix`, `await-scan`, `verify`, `ai-review`, `ai-fix`, `resolve`, `await-decision`, `await-ai-review-help`, `ci`, `ci-fix`, `await-ci`, `await-review`, `await-deploy-approval`, `deploy` and `done`. A stage is one agent run at most. The agent never picks the stage.
+The stage names in the code are `draft-spec`, `await-spec-approval`, `await-spec-answer`, `draft-plan`, `await-plan-approval`, `build`, `scan-fix`, `await-scan`, `verify`, `ai-review`, `ai-fix`, `resolve`, `await-decision`, `await-ai-review-help`, `ci`, `ci-fix`, `await-ci`, `await-review`, `await-deploy-approval`, `deploy` and `done`. A stage starts one agent run at most. The second look adds one to the AI review. The agent never picks the stage.
 
 ## Feature catalogue
 
@@ -120,8 +120,8 @@ The stage names in the code are `draft-spec`, `await-spec-approval`, `await-spec
 |---|---|---|---|
 | Key scan | reads every commit of a change | `stop` (`securityScan.secrets`) | [Security scans](guides/security-scan.md) |
 | Package scan | finds new packages with known problems | `stop` (`securityScan.packages`) | [Security scans](guides/security-scan.md) |
-| Protected files | agents cannot keep a change to the workflow or settings | always on | [Security](security.md) |
-| Network limits | agent code reaches only listed hosts | `report` for new TypeScript or JavaScript projects, else `off` (`network.mode`) | [Network limits](guides/network.md) |
+| Protected files | zforge checks the workflow, settings and its own files after each agent run, and takes a change back | always on | [Security](security.md) |
+| Network limits | agent code reaches only listed hosts | `report` for new TypeScript or JavaScript projects with Claude Code, else `off` (`network.mode`) | [Network limits](guides/network.md) |
 
 ### Delivery
 
@@ -136,9 +136,9 @@ The stage names in the code are `draft-spec`, `await-spec-approval`, `await-spec
 
 | Feature | What it does | Default | Guide |
 |---|---|---|---|
-| Small tickets | no separate plan, no verify agent | on with the label `zforge:small` (`smallTickets`) | [Small tickets](guides/small-tickets.md) |
+| Small tickets | no separate plan; a verify agent only when a test or a record fails | on with the label `zforge:small` (`smallTickets`) | [Small tickets](guides/small-tickets.md) |
 | Tokens and spend | per agent and per pull request | always on | [Daily use](daily-use.md) |
-| Model and effort | one setting for all agents, finer ones for the reviewer | the agent program's own (`model`, `effort`) | [Sign-in](guides/sign-in.md) |
+| Model and effort | `model` is for all agents; `effort` is for all but the reviewer, which has `aiReview.effort` | the agent program's own (`model`, `effort`) | [Sign-in](guides/sign-in.md) |
 | Advisor | a second model the agent asks at checkpoints | on (`advisor.enabled`) | [Settings](settings.md) |
 
 ### Adoption
@@ -152,12 +152,12 @@ The stage names in the code are `draft-spec`, `await-spec-approval`, `await-spec
 | Jira Cloud | a person starts a change from a ticket; zforge reports back | off (`jira.tickets`) | [Jira](guides/jira.md) |
 | Languages | TypeScript or JavaScript, Python, Go, Rust, Java (Maven), .NET | detected | [Status](status.md) |
 | Local runs | agent stages on your computer, on your sign-in | off (`localHarnesses`) | [Local runs](guides/local-runs.md) |
-| Own name and logo | zforge posts as your GitHub App | off (`github.app`) | [Identity](guides/identity.md) |
+| Own name and logo | zforge posts as your GitHub App | off (`github.app`); needs network limits on | [Identity](guides/identity.md) |
 | Sign-in choices | API key, subscription, OpenRouter, Copilot | API key (Claude Code) | [Sign-in](guides/sign-in.md) |
 
 **From release 2.4.0:** the two security scans, and the putting back of tests when zforge solves a merge conflict.
 
-Copilot support is early: offline tests only, no AI review, no network limits, no cost figures. See [status](status.md).
+Copilot support is early: offline tests only, no AI review, no network limits, no cost figures. Copilot cannot be denied edits by path, so only the check after each run guards the protected files. Use it only on runners that are new for every job. See [status](status.md).
 
 ## Technical depth
 
@@ -167,7 +167,7 @@ Each part gives the problem, the mechanism and the limit. The full rules are in 
 
 **Problem.** An agent can edit the files in its branch, including the tool that checks it.
 
-**Mechanism.** Each job takes the zforge program and `zforge.yaml` from your default branch, never from the change. It records their hashes from Git's objects and refuses to run a changed copy. Shared shell code runs only when its sha256 equals the one written into the workflow. Later reads of the remote use a fresh bare repository, which verifies every object it fetches.
+**Mechanism.** Each job that runs zforge takes the program and `zforge.yaml` from your default branch, never from the change. It records their hashes from Git's objects and refuses to run a changed copy. Shared shell code runs only when its sha256 equals the one written into the workflow. Later reads of the remote use a fresh bare repository, which verifies every object it fetches.
 
 Protected files include `.zforge/`, `.claude/`, `zforge.yaml`, the workflows, CODEOWNERS, `AGENTS.md` and `CLAUDE.md`. zforge makes them read-only during an agent run and compares them after it. On a change, it resets the branch to where it stood (a rewind), comments and fails.
 
@@ -185,9 +185,9 @@ Protected files include `.zforge/`, `.claude/`, `zforge.yaml`, the workflows, CO
 
 **Problem.** A label stays on while the text under it changes.
 
-**Mechanism.** An approval must be later than the moment the text reached GitHub, not only later than the commit date, which the writer sets. A redraft, an edit or a changed ticket makes it stale. A deploy approval must be later than the verification of the current code, and than the green AI review. A label counts only when a person with write, maintain or admin access added it. Bots never count. A question that "needs an answer" blocks every spec approval.
+**Mechanism.** An approval of a spec or plan must be later than the moment the text reached GitHub, not only later than the commit date, which the writer sets. A redraft, an edit or a changed ticket makes it stale. With `deploy.approval: label`, the label must be later than the verification of the current code and the green AI review. With a protected environment, GitHub asks after the verification, and the deploy job checks the code again. A label counts only when a person with write, maintain or admin access added it. Bots never count. A question that "needs an answer" blocks every spec approval.
 
-**Limit.** By default the person who wrote the ticket may approve it. Code on a member's computer can use that member's login to add labels.
+**Limit.** By default the person who wrote the ticket may approve it. The label for a deploy is compared with commit dates, which a person with push access can forge. Code on a member's computer can use that member's login to add labels.
 
 ### Tests that zforge runs itself
 
@@ -203,21 +203,22 @@ Protected files include `.zforge/`, `.claude/`, `zforge.yaml`, the workflows, CO
 
 **Mechanism.**
 - The reviewer is a separate run with its own allowed tools: no `git`, no `gh`, no push. Any file it changes outside its work folder is put back and reported as a high finding.
-- Findings are high, medium, low or decision. The review is green when no high or medium is open, every decision has a person's answer, and every low is settled.
+- Findings are high, medium, low or decision. The review is green when no high or medium is open, every decision has a person's answer, every criterion is met, and every low is settled.
 - Each numbered acceptance criterion needs "met", "not met" or "unverified". A "met" needs proof that zforge checks: a request the app answered, a named test in the file with a green test run, or a file and line for what cannot run.
+- With numbered criteria, the reviewer must say whether the change can fail under many requests at once. It can send a burst of up to 100. Without an answer the review is not green.
 - The builder fixes, and the reviewer looks again. The loop pauses for a person when the same findings stand on unchanged code, a high or medium lasts 3 rounds, or any finding lasts 5.
 - `/decide` answers a decision. `/dismiss` closes one finding, with a reason, by a person with write access.
 - zforge posts one review per round and never approves a pull request.
 
 **Limit.** The reviewer is an agent: it can miss bugs and raise false ones. The app it tries is the change's own code, running beside the model credential. See [AI review](workflow.md#ai-review-aireview-on).
 
-### Two runs never write at once
+### One run of a change at a time
 
 **Problem.** Labels, comments and pushes can start several runs of one change.
 
-**Mechanism.** Each change has one queue, so one job of a change runs at a time and none is dropped (GitHub holds up to 100 waiting). Pushes use a lease: they fail when the branch moved. A `/zforge revise` or `fix` is claimed by a commit before the agent starts, so it runs once. When a long review runs out of time, a small separate job starts a fresh run.
+**Mechanism.** Each change has one queue for its `run` and `deploy` jobs. One of them works at a time and none is dropped (GitHub holds up to 100 waiting). zforge's own pushes use a lease: they fail when the branch moved. The settle job and a run on a member's computer stand outside this queue. A `/zforge revise` or `fix` is claimed by a commit before the agent starts, so it runs once. When a long review runs out of time, a small separate job starts a fresh run.
 
-**Limit.** A waiting environment approval does not hold the queue, but once granted the deploy queues again.
+**Limit.** An open deploy request holds the queue. Runs for newer pushes to that change wait until a person approves or rejects it.
 
 ### Killed jobs and usage limits
 
@@ -276,14 +277,14 @@ Each change has `zforge-evidence/<id>/` on its branch. It holds the ticket, spec
 | People with write access | approvals, commands, merging | nothing beyond their GitHub rights | permission lookup; bots refused |
 | Your default branch | the tool and the settings | | your branch protection |
 | zforge's code | stages, checks, records, posting | security against code with `sudo` in the same job | hashes, fresh repository |
-| Builder agent | proposing spec, plan and code | its claim that tests passed; protected files | tool deny list, rewind |
+| Builder agent | proposing spec, plan and code | its claim that tests passed; protected files | tool deny list (by path with Claude Code only), rewind |
 | AI reviewer | findings and verdicts | approving; changing code | no push; outputs checked |
 | Tickets, comments, repository files | data | instructions | headers, quoting, neutralising |
 | Tests, install and deploy commands | catching honest mistakes | security: they run agent code | clean environment, human gates |
 
 **Security gates** are the human approvals, the deploy approval, the tier computed again from your default branch, the code signature check at deploy, and the named reviewer on high risk.
 
-**Quality controls** are the trusted test run, the AI review, the checkpoints and the evidence files. They catch mistakes. Code the agent writes runs as the same user as the step around it. It can read tokens, fake a test result or leave a process behind. `deploy.secrets` reach that code during the deploy. A forged record is possible for anyone who can push to the branch.
+**Quality controls** are the trusted test run, the AI review, the checkpoints and the evidence files. They catch mistakes. With network limits off, code the agent writes runs as the same user as the step around it. It can read tokens, fake a test result or leave a process behind. `deploy.secrets` reach that code during the deploy. A forged record is possible for anyone who can push to the branch.
 
 What you must set: branch protection with code owner review, an environment with required reviewers, low-limit credentials, and deploys to staging only. With `deploy.approval: label` the deploy gate is weaker. See [security](security.md#what-you-must-set-on-github).
 
@@ -307,8 +308,8 @@ The repository has about 6,900 test cases in about 315 test files, against about
 | Stress test, waves 1 to 3 (Haiku 5.5) | 54 tickets, 53 merged; hidden tests on the main branch had no failure | not hands-off: people solved conflicts and repaired main |
 | Stress test, wave 4 (Sonnet 5.6 builds, Opus 5.6 reviews) | 16 tickets: 12 merged, 4 closed unbuilt for cause; 140.69 USD; ordinary change 6 to 11 USD | 4 planted bugs caught: 1 in a run, 3 by the builder's own tests tried locally |
 | Stress test, wave 5 | 11 tickets merged and deployed; 72.92 USD, real sum higher | a second real account, but Claude clicked for both |
-| Small tickets | 4 stayed small at 1.79 to 2.53 USD; one similar normal ticket 3.39; 2 of 2 hidden mistakes found | six tickets, one comparison |
-| Security scans | keys and packages found, fixed or allowed on two tickets each | npm packages only; not Windows or macOS for packages |
+| Small tickets | 4 stayed small at 1.79 to 2.53 USD up to the deploy request (1.90 to 5.62 with later repairs); one similar normal ticket 3.39; 2 of 2 hidden mistakes found | six tickets, one comparison |
+| Security scans | two tickets for each scan: one made-up key found, taken out and allowed; one package repaired, one allowed | npm packages only; not Windows or macOS for packages |
 | Planted-bug set, Sonnet 5.6, `balanced` | 100 of 100 bug runs found; 7 of 30 clean runs had a high or medium | those 7 were true but rated high; one model judged, on a toy app |
 | Planted-bug set, Haiku 5.5, `low` | 96 of 100 bug runs found; no finding on clean runs | the set cannot tell the settings apart well |
 
@@ -319,8 +320,8 @@ Dollar figures are estimates at API prices. Sources: `acceptance/team-trial.md`,
 | What | Value |
 |---|---|
 | One agent run | 20 minutes |
-| Builder run | 120 steps, 10 USD |
-| Reviewer run | 60 steps, 10 USD |
+| Builder run (Claude Code) | 120 steps, 10 USD |
+| Reviewer run (Claude Code) | 60 steps, 10 USD |
 | Second look | 10 minutes, 60 steps, 5 USD |
 | Run job | 60 minutes, 90 with AI review |
 | Deploy job | 30 minutes |
@@ -342,7 +343,7 @@ Dollar figures are estimates at API prices. Sources: `acceptance/team-trial.md`,
 
 - GitHub only. No GitLab, Bitbucket or Azure DevOps.
 - No production release, rollback or promotion. Deploy goes to a staging or sandbox place, before the merge.
-- No real cloud accounts.
+- Deploys to real cloud accounts have not been tried.
 - No code analysis (SAST) scan.
 - Claude Code and Copilot only. No switch to a second agent when one fails.
 - No rule that a second person must approve a spec or plan.

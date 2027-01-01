@@ -63,8 +63,8 @@ A comment about a stop starts `zforge stopped: ...` and says in a box what to do
 | `... the agent reached its limit of steps before it finished` | comment `/zforge`. For a build or fix, the comment says whether the unfinished work is on the branch; the next run goes on from it. When it says the work was not saved, it names the reason. A stopped `/zforge fix` with work on the branch is given back: `/zforge` runs it again with all its points |
 | `... the agent was stopped after 20 minutes, before it finished` | try the stage again, as in the failed-run row |
 | `zforge stopped: the Claude licence reached its ... limit` (or `account`) | see [a usage limit](#a-usage-limit) |
-| `zforge stopped: the deploy environment is not ready, so nothing was deployed` | add required reviewers to the environment, or set `deploy.approval: label` on the default branch |
-| `zforge stopped: a reviewer said STOP` | change what it is about with `/zforge fix` (`/zforge revise` for the spec or plan), or overrule with `/dismiss stop <reason>`, then `/zforge` |
+| `zforge stopped: the deploy environment is not ready, so nothing was deployed` | add required reviewers to the environment. If your GitHub plan has none, `deploy.approval: label` is the [weaker way](guides/deploy.md#with-a-label-weaker) |
+| `zforge stopped: a reviewer said STOP` (or `the advisor said STOP`) | change what it is about with `/zforge fix` (`/zforge revise` for the spec or plan), or overrule with `/dismiss stop <reason>`, then `/zforge` |
 | `zforge stopped: the deploy failed` | check whether the version from before still runs. See [after the deploy](guides/deploy.md#after-the-deploy) |
 | `Not marked as verified yet.` | follow the reason and the next step that the comment names; for failing tests it names them |
 | `zforge stopped: the AI review is paused after round ...` | the comment lists the ways on; see [AI review](guides/ai-review.md) |
@@ -72,7 +72,7 @@ A comment about a stop starts `zforge stopped: ...` and says in a box what to do
 
 ## The security scan holds a change
 
-**Why.** The change has a leaked key or a serious package problem, or a scan gave no result. zforge merges and deploys nothing until then. Do not merge it by hand: GitHub's own button is not blocked.
+**Why.** The change has a leaked key or a serious package problem, or a scan gave no result. zforge merges and deploys nothing until that is settled. Do not merge it by hand: GitHub's own button is not blocked.
 
 | You see | Why | What to do |
 |---|---|---|
@@ -99,7 +99,7 @@ More: [small tickets](guides/small-tickets.md#when-the-change-turns-out-larger).
 
 ## A usage limit
 
-**Why.** The Claude account or licence ran out of use for a while. Your change is not at fault, and the stop uses up no fix round or redraft.
+**Why.** The Claude account or licence ran out of use for a while. Your change is not at fault, and the stop uses up no fix round or redraft when the comment says so.
 
 | You see | What to do |
 |---|---|
@@ -145,7 +145,7 @@ The merge line lands a finished change only when zforge can tell that it is safe
 | `was not merged:` files changed after your `/zforge merge` comment, and not because of a conflict | look at the listed files, then comment `/zforge merge` again |
 | `gave up its turn in the merge line` | the comment says why: do that. Often the change goes back to its place when it is finished again |
 | `was not merged:` somebody requests changes, or an approval is missing | resolve it, then comment `/zforge merge` again |
-| `You wrote it before this change was finished` | comment `/zforge merge` again |
+| `you wrote it before this change was finished` | comment `/zforge merge` again |
 | GitHub refused the merge | do what GitHub's reason says (often an approval or a required check), then comment again |
 
 Nothing happens at all? Check that `mergeLine.enabled` is not `false` and that the workflow was updated (`zforge update`).

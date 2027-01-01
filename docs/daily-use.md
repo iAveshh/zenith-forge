@@ -65,7 +65,7 @@ The text after "If you approve" says what the spec does now. **Approving the spe
 - A question about personal data or security counts as answered only when its text says what is stored or opened, where, for how long and who can read it.
 - The answer closes only that question. A bug, an unmet acceptance criterion or a security fault is still a finding.
 
-**Your own words win.** Where they differ from the spec's answer, later steps (plan, build, verify and AI review) follow yours. This counts for a comment, also a plain one, that:
+**Your own words win.** What you write goes to the later steps: plan, build, verify and AI review. Where it differs from the spec's answer, your words win. This counts for a comment, also a plain one, that:
 
 - a person with write access writes on the pull request or the ticket;
 - is written before the build starts (up to the plan approval). On a small ticket without a plan, until the current code is verified.
@@ -145,10 +145,10 @@ A comment that stops starts with `zforge stopped: ...` or a heading. It says why
 | `zforge stopped: this change brings in a package with a known problem` | take another version or package, or `/zforge allow` | [security scan](guides/security-scan.md#a-package-with-a-known-problem) |
 | `zforge stopped: a numbered file that was deployed to ... needs a person` | correct the database entry, then `/zforge update renumber` | [numbered files](guides/numbered-files.md#when-a-deployed-file-needs-a-new-number) |
 | `... was not merged` or `... gave up its turn in the merge line` | do what the comment says, often `/zforge merge` again | [merge line](guides/merge-line.md#when-zforge-needs-you) |
-| `zforge stopped: merging ... into this change conflicts in ...` | solve the conflicts as the comment says | [troubleshooting](troubleshooting.md#the-run-stops-with-a-comment) |
-| `zforge stopped: a reviewer said STOP` | change what it is about, or `/dismiss stop <reason>` and then `/zforge` | [how it works](how-it-works.md) |
+| `zforge stopped: merging ... into this change conflicts in ...` | merge the default branch in (never a rebase), solve the conflicts and push | [troubleshooting](troubleshooting.md#zforge-merge-did-not-merge) |
+| `zforge stopped: a reviewer said STOP` (or `the advisor said STOP`) | change what it is about, or `/dismiss stop <reason>` and then `/zforge` | [how it works](how-it-works.md) |
 | `zforge stopped: the deploy failed` | check whether the version from before still runs | [after the deploy](guides/deploy.md#after-the-deploy) |
-| `zforge stopped: ... reached its ... limit` | wait for the reset, then comment `/zforge` | [troubleshooting](troubleshooting.md#the-run-stops-with-a-comment) |
+| `zforge stopped: ... reached its ... limit` | wait for the reset, then comment `/zforge` | [troubleshooting](troubleshooting.md#a-usage-limit) |
 | anything else | do what the box says | [troubleshooting](troubleshooting.md#the-run-stops-with-a-comment) |
 
 ## When the AI reviewer asks for a decision
@@ -227,7 +227,7 @@ To move to a newer zforge version, run `zforge update`. After you merge it, run 
 
 ## Small tickets
 
-A small, low-risk ticket can take a shorter road with one approval less: add the label `zforge:small` before you approve the spec. See [small tickets](guides/small-tickets.md).
+A small ticket that is not high risk can take a shorter road, without a separate plan. For medium risk that is one approval less. Add the label `zforge:small` before you approve the spec. See [small tickets](guides/small-tickets.md).
 
 ## The merge line
 
