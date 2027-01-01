@@ -390,7 +390,7 @@ function detail() {
   };
   tool(767, 'zforge', ['setup, check, settings,', 'update, identity']);
   tool(853, 'assistant', ['Claude Code with', 'zforge’s tools'], 'b');
-  tool(939, 'zforge run', ['local runs']);
+  tool(939, 'zforge run', ['local runs, push the branch']);
   tool(1000, 'status app', ['read-only cards'], 'b');
 
   // --- Centre: GitHub Actions.
