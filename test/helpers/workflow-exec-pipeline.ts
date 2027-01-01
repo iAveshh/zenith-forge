@@ -798,7 +798,7 @@ function pipeline(name: string, opts: { format?: boolean; noAgent?: boolean; fai
   const yaml5 = opts.ci === undefined ? yaml4 : `${yaml4}ci:\n  enabled: true\n${opts.ci.requiredChecks === undefined ? '' : `  requiredChecks: [${opts.ci.requiredChecks.join(', ')}]\n`}  waitMinutes: ${opts.ci.waitMinutes ?? 10}\n`;
   const yaml6 = opts.mergeLine === false ? `${yaml5}mergeLine:\n  enabled: false\n` : yaml5;
   // The key scan is off unless a test asks for it (`scan`): it adds its own record commit at the end of a run.
-  const yaml7 = opts.scan === true || /^securityScan:/m.test(yaml6) ? yaml6 : `${yaml6}securityScan:\n  secrets: off\n`;
+  const yaml7 = opts.scan === true || /^securityScan:/m.test(yaml6) ? yaml6 : `${yaml6}securityScan:\n  secrets: off\n  packages: off\n`;
   writeFileSync(join(seed, 'zforge.yaml'), opts.redactProbe ? yaml7.replace('testCommand: npm test', 'testCommand: sh probe.sh') : yaml7);
   // A default branch whose tests already fail (the committed FAIL_TESTS); the build removes it (AGENT_FIX_BASE).
   if (opts.redBase) writeFileSync(join(seed, 'FAIL_TESTS'), '');
