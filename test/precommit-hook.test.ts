@@ -262,6 +262,22 @@ describe('hook pre-commit', () => {
     expect(await preCommit({ command: 'git commit -am x', cwd: repo.dir, changeId: 'c1', env })).toEqual([]);
   });
 
+  it.skipIf(!real && !required)('leaves a key that HEAD has when only its first or last line is edited, with the real program', async () => {
+    expect(existsSync(real), 'ZFORGE_BETTERLEAKS names no program').toBe(true);
+    const block = `const k = \`\n${keyBlock(fakeKeyBody()).trimEnd()}\`;\n`;
+    const pem = keyBlock(fakeKeyBody()).trimEnd();
+    repo.write('k.ts', block);
+    repo.write('k.pem', pem);
+    repo.commit('already there');
+    const env = { ...process.env, ZFORGE_SCAN_PROGRAM: real };
+    const check = (command: string): Promise<string[]> => preCommit({ command, cwd: repo.dir, changeId: 'c1', env });
+    repo.write('k.ts', block.replace('`;', '`.trim();'));
+    repo.write('k.pem', `${pem}\nmore\n`);
+    expect(await check('git commit -am x')).toEqual([]);
+    repo.git('add', '-A');
+    expect(await check('git commit -m x')).toEqual([]);
+  });
+
   it('ends when it is told to while its input is still open', async () => {
     const child = spawn(process.execPath, [bundle, 'hook', 'pre-commit'], {
       cwd: repo.dir, env: { ...process.env, ZFORGE_CHANGE_ID: 'c1', ZFORGE_SCAN_PROGRAM: program }, stdio: ['pipe', 'ignore', 'ignore'],

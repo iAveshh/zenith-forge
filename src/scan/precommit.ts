@@ -10,7 +10,7 @@ import { toolPath } from '../cli/runner.js';
 import { loadConfig } from '../config/load.js';
 import { scrubSecrets } from '../evidence/scrub.js';
 import { secretValuesFrom } from '../evidence/secrets.js';
-import { scanText } from './keys.js';
+import { scanText, valueLines } from './keys.js';
 import { parseScanRecord, type ScanRecord } from './record.js';
 
 const MAX_FILE = 5 << 20;
@@ -244,16 +244,15 @@ export async function preCommit(o: { command: string; cwd: string; changeId: str
       if (place !== null) found.add(`- ${place}: ${f.title} (${f.kind})`);
     }
   };
-  /** True when one of the lines from `first` to `last` is new. */
-  const addedIn = async (file: string, first: number, last: number, cached: boolean): Promise<boolean> => {
-    for (let line = first; line <= last; line++) if (await added(file, line, cached)) return true;
+  const addedIn = async (file: string, lines: number[], cached: boolean): Promise<boolean> => {
+    for (const line of lines) if (await added(file, line, cached)) return true;
     return false;
   };
   const inFile = (cached: boolean) => async (file: string | null, line: number | null, endLine?: number): Promise<string | null> => {
     if (file === null) return 'the commit command or its message';
     const text = (cached ? staged : work).find((f) => f.file === file)?.text.split('\n')[(line ?? 1) - 1] ?? '';
     // A key over several lines can be new below a first line that was there.
-    const isNew = endLine === undefined ? (await added(file, line ?? 0, cached)) && !(await moved(text)) : await addedIn(file, line ?? 0, endLine, cached);
+    const isNew = endLine === undefined ? (await added(file, line ?? 0, cached)) && !(await moved(text)) : await addedIn(file, valueLines(line ?? 0, endLine), cached);
     return isNew ? `${JSON.stringify(scrubSecrets(file, secrets))}, line ${line}` : null;
   };
   // The whole command is read as the message: -m, --message and a heredoc stand in it.

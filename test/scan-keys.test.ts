@@ -280,6 +280,43 @@ describe.skipIf(program === '' && !required)('keys in the commits of a change, w
     expect(brief(await found({ base: main }))).toEqual([['private-key', merge, 'k.pem', 2, true]]);
   });
 
+  /** `file` with `text` on the default branch, and the change begins there. */
+  function onMain(file: string, text: string): void {
+    repo.git('checkout', '-q', 'main');
+    repo.write(file, text);
+    base = repo.commit('already there');
+    repo.git('checkout', '-q', 'change');
+    repo.git('merge', '-q', '--ff-only', 'main');
+  }
+
+  it('does not count a key of the default branch when the change edits only its first or last line', async () => {
+    const block = `const k = \`\n${keyBlock(fakeKeyBody()).trimEnd()}\`;\n`;
+    onMain('k.ts', block);
+    repo.write('k.ts', block.replace('`;', '`.trim();').replace('const k', 'export const k'));
+    repo.commit('edit the edges');
+    expect(await found()).toEqual([]);
+  });
+
+  it('does not count a key of the default branch when code is added after its last line, which had no line break', async () => {
+    const block = keyBlock(fakeKeyBody()).trimEnd();
+    onMain('k.pem', block);
+    repo.write('k.pem', `${block}\nmore\n`);
+    repo.commit('append');
+    expect(await found()).toEqual([]);
+  });
+
+  it('counts the second line of a finding of two lines, not the first', async () => {
+    const file = (name: string, value: string): string => `${name}\n    "${value}"\n`;
+    const value = fakeToken().slice(4);
+    onMain('a.py', file('api_key =', value));
+    repo.write('a.py', file('API_KEY =', value));
+    repo.commit('rename the name');
+    expect(await found()).toEqual([]);
+    repo.write('a.py', file('API_KEY =', fakeToken().slice(4)));
+    const commit = repo.commit('another value');
+    expect(brief(await found())).toEqual([['generic-api-key', commit, 'a.py', 2, true]]);
+  });
+
   it('places the key by the history, whatever the repository says blame should pass over', async () => {
     placeholder();
     repo.write('k.pem', keyBlock(fakeKeyBody()));

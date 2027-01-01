@@ -331,6 +331,13 @@ async function blame(git: Git, tip: string, file: string, first: number, last: n
 }
 
 /**
+ * The lines of a finding over several lines that can make it new: those between the first and the last, because other
+ * text can stand on these two beside a key that was there. Of two lines the second, where a value stands below its name.
+ */
+export const valueLines = (line: number, endLine: number): number[] =>
+  endLine - line === 1 ? [endLine] : Array.from({ length: Math.max(endLine - line - 1, 0) }, (_, i) => line + 1 + i);
+
+/**
  * Keys over several lines whose first line the change did not write, such as a private key with a new body under an old
  * `-----BEGIN` line: the scan of the commits reads added lines only, so it does not see them. Each is placed at the
  * newest commit of the change that wrote a line of it which no finding of the commits holds.
@@ -344,7 +351,7 @@ async function replacedBodies(o: {
   for (const f of o.now) {
     if (f.inner || f.endLine === f.line || !o.touched.has(f.path)) continue;
     if (!added.has(f.path)) added.set(f.path, await addedLines(o.git, o.from, o.tip, f.path, o.touched.get(f.path)));
-    const lines = Array.from({ length: f.endLine - f.line + 1 }, (_, i) => f.line + i).filter((l) => added.get(f.path)!.has(l));
+    const lines = valueLines(f.line, f.endLine).filter((l) => added.get(f.path)!.has(l));
     if (lines.length === 0) continue;
     const origins = await blame(o.git, o.tip, f.path, f.line, f.endLine);
     let place: Origin | undefined;
