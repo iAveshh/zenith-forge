@@ -729,7 +729,7 @@ Design: `docs/superpowers/specs/2026-12-25-github-text-design.md`; plan: `docs/s
 The owner asked for the docs to be redone in zforge's logo and colors, with a technical doc, best practices and a detailed architecture diagram, checked at the end by a separate Opus 5.6 agent on high effort. Plan: `docs/superpowers/plans/2027-01-02-docs-in-zforge-style.md`.
 
 - [x] Pictures, technical overview, best practices, docs front page, README, `daily-use.md` split into guides, every page checked against the code.
-- [ ] Independent check and its repairs.
+- [x] Independent check and its repairs.
 - [ ] Merge, with the owner's yes.
 
 ## Not in this plan
