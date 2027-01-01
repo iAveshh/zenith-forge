@@ -1,6 +1,6 @@
 # Licences of the picture's parts
 
-This page names whose work the architecture picture in this folder contains.
+This page names whose work the pictures in this folder contain: `architecture-light.svg`, `architecture-detail.svg` and `banner.svg`.
 
 ## Icons: Lucide
 
@@ -24,13 +24,15 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-## Letters: Poppins
+## Letters: IBM Plex
 
-The text is drawn as outlines of the Poppins font.
+The text is drawn as outlines of the IBM Plex Sans and IBM Plex Mono fonts.
 
-Copyright 2020 The Poppins Project Authors (https://github.com/itfoundry/Poppins)
+Copyright 2019 IBM Corp. All rights reserved. (IBM Plex Sans)
 
-Poppins is under the SIL Open Font License, Version 1.1: <https://openfontlicense.org>. No font file is here.
+Copyright 2017 IBM Corp. All rights reserved. (IBM Plex Mono)
+
+IBM Plex is under the SIL Open Font License, Version 1.1: <https://openfontlicense.org>. No font file is here.
 
 ## The zforge logo
 

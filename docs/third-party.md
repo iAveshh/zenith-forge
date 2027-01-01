@@ -122,13 +122,13 @@ Image `valkey/valkey:9.2.2` (Docker Hub), index digest `sha256:1789cb9924bde0954
 
 ## Fonts and icons of the architecture picture
 
-`docs/images/architecture-light.svg` is drawn by `scripts/draw-architecture.mjs`.
+`docs/images/architecture-light.svg`, `architecture-detail.svg` and `banner.svg` are drawn by `scripts/draw-architecture.mjs`.
 
-- The letters are outlines of Poppins (SIL Open Font License 1.1), read from `@fontsource/poppins` 5.3.1. No font file is in this repository.
-- The icons are from Lucide (ISC License), `lucide-static` 0.468.0. Their shapes are copied into the picture.
-- `opentype.js` 1.3.4 (MIT) turns the text into outlines. It only runs when a person draws the picture again.
+- The letters are outlines of IBM Plex Sans and IBM Plex Mono (SIL Open Font License 1.1, copyright IBM Corp.), read from `@fontsource/ibm-plex-sans` 5.3.1 and `@fontsource/ibm-plex-mono` 5.3.2. No font file is in this repository.
+- The icons are from Lucide (ISC License), `lucide-static` 0.468.0. Their shapes are copied into the pictures.
+- `opentype.js` 1.3.4 (MIT) turns the text into outlines. It only runs when a person draws the pictures again.
 
-These packages are not in `package.json` or `third-party.json`. Neither they nor the picture is shipped to projects. The notices are in [`images/LICENSES.md`](images/LICENSES.md). Read in each package's `LICENSE` file on 2026-12-24.
+These packages are not in `package.json` or `third-party.json`. Neither they nor the pictures are shipped to projects. The notices are in [`images/LICENSES.md`](images/LICENSES.md). The font packages' `LICENSE` files were read on 2027-01-02, those of the other two on 2026-12-24.
 
 ## Considered, not installed
 
