@@ -115,14 +115,17 @@ function yaml(text: string | undefined): Json {
   }
 }
 
-/** All keys of an override setting: npm nests them. */
-const keysOf = (v: unknown): string[] => Object.entries(record(v)).flatMap(([key, inner]) => [key, ...keysOf(inner)]);
-/** The package a key of `overrides` or `resolutions` is for: the last name of "a>b@^1" and of "parent/b". */
-const targetOf = (key: string): string => /(?:^|[>/])((?:@[^>/@]+\/)?[^>/@]+)(?:@[^>/]*)?$/.exec(key)?.[1] ?? key;
 /** A key for a package under no parent; a version in it makes it an override of some versions only. */
 const NO_PARENT = /^(?:\*\*\/)?((?:@[^>/@]+\/)?[^>/@]+)(@[^>/]*)?$/;
 
 interface Swap { to: string; everywhere: boolean }
+
+/** The keys of the settings as they are for the manifest of this name: a key under that parent is one without. */
+const seenBy = (settings: unknown[], name: string): unknown[] =>
+  settings.map((setting) => Object.fromEntries(Object.entries(record(setting)).flatMap(([key, value]): [string, unknown][] => {
+    if (key === name && isRecord(value)) return Object.entries(value);
+    return [[key.startsWith(`${name}>`) || key.startsWith(`${name}/`) ? key.slice(name.length + 1) : key, value]];
+  })));
 
 /** What overrides put in the place of a package. */
 function swapsOf(settings: unknown[]): Map<string, Swap[]> {
@@ -196,8 +199,9 @@ function membership(list: string[]): (folder: string) => boolean {
 interface Project {
   /** The folder of a manifest is that of the lock files or a member of their workspace. */
   member: (folder: string) => boolean;
-  overridden: Set<string>;
   swaps: Map<string, Swap[]>;
+  /** The override settings as they are written. */
+  settings: unknown[];
   /** What the pnpm-lock.yaml records of catalogs and overrides; undefined without one. */
   pnpm: { catalogs: Json; overrides: Json } | undefined;
   /** The workspace's own packages. */
@@ -228,7 +232,7 @@ function heldBy(input: StaleInput, lock: string, kind: Kind): Project['held'][nu
 function pnpmLock(text: string | undefined): { catalogs: Json; overrides: Json } {
   let documents: Json[] = [];
   try {
-    documents = [...parseAllDocuments(text ?? '')].map((d) => record(d.toJS() as unknown));
+    documents = [...parseAllDocuments(text ?? '', { uniqueKeys: false })].map((d) => record(d.toJS() as unknown));
   } catch {
     // Nothing is recorded.
   }
@@ -260,8 +264,8 @@ function projectOf(input: StaleInput, locks: string[], kind: Kind): Project {
     .flatMap((p) => json(input.text(p))?.['name'] ?? []);
   return {
     member,
-    overridden: new Set(settings.flatMap(keysOf).map(targetOf)),
     swaps: swapsOf(settings),
+    settings,
     pnpm: locks.some((l) => posix.basename(l) === 'pnpm-lock.yaml') ? pnpmLock(input.text(inFolder(folder, 'pnpm-lock.yaml'))) : undefined,
     own: new Set(own.filter((n): n is string => typeof n === 'string')),
     held: locks.map((lock) => heldBy(input, lock, kind)),
@@ -280,11 +284,12 @@ function missing(input: StaleInput, project: Project, [name, spec]: [string, str
   }
   const wants = candidates(name, version, project.swaps, kind);
   if (wants === undefined || wants.some((w) => project.own.has(w.name))) return undefined;
-  const over = project.overridden.has(name);
-  let found: 'stop' | 'warn' = 'stop';
+  const over = everywhere(project, name) !== undefined;
+  // An override of some versions may or may not be about the version the entry now names: not sure enough to stop.
+  let found: 'stop' | 'warn' = project.swaps.get(name)?.some((s) => !s.everywhere) ? 'warn' : 'stop';
   for (const { lock, names, versions, other, keys, firstForm } of project.held) {
     for (const want of wants) {
-      const exact = over || project.overridden.has(want.name) || other.has(want.name) ? undefined : want.exact;
+      const exact = over || everywhere(project, want.name) !== undefined || other.has(want.name) ? undefined : want.exact;
       if (!names.has(want.name) || (exact !== undefined && !versions.has(`${want.name.toLowerCase()} ${exact}`))) continue;
       if (!input.unchanged.has(lock) || (firstForm && exact !== undefined)) return undefined;
       // Seen with yarn 1, and with pnpm 10 for an overridden package: these lock files can rightly stay as they are.
@@ -302,8 +307,9 @@ function staleIn(input: StaleInput, file: string, project: Project, kind: Kind):
   const old = new Set(entries(record(json(input.before(file))), kind).map((e) => JSON.stringify(e)));
   const changed = entries(now, kind).filter((e) => !old.has(JSON.stringify(e)));
   const tied = project.member(folderOf(file));
+  const own = typeof now['name'] === 'string' ? { ...project, swaps: swapsOf(seenBy(project.settings, now['name'])) } : project;
   const out = changed.flatMap(([name, version]): StaleEntry[] => {
-    const found = missing(input, project, [name, version], kind);
+    const found = missing(input, own, [name, version], kind);
     return found === undefined ? [] : [{ level: tied ? found : 'warn', file, ecosystem: kind.ecosystem, name, version }];
   });
   return [...new Map(out.map((e) => [JSON.stringify(e), e])).values()];

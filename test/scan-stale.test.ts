@@ -148,11 +148,46 @@ describe('staleEntries', () => {
   it('takes a target from an override of some versions, and accepts the own name of a tag', () => {
     const change = { 'package.json': manifest({ dependencies: { vite: '^7.0.0' }, pnpm: { overrides: { 'vite@^7': 'npm:rolldown-vite@7.1.14' } } }), [LOCK]: 'new' };
     expect(stale({ change, held: [[LOCK, 'rolldown-vite', '7.1.14']] })).toEqual([]);
-    expect(stale({ change })).toEqual(['package.json: vite ^7.0.0']);
+    expect(stale({ change })).toEqual(['package.json: vite ^7.0.0 (warn)']);
     expect(stale({ change: { 'package.json': manifest({ dependencies: { a: '^1' }, pnpm: { overrides: { 'a@^1': '-' } } }), [LOCK]: 'new' } })).toEqual([]);
     expect(added({ a: 'npm:latest' }, [['a', '3.0.0']])).toEqual([]);
     expect(added({ a: 'npm:latest' })).toEqual(['package.json: a npm:latest']);
   });
+
+  describe.each<[string, string, (key: string) => object, string, string]>([
+    ['pnpm', 'pnpm-lock.yaml', (key) => ({ pnpm: { overrides: { [key]: '3.0.5' } } }), 'minimatch@<3.0.5', 'foo>minimatch'],
+    ['npm', LOCK, (key) => ({ overrides: key.startsWith('foo>') ? { foo: { minimatch: '3.0.5' } } : { [key]: '3.0.5' } }), 'minimatch@<3.0.5', 'foo>minimatch'],
+    ['yarn', 'yarn.lock', (key) => ({ resolutions: { [key]: '3.0.5' } }), 'minimatch@npm:<3.0.5', 'foo/minimatch'],
+  ])('an exact version of an overridden package, with %s', (_manager, lock, settings, some, under) => {
+    const of = (key: string, changed = true): string[] => {
+      const files = (version: string): Record<string, string> => ({ 'package.json': manifest({ dependencies: { minimatch: version }, ...settings(key) }), [lock]: 'x' });
+      return stale({ before: files('9.0.5'), change: { ...files('9.0.0'), ...(changed ? { [lock]: 'y' } : {}) }, held: [[lock, 'minimatch', '9.0.5']] });
+    };
+    it.each([true, false])('stops under a parent only, warns for some versions, and is content everywhere (lock changed: %s)', (changed) => {
+      expect(of(under, changed)).toEqual(['package.json: minimatch 9.0.0']);
+      expect(of(some, changed)).toEqual(['package.json: minimatch 9.0.0 (warn)']);
+    });
+    it('is content with an override everywhere', () => {
+      expect(of('minimatch')).toEqual([]);
+    });
+  });
+
+  it('takes a key under the manifest\'s own name for its entries, as pnpm does', () => {
+    const of = (overrides: object): string[] => {
+      const files = (version: string): Record<string, string> => ({ 'package.json': manifest({ name: 'app', dependencies: { a: version }, pnpm: { overrides } }), 'pnpm-lock.yaml': 'x' });
+      return stale({ before: files('2.0.0'), change: files('2.1.0'), held: [['pnpm-lock.yaml', 'a', '2.0.0']] });
+    };
+    expect(of({ 'app>a': '2.0.0' })).toEqual([]);
+    expect(of({ 'app>a@^2': '2.0.0' })).toEqual(['package.json: a 2.1.0 (warn)']);
+    expect(of({ 'other>a': '2.0.0' })).toEqual(['package.json: a 2.1.0']);
+  });
+
+  it('reads a long pnpm-lock.yaml quickly', () => {
+    const long = `${PNPM}\npackages:\n\n${Array.from({ length: 30_000 }, (_, i) => `  p${i}@1.0.0: {}\n`).join('')}`;
+    const started = Date.now();
+    expect(catalog('catalog:\n  ms: ^2.1.0\n', long)).toEqual([]);
+    expect(Date.now() - started).toBeLessThan(5000);
+  }, 60_000);
 
   const catalog = (yaml: string, lock: string, users: Deps = { ms: 'catalog:', 'is-number': 'catalog:old' }, was = 'packages:\n  - packages/*\n'): string[] => stale({
     before: { 'pnpm-workspace.yaml': was, 'package.json': manifest({}), 'packages/a/package.json': deps(users), 'pnpm-lock.yaml': lock },
@@ -240,7 +275,7 @@ describe('staleEntries', () => {
 
   it.each<[string, Record<string, string>]>([
     ['pnpm.overrides', { 'package.json': manifest({ dependencies: { a: '^2.1' }, pnpm: { overrides: { a: '2.0.0' } } }) }],
-    ['a scoped override key', { 'package.json': manifest({ dependencies: { a: '^2.1' }, pnpm: { overrides: { 'app>a@^2': '2.0.0' } } }) }],
+    ['a key under the manifest\'s own name', { 'package.json': manifest({ name: 'app', dependencies: { a: '^2.1' }, pnpm: { overrides: { 'app>a': '2.0.0' } } }) }],
     ['resolutions', { 'package.json': manifest({ dependencies: { a: '^2.1' }, resolutions: { '**/a': '2.0.0' } }) }],
     ['pnpm-workspace.yaml', { 'package.json': deps({ a: '^2.1' }), 'pnpm-workspace.yaml': 'overrides:\n  a: 2.0.0\n' }],
   ])('a pnpm-lock.yaml can stay when the package is overridden by %s', (_name, files) => {
