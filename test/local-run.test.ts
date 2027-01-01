@@ -24,9 +24,10 @@ import { jiraClient } from '../src/jira/client.js';
 import { SIGNATURE } from '../src/github/signature.js';
 import { fakeJira, jiraIssueBody } from './helpers/fake-jira.js';
 import { OWN_NOTE } from '../src/numbers/comments.js';
+import { fakeToken, lookingStandIn, standIn } from './helpers/scan.js';
 
 const ID = 'issue-1';
-const BR = `zforge/${ID}`;import { fakeToken, lookingStandIn, standIn } from './helpers/scan.js';
+const BR = `zforge/${ID}`;
 
 let root: string;
 let bundle: string;
@@ -3477,6 +3478,8 @@ echo "$ZFORGE_SCAN_PROGRAM|$ZFORGE_SCAN_MODE" > "$DIR/scan-env"`;
     expect(r.err).toContain('Nothing was pushed');
     expect(r.err).toContain('git worktree remove --force');
     expect(s.worktrees()).toHaveLength(1);
+    expect(r.out).toContain('Yes: nothing is pushed. No: it is pushed, and GitHub holds the change until a person allows it.');
+    expect(r.err.includes('If it is no real key, run zforge run in a terminal and answer n.')).toBe(answer === undefined);
     noValue(s, r);
   });
 
@@ -3503,8 +3506,7 @@ echo "$ZFORGE_SCAN_PROGRAM|$ZFORGE_SCAN_MODE" > "$DIR/scan-env"`;
     const s = keyed('body');
     const gh = fakeGh();
     await run(s, {}, gh, scanning(s, 'n'));
-    expect(gh.bodies.join('\n')).toContain('| **Security scan** | gave no result |');
-    expect(gh.bodies.join('\n')).toContain('no scan of this change has run yet');
+    expect(gh.bodies.join('\n')).toContain('| **Security scan** | not run yet |');
   });
 
   it('gives the agent the program and the setting of the default branch', async () => {

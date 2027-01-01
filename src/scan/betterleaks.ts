@@ -106,19 +106,24 @@ function checkedCopy(program: string, folder: string): { path: string } | string
   }
 }
 
-/** `mode` is the subcommand with its target and options. `cwd` is a private folder, which also gets the report. */
-export async function runBetterleaks(o: { program: string; mode: string[]; cwd: string; timeoutMs?: number }): Promise<Report> {
+/** `mode` is the subcommand with its target and options. `cwd` is a private folder, which also gets the report. `signal` kills the program. */
+export async function runBetterleaks(o: { program: string; mode: string[]; cwd: string; timeoutMs?: number; signal?: AbortSignal | undefined }): Promise<Report> {
   const out = join(o.cwd, 'report.json');
   // zforge's own rules: the built-in ones do not read some ordinary source files. Written for each run.
   const rules = join(o.cwd, 'rules.toml');
   writeFileSync(rules, rulesText());
   const copy = checkedCopy(o.program, o.cwd);
   if (typeof copy === 'string') return { ok: false, detail: copy };
+  if (o.signal?.aborted) return { ok: false, detail: 'the program did not finish in time' };
+  let kill = (): void => {};
   const failure = await new Promise<string | null>((done) => {
     try {
       const child = spawn(copy.path, [...o.mode, ...ARGS, '--config', rules, '-o', out], {
         cwd: o.cwd, env: cleanEnv(o.cwd), stdio: 'ignore', timeout: o.timeoutMs ?? RUN_MS, killSignal: 'SIGKILL',
       });
+      // Not spawn's own signal option: its error comes before the program has ended.
+      kill = () => void child.kill('SIGKILL');
+      o.signal?.addEventListener('abort', kill);
       child.on('error', (e: NodeJS.ErrnoException) => done(`the program did not start (${e.code ?? 'unknown'})`));
       // It ends with 1 for a failed scan.
       child.on('close', (code, signal) => done(signal !== null ? 'the program did not finish in time' : code === 0 ? null : `the program ended with ${code}`));
@@ -126,6 +131,7 @@ export async function runBetterleaks(o: { program: string; mode: string[]; cwd: 
       done('the program did not start');
     }
   });
+  o.signal?.removeEventListener('abort', kill);
   try {
     if (failure !== null) return { ok: false, detail: failure };
     const findings = read(out);

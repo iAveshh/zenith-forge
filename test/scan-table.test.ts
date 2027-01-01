@@ -72,7 +72,7 @@ describe('the security scan on the pull request', () => {
   });
 
   it('a failed or missing scan never shows a number', () => {
-    for (const [r, why] of [[record([], { failed: 'the program could not start' }), undefined], [null, 'no scan of this change has run yet'], [record([]), 'the newest commits have not been scanned yet']] as const) {
+    for (const [r, why] of [[record([], { failed: 'the program could not start' }), undefined], [null, 'the scan record could not be read'], [record([]), 'the newest commits have not been scanned yet']] as const) {
       const { block, row } = section(r, 'stop', why);
       expect(row[1]).toBe('gave no result');
       expect(block).toContain('**Security scan** · gave no result');
@@ -80,6 +80,17 @@ describe('the security scan on the pull request', () => {
       expect(block).not.toMatch(/\|/);
       expect(block).not.toContain('checked');
     }
+  });
+
+  it('a change never scanned: not run yet', () => {
+    expect(section(null)).toEqual({ row: ['Security scan', 'not run yet'], block: '**Security scan** · not run yet' });
+  });
+
+  it('drops direction and zero-width characters from names and words', () => {
+    const odd = 'a\u202eb\u2066c\u200bd\ufeffe';
+    const { block } = section(record([allowed({ file: odd, allowed: { by: odd, at: 'x', reason: odd, comment: 1 } })]));
+    expect(block).not.toMatch(/[\u202e\u2066\ufeff]/);
+    expect(shown(block)).toContain('`abcde` line 8: allowed by `abcde`, "abcde"');
   });
 
   it('file names, reasons and names are data: no pipe, mention, link or HTML acts', () => {
@@ -97,14 +108,14 @@ describe('the security scan on the pull request', () => {
   it('stands in the table and unfolded right below it', () => {
     const text = body({ text: recordText(record([])), covered: true });
     expect(text).toContain('| **Security scan** | nothing open |');
-    expect(text).toMatch(/\| \*\*Size\*\*[^\n]*\n|\| \*\*Security scan\*\*[^\n]*\n/);
+    expect([...text.matchAll(/^\| \*\*([^*]+)\*\* \|/gm)].map((m) => m[1]).slice(0, 4)).toEqual(['Risk level', 'Tests and build', 'Security scan', 'Size']);
     const table = text.indexOf('| Is it safe? |');
     expect(text.slice(table)).toMatch(/^(\|[^\n]*\n)+\n\*\*Security scan\*\* · 6 commits/);
     expect(text.indexOf('<details>')).toBeGreaterThan(text.indexOf('| Leaked keys |'));
   });
 
   it('says why there is no result: no record, a broken one, one of an earlier state', () => {
-    expect(body({ text: null, covered: false })).toContain('no scan of this change has run yet');
+    expect(body({ text: null, covered: false })).toContain('| **Security scan** | not run yet |');
     expect(body({ text: '{"version":1', covered: false })).toContain('the scan record could not be read');
     expect(body({ text: recordText(record([])), covered: false })).toContain('the newest commits have not been scanned yet');
     expect(body({ text: null, covered: false }, {}, set('off'))).toContain('| **Security scan** | off |');
@@ -134,7 +145,7 @@ describe('pr-body reads the scan record of the tip', () => {
           '--config', resolve('test/fixtures/zforge.valid.yaml'), '--git-dir', join(repo.dir, '.git'), '--tip', tip, '--base', scanned]);
         return readFileSync(out, 'utf8');
       };
-      expect(await run(scanned)).toContain('no scan of this change has run yet');
+      expect(await run(scanned)).toContain('| **Security scan** | not run yet |');
       repo.write('zforge-evidence/c1/security-scan.json', recordText(record([], { scannedTip: scanned })));
       repo.git('add', '-A');
       repo.git('-c', `user.email=${BOT_EMAIL}`, 'commit', '-q', '-m', 'zforge: evidence for c1 (scan)');

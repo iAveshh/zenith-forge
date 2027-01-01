@@ -39,7 +39,8 @@ export function scanSection(record: ScanRecord | null, config: ZforgeConfig, o: 
   const hidden = Math.max(0, listed.length - LISTED) + (record?.more ?? 0);
   const list = [...listed.slice(0, LISTED).map((k) => entry(k, o.secrets)), ...(hidden > 0 ? [`- and ${hidden} more`] : [])].join('\n');
 
-  const why = o.why ?? (record === null ? 'no scan of this change has run yet' : record.failed);
+  if (record === null && o.why === undefined) return { row: row('not run yet'), block: '**Security scan** · not run yet' };
+  const why = o.why ?? record!.failed;
   if (why !== null) {
     const reason = `Reason: ${plain(sliceSafe(scrubSecrets(why, o.secrets), 300))}`;
     return { row: row('gave no result'), block: ['**Security scan** · gave no result', reason, ...(list === '' ? [] : [list])].join('\n\n') };

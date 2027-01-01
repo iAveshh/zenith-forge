@@ -3,6 +3,8 @@ import type { CiAuth, HarnessAdapter, HeadlessOpts, InstallFile } from './types.
 
 /** Fixed path convention for the zforge CLI inside a client repo (built in a later task). */
 export const ZFORGE_CLI = 'node .zforge/zforge.mjs';
+/** For a hook that must also run after the agent changed into a subfolder: hooks run in its current folder. */
+const ZFORGE_CLI_FROM_ROOT = 'node "${CLAUDE_PROJECT_DIR}/.zforge/zforge.mjs"';
 
 /**
  * The ONLY zforge CLI subcommands the agent may call (A5). Everything else (deploy, install, cost record, run-tests,
@@ -297,7 +299,7 @@ export const claudeCodeAdapter: HarnessAdapter = {
             hooks: [
               { type: 'command', if: `Bash(${ZFORGE_CLI} deploy *)`, command: `${ZFORGE_CLI} hook pre-deploy` },
               // No `if`: a commit hides in chains and behind options of git; the hook itself ends at once for the rest.
-              { type: 'command', command: `${ZFORGE_CLI} hook pre-commit`, timeout: 60 },
+              { type: 'command', command: `${ZFORGE_CLI_FROM_ROOT} hook pre-commit`, timeout: 60 },
             ],
           },
         ],

@@ -1,12 +1,16 @@
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { holdsGitCommit, preCommit, withDeadline } from '../src/scan/precommit.js';
+import { claudeCodeAdapter } from '../src/harness/claude-code.js';
+import { loadCoreBundle } from '../src/harness/bundle.js';
+import { loadConfig } from '../src/config/load.js';
+import { holdsGitCommit, preCommit } from '../src/scan/precommit.js';
 import { fakeToken, lookingStandIn, newRepo, standIn, testBundle, type Repo } from './helpers/scan.js';
 
 const real = process.env['ZFORGE_BETTERLEAKS'] ?? '';
+const SLOW = 'exec sleep 30';
 
 let root: string;
 let repo: Repo;
@@ -16,7 +20,7 @@ beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), 'zforge-precommit-'));
   program = lookingStandIn(join(root, 'bin'));
   bundle = join(root, 'zforge.mjs');
-  testBundle(bundle, ['exit 1']);
+  testBundle(bundle, ['exit 1', SLOW]);
 }, 120_000);
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 beforeEach(() => {
@@ -42,9 +46,12 @@ describe('which commands hold a git commit', () => {
   it.each([
     'git commit -m x', 'git commit -am x', 'git add x && git commit -m y', 'git -C dir commit', 'git -c a=b commit -F f',
     '(cd x; git commit)', 'true\ngit commit -m x', 'git \\\n commit -m x', '/usr/bin/git commit', 'git.exe commit', 'git "commit"',
-    'x=$(git commit -m y)', 'git -C "a;b" commit',
+    'x=$(git commit -m y)', 'git -C "a;b" commit', 'echo "$(git commit -m y)"', 'sh -c "git commit -m x"', "bash -lc 'git add . && git commit'",
+    'eval "git commit -m x"', 'eval git commit', 'git --git-dir d --work-tree=w commit', 'git -c alias.ci=commit ci', 'if git commit; then :; fi',
+    "cat <<E > f\nit's\nE\ngit commit -m x", '"C:\\Program Files\\Git\\bin\\git.exe" commit', '\\git commit',
   ])('scans %j', (c) => expect(holdsGitCommit(c)).toBe(true));
-  it.each(['ls -la', 'git status', 'git log --oneline', 'npm test', 'echo commit', 'git commit-tree x', 'node .zforge/zforge.mjs hook pre-commit', 'cat .git/x commit'])(
+  it.each(['ls -la', 'git status', 'git log --oneline', 'git log --grep commit', 'grep -rn "git commit" docs', 'git show HEAD | grep commit', 'git status; echo commit',
+    'git log --grep="fix" -- commit', 'sh -c "git log" commit', 'npm test', 'echo commit', 'git commit-tree x', 'node .zforge/zforge.mjs hook pre-commit', 'cat .git/x commit'])(
     'leaves %j', (c) => expect(holdsGitCommit(c)).toBe(false));
 });
 
@@ -156,9 +163,85 @@ describe('hook pre-commit', () => {
     expect(hook('git commit -am x').code).toBe(2);
   });
 
-  it('allows when its time is up', async () => {
-    await expect(withDeadline(new Promise<string[]>(() => {}), 20)).resolves.toEqual([]);
-    await expect(withDeadline(Promise.resolve(['x']), 1000)).resolves.toEqual(['x']);
+  const temps = (dir: string): string[] => readdirSync(dir).filter((f) => f.startsWith('zforge-keys-'));
+
+  it('stops the scanner and removes its folder when the time is up', () => {
+    const tmp = mkdtempSync(join(root, 'tmp-'));
+    repo.write('src/mail.ts', `${fakeToken()}\n`);
+    const start = Date.now();
+    const r = hook('git commit -am x', { ZFORGE_SCAN_PROGRAM: standIn(join(root, 'slow'), SLOW), ZFORGE_PRE_COMMIT_MS: '1500', TMPDIR: tmp });
+    expect(r.code, r.err).toBe(0);
+    expect(Date.now() - start).toBeLessThan(10_000);
+    expect(temps(tmp)).toEqual([]);
+  });
+
+  it('does the same when it is told to end', async () => {
+    const tmp = mkdtempSync(join(root, 'tmp-'));
+    repo.write('src/mail.ts', `${fakeToken()}\n`);
+    const child = spawn(process.execPath, [bundle, 'hook', 'pre-commit'], {
+      cwd: repo.dir, env: { ...process.env, ZFORGE_CHANGE_ID: 'c1', ZFORGE_SCAN_PROGRAM: standIn(join(root, 'slow'), SLOW), TMPDIR: tmp }, stdio: ['pipe', 'ignore', 'ignore'],
+    });
+    child.stdin.end(JSON.stringify({ cwd: repo.dir, tool_input: { command: 'git commit -am x' } }));
+    const ended = new Promise<number | null>((done) => child.on('close', done));
+    while (temps(tmp).length === 0) await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 200));
+    child.kill('SIGTERM');
+    expect(await ended).toBe(0);
+    expect(temps(tmp)).toEqual([]);
+  }, 20_000);
+
+  it('runs from a subfolder with the command as the settings hold it', () => {
+    const config = loadConfig(resolve('test/fixtures/zforge.valid.yaml'));
+    const file = claudeCodeAdapter.installFiles(loadCoreBundle(resolve('core')), config).find((f) => f.path === '.claude/settings.json')!;
+    const hooks = (JSON.parse(file.content) as { hooks: { PreToolUse: { hooks: { command: string }[] }[] } }).hooks.PreToolUse[0]!.hooks;
+    const command = hooks.find((h) => h.command.endsWith('hook pre-commit'))!.command;
+    mkdirSync(join(repo.dir, '.zforge'));
+    writeFileSync(join(repo.dir, '.zforge/zforge.mjs'), readFileSync(bundle));
+    repo.git('add', '.zforge');
+    repo.git('commit', '-qm', 'zforge');
+    repo.write('src/mail.ts', `${fakeToken()}\n`);
+    const cwd = join(repo.dir, 'src');
+    const r = spawnSync('sh', ['-c', command], {
+      cwd, encoding: 'utf8', input: JSON.stringify({ cwd, tool_input: { command: 'git commit -am x' } }),
+      env: { ...process.env, CLAUDE_PROJECT_DIR: repo.dir, ZFORGE_CHANGE_ID: 'c1', ZFORGE_SCAN_PROGRAM: program },
+    });
+    expect(r.status, r.stderr).toBe(2);
+    expect(r.stderr).toContain('"src/mail.ts", line 1');
+  });
+
+  it('in a merge counts only the lines that neither side has', () => {
+    const theirs = fakeToken();
+    repo.git('checkout', '-q', '-b', 'change');
+    repo.write('own.ts', 'own\n');
+    repo.commit('own');
+    repo.git('checkout', '-q', 'main');
+    repo.write('seed.ts', `k = '${theirs}'\n`);
+    repo.write('src/mail.ts', `one\ntwo\n${theirs}\n`);
+    repo.commit('theirs');
+    repo.git('checkout', '-q', 'change');
+    repo.git('merge', '-q', '--no-commit', '--no-ff', 'main');
+    expect(hook('git commit -m merge').err).toBe('');
+    const mine = fakeToken();
+    repo.write('src/mail.ts', `one\ntwo\n${theirs}\n${mine}\n`);
+    const r = hook('git commit -am merge');
+    stops(r, mine, '"src/mail.ts", line 4');
+    expect(r.err).not.toContain('seed.ts');
+    expect(r.err).not.toContain('line 3');
+  });
+
+  it('does not stop for a line that was only moved or indented anew', () => {
+    const t = fakeToken();
+    const line = `const seeded = '${t}';`;
+    repo.write('src/mail.ts', `one\n${line}\ntwo\n`);
+    repo.write('old.ts', `a\n${line} // old\n`);
+    repo.commit('seed');
+    repo.write('src/mail.ts', `one\ntwo\nif (x) {\n    ${line}\n}\n`);
+    expect(hook('git commit -am x').err).toBe('');
+    repo.write('moved.ts', `b\n${line} // old\n`);
+    repo.remove('old.ts');
+    expect(hook('git add -A && git commit -m x').err).toBe('');
+    repo.write('moved.ts', `const other = '${t}';\n`);
+    expect(hook('git add -A && git commit -m x').code).toBe(2);
   });
 
   it.skipIf(!real)('finds a key with the real program', async () => {

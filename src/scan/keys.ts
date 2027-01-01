@@ -78,7 +78,7 @@ export const safeName = (file: string): string[] =>
   });
 
 /** Scans the contents as files; `index` says which of them a finding is in. */
-async function scanContents(program: string, contents: { file: string; bytes: Buffer | string }[]): Promise<(RawFinding & { index: number })[]> {
+async function scanContents(program: string, contents: { file: string; bytes: Buffer | string }[], signal?: AbortSignal): Promise<(RawFinding & { index: number })[]> {
   return inTempFolder(async (dir) => {
     mkdirSync(join(dir, 'files'));
     contents.forEach((c, i) => {
@@ -86,7 +86,7 @@ async function scanContents(program: string, contents: { file: string; bytes: Bu
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, c.bytes);
     });
-    const r = await runBetterleaks({ program, mode: ['filesystem', 'files'], cwd: dir });
+    const r = await runBetterleaks({ program, mode: ['filesystem', 'files'], cwd: dir, signal });
     if (!r.ok) throw new Failed(r.detail);
     return r.findings.map((f) => {
       const index = Number(f.file?.split(/[\\/]/)[1]);
@@ -316,12 +316,12 @@ export async function scanKeys(o: { program: string; gitDir: string; base: strin
 }
 
 /** What is about to be committed: text of added lines per file, and the message. Lines count within each text. */
-export async function scanText(o: { program: string; files: { file: string; text: string }[]; message: string }): Promise<{ ok: true; findings: TextFinding[] } | { ok: false; detail: string }> {
+export async function scanText(o: { program: string; files: { file: string; text: string }[]; message: string; signal?: AbortSignal }): Promise<{ ok: true; findings: TextFinding[] } | { ok: false; detail: string }> {
   try {
     const texts = o.files.filter((f) => !LEFT_OUT.test(f.file)).map((f) => ({ name: f.file as string | null, file: f.file, bytes: f.text }));
     if (o.message !== '') texts.push({ name: null, file: 'commit-message.txt', bytes: o.message });
     if (texts.length === 0) return { ok: true, findings: [] };
-    const found = unique(await scanContents(o.program, texts), (f) => [f.index, f.kind, f.line, f.column])
+    const found = unique(await scanContents(o.program, texts, o.signal), (f) => [f.index, f.kind, f.line, f.column])
       .map((f) => ({ ...f, name: texts[f.index]!.name }))
       .sort(byPlace);
     return { ok: true, findings: found.map((f) => ({ kind: f.kind, title: f.title, confidence: f.confidence, file: f.name, line: f.line })) };

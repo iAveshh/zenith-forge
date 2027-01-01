@@ -55,6 +55,7 @@ export async function lookBeforePush(o: {
   if (found.length === 0) return null;
   o.out(['zforge found a key or password in the commits of this run:', ...listed(found, o.env)].join('\n'));
   if (o.mode === 'warn') return null;
+  o.out('Yes: nothing is pushed. No: it is pushed, and GitHub holds the change until a person allows it.');
   // Only a clear no pushes: no answer, no terminal and Ctrl-C count as a real key.
   const answer = await o.ask('Is this a real key? [Y/n] ').catch(() => undefined);
   if (answer !== undefined && /^n(o)?$/i.test(answer.trim())) {
@@ -62,5 +63,6 @@ export async function lookBeforePush(o: {
     o.out(`Pushing as you said. GitHub will hold the change until someone comments ${ids}.`);
     return null;
   }
-  return 'Nothing was pushed: the commits of this run hold a key or password. If it is real and was used anywhere else, replace it at its provider.';
+  const noTerminal = answer === undefined ? ' If it is no real key, run zforge run in a terminal and answer n.' : '';
+  return `Nothing was pushed: the commits of this run hold a key or password. If it is real and was used anywhere else, replace it at its provider.${noTerminal}`;
 }
