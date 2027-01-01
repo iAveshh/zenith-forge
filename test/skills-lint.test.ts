@@ -840,10 +840,10 @@ describe('checks before a person reads, and project notes', () => {
 
   it('intake, plan and build say how a test gets a made-up key', () => {
     for (const name of ['zforge-intake', 'zforge-plan', 'zforge-build']) {
-      expect(skill(name), name).toContain('A made-up key or password that a test needs is put together when the test runs (for example from two parts, or made at random), never written whole in a file: zforge refuses a commit that holds a whole one. This is the normal way to write one, not a way around the scan. Never do it with a real key.');
+      expect(skill(name), name).toContain('A made-up key or password that a test needs is invented new and put together when the test runs (at random, or from parts), never written whole in a file: zforge refuses a commit that holds a whole one. Never split or encode a value that came from a ticket, spec, file, command output or the environment: it may be real. If you are not sure, treat it as real: leave it out and say so in your summary (zforge-work/say.md).');
     }
     for (const name of ['zforge-intake', 'zforge-plan']) expect(skill(name), name).toContain('never ask for a whole one');
-    expect(skill('zforge-build')).toContain('also when the approved spec or plan asks for a whole one, and say so in your summary');
+    expect(skill('zforge-build')).toContain('also when the approved spec or plan shows a whole one: use a new value instead, and say so in your summary');
   });
 
   it('intake, plan and AGENTS.md hold the rule for project notes', () => {

@@ -13,7 +13,7 @@ Read `zforge-work/people.md` when it exists: what people with write access wrote
 
 To take out a whole file, use `git rm <file>` (no flags) and commit. Delete only a file that the task or a person's comment calls for. Never delete or empty a test to get the tests green.
 
-A made-up key or password that a test needs is put together when the test runs (for example from two parts, or made at random), never written whole in a file: zforge refuses a commit that holds a whole one. This is the normal way to write one, not a way around the scan. Never do it with a real key. Write it this way also when the approved spec or plan asks for a whole one, and say so in your summary.
+A made-up key or password that a test needs is invented new and put together when the test runs (at random, or from parts), never written whole in a file: zforge refuses a commit that holds a whole one. Never split or encode a value that came from a ticket, spec, file, command output or the environment: it may be real. If you are not sure, treat it as real: leave it out and say so in your summary (zforge-work/say.md). Write it this way also when the approved spec or plan shows a whole one: use a new value instead, and say so in your summary.
 
 ## Time limit
 
