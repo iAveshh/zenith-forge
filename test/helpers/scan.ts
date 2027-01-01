@@ -171,6 +171,9 @@ export function osvStandIn(dir: string, body: string): string {
  * A program in the place of OSV-Scanner that reads the folder. A lock file holds JSON: a list of
  * `[name, version, ...[problem, severity, repaired version]]`; other text holds no package, and a file that starts with
  * BROKEN cannot be read. `package.json`, `*.in` and `*.list` files are no lock files.
+ *
+ * A pipeline test steers it with a folder `osv-control` two levels above the program's own temporary folder: each start
+ * is noted in its file `runs`, and while it holds `no-list` the lists cannot be loaded.
  */
 export const lookingOsv = (dir: string): string => writeProgram(dir, 'osv-scanner', LOOKING_OSV);
 
@@ -186,6 +189,11 @@ function writeProgram(dir: string, name: string, text: string): string {
 const LOOKING_OSV = `#!/usr/bin/env node
 const fs = require('fs'), path = require('path');
 const a = process.argv.slice(2), out = a[a.indexOf('--output-file') + 1], folder = a[a.length - 1];
+const control = path.resolve('..', '..', 'osv-control');
+if (fs.existsSync(control)) {
+  fs.appendFileSync(path.join(control, 'runs'), 'run\\n');
+  if (fs.existsSync(path.join(control, 'no-list'))) { console.error('could not load db for RubyGems ecosystem: no network'); process.exit(127); }
+}
 const results = [];
 let read = 0, found = 0;
 const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => {
@@ -213,3 +221,6 @@ if (read === 0) process.exit(128);
 fs.writeFileSync(out, JSON.stringify({ results }));
 process.exit(found === 0 ? 0 : 1);
 `;
+
+/** A lock file of `lookingOsv`: one package with a serious problem, and the version that repairs it when there is one. */
+export const badLock = (fixed?: string): string => JSON.stringify([['rack', '1.0', ['GHSA-x', '9.8', ...(fixed === undefined ? [] : [fixed])]]]);
