@@ -22,7 +22,7 @@ The changelog lists what is new. The trial before the release ran five tickets o
 
 ## Built, not merged
 
-- **The scan for vulnerable packages** ([security](security.md#packages-with-known-problems)): built with tests only, not yet seen on real GitHub. The tests use stand-ins, and the real OSV-Scanner 2.8.1 on Linux with real lists. Nothing was run on Windows or macOS.
+- **The scan for vulnerable packages** ([security](security.md#packages-with-known-problems)): built (PR 130), with tests against stand-ins and with the real OSV-Scanner 2.8.1 on Linux. Seen on real GitHub on 2027-01-01 on two tickets in the pastebin trial: a vulnerable package was found, repaired by the agent in one ticket and allowed by a person in the other (`acceptance/security-scan.md`). Only npm packages were tried there. Nothing was run on Windows or macOS.
 
 ## Seen on real GitHub
 

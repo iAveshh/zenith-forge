@@ -108,11 +108,11 @@ Release files (`https://github.com/google/osv-scanner/releases/download/v2.8.1/<
 - The program is started once more after a run that gave no result. Time limit of one run: 4 minutes. Its log is read line by line as it comes and is never shown; a line of an error while loading a list means no result, whatever the exit code (seen: 1 when only one of two lists is missing); `detail` is one of our own sentences (`the list of known problems could not be downloaded` for 127).
 - Exit 128 with at least one `Scanned` line: read, no packages. With none: nothing was read.
 
-- [ ] Tests of `ensureOsv` as for Betterleaks (right sum, wrong sum leaves nothing, one failed download is tried again, unknown computer, already there, changed on disk).
-- [ ] Tests of `runOsv` with a stand-in program that writes a given log, report and exit code: all five exit cases above; a broken file beside a good one; a report that is no JSON or has another shape; a log line for a path outside the folder is left out; the program never sees `GH_TOKEN`, `GITHUB_TOKEN` or `ANTHROPIC_API_KEY`.
-- [ ] Tests of `scanPackages` with real git repositories and the stand-in: each decision above, one test each. A merge of the default branch that brings in a vulnerable package is not new.
-- [ ] One test with the real program (`ZFORGE_OSV`; skipped with a message when missing, failing when `ZFORGE_OSV_REQUIRED` is set), with a small ecosystem's list (RubyGems or Packagist, not npm): an old package is new on one side, known on both, and a broken lock file. CI installs the program where it installs Betterleaks, on Linux and Windows.
-- [ ] `third-party.json` and `docs/third-party.md`. Run the third-party check. Commit.
+- [x] Tests of `ensureOsv` as for Betterleaks (right sum, wrong sum leaves nothing, one failed download is tried again, unknown computer, already there, changed on disk).
+- [x] Tests of `runOsv` with a stand-in program that writes a given log, report and exit code: all five exit cases above; a broken file beside a good one; a report that is no JSON or has another shape; a log line for a path outside the folder is left out; the program never sees `GH_TOKEN`, `GITHUB_TOKEN` or `ANTHROPIC_API_KEY`.
+- [x] Tests of `scanPackages` with real git repositories and the stand-in: each decision above, one test each. A merge of the default branch that brings in a vulnerable package is not new.
+- [x] One test with the real program (`ZFORGE_OSV`; skipped with a message when missing, failing when `ZFORGE_OSV_REQUIRED` is set), with a small ecosystem's list (RubyGems or Packagist, not npm): an old package is new on one side, known on both, and a broken lock file. CI installs the program where it installs Betterleaks, on Linux and Windows.
+- [x] `third-party.json` and `docs/third-party.md`. Run the third-party check. Commit.
 
 ### Task 2: the record, the stage, the setting and a person's word
 
@@ -159,8 +159,8 @@ export const scanHolds: (r: ScanRecord, modes: ScanModes) => boolean;
 - `settle.ts` needs no change; add a test that a record with the new part is put back.
 - `local/run.ts` and `status-app/change.ts` pass the modes. A local change with an open package finding is told to run `zforge run` for the repair, as for a key.
 
-- [ ] Tests: every row of the fact's order; all nine combinations of the two modes in one table test for `scanFact` and `scan run`; each decision above; a record of part 1 with no `packages`; the cap; an allow for a package, an unknown id, a warning's id; a commit after an allow that changes no package file does not call the program.
-- [ ] Implement. `docs/settings.md` from the catalog. Commit.
+- [x] Tests: every row of the fact's order; all nine combinations of the two modes in one table test for `scanFact` and `scan run`; each decision above; a record of part 1 with no `packages`; the cap; an allow for a package, an unknown id, a warning's id; a commit after an allow that changes no package file does not call the program.
+- [x] Implement. `docs/settings.md` from the catalog. Commit.
 
 ### Task 3: the texts and the numbers
 
@@ -180,18 +180,18 @@ export const scanHolds: (r: ScanRecord, modes: ScanModes) => boolean;
 - A warning with `first`: "first lock file, so these may be old". Said once, not for each.
 - `builderNote` gets a second list: id, ecosystem, name, version, problem, file, repaired versions, all as JSON texts. The skill says: take the lowest repaired version that fits, with the project's own package manager, so that the lock file changes too; change nothing else; never edit a lock file by hand; for an unreadable lock file make it again; say so in `zforge-work/say.md` when it cannot be done.
 
-- [ ] Tests: the block for each state above, both parts mixed, 14 findings, a package name with a pipe and a mention; the comment for a key, a package, both, each failed part; the note; the same open set gives the same mark.
-- [ ] Re-pin the renders only after reading the diff. Commit.
+- [x] Tests: the block for each state above, both parts mixed, 14 findings, a package name with a pipe and a mention; the comment for a key, a package, both, each failed part; the note; the same open set gives the same mark.
+- [x] Re-pin the renders only after reading the diff. Commit.
 
 ### Task 4: the long tests
 
 **Files:** create `test/workflow-exec-pipeline-packages.test.ts` with its group in CI; extend `test/helpers/scan.ts`.
 
-- [ ] With stand-ins for both programs: a vulnerable package pushed in `build` leads to `scan-fix`, the repaired version, then `verify`, and the table says 1 found, 1 repaired; one with no repaired version leads to `await-scan`, then after an allow to `verify`; the list cannot be downloaded: waits, and `/zforge` goes on; a change with no package file never starts the program; `secrets: off` with `packages: stop`; the deploy job with an open package; a turn of the merge line; a pushed local run.
-- [ ] Run only this file and the files of part 1's pipeline tests. Commit.
+- [x] With stand-ins for both programs: a vulnerable package pushed in `build` leads to `scan-fix`, the repaired version, then `verify`, and the table says 1 found, 1 repaired; one with no repaired version leads to `await-scan`, then after an allow to `verify`; the list cannot be downloaded: waits, and `/zforge` goes on; a change with no package file never starts the program; `secrets: off` with `packages: stop`; the deploy job with an open package; a turn of the merge line; a pushed local run.
+- [x] Run only this file and the files of part 1's pipeline tests. Commit.
 
 ### Task 5: documents and proof
 
-- [ ] `docs/security.md`, `docs/daily-use.md`, `docs/workflow.md`, `docs/how-it-works.md`, `docs/status.md`, `docs/handoff.md`, `CHANGELOG.md`, the master plan, the design (one run over both sides; built).
+- [x] `docs/security.md`, `docs/daily-use.md`, `docs/workflow.md`, `docs/how-it-works.md`, `docs/status.md`, `docs/handoff.md`, `CHANGELOG.md`, the master plan, the design (one run over both sides; built).
 - [ ] Whole suite once on GitHub, with the long pipeline tests, type check and bundle.
-- [ ] On real GitHub, after the owner's yes for the trial: a ticket that adds a vulnerable package, and one that changes a package file in a project with known problems. Results in `acceptance/security-scan.md`.
+- [x] On real GitHub, after the owner's yes for the trial: a ticket that adds a vulnerable package, and one that changes a package file in a project with known problems. Results in `acceptance/security-scan.md`.
