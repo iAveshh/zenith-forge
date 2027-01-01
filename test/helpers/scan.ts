@@ -169,8 +169,8 @@ export function osvStandIn(dir: string, body: string): string {
 
 /**
  * A program in the place of OSV-Scanner that reads the folder. A lock file holds JSON: a list of
- * `[name, version, ...[problem, severity, repaired version]]`, and a file that starts with BROKEN cannot be read.
- * `package.json` files are no lock files.
+ * `[name, version, ...[problem, severity, repaired version]]`; other text holds no package, and a file that starts with
+ * BROKEN cannot be read. `package.json`, `*.in` and `*.list` files are no lock files.
  */
 export const lookingOsv = (dir: string): string => writeProgram(dir, 'osv-scanner', LOOKING_OSV);
 
@@ -191,10 +191,10 @@ let read = 0, found = 0;
 const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => {
   const p = path.join(d, e.name);
   if (e.isDirectory()) return walk(p);
-  if (e.name === 'package.json') return;
+  if (e.name === 'package.json' || /[.](in|list)$/.test(e.name)) return;
   const text = fs.readFileSync(p, 'utf8');
   if (text.startsWith('BROKEN')) return console.error('Error running ruby/gemfilelock extractor: ' + p.slice(1) + ': could not extract: bad');
-  const list = JSON.parse(text);
+  const list = text.startsWith('[') ? JSON.parse(text) : [];
   read++;
   console.error('Scanned ' + p + ' file and found ' + list.length + ' packages');
   const packages = list.map(([name, version, ...problems]) => {

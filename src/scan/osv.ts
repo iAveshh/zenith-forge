@@ -6,6 +6,8 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
+import type { Readable } from 'node:stream';
 import { checkedCopy, cleanEnv, removeQuietly, startFailure } from './betterleaks.js';
 import { isPinnedOsv } from './tool.js';
 
@@ -13,13 +15,17 @@ export interface OsvProblem { ecosystem: string; name: string; version: string; 
 export type OsvRun = { ok: true; read: string[]; broken: string[]; packages: number; problems: OsvProblem[] } | { ok: false; detail: string };
 
 const RUN_MS = 4 * 60_000;
-const LOG_MAX = 1 << 20;
+/** For the program, its lists and both tries. */
+export const TOTAL_MS = 6 * 60_000;
 const FIXED_MAX = 5;
 const ARGS = ['scan', 'source', '-r', '--no-ignore', '--no-resolve', '--all-packages'];
 const OUTPUT = ['--offline-vulnerabilities', '--download-offline-databases', '--format', 'json'];
 const PASSED_ON = ['HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'SSL_CERT_FILE', 'SSL_CERT_DIR'];
 const NO_LIST = 'the list of known problems could not be downloaded';
 const NO_REPORT = 'the program gave no complete report';
+const STOPPED = 'the program did not finish in time';
+/** The end of a version that comes before the release with the same numbers; "31.1-jre" is no such one. */
+const PRE_RELEASE = /^[.-]?(alpha|beta|preview|pre|rc|dev|snapshot|a|b|m)(?![a-z])/i;
 
 function environment(dir: string): NodeJS.ProcessEnv {
   const env = cleanEnv(dir);
@@ -28,26 +34,30 @@ function environment(dir: string): NodeJS.ProcessEnv {
   return env;
 }
 
-interface End { code: number | null; log: string; tooLong: boolean; failure?: string }
+interface End { code: number | null; failure?: string }
 
-function start(program: string, args: string[], cwd: string, timeout: number): Promise<End> {
+/** Calls `line` for each line as it comes: a long log is read to its end, and nothing of it is kept. */
+function eachLine(stream: Readable, line: (text: string) => void): void {
+  const decoder = new StringDecoder('utf8');
+  let rest = '';
+  stream.on('data', (chunk: Buffer) => {
+    const parts = (rest + decoder.write(chunk)).split('\n');
+    rest = parts.pop()!;
+    for (const part of parts) line(part.replace(/\r$/, ''));
+  });
+  stream.on('end', () => line(rest + decoder.end()));
+}
+
+function start(program: string, args: string[], cwd: string, timeout: number, line: (text: string) => void): Promise<End> {
   return new Promise((done) => {
-    const chunks: Buffer[] = [];
-    let size = 0;
-    const keep = (chunk: Buffer): void => {
-      if (size <= LOG_MAX) chunks.push(chunk);
-      size += chunk.length;
-    };
-    const end = (code: number | null, failure?: string): void =>
-      done({ code, log: Buffer.concat(chunks).toString('utf8'), tooLong: size > LOG_MAX, ...(failure === undefined ? {} : { failure }) });
     try {
       const child = spawn(program, args, { cwd, env: environment(cwd), stdio: ['ignore', 'pipe', 'pipe'], timeout, killSignal: 'SIGKILL' });
-      child.stdout.on('data', keep);
-      child.stderr.on('data', keep);
-      child.on('error', (e: NodeJS.ErrnoException) => end(null, startFailure(e.code)));
-      child.on('close', (code, signal) => end(code, signal === null ? undefined : 'the program did not finish in time'));
+      eachLine(child.stdout, line);
+      eachLine(child.stderr, line);
+      child.on('error', (e: NodeJS.ErrnoException) => done({ code: null, failure: startFailure(e.code) }));
+      child.on('close', (code, signal) => done(signal === null ? { code } : { code, failure: STOPPED }));
     } catch (e) {
-      end(null, startFailure((e as NodeJS.ErrnoException).code));
+      done({ code: null, failure: startFailure((e as NodeJS.ErrnoException).code) });
     }
   });
 }
@@ -64,31 +74,30 @@ function relativeTo(folder: string): (path: string) => string | null {
   };
 }
 
-/** Which files the program read and which it could not. Only the log says it. */
-function readLog(log: string, within: (path: string) => string | null): { read: string[]; broken: string[]; lines: number } {
+/** Which files the program read and which it could not, and whether a list did not load. Only the log says it. */
+function logReader(within: (path: string) => string | null) {
   const read = new Set<string>();
   const broken = new Set<string>();
-  let lines = 0;
-  for (const line of log.split(/\r?\n/)) {
-    const scanned = /^Scanned (.+) file and found \d+ packages?$/.exec(line);
+  const seen = { lines: 0, listFailed: false };
+  const line = (text: string): void => {
+    // A list that did not load leaves its packages unchecked, also when the run ends as a good one.
+    if (/^(could not load db for |Error running \S+ enricher:)/.test(text)) seen.listFailed = true;
+    const scanned = /^Scanned (.+) file and found \d+ packages?$/.exec(text);
     if (scanned) {
       const file = within(scanned[1]!);
       if (file !== null) read.add(file);
-      lines++;
-      continue;
+      seen.lines++;
+      return;
     }
     // "Error running <name> extractor: <path>: ...", or one indented "<path>: ..." line for each of several files.
-    const error = line.trim().replace(/^Error running \S+ extractor:\s*/, '');
+    const error = text.trim().replace(/^Error running \S+ extractor:\s*/, '');
     const reason = error.indexOf(': could not extract');
     const end = reason >= 0 ? reason : error.indexOf(': ');
     const file = end > 0 ? within(error.slice(0, end)) : null;
     if (file !== null) broken.add(file);
-  }
-  return { read: [...read].filter((f) => !broken.has(f)), broken: [...broken], lines };
+  };
+  return { line, seen, files: () => ({ read: [...read].filter((f) => !broken.has(f)), broken: [...broken] }) };
 }
-
-/** A list that did not load leaves its packages unchecked, also when the run ends as a good one. */
-const listFailed = (log: string): boolean => /^(could not load db for |Error running \S+ enricher:)/m.test(log);
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === 'string');
@@ -98,14 +107,58 @@ function severity(v: unknown): number | null {
   return Number(v) <= 10 ? Number(v) : null;
 }
 
-/** The repaired versions of this package in one vulnerability. Ranges of git commits hold none. */
-function repaired(vulnerability: Record<string, unknown>, name: string, ecosystem: string): string[] {
-  const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter(isRecord) : []);
-  return list(vulnerability['affected'])
-    .filter((a) => isRecord(a['package']) && a['package']['name'] === name && a['package']['ecosystem'] === ecosystem)
-    .flatMap((a) => list(a['ranges']).filter((r) => r['type'] !== 'GIT'))
-    .flatMap((r) => list(r['events']))
-    .flatMap((e) => (typeof e['fixed'] === 'string' ? [e['fixed']] : []));
+/** -1, 0 or 1; null where the text after the numbers does not say which is later. */
+function compareVersions(a: string, b: string): number | null {
+  const [x, y] = [a, b].map((v) => /^v?(\d+(?:\.\d+)*)(?!.*!)(.*)$/.exec(v));
+  if (!x || !y) return null;
+  const [m, n] = [x, y].map((v) => v[1]!.split('.').map(Number)) as [number[], number[]];
+  for (let i = 0; i < Math.max(m.length, n.length); i++) {
+    const difference = (m[i] ?? 0) - (n[i] ?? 0);
+    if (difference !== 0) return Math.sign(difference);
+  }
+  if (x[2] === y[2]) return 0;
+  const rank = (end: string): number | null => (end === '' ? 0 : PRE_RELEASE.test(end) ? -1 : /^[.-]?post/i.test(end) ? 1 : null);
+  const [r, q] = [rank(x[2]!), rank(y[2]!)];
+  return r === null || q === null || r === q ? null : Math.sign(r - q);
+}
+
+/** The repair of the part of a range that holds `version` (null: none yet); undefined when no part is known to hold it. */
+function holding(events: Record<string, unknown>[], version: string): string | null | undefined {
+  const from = (start: string): boolean => start === '0' || (compareVersions(version, start) ?? -1) >= 0;
+  let start: string | undefined;
+  for (const { introduced, fixed, last_affected: last } of events) {
+    if (typeof introduced === 'string') start = introduced;
+    else if (start !== undefined && typeof fixed === 'string') {
+      if (from(start) && compareVersions(version, fixed) === -1) return fixed;
+      start = undefined;
+    } else if (start !== undefined && typeof last === 'string') {
+      if (from(start) && (compareVersions(version, last) ?? 1) <= 0) return null;
+      start = undefined;
+    }
+  }
+  return start !== undefined && from(start) ? null : undefined;
+}
+
+/** PyPI takes "Zope.Interface" and "zope-interface" for one package. */
+export const packageName = (name: string, ecosystem: string): string => (ecosystem === 'PyPI' ? name.toLowerCase().replace(/[-_.]+/g, '-') : name);
+
+const records = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter(isRecord) : []);
+
+/**
+ * The versions that repair this package: those of the ranges that hold the installed version, and where that cannot be
+ * told, all that are not lower. Ranges of git commits hold no versions. Lowest first.
+ */
+function repaired(vulnerabilities: Record<string, unknown>[], name: string, ecosystem: string, version: string): string[] {
+  const ranges = vulnerabilities
+    .flatMap((v) => records(v['affected']))
+    .filter((a) => isRecord(a['package']) && a['package']['ecosystem'] === ecosystem && packageName(String(a['package']['name']), ecosystem) === packageName(name, ecosystem))
+    .flatMap((a) => records(a['ranges']).filter((r) => r['type'] === 'SEMVER' || r['type'] === 'ECOSYSTEM'))
+    .map((r) => records(r['events']));
+  const held = ranges.map((events) => holding(events, version)).filter((fixed) => fixed !== undefined);
+  const fixed = held.length > 0
+    ? held.filter((v) => v !== null)
+    : ranges.flat().flatMap((e) => (typeof e['fixed'] === 'string' && (compareVersions(e['fixed'], version) ?? 1) > 0 ? [e['fixed']] : []));
+  return [...new Set(fixed)].sort((a, b) => compareVersions(a, b) ?? 0).slice(0, FIXED_MAX);
 }
 
 /** One package of the report; null when it cannot be read. */
@@ -124,7 +177,7 @@ function packageProblems(v: unknown, file: string): OsvProblem[] | null {
     const names = [...new Set([...group['ids'], ...(isTexts(group['aliases']) ? group['aliases'] : [])])];
     const own = vulnerabilities.filter((x) => typeof x['id'] === 'string' && names.includes(x['id']));
     const title = own.map((x) => x['summary']).find((s): s is string => typeof s === 'string' && s !== '') ?? problem;
-    const fixed = [...new Set(own.flatMap((x) => repaired(x, name, ecosystem)))].slice(0, FIXED_MAX);
+    const fixed = repaired(own, name, ecosystem, version);
     out.push({ ecosystem, name, version, file, problem, names, title, severity: severity(group['max_severity']), fixed });
   }
   return out;
@@ -154,18 +207,15 @@ function readReport(path: string, within: (path: string) => string | null): { pa
   }
 }
 
-function outcome(end: End, out: string, folder: string): OsvRun {
+function outcome(end: End, log: ReturnType<typeof logReader>, out: string, within: (path: string) => string | null): OsvRun {
   if (end.failure !== undefined) return { ok: false, detail: end.failure };
   // 127: a list could not be loaded, and the report then looks clean.
-  if (end.code === 127 || listFailed(end.log)) return { ok: false, detail: NO_LIST };
+  if (end.code === 127 || log.seen.listFailed) return { ok: false, detail: NO_LIST };
   // 0: nothing found, 1: found, 128: no package in any file, and no report.
   if (end.code !== 0 && end.code !== 1 && end.code !== 128) return { ok: false, detail: `the program ended with ${end.code}` };
-  if (end.tooLong) return { ok: false, detail: 'the program wrote too much to read' };
-  const within = relativeTo(folder);
-  const { read, broken, lines } = readLog(end.log, within);
-  if (end.code === 128) return { ok: true, read, broken, packages: 0, problems: [] };
-  const report = lines === 0 ? null : readReport(out, within);
-  return report === null ? { ok: false, detail: NO_REPORT } : { ok: true, read, broken, ...report };
+  if (end.code === 128) return { ok: true, ...log.files(), packages: 0, problems: [] };
+  const report = log.seen.lines === 0 ? null : readReport(out, within);
+  return report === null ? { ok: false, detail: NO_REPORT } : { ok: true, ...log.files(), ...report };
 }
 
 async function once(program: string, dir: string, folder: string, timeout: number): Promise<OsvRun> {
@@ -174,12 +224,17 @@ async function once(program: string, dir: string, folder: string, timeout: numbe
   rmSync(out, { force: true });
   // An empty one: the program then reads no configuration of the scanned files.
   writeFileSync(config, '');
-  const end = await start(program, [...ARGS, '--config', config, ...OUTPUT, '--output-file', out, folder], dir, timeout);
-  return outcome(end, out, folder);
+  const within = relativeTo(folder);
+  const log = logReader(within);
+  const end = await start(program, [...ARGS, '--config', config, ...OUTPUT, '--output-file', out, folder], dir, timeout, log.line);
+  return outcome(end, log, out, within);
 }
 
-/** `folder`: the files to look at; paths in the result are relative to it, with `/`. */
-export async function runOsv(o: { program: string; folder: string; timeoutMs?: number }): Promise<OsvRun> {
+/**
+ * `folder`: the files to look at; paths in the result are relative to it, with `/`. `timeoutMs` is for one try and
+ * `totalMs` for both: a run that gave no result is tried once more, unless it was stopped for time.
+ */
+export async function runOsv(o: { program: string; folder: string; timeoutMs?: number; totalMs?: number }): Promise<OsvRun> {
   // mkdtemp makes it with mode 700.
   const dir = mkdtempSync(join(tmpdir(), 'zforge-osv-'));
   try {
@@ -187,9 +242,11 @@ export async function runOsv(o: { program: string; folder: string; timeoutMs?: n
     if (typeof copy === 'string') return { ok: false, detail: copy };
     // The program reports the real path.
     const folder = realpathSync.native(o.folder);
-    const run = (): Promise<OsvRun> => once(copy.path, dir, folder, o.timeoutMs ?? RUN_MS);
-    const first = await run();
-    return first.ok ? first : await run();
+    const end = Date.now() + (o.totalMs ?? TOTAL_MS);
+    const limit = (): number => Math.max(1, Math.min(o.timeoutMs ?? RUN_MS, end - Date.now()));
+    const first = await once(copy.path, dir, folder, limit());
+    if (first.ok || first.detail === STOPPED || Date.now() >= end) return first;
+    return await once(copy.path, dir, folder, limit());
   } finally {
     removeQuietly(dir);
   }
