@@ -88,7 +88,7 @@ Two stages are new, made like `ci-fix` and `await-ci`:
 | `scan-fix` | a finding at the stop level that the agent can work on, and fewer than two rounds spent | one run of the builder with the findings |
 | `await-scan` | a finding at the stop level that only a person can settle, or two rounds spent | the comment above; no agent runs |
 
-Both come after `build` and before `verify`. A failed test does not have to come first, and nothing is verified, reviewed, deployed or merged while a finding is open. The deploy job and the merge line check the record too.
+Both come after `build` and before `verify`. A failed test does not have to come first, and zforge verifies, reviews, deploys and merges nothing while a finding is open (GitHub's own merge button is not blocked). The deploy job and a `/zforge merge` run scan for themselves (decided after the final review). A clean change gets no commit of its own for the scan: the record goes with the next evidence commit.
 
 **Keys.** Betterleaks reads every commit of the change since it left the default branch, and the commit messages. So a key that was added and removed again is found.
 

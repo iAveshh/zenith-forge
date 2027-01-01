@@ -129,7 +129,7 @@ export const SCAN_FIX_ROUNDS = 2;
 - `local_pushed` and `pendingLocalRun` skip `(scan)` commits, as they skip `(ticket-changed)` and `(baseline)`.
 - `scan-fix` runs like `ci-fix`: `start-fix` is persisted before the agent starts, then stage `ai-fix` with a note, `security-scan.md` in the work folder, `cost record --agent scan-fix`, no review replies. For a local change `local_stage` says that the member's next `zforge run` does it.
 - `await-scan`: the comment, then the run ends. In the job past the cap it still acts.
-- The deploy job and the merge line do not scan. They refuse when the fact is not `clean`, by `covered`.
+- The deploy job and the merge line do not scan. They refuse when the fact is not `clean`, by `covered`. (Changed after the final review: the deploy job and a `/zforge merge` run scan for themselves, and a clean change gets no commit of its own for the scan.)
 - With `securityScan` off nothing runs. The step is rendered always, so the setting needs no new install.
 
 - [x] Pipeline tests with the real program where it is installed and a stand-in elsewhere: a key pushed in `build` leads to `scan-fix`, then `await-scan`, then after an allow to `verify`; a key pushed in an AI review fix and taken out again in the same run; the short road; a turn of the merge line; a pushed local run is recognised after a scan commit; a program that is missing waits and `/zforge` goes on; an agent that writes its own `security-scan.json`; the deploy job with an open finding; a change in flight without a record.

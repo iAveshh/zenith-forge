@@ -72,10 +72,11 @@ zforge looks for keys and passwords in the commits of a change, with the program
 **When.**
 
 - On GitHub, at each step of a run in which the branch has commits that were not scanned yet. This covers the build, fix runs, a person's push, a local run's push and a turn of the merge line.
+- The deploy job, and the run that a `/zforge merge` comment starts, scan for themselves.
 - In a local run, before zforge pushes: it asks you in the terminal.
 - With Claude Code, before the agent runs `git commit`: zforge refuses a commit with a key. This is a help, not a protection. Code that the agent writes can commit without it.
 
-**What stops.** A finding that the program is fairly or very sure of holds the change: nothing is verified, reviewed, deployed or merged. A finding it is less sure of, such as a plain password, is only a warning. The builder gets two rounds to take the key out of the file. A person still has to act, because the key stays in the history of the branch. A scan that cannot run holds the change too, and is never shown as clean.
+**What stops.** A finding that the program is fairly or very sure of holds the change: zforge verifies, reviews, deploys and merges nothing. GitHub's own merge button is not blocked by the scan. A finding it is less sure of, such as a plain password, is only a warning. The builder gets two rounds to take the key out of the file. A person still has to act, because the key stays in the history of the branch. A scan that cannot run holds the change too, and is never shown as clean.
 
 **What you do.**
 
@@ -91,7 +92,7 @@ zforge looks for keys and passwords in the commits of a change, with the program
 - `node_modules/`, many `vendor/` folders and Python library folders;
 - zforge's own saved test output and scan record;
 - keys that are on your default branch already;
-- text that is in no commit, such as a ticket or a comment.
+- text that is in no commit, such as a comment on GitHub or the pull request's description. The ticket's text is committed as `ticket.md`, so it is scanned.
 
 Commits made without the `git commit` hook are found only after the commit exists. A comment such as `gitleaks:allow` or `betterleaks:allow` beside a key does nothing, and a settings or ignore file for the program in your repository is not read.
 

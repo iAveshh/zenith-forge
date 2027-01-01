@@ -154,7 +154,7 @@ zforge looks for keys and passwords in every commit of a change ([what it finds 
 
 **On the pull request.** The table "Is it safe?" has a row `Security scan`. Below the table stands the count of leaked keys: found, repaired by the agent, allowed by a person, open and warnings, with at most 10 findings by file and line. "Repaired by the agent" stays 0: taking a key out of a file does not undo the leak. "gave no result" or "not run yet" means just that, never "clean".
 
-**When it holds a change.** While a key is still in a file, the builder takes it out, in at most two rounds. Then zforge comments `zforge stopped: this change contains a leaked key` and waits.
+**When it holds a change.** While a key is still in a file, the builder takes it out, in at most two rounds. Then zforge comments `zforge stopped: this change contains a leaked key` and waits. zforge merges and deploys nothing meanwhile. GitHub's own merge button is not blocked by the scan, so do not merge by hand.
 
 1. Replace each key at its provider.
 2. Comment `/zforge allow <id> <reason>`, one comment for each finding. The reason is shown on the pull request with your name.

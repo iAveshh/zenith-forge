@@ -11,8 +11,9 @@ Each release has a section here. Read "Needs your attention" before you update a
 ### Needs your attention
 
 - Update each project with `zforge update` and merge its pull request. **A job of an older rendered workflow does not scan until then.**
-- A change that is in flight is scanned from where it left your default branch.
-- zforge downloads Betterleaks from GitHub, on the runner in each run job and on a member's computer once.
+- A change that is in flight is scanned at its next run, from where it left your default branch.
+- The workflow downloads Betterleaks from GitHub's release page (github.com), and the download does not use `HTTPS_PROXY`. A self-hosted runner that cannot reach that page holds every built change. The way out is `securityScan.secrets: off` in `zforge.yaml` on your default branch. A member's computer downloads the program once.
+- The scan holds what zforge does. GitHub's own merge button is not blocked by it.
 
 ### Repaired
 
