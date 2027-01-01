@@ -151,7 +151,7 @@ Wiz was looked at and dropped because of its price. Design: `../specs/2026-12-31
 - [x] Pull request 1: leaked keys (Betterleaks), with the table of numbers on the pull request. Built (PR 129) and tried on real GitHub on 2027-01-01 (`acceptance/security-scan.md`, plan `2026-12-31-security-scan-keys.md`), merged on 2027-01-01.
 - [x] Pull request 2: vulnerable packages (OSV-Scanner), with their row in the table. Plan: `2027-01-01-security-scan-packages.md`. Built (PR 130) and tried on real GitHub on 2027-01-01 (`acceptance/security-scan.md`), merged with PR 130.
 - [x] Seen on real GitHub in a trial repository.
-- [ ] One local run on Windows.
+- [x] One local run on Windows (2027-01-02, rows SW1 to SW3 of `acceptance/security-scan.md`).
 
 ## To do: a reply does not reach a build run (seen 2027-01-01)
 
@@ -711,10 +711,12 @@ A gap that stops a wave is brought to the owner at once and does not wait for th
 
 - [x] The gap "a reply does not reach a build run" (section above).
 - [x] Version 2.4.0, changelog, status and handoff.
-- [ ] One local run on Windows with the key scan, on the owner's computer.
+- [x] One local run on Windows with the key scan, on the owner's computer (`acceptance/security-scan.md`, "On Windows").
 - [ ] All tests together on the release commit, long pipeline tests and Windows included.
 - [ ] Merge and publish, each with the owner's yes. Then the version in the install lines.
 - [ ] See on real GitHub: an answer that reaches a build, and an approved test that a conflict would have changed (ML-32).
+- [ ] Before the repository goes private (owner, 2027-01-02): on GitHub Pro the proof of origin exists only for public repositories, so publishing and `zforge update` need another check. The plain install address, the logo in comments and the docs links need a login then, and a full test run costs about 350 of 3,000 Actions minutes a month.
+- [ ] Small faults seen on Windows: the four points under "On Windows" in `acceptance/security-scan.md`.
 
 ## Approved tests in merge conflicts (owner, 2026-12-31: "Yes, repair it")
 
