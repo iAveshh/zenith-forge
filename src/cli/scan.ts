@@ -6,7 +6,7 @@ import type { GhCliClient } from '../github/client.js';
 import { scanCovered } from '../scan/covered.js';
 import { scanKeys } from '../scan/keys.js';
 import { mergeScan, parseScanRecord, recordText, type ScanRecord } from '../scan/record.js';
-import { ensureBetterleaks } from '../scan/tool.js';
+import { ensureBetterleaks, ensureOsv } from '../scan/tool.js';
 import { builderNote, scanHolds } from '../scan/text.js';
 import { config, parse, parsePr, required, UsageError } from './context.js';
 import { ghClient } from './stage.js';
@@ -26,17 +26,24 @@ const writeRecord = (path: string, r: ScanRecord): void => {
   writeFileSync(path, recordText(r));
 };
 
+const TOOLS = { betterleaks: { name: 'Betterleaks', ensure: ensureBetterleaks }, osv: { name: 'OSV-Scanner', ensure: ensureOsv } };
+
 /**
- * `zforge scan install --dir <dir>`: puts the pinned Betterleaks program into `dir` and prints its path. With
- * `--github-env` (the workflow): nothing when the scan is off, and the path or why there is none goes to later steps.
+ * `zforge scan install --dir <dir> [--tool betterleaks|osv]`: puts the pinned program into `dir` and prints its path.
+ * With `--github-env` (the workflow, Betterleaks only): nothing when the scan is off, and the path or why there is none
+ * goes to later steps.
  */
 export async function scanInstall(argv: string[]): Promise<number> {
-  const v = parse(argv, { dir: { type: 'string' }, 'github-env': { type: 'boolean' } });
+  const v = parse(argv, { dir: { type: 'string' }, tool: { type: 'string' }, 'github-env': { type: 'boolean' } });
   const dir = required(v, 'dir');
   const forSteps = v['github-env'] === true;
+  const tool = v['tool'] ?? 'betterleaks';
+  if (tool !== 'betterleaks' && tool !== 'osv') throw new UsageError('--tool must be betterleaks or osv');
+  if (forSteps && tool !== 'betterleaks') throw new UsageError('--github-env installs Betterleaks only');
   if (forSteps && config(v).securityScan.secrets === 'off') return 0;
-  const result = await ensureBetterleaks({ dir });
-  const why = result.ok ? '' : `Betterleaks was not installed (${result.why}): ${result.detail}`;
+  const { name, ensure } = TOOLS[tool];
+  const result = await ensure({ dir });
+  const why = result.ok ? '' : `${name} was not installed (${result.why}): ${result.detail}`;
   if (forSteps) appendFileSync(required(process.env as Record<string, unknown>, 'GITHUB_ENV'), result.ok ? `ZFORGE_SCAN_PROGRAM=${result.path}\n` : `ZFORGE_SCAN_WHY=${oneLine(why)}\n`);
   if (!result.ok) {
     process.stderr.write(`${why}\n`);

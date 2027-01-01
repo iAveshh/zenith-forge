@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { main } from '../src/cli/main.js';
-import { BETTERLEAKS_FILES, BETTERLEAKS_VERSION, ensureBetterleaks, makeFolders, tarProgram, testPrograms } from '../src/scan/tool.js';
+import { BETTERLEAKS_FILES, BETTERLEAKS_VERSION, ensureBetterleaks, ensureOsv, makeFolders, OSV_FILES, OSV_VERSION, tarProgram, testPrograms } from '../src/scan/tool.js';
 
 const broken = vi.hoisted(() => ({ cleanUp: false }));
 vi.mock('node:fs', async (original) => {
@@ -332,6 +332,71 @@ describe('the pinned release', () => {
   });
 });
 
+describe('ensureOsv', () => {
+  const PROGRAM = '#!/bin/sh\necho osv stand-in\n';
+  const osvFiles = { 'linux-x64': { file: 'osv-scanner_linux_amd64', sha256: sha(PROGRAM) } };
+  const get = (s: { fetchImpl: typeof fetch }, over: Partial<Parameters<typeof ensureOsv>[0]> = {}) =>
+    ensureOsv({ dir, platform: 'linux', arch: 'x64', files: osvFiles, fetchImpl: s.fetchImpl, ...over });
+  const answer = (text = PROGRAM): Response => ok(Buffer.from(text));
+  const installed = (): string => join(dir, `osv-scanner-${OSV_VERSION}`, 'osv-scanner');
+
+  it('downloads the program, checks it and gives its path; it is not downloaded again', async () => {
+    const s = server(() => answer());
+    expect(await get(s)).toEqual({ ok: true, path: installed() });
+    expect(s.asked).toEqual([`https://github.com/google/osv-scanner/releases/download/v${OSV_VERSION}/osv-scanner_linux_amd64`]);
+    expect(readFileSync(installed(), 'utf8')).toBe(PROGRAM);
+    if (posix) expect(statSync(installed()).mode & 0o777).toBe(0o755);
+    expect(readdirSync(dir)).toEqual([`osv-scanner-${OSV_VERSION}`]);
+    expect(await get(s)).toEqual({ ok: true, path: installed() });
+    expect(s.asked).toHaveLength(1);
+  });
+
+  it('a wrong sum is checksum and leaves nothing behind', async () => {
+    const s = server(() => answer('something else'));
+    expect(await get(s)).toEqual({ ok: false, why: 'checksum', detail: 'osv-scanner_linux_amd64 does not have the pinned sha256' });
+    expect(s.asked).toHaveLength(1);
+    expect(readdirSync(root)).toEqual([]);
+  });
+
+  it('tries a failed download once more, and says download after two', async () => {
+    const s = server(() => new Response('no', { status: 503 }), () => answer());
+    expect((await get(s)).ok).toBe(true);
+    expect(s.asked).toHaveLength(2);
+    rmSync(dir, { recursive: true, force: true });
+    expect(await get(server(() => new Response('no', { status: 503 })))).toEqual({ ok: false, why: 'download', detail: 'github.com: status 503' });
+  });
+
+  it('a computer for which there is no program is no-program', async () => {
+    const s = server(() => answer());
+    expect(await get(s, { platform: 'sunos' })).toEqual({ ok: false, why: 'no-program', detail: 'no program for sunos-x64' });
+    expect(s.asked).toEqual([]);
+  });
+
+  it('a program that was changed on disk is installed again', async () => {
+    mkdirSync(dirname(installed()), { recursive: true });
+    writeFileSync(installed(), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const s = server(() => answer());
+    expect((await get(s)).ok).toBe(true);
+    expect(s.asked).toHaveLength(1);
+    expect(readFileSync(installed(), 'utf8')).toBe(PROGRAM);
+  });
+
+  it('takes osv-scanner.exe for Windows', async () => {
+    const r = await get(server(() => answer('MZ')), { platform: 'win32', files: { 'win32-x64': { file: 'w.exe', sha256: sha('MZ') } } });
+    expect(r).toEqual({ ok: true, path: join(dir, `osv-scanner-${OSV_VERSION}`, 'osv-scanner.exe') });
+  });
+
+  it('has a program for each computer of the plan, and third-party.json records the version', () => {
+    expect(Object.keys(OSV_FILES).sort()).toEqual(['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'win32-arm64', 'win32-x64']);
+    for (const [k, f] of Object.entries(OSV_FILES)) {
+      expect(f.sha256, k).toMatch(/^[0-9a-f]{64}$/);
+      expect(f.file, k).toBe(`osv-scanner_${k.replace('win32', 'windows').replace('x64', 'amd64').replace('-', '_')}${k.startsWith('win32') ? '.exe' : ''}`);
+    }
+    const list = JSON.parse(readFileSync(resolve('third-party.json'), 'utf8')) as { name: string; version: string; license: string }[];
+    expect(list.filter((e) => e.name === 'osv-scanner')).toEqual([expect.objectContaining({ version: OSV_VERSION, license: 'Apache-2.0' })]);
+  });
+});
+
 describe('zforge scan install', () => {
   const run = async (args: string[]) => {
     let out = '';
@@ -360,5 +425,21 @@ describe('zforge scan install', () => {
 
   it('needs --dir', async () => {
     expect((await run([])).code).toBe(2);
+  });
+
+  it.runIf(here in OSV_FILES)('--tool osv installs the other program', async () => {
+    testPrograms.add(sha(SCRIPT));
+    const path = join(dir, `osv-scanner-${OSV_VERSION}`, posix ? 'osv-scanner' : 'osv-scanner.exe');
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, SCRIPT, { mode: 0o755 });
+    vi.stubGlobal('fetch', () => Promise.reject(new Error('no download is wanted')));
+    expect(await run(['--dir', dir, '--tool', 'osv'])).toEqual({ code: 0, out: `${path}\n`, err: '' });
+    vi.stubGlobal('fetch', async () => new Response(null, { status: 403 }));
+    expect(await run(['--dir', join(dir, 'other'), '--tool', 'osv'])).toEqual({ code: 1, out: '', err: 'OSV-Scanner was not installed (download): github.com: status 403\n' });
+  });
+
+  it('knows no other tool, and --github-env is for Betterleaks only', async () => {
+    expect((await run(['--dir', dir, '--tool', 'x'])).code).toBe(2);
+    expect((await run(['--dir', dir, '--tool', 'osv', '--github-env'])).code).toBe(2);
   });
 });

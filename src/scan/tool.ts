@@ -1,6 +1,6 @@
 /**
- * The Betterleaks program: the pinned release is downloaded from GitHub, checked against its sha256 and unpacked into a
- * folder of zforge's own.
+ * The programs of the security scan, Betterleaks and OSV-Scanner: the pinned release is downloaded from GitHub, checked
+ * against its sha256 and put into a folder of zforge's own.
  */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -20,6 +20,18 @@ export const BETTERLEAKS_FILES: Readonly<Record<string, { file: string; sha256: 
   'win32-arm64': { file: 'betterleaks_2.0.3_windows_arm64.zip', sha256: 'c53585ba82ebcf6e04a02e9e0fa79b9742038c8d64d0449659c2ab3559aa95be', program: 'e4bcab82a972df1ec9cfebe3117ff4f3a64ede2dcb215574d7799dfbdc03c273' },
 };
 
+export const OSV_VERSION = '2.8.1';
+
+/** As above; the release file is the program itself. */
+export const OSV_FILES: Readonly<Record<string, { file: string; sha256: string }>> = {
+  'linux-x64': { file: 'osv-scanner_linux_amd64', sha256: '57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f' },
+  'linux-arm64': { file: 'osv-scanner_linux_arm64', sha256: '883a9bd165b837e92a745ec87d7a307d663420009f553d1a78415a399a7d63fc' },
+  'darwin-x64': { file: 'osv-scanner_darwin_amd64', sha256: 'a4c9f489224ef5e0696fb7bb4d85bacdf24b668107af0c072f91298d68662c45' },
+  'darwin-arm64': { file: 'osv-scanner_darwin_arm64', sha256: '93c32a5854767fe0d99a5065ee082d9d9f62a20499b3dae2d0d7d21e62d84fe5' },
+  'win32-x64': { file: 'osv-scanner_windows_amd64.exe', sha256: 'aa70d283726977941ff7a0f227601f763b359b68d81f24e8514e7fe7b90809af' },
+  'win32-arm64': { file: 'osv-scanner_windows_arm64.exe', sha256: 'b69ad6146847a06e01047dd1f67512745fd725289b67394235608943f6a087d9' },
+};
+
 /** The stand-ins of zforge's own tests: added by a test in its own process, or built into the bundle that a test makes. */
 declare const __BETTERLEAKS_TEST_PROGRAMS__: string[] | undefined;
 export const testPrograms = new Set<string>(typeof __BETTERLEAKS_TEST_PROGRAMS__ === 'undefined' ? [] : __BETTERLEAKS_TEST_PROGRAMS__);
@@ -30,7 +42,11 @@ export function isPinned(bytes: Buffer, sum: string | undefined = BETTERLEAKS_FI
   return is === sum || testPrograms.has(is);
 }
 
+/** True for the bytes of the pinned OSV-Scanner of this computer. */
+export const isPinnedOsv = (bytes: Buffer): boolean => isPinned(bytes, OSV_FILES[`${process.platform}-${process.arch}`]?.sha256 ?? '');
+
 const RELEASE = `https://github.com/betterleaks/betterleaks/releases/download/v${BETTERLEAKS_VERSION}`;
+const OSV_RELEASE = `https://github.com/google/osv-scanner/releases/download/v${OSV_VERSION}`;
 const TRIES = 2;
 const TRY_MS = 120_000;
 const MAX_REDIRECTS = 5;
@@ -102,20 +118,14 @@ export function makeFolders(dir: string, exists: (path: string) => boolean = exi
 }
 
 /**
- * Unpacks beside the final place and renames, so that a program that is there is always a whole one, also with two
- * installs at the same time.
+ * `make` puts the program into a new folder beside the final place; it is then renamed, so that a program that is there
+ * is always a whole one, also with two installs at the same time.
  */
-async function unpack(archive: Buffer, file: string, dir: string, path: string): Promise<void> {
+async function place(dir: string, path: string, make: (temp: string) => Promise<string>): Promise<void> {
   makeFolders(dir);
   const temp = mkdtempSync(join(dir, '.tmp-'));
   try {
-    writeFileSync(join(temp, file), archive);
-    const name = path.endsWith('.exe') ? 'betterleaks.exe' : 'betterleaks';
-    // Relative names: GNU tar reads "C:\..." as a remote host. As root, tar would give the file to the account that the
-    // archive names.
-    const owner = process.platform === 'win32' ? [] : ['--no-same-owner'];
-    await promisify(execFile)(tarProgram(), ['-xf', file, ...owner, name], { cwd: temp, env: tarEnv(), timeout: TRY_MS });
-    const program = join(temp, name);
+    const program = await make(temp);
     if (!at(program)?.isFile()) throw new Error('the program in the archive is not a plain file');
     chmodSync(program, 0o755);
     mkdirSync(dirname(path), { recursive: true });
@@ -136,6 +146,15 @@ async function unpack(archive: Buffer, file: string, dir: string, path: string):
   }
 }
 
+async function unpack(archive: Buffer, file: string, temp: string, name: string): Promise<string> {
+  writeFileSync(join(temp, file), archive);
+  // Relative names: GNU tar reads "C:\..." as a remote host. As root, tar would give the file to the account that the
+  // archive names.
+  const owner = process.platform === 'win32' ? [] : ['--no-same-owner'];
+  await promisify(execFile)(tarProgram(), ['-xf', file, ...owner, name], { cwd: temp, env: tarEnv(), timeout: TRY_MS });
+  return join(temp, name);
+}
+
 /** Why unpacking failed, without the output of tar or the paths that Node puts in a message. */
 function unpackReason(e: unknown): string {
   const { code, syscall } = e as { code?: unknown; syscall?: string };
@@ -143,6 +162,55 @@ function unpackReason(e: unknown): string {
   if (typeof code === 'number') return `tar ended with ${code}`;
   if (typeof code === 'string') return code;
   return e instanceof Error && !('cmd' in e) ? e.message : 'tar did not run to its end';
+}
+
+/** The release for this computer, or why there is none. */
+function releaseFor<T>(files: Readonly<Record<string, T>>, platform: string, arch: string): T | ToolResult {
+  const key = `${platform}-${arch}`;
+  return Object.hasOwn(files, key) ? files[key]! : { ok: false, why: 'no-program', detail: `no program for ${key}` };
+}
+
+/** Installs the program at `path` unless the pinned one is there. `sum` is of the release file, `program` of the program. */
+async function ensure(o: {
+  dir: string;
+  path: string;
+  url: string;
+  file: string;
+  sum: string;
+  program: string;
+  fetchImpl: typeof fetch;
+  make: (download: Buffer, temp: string) => Promise<string>;
+}): Promise<ToolResult> {
+  const pinned = (): boolean => {
+    try {
+      return isInstalled(o.path) && isPinned(readFileSync(o.path), o.program);
+    } catch {
+      return false;
+    }
+  };
+  // A program that was changed since it was installed is installed again.
+  if (pinned()) return { ok: true, path: o.path };
+
+  let download: Buffer | undefined;
+  let failure = '';
+  for (let tried = 0; tried < TRIES && download === undefined; tried++) {
+    try {
+      download = await fetchRelease(o.url, o.fetchImpl);
+    } catch (e) {
+      failure = (e as Error).message;
+    }
+  }
+  if (download === undefined) return { ok: false, why: 'download', detail: failure };
+  if (createHash('sha256').update(download).digest('hex') !== o.sum) {
+    return { ok: false, why: 'checksum', detail: `${o.file} does not have the pinned sha256` };
+  }
+  try {
+    await place(o.dir, o.path, (temp) => o.make(download, temp));
+  } catch (e) {
+    return { ok: false, why: 'unpack', detail: unpackReason(e) };
+  }
+  if (!pinned()) return { ok: false, why: 'checksum', detail: 'the installed program does not have the pinned sha256' };
+  return { ok: true, path: o.path };
 }
 
 export async function ensureBetterleaks(o: {
@@ -153,40 +221,46 @@ export async function ensureBetterleaks(o: {
   files?: typeof BETTERLEAKS_FILES;
 }): Promise<ToolResult> {
   const platform = o.platform ?? process.platform;
-  const key = `${platform}-${o.arch ?? process.arch}`;
-  const files = o.files ?? BETTERLEAKS_FILES;
-  const release = Object.hasOwn(files, key) ? files[key] : undefined;
-  if (release === undefined) return { ok: false, why: 'no-program', detail: `no program for ${key}` };
+  const release = releaseFor(o.files ?? BETTERLEAKS_FILES, platform, o.arch ?? process.arch);
+  if ('ok' in release) return release;
   const dir = resolve(o.dir);
-  const path = join(dir, `betterleaks-${BETTERLEAKS_VERSION}`, platform === 'win32' ? 'betterleaks.exe' : 'betterleaks');
-  const pinned = (): boolean => {
-    try {
-      return isInstalled(path) && isPinned(readFileSync(path), release.program);
-    } catch {
-      return false;
-    }
-  };
-  // A program that was changed since it was installed is installed again.
-  if (pinned()) return { ok: true, path };
+  const name = platform === 'win32' ? 'betterleaks.exe' : 'betterleaks';
+  return ensure({
+    dir,
+    path: join(dir, `betterleaks-${BETTERLEAKS_VERSION}`, name),
+    url: `${RELEASE}/${release.file}`,
+    file: release.file,
+    sum: release.sha256,
+    program: release.program,
+    fetchImpl: o.fetchImpl ?? fetch,
+    make: (archive, temp) => unpack(archive, release.file, temp, name),
+  });
+}
 
-  let archive: Buffer | undefined;
-  let failure = '';
-  for (let tried = 0; tried < TRIES && archive === undefined; tried++) {
-    try {
-      archive = await fetchRelease(`${RELEASE}/${release.file}`, o.fetchImpl ?? fetch);
-    } catch (e) {
-      failure = (e as Error).message;
-    }
-  }
-  if (archive === undefined) return { ok: false, why: 'download', detail: failure };
-  if (createHash('sha256').update(archive).digest('hex') !== release.sha256) {
-    return { ok: false, why: 'checksum', detail: `${release.file} does not have the pinned sha256` };
-  }
-  try {
-    await unpack(archive, release.file, dir, path);
-  } catch (e) {
-    return { ok: false, why: 'unpack', detail: unpackReason(e) };
-  }
-  if (!pinned()) return { ok: false, why: 'checksum', detail: 'the installed program does not have the pinned sha256' };
-  return { ok: true, path };
+export async function ensureOsv(o: {
+  dir: string;
+  platform?: string;
+  arch?: string;
+  fetchImpl?: typeof fetch;
+  files?: typeof OSV_FILES;
+}): Promise<ToolResult> {
+  const platform = o.platform ?? process.platform;
+  const release = releaseFor(o.files ?? OSV_FILES, platform, o.arch ?? process.arch);
+  if ('ok' in release) return release;
+  const dir = resolve(o.dir);
+  const name = platform === 'win32' ? 'osv-scanner.exe' : 'osv-scanner';
+  return ensure({
+    dir,
+    path: join(dir, `osv-scanner-${OSV_VERSION}`, name),
+    url: `${OSV_RELEASE}/${release.file}`,
+    file: release.file,
+    sum: release.sha256,
+    program: release.sha256,
+    fetchImpl: o.fetchImpl ?? fetch,
+    make: async (bytes, temp) => {
+      const program = join(temp, name);
+      writeFileSync(program, bytes);
+      return program;
+    },
+  });
 }
