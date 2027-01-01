@@ -30,6 +30,14 @@ const withPackages = (packages: PackagesPart, r: ScanRecord = keys()): ScanRecor
 const both: ScanModes = { secrets: 'stop', packages: 'stop' };
 
 describe('mergePackages', () => {
+  it('a dropped finding that is gone is not counted', () => {
+    const first = mergePackages(undefined, checked(...Array.from({ length: 150 }, (_, i) => pkg(i))));
+    const second = mergePackages(first, checked(...Array.from({ length: 150 }, (_, i) => pkg(i + 200))));
+    expect(second.found.map((f) => f.state)).toEqual(Array(150).fill('open'));
+    expect(second.more).toBeUndefined();
+    const third = mergePackages(first, checked(...Array.from({ length: 151 }, (_, i) => pkg(i + 200))));
+    expect([third.more, third.moreSerious]).toEqual([1, 1]);
+  });
   it('a first good scan makes an open part', () => {
     expect(mergePackages(undefined, checked(pkg(1)))).toEqual({ state: 'checked', of: of('a'), failed: null, files: 2, existing: 3, found: [{ ...pkg(1), state: 'open' }] });
   });

@@ -189,7 +189,8 @@ describe('the packages on the pull request', () => {
 
   it.each([
     ['not changed', part([], { state: 'unchanged', files: 0 })],
-    ['not checked, no lock file', part([], { state: 'no-lock-file', files: 0, existing: 2 })],
+    ['not checked, no readable lock file', part([], { state: 'no-lock-file', files: 0, existing: 2 })],
+    ['not checked, no readable lock file', part([], { files: 0, existing: 2 })],
     ['gave no result', part([], { failed: 'the list could not be downloaded', existing: 2 })],
     ['not run yet', undefined],
   ])('packages %s: words, never a number', (words, packages) => {
@@ -197,6 +198,39 @@ describe('the packages on the pull request', () => {
     expect(block).toContain(`| Leaked keys | 0 | 0 | 0 | **0** | 0 |\n| Vulnerable packages | ${words} | | | | |`);
     expect(block).toContain('6 commits checked');
     expect(block).not.toContain('already had');
+  });
+
+  it('packages that could not be checked are named in the row; with an open one there are numbers', () => {
+    const none = part([], { state: 'no-lock-file', files: 0 });
+    expect(both(record([], { packages: none })).row[1]).toBe('nothing open, packages not checked');
+    expect(both(record([], { packages: part([], { files: 0 }) })).row[1]).toBe('nothing open, packages not checked');
+    expect(both(record([], { packages: none })).block).toContain('6 commits checked · nothing open, packages not checked');
+    expect(both(record([], { packages: none }), 'off').row[1]).toBe('nothing open, packages not checked');
+    expect(both(record([], { packages: none }), 'warn', 'warn').row[1]).toBe('nothing open, packages not checked (warn only)');
+    expect(both(record([key()], { packages: none })).row[1]).toBe('1 open');
+    for (const state of ['no-lock-file', 'checked'] as const) {
+      const { block } = both(record([], { packages: part([pkg()], { state, files: 0 }) }));
+      expect(block).toContain('| Vulnerable packages | 1 | 0 | 0 | **1** | 0 |');
+    }
+  });
+
+  it('an allowed finding that only warns now is a warning', () => {
+    const allow = { by: 'amy', at: 'x', reason: 'not used', comment: 2 };
+    const { block } = both(record([], { packages: part([pkg({ level: 'warn', state: 'allowed', allowed: allow })]) }));
+    expect(block).toContain('| Vulnerable packages | 0 | 0 | 0 | **0** | 1 |');
+    expect(shown(block)).toContain('- Warning: lodash 4.17.20 (GHSA-35jh, severity 7.4), `pnpm-lock.yaml`: allowed by `amy`, "not used"');
+  });
+
+  it('the 10 listed hold at least one of each part with an open finding', () => {
+    const keys = Array.from({ length: 12 }, (_, i) => key({ id: `leak-${String(i).padStart(6, '0')}` }));
+    const { block } = both(record(keys, { packages: part([pkg(), pkg({ id: 'pkg-000002' })]) }));
+    expect(block.match(/^- `leak-/gm)).toHaveLength(9);
+    expect(block.match(/^- `pkg-/gm)).toHaveLength(1);
+    expect(block).toContain('\n- and 4 more');
+    const many = Array.from({ length: 12 }, (_, i) => pkg({ id: `pkg-${String(i).padStart(6, '0')}` }));
+    const other = both(record([key(), allowed()], { packages: part(many) })).block;
+    expect(other.match(/^- `leak-/gm)).toHaveLength(1);
+    expect(other.match(/^- `pkg-/gm)).toHaveLength(9);
   });
 
   it('the row over both parts', () => {

@@ -218,9 +218,11 @@ export function mergePackages(prev: PackagesPart | undefined, scan: PackageScan 
     .map((f): Package => (f.state === 'open' && !notSeen(f) ? { ...f, state: 'gone' } : f));
   const all = [...left, ...now];
   const found = fitting(all, packageRank, PACKAGES_MAX, PACKAGES_BYTES);
+  // A repaired one that did not fit is nothing anyone has to see.
+  const live = (f: Package): boolean => f.state !== 'gone';
   return {
     state: scan.state, of: scan.of, failed: null, files: looked.files, existing: looked.existing, found,
-    ...cut(all, found, (f) => f.level === 'stop' && f.state !== 'gone'),
+    ...cut(all.filter(live), found.filter(live), (f) => f.level === 'stop'),
   };
 }
 

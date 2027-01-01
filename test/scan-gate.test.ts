@@ -107,8 +107,9 @@ describe('gate scan with packages', () => {
   });
   it('only a lock file that cannot be read', async () => {
     const text = await fresh(packagesOnly([unreadable]));
-    expect(text).toContain('**zforge stopped: this change has a lock file that can no longer be read.**');
-    expect(text).toContain('make the lock file again');
+    expect(text).toContain('**zforge stopped: this change has a package file that can no longer be read.**');
+    expect(text).toContain('repair the file, or make it again with your package manager when it is a lock file, and push');
+    expect(text).not.toContain('a lock file that can');
     expect(text).not.toContain('known problem');
   });
   it('both', async () => {
@@ -133,10 +134,30 @@ describe('gate scan with packages', () => {
     expect(text.match(/^- `(leak|pkg)-/gm)).toHaveLength(10);
     expect(text).toContain('- and 4 more');
   });
-  it('too many package findings', async () => {
-    const text = await fresh(packagesOnly([pkg(1)], { packages: part([pkg(1)], { more: 2, moreSerious: 2 }) }));
-    expect(text).toContain('Take the package change back');
-    expect(text).toContain('`securityScan.packages: warn`');
+  const box = (text: string): string => text.split('\n').filter((l) => l.startsWith('>')).join('\n');
+  const TOO_MANY = 'take the package change back and push, or set `securityScan.packages: warn` in `zforge.yaml` on the default branch, then comment `/zforge`.';
+  it('too many package findings: the box says what helps, and no allow', async () => {
+    const text = await fresh(packagesOnly([pkg(1), unreadable], { packages: part([pkg(1), unreadable], { more: 2, moreSerious: 2 }) }));
+    expect(box(text)).toContain(TOO_MANY);
+    expect(box(text)).not.toContain('allow');
+    expect(text).toContain('cannot all be allowed one by one');
+    const both = await fresh(record({ packages: part([pkg(1)], { more: 2, moreSerious: 2 }) }));
+    expect(box(both)).toContain(`For a package: ${TOO_MANY}`);
+  });
+  it('a failed part says too that the other has too many', async () => {
+    const text = await fresh(record({ failed: 'no program', keys: [], packages: part([pkg(1)], { more: 2, moreSerious: 2 }) }));
+    expect(text).toContain('more package problems than zforge can record');
+    expect(box(text)).toContain(TOO_MANY);
+    const keys = await fresh(record({ packages: part([], { failed: 'no list' }), keys: [], more: 2, moreSerious: 2 }));
+    expect(keys).toContain('more findings than zforge can record');
+    expect(keys).toContain('`securityScan.packages: off`');
+    expect(keys).toContain('switches that scan off (`warn` scans without holding changes), then comment `/zforge`.');
+  });
+  it('the 10 listed hold at least one package', async () => {
+    const text = await fresh(record({ keys: Array.from({ length: 12 }, (_, i) => key(i, { id: `leak-0000${10 + i}` })), packages: part([pkg(1), pkg(2)]) }));
+    expect(text.match(/^- `leak-/gm)).toHaveLength(9);
+    expect(text.match(/^- `pkg-/gm)).toHaveLength(1);
+    expect(text).toContain('- and 4 more');
   });
   it('a failed package scan names its setting, lists the keys, and is said again when a person asks', async () => {
     posts.length = 0;
@@ -190,6 +211,12 @@ describe('the builder note', () => {
     expect(note).toContain('- pkg-000009: the file "pnpm-lock.yaml" can no longer be read');
     expect(note).toContain('name "a\\n- evil", version "4.17.20", problem "GHSA-35jh", file "pnpm-lock.yaml", no repaired version');
     expect(note).not.toContain('pkg-000002');
+  });
+  it('escapes what JSON leaves as it is', () => {
+    const odd = 'a\u007f\u0085\u009f\u2028\u2029b';
+    const note = builderNote(record({ keys: [key(1, { file: odd, kind: odd })], packages: part([pkg(1, { name: odd, file: odd, fixed: [odd] }), { ...unreadable, file: odd }]) }), modes);
+    expect(note).not.toMatch(/[\u007f-\u009f\u2028\u2029]/);
+    expect(note.split('a\\u007f\\u0085\\u009f\\u2028\\u2029b')).toHaveLength(7);
   });
   it('speaks only of parts in stop mode', () => {
     expect(builderNote(r, { secrets: 'stop', packages: 'warn' })).not.toContain('pkg-');

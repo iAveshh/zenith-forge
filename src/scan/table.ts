@@ -36,8 +36,10 @@ export function packageEntry(f: Package, secrets: string[]): string {
   const unreadable = f.kind === 'unreadable';
   const severity = f.severity === null ? 'unknown' : f.severity.toFixed(1);
   const what = unreadable ? file : `${text(f.name)} ${text(f.version)} (${text(f.problem)}, severity ${severity}), ${file}`;
-  if (f.allowed !== undefined) return `- \`${f.id}\` ${what}${unreadable ? ' could not be read' : ''}: ${allowedBy(f.allowed, safe)}`;
-  if (f.level === 'warn') return `- Warning: ${what}${unreadable ? ' could not be read' : ''}`;
+  const unread = unreadable ? ' could not be read' : '';
+  const allowed = f.allowed === undefined ? '' : `: ${allowedBy(f.allowed, safe)}`;
+  if (f.level === 'warn') return `- Warning: ${what}${unread}${allowed}`;
+  if (allowed !== '') return `- \`${f.id}\` ${what}${unread}${allowed}`;
   if (unreadable) return `- \`${f.id}\` ${what} can no longer be read: open`;
   const repair = f.fixed.length === 0 ? 'no repaired version yet' : `repaired in ${f.fixed.map(text).join(' or ')}`;
   return `- \`${f.id}\` ${what}: open, ${repair}`;
@@ -62,6 +64,7 @@ interface Part {
 
 const NOT_RUN = 'not run yet';
 const NO_RESULT = 'gave no result';
+const NOT_CHECKED = 'not checked, no readable lock file';
 /** No result to show: without another part there is no table. */
 const pending = (p: Part): boolean => p.word === NOT_RUN || p.word === NO_RESULT;
 const counted = (n: number, one: string): string => `${n} ${n === 1 ? one : `${one}s`}`;
@@ -77,7 +80,7 @@ function sorted<T extends { state: string; allowed?: unknown }>(found: T[], stop
     open: open.map(entry), allowed: allowed.map(entry), warnings: other.map(entry), more: dropped.more,
     numbers: {
       found: serious.length + dropped.serious, repaired: serious.filter((f) => f.state === 'gone').length, allowed: allowed.length,
-      open: open.length + dropped.serious, warnings: other.filter((f) => f.state === 'open').length + dropped.more - dropped.serious,
+      open: open.length + dropped.serious, warnings: other.filter((f) => f.state !== 'gone').length + dropped.more - dropped.serious,
     },
   };
 }
@@ -112,7 +115,8 @@ function packagesPart(record: ScanRecord | null, mode: Mode, secrets: string[]):
   };
   const words = (word: string): Part => ({ ...part, numbers: undefined, word });
   if (p.failed !== null) return { ...words(NO_RESULT), reason: p.failed };
-  if (p.state === 'no-lock-file') return words('not checked, no lock file');
+  const unchecked = p.state === 'no-lock-file' || (p.state === 'checked' && p.files === 0);
+  if (unchecked && part.numbers!.open === 0) return words(NOT_CHECKED);
   if (p.state === 'unchanged' && p.found.length === 0) return words('not changed');
   if (p.state !== 'checked') return part;
   return {
@@ -129,9 +133,10 @@ function result(parts: Part[]): string {
   const holding = used.filter((p) => (p.numbers?.open ?? 0) > 0);
   const open = holding.reduce((sum, p) => sum + p.numbers!.open, 0);
   if (open === 0 && used.some((p) => p.word === NOT_RUN)) return NOT_RUN;
-  if (open === 0 && used.every((p) => p.numbers === undefined)) return used[0]!.word!;
+  if (open === 0 && used.every((p) => p.numbers === undefined && p.word !== NOT_CHECKED)) return used[0]!.word!;
   const warnOnly = (holding.length > 0 ? holding : used).every((p) => p.mode === 'warn');
-  return `${open === 0 ? 'nothing open' : `${open} open`}${warnOnly ? ' (warn only)' : ''}`;
+  const unchecked = open === 0 && used.some((p) => p.word === NOT_CHECKED) ? ', packages not checked' : '';
+  return `${open === 0 ? 'nothing open' : `${open} open`}${unchecked}${warnOnly ? ' (warn only)' : ''}`;
 }
 
 function numbersRow(p: Part): string {
@@ -140,10 +145,22 @@ function numbersRow(p: Part): string {
   return `| ${p.label} | ${n.found} | ${n.repaired} | ${n.allowed} | **${n.open}** | ${n.warnings} |`;
 }
 
+/**
+ * The entries to show, in their order, and how many are left: at most 10, among them the first open one of each scan.
+ * `open`: the open entries of each scan.
+ */
+export function tenOf(open: string[][], rest: string[]): { shown: string[]; left: number } {
+  const all = [...open.flat(), ...rest];
+  const firsts = new Set(open.flatMap((list, i) => (list.length === 0 ? [] : [open.slice(0, i).flat().length])));
+  const others = [...all.keys()].filter((i) => !firsts.has(i)).slice(0, LISTED - firsts.size);
+  const kept = new Set([...firsts, ...others]);
+  return { shown: all.filter((_, i) => kept.has(i)), left: all.length - kept.size };
+}
+
 function listOf(parts: Part[]): string {
-  const entries = [...parts.flatMap((p) => p.open), ...parts.flatMap((p) => p.allowed), ...parts.flatMap((p) => p.warnings)];
-  const hidden = Math.max(0, entries.length - LISTED) + parts.reduce((sum, p) => sum + p.more, 0);
-  return [...entries.slice(0, LISTED), ...(hidden > 0 ? [`- and ${hidden} more`] : []), ...parts.flatMap((p) => p.notes)].join('\n');
+  const { shown, left } = tenOf(parts.map((p) => p.open), [...parts.flatMap((p) => p.allowed), ...parts.flatMap((p) => p.warnings)]);
+  const hidden = left + parts.reduce((sum, p) => sum + p.more, 0);
+  return [...shown, ...(hidden > 0 ? [`- and ${hidden} more`] : []), ...parts.flatMap((p) => p.notes)].join('\n');
 }
 
 const reasonText = (why: string, secrets: string[]): string => plain(sliceSafe(scrubSecrets(why, secrets), 300));

@@ -1,5 +1,5 @@
 import { mkdtempSync, rmSync } from 'node:fs';
-import { RESOLVE_NOTE, TEST_RESULTS_NOTE } from '../src/local/prompt.js';
+import { COMMAND_NOTES, RESOLVE_NOTE, TEST_RESULTS_NOTE } from '../src/local/prompt.js';
 import { mergedNote } from '../src/git/branch-update.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -290,6 +290,13 @@ describe('core skills content versus the library', () => {
 
   it('zforge-verify runs the build command with the tests when it fixes code', () => {
     expect(skill('zforge-verify')).toMatch(/test command and, when one is set, the configured build command/);
+  });
+
+  it('zforge-build and the run note of scan-fix: only configured commands may change a lock file', () => {
+    const c = skill('zforge-build');
+    expect(c).toContain('You may run only the configured commands. When none of them can change the lock file (`npm ci`, `--frozen-lockfile`, `--immutable`), change neither the manifest nor the lock file, and say so in `zforge-work/say.md`.');
+    for (const words of ['change the version there', 'repairs all listed problems of that package', 'starting from the default branch', 'A package file that can no longer be read']) expect(c).toContain(words);
+    expect(COMMAND_NOTES['scan-fix']).toContain('When no configured command can change the lock file, change neither the manifest nor the lock file, and say so in zforge-work/say.md.');
   });
 
   it('zforge-build says how to take out a whole file, and that no test is deleted to get green', () => {
