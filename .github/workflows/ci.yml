@@ -33,14 +33,14 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      # The Windows job: by hand, and for a pull request that changes what it packs and installs (or whose changed
-      # files cannot be read).
+      # The Windows job: by hand, and for a pull request that changes what it packs and installs or the tests of the
+      # key scan (or whose changed files cannot be read).
       - id: windows
         env:
           EVENT: ${{ github.event_name }}
         run: |
           changed="$(git diff --name-only HEAD^1 HEAD)" || changed=src/
-          if [ "$EVENT" = workflow_dispatch ] || { [ "$EVENT" = pull_request ] && printf '%s\n' "$changed" | grep -qE '^(src/|core/|scripts/|package(-lock)?\.json$|third-party\.json$|\.github/workflows/ci\.yml$)'; }; then
+          if [ "$EVENT" = workflow_dispatch ] || { [ "$EVENT" = pull_request ] && printf '%s\n' "$changed" | grep -qE '^(src/|core/|scripts/|package(-lock)?\.json$|third-party\.json$|test/(scan-|precommit-hook|helpers/scan\.ts)|\.github/workflows/ci\.yml$)'; }; then
             echo windows=true >> "$GITHUB_OUTPUT"
           else
             echo windows=false >> "$GITHUB_OUTPUT"
@@ -95,7 +95,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.windows == 'true'
     runs-on: windows-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     defaults:
       run:
         shell: bash
@@ -125,6 +125,18 @@ jobs:
           second="$(zforge.cmd install --target "$RUNNER_TEMP/client")"
           printf '%s\n' "$second"
           if grep -q '^skipped ' <<< "$second"; then echo "a second install skipped a file" >&2; exit 1; fi
+      # The tests of the key scan run with the pinned program, installed as zforge itself installs it (download, sums,
+      # unpacking). ZFORGE_BETTERLEAKS_REQUIRED makes them fail, not skip, when it is missing.
+      - name: the pinned scan program
+        run: |
+          npm run bundle
+          program="$(node dist/zforge.mjs scan install --dir "$RUNNER_TEMP/zforge-scan")"
+          echo "ZFORGE_BETTERLEAKS=$program" >> "$GITHUB_ENV"
+          echo ZFORGE_BETTERLEAKS_REQUIRED=1 >> "$GITHUB_ENV"
+      - name: the key scan
+        run: |
+          npx vitest run test/scan-keys.test.ts test/scan-tool.test.ts
+          npx vitest run test/precommit-hook.test.ts -t 'real program'
       - name: editing zforge.yaml
         run: npx vitest run test/settings-edit.test.ts test/risk.test.ts
       - name: a git.exe and a gh.exe inside the repository never run
@@ -169,6 +181,14 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: git config --global user.name ci && git config --global user.email ci@example.invalid
+      # The tests of the key scan run with the pinned program, installed as zforge itself installs it (download, sums,
+      # unpacking). ZFORGE_BETTERLEAKS_REQUIRED makes them fail, not skip, when it is missing.
+      - name: the pinned scan program
+        run: |
+          npm run bundle
+          program="$(node dist/zforge.mjs scan install --dir "$RUNNER_TEMP/zforge-scan")"
+          echo "ZFORGE_BETTERLEAKS=$program" >> "$GITHUB_ENV"
+          echo ZFORGE_BETTERLEAKS_REQUIRED=1 >> "$GITHUB_ENV"
       - run: npx vitest run --exclude 'test/workflow-exec-pipeline-*.test.ts' --shard=${{ matrix.shard }}/3 --maxWorkers=2
 
   pipeline:
@@ -191,6 +211,14 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: git config --global user.name ci && git config --global user.email ci@example.invalid
+      # The tests of the key scan run with the pinned program, installed as zforge itself installs it (download, sums,
+      # unpacking). ZFORGE_BETTERLEAKS_REQUIRED makes them fail, not skip, when it is missing.
+      - name: the pinned scan program
+        run: |
+          npm run bundle
+          program="$(node dist/zforge.mjs scan install --dir "$RUNNER_TEMP/zforge-scan")"
+          echo "ZFORGE_BETTERLEAKS=$program" >> "$GITHUB_ENV"
+          echo ZFORGE_BETTERLEAKS_REQUIRED=1 >> "$GITHUB_ENV"
       - run: npx vitest run test/workflow-exec-pipeline- --shard=${{ matrix.shard }}/11 --maxWorkers=2 --passWithNoTests
 
   bench:

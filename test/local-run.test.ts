@@ -3484,7 +3484,8 @@ echo "$ZFORGE_SCAN_PROGRAM|$ZFORGE_SCAN_MODE" > "$DIR/scan-env"`;
   });
 
   const real = process.env['ZFORGE_BETTERLEAKS'] ?? '';
-  it.skipIf(!real)('finds the key with the real program, in the linked worktree of the run', async () => {
+  it.skipIf(!real && process.env['ZFORGE_BETTERLEAKS_REQUIRED'] !== '1')('finds the key with the real program, in the linked worktree of the run', async () => {
+    expect(existsSync(real), 'ZFORGE_BETTERLEAKS names no program').toBe(true);
     const s = keyed('real');
     const r = await run(s, {}, fakeGh(), { ...scanning(s, ''), installScan: async () => ({ ok: true, path: real }) });
     expect(r.code, r.err + r.out).toBe(1);

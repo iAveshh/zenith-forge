@@ -10,6 +10,7 @@ import { holdsGitCommit, preCommit } from '../src/scan/precommit.js';
 import { fakeToken, lookingStandIn, newRepo, standIn, testBundle, type Repo } from './helpers/scan.js';
 
 const real = process.env['ZFORGE_BETTERLEAKS'] ?? '';
+const required = process.env['ZFORGE_BETTERLEAKS_REQUIRED'] === '1';
 const SLOW = 'exec sleep 30';
 
 let root: string;
@@ -244,7 +245,8 @@ describe('hook pre-commit', () => {
     expect(hook('git add -A && git commit -m x').code).toBe(2);
   });
 
-  it.skipIf(!real)('finds a key with the real program', async () => {
+  it.skipIf(!real && !required)('finds a key with the real program', async () => {
+    expect(existsSync(real), 'ZFORGE_BETTERLEAKS names no program').toBe(true);
     const t = fakeToken();
     repo.write('src/mail.ts', `one\ntwo\nconst token = "${t}";\n`);
     const reasons = await preCommit({ command: 'git commit -am x', cwd: repo.dir, changeId: 'c1', env: { ...process.env, ZFORGE_SCAN_PROGRAM: real } });

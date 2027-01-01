@@ -138,7 +138,8 @@ describe.skipIf(program === '' && !required)('keys in the commits of a change, w
     return main;
   }
 
-  it.each(['b.txt', 'b \u00e9 "q".txt'])('gives nothing for a key of the default branch in a file the change renamed to %s', async (to) => {
+  // Windows has no file names with a quote.
+  it.each(['b.txt', posix ? 'b \u00e9 "q".txt' : 'b \u00e9.txt'])('gives nothing for a key of the default branch in a file the change renamed to %s', async (to) => {
     repo.write('a.txt', '1\n2\n3\n4\n5\n6\n7\n8\n');
     repo.commit('a');
     repo.git('checkout', '-q', 'main');
