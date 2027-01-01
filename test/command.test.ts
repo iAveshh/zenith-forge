@@ -717,10 +717,31 @@ describe('peopleFor: answers after the plan was written', () => {
     const only = (await peopleFor(gh([say(3, 'amy', 10, 'changed later', { updatedAt: at(13) })]), { pr: 7, stage: 'ai-review', planAt: at(4), firstReviewAt: at(11) }))!;
     expect(only).toContain('Comments left out: 1.');
   });
-  it('without a plan they are the comments after the words of the spec approval; with neither time, none', async () => {
+  it('without a plan they are the comments after the words of the spec approval, else after the spec; with no time, none', async () => {
     const later = gh([say(1, 'amy', 9, 'an answer')]);
-    expect(await peopleFor(later, { pr: 7, stage: 'verify', specWindow: { since: at(3), until: at(8) } })).toContain(`${at(9)}${LABEL}\nan answer`);
+    const window = { since: at(3), until: at(8) };
+    expect(await peopleFor(later, { pr: 7, stage: 'verify', specAt: at(3), specWindow: window })).toContain(`${at(9)}, after the spec was approved\nan answer`);
+    // A small ticket whose spec has no open question: no window.
+    for (const stage of ['build', 'verify', 'ai-review', 'ai-fix'] as const) {
+      const text = (await peopleFor({ ...later, labelEvents: async () => [] }, { pr: 7, stage, specAt: at(3) }))!;
+      expect(text, stage).toContain(stage === 'build' ? `${at(9)}\nan answer` : `${at(9)}, after the spec was written\nan answer`);
+    }
     expect(await peopleFor(later, { pr: 7, stage: 'verify' })).toBeNull();
+    // The plan's time comes first.
+    expect(await peopleFor(later, { pr: 7, stage: 'verify', planAt: at(4), specAt: at(3), specWindow: window })).toContain(`${at(9)}${LABEL}\nan answer`);
+  });
+  it('with approvers the window of the plan counts only when the plan was approved: all else is an answer', async () => {
+    const none = { ...gh([say(1, 'amy', 9, 'from a reviewer'), say(2, 'bo', 9, 'from another writer'), say(3, 'bo', 10, '/zforge\nwords below')]), labelEvents: async () => [] };
+    for (const [o, label] of [[{ planAt: at(4) }, LABEL], [{ specAt: at(3) }, ', after the spec was written']] as const) {
+      const text = (await peopleFor(none, { pr: 7, stage: 'build', approvers: ['amy'], ...o }))!;
+      expect(text).toContain(`${at(9)}${label}\nfrom a reviewer`);
+      expect(text).not.toContain('from another writer');
+      expect(text).not.toContain('words below');
+      expect(text).toContain(`(Comments left out: 2. ${label.slice(2, 3).toUpperCase()}${label.slice(3)} only unedited comments of people who may approve it count here.)`);
+      expect(await peopleFor(none, { pr: 7, stage: 'build', ...o })).toContain('from another writer');
+    }
+    // With the plan approval known, its window is as it was: any writer's.
+    expect(await peopleFor(gh([say(1, 'bo', 5, 'on the plan')]), { pr: 7, stage: 'build', planAt: at(4), approvers: ['amy'] })).toContain('on the plan');
   });
   it('the words below /zforge reach the build of a small ticket without plan and window', async () => {
     const text = (await peopleFor({ ...gh([say(1, 'amy', 9, '/zforge\nuse the old table')]), labelEvents: async () => [] }, { pr: 7, stage: 'build' }))!;
@@ -746,7 +767,11 @@ describe('peopleFor: answers after the plan was written', () => {
     expect(text).toContain('kept words');
     expect(text).not.toContain('rewritten words');
     expect(text).toContain(REVIEWERS_ONLY(1));
+    expect(text).toContain('(Some words that go with the approval of the spec are left out or cut.)');
     expect(await peopleFor(c, o)).toContain('rewritten words');
+    // A stranger's edit leaves no words of a person out.
+    const stranger = (await peopleFor(gh([say(3, 'eve', 5, 'edited later', { updatedAt: at(12) })]), { ...o, approvers: ['amy'] }))!;
+    expect(stranger).not.toContain('approval of the spec are left out or cut');
   });
   it('comments of strangers never take the lookups of an answer or of the older texts', async () => {
     const comments = [
@@ -811,7 +836,7 @@ describe('peopleFor after an approved spec (documentation standard 3)', () => {
       expect(text).toContain(`review (unknown), ${at(6)}\nin a review`);
       // Written after the window: not the plan's; the build's plain comments hold it; later stages get it as an answer.
       if (stage === 'draft-plan') expect(text).not.toContain('after the approval');
-      else expect(text, stage).toContain(stage === 'build' ? `${at(9)}\nafter the approval` : ', after the plan was written\nafter the approval');
+      else expect(text, stage).toContain(stage === 'build' ? `${at(9)}\nafter the approval` : ', after the spec was approved\nafter the approval');
     }
     expect(await peopleFor(gh, { pr: 7, stage: 'draft-plan', issue: 3 })).toBeNull();
   });

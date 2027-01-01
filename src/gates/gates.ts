@@ -24,6 +24,8 @@ export interface RunFacts {
   planWrittenAt?: string;
   /** planWrittenAt before a revocation raised it: the answers of people are read from here (people.md). */
   planUnraisedAt?: string;
+  /** The same for specWrittenAt. */
+  specUnraisedAt?: string;
   /** When the first round of the AI reviewer was recorded. */
   aiFirstReviewAt?: string;
   /**

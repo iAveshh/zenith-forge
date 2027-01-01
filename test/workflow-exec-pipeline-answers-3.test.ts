@@ -116,6 +116,6 @@ describe('the answer to a run that asked something, after the plan was written',
     expect(first.out).toContain('repeated without progress');
     const j = answer(p, '/zforge');
     expect(j.stage, j.out).toBe('deploy');
-    for (const stage of ['verify', 'ai-review']) expect(people(p, stage), stage).toContain(ANSWER);
+    for (const stage of ['verify', 'ai-review']) expect(people(p, stage), stage).toContain(`after the spec was approved\n${ANSWER}`);
   });
 });

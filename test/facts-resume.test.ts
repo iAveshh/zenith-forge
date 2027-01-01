@@ -69,7 +69,7 @@ describe('the two times the answers of people are read by (people.md)', () => {
     writeFileSync(join(root, 'ai-review.json'), JSON.stringify({ round: 2, codeSig: code, at: at(5), depth: 'balanced', restarts: 0, findings: [], bodyOnly: [], e2e: { passed: 0, failed: 0 }, green: true, history: [round(1, 4), round(2, 5)] }));
     writeFileSync(join(root, 'plan.md'), '# Plan\n');
     const gh = { permission: async () => 'write', zforgeComments: async () => [], labelEvents: async () => [], reviews: async () => [], revocations: async () => revocations } as unknown as GithubClient;
-    const f = await deriveFacts({ folder: { root, changeId: 'x' }, tier: 'low', config, codeVerified: true, code, planWrittenAt: at(2), review: { gh, pr: 1, currentCommits: new Set() } });
+    const f = await deriveFacts({ folder: { root, changeId: 'x' }, tier: 'low', config, codeVerified: true, code, planWrittenAt: at(2), specWrittenAt: at(1), review: { gh, pr: 1, currentCommits: new Set() } });
     rmSync(root, { recursive: true, force: true });
     return f;
   }
@@ -81,6 +81,8 @@ describe('the two times the answers of people are read by (people.md)', () => {
     const f = await facts([at(7)]);
     expect(Date.parse(f.planWrittenAt!)).toBe(Date.parse(at(7)));
     expect(f.planUnraisedAt).toBe(at(2));
+    expect(f.specUnraisedAt).toBe(at(1));
     expect(await facts([])).not.toHaveProperty('planUnraisedAt');
+    expect(await facts([])).not.toHaveProperty('specUnraisedAt');
   });
 });

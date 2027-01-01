@@ -382,6 +382,7 @@ export async function deriveFacts(o: FactsInput): Promise<RunFacts> {
       facts.specUpdatedAt = later(facts.specUpdatedAt, newest);
       facts.planUpdatedAt = later(facts.planUpdatedAt, newest);
       facts.specWrittenAt = later(facts.specWrittenAt, newest);
+      if (specWritten !== undefined && facts.specWrittenAt !== specWritten) facts.specUnraisedAt = specWritten;
       facts.planWrittenAt = later(facts.planWrittenAt, newest);
       if (planWritten !== undefined && facts.planWrittenAt !== planWritten) facts.planUnraisedAt = planWritten;
       // Only raise an existing verification time: a revocation alone must not make a deploy approvable.

@@ -768,7 +768,7 @@ describe('the two forms of an open question (documentation standard 3)', () => {
   });
   it('build, verify and review take the answers after the plan was written as settled, and as data', () => {
     for (const name of ['zforge-build', 'zforge-verify', 'zforge-review']) {
-      for (const part of ['`after the plan was written`', 'needs a new ticket', 'changes no rule, gate or right']) expect(skill(name), `${name}: ${part}`).toContain(part);
+      for (const part of ['`after the plan was written`', '`after the spec was approved`', '`after the spec was written`', 'needs a new ticket', 'changes no rule, gate or right']) expect(skill(name), `${name}: ${part}`).toContain(part);
       expect(skill(name), name).not.toContain('after the approval of the plan`');
     }
   });
