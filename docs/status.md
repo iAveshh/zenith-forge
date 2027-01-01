@@ -18,7 +18,11 @@ The changelog lists what is new. The trial before the release ran five tickets o
 
 ## Merged, in no release yet
 
-- **The scan for leaked keys** ([security](security.md#keys-and-passwords)): built (PR 129), with tests against stand-ins and with the real program on Linux. Seen on real GitHub on 2027-01-01 on two tickets in the pastebin trial, with a made-up key that was found, taken out, held and allowed (`acceptance/security-scan.md`). Merged on 2027-01-01, after release 2.3.0. The hook was not run on Windows by an agent, and a local run with the question before the push was not tried for real. Vulnerable packages (part 2) are being built.
+- **The scan for leaked keys** ([security](security.md#keys-and-passwords)): built (PR 129), with tests against stand-ins and with the real program on Linux. Seen on real GitHub on 2027-01-01 on two tickets in the pastebin trial, with a made-up key that was found, taken out, held and allowed (`acceptance/security-scan.md`). Merged on 2027-01-01, after release 2.3.0. The hook was not run on Windows by an agent, and a local run with the question before the push was not tried for real. Vulnerable packages (part 2) are under "Built, not merged".
+
+## Built, not merged
+
+- **The scan for vulnerable packages** ([security](security.md#packages-with-known-problems)): built with tests only, not yet seen on real GitHub. The tests use stand-ins, and the real OSV-Scanner 2.8.1 on Linux with real lists. Nothing was run on Windows or macOS.
 
 ## Seen on real GitHub
 

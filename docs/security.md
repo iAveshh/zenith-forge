@@ -96,6 +96,44 @@ zforge looks for keys and passwords in the commits of a change, with the program
 
 Commits made without the `git commit` hook are found only after the commit exists. A comment such as `gitleaks:allow` or `betterleaks:allow` beside a key does nothing, and a settings or ignore file for the program in your repository is not read.
 
+## Packages with known problems
+
+zforge also looks for packages with known problems that a change brings in, with [OSV-Scanner](third-party.md) 2.8.1. Plain code does it, not an agent. The setting `securityScan.packages` is `stop` (the default), `warn` (findings are only listed) or `off`. It is read from your default branch, and it is independent of `securityScan.secrets`.
+
+**What is read.** The names and versions in lock files and requirements files, and in `go.mod`, `pom.xml` and .NET project and package files. zforge compares the change with the commit of your default branch that it left from, in one run with one list. Only a problem that the change alone has counts. Nothing about your project leaves the machine. The list of known problems is downloaded from `osv-vulnerabilities.storage.googleapis.com`, only when a package file changed, and it is large (226 MB for npm). A later run may download it again.
+
+**When.** On GitHub, at each step of a run. The deploy job and a run that a `/zforge merge` comment starts scan for themselves when needed. Not in local runs and not before a `git commit`: GitHub finds these after the push.
+
+**What stops and what warns.**
+
+| Finding | Effect |
+|---|---|
+| A new problem of severity 7.0 or more, or with no severity | stops |
+| A new problem below 7.0 | warns |
+| A problem that the default branch has already | counted, never stops |
+| Any problem in a first lock file (the folder had package files but no lock file, and none of that language could be read) | warns |
+| A file that could be read before and is broken now | stops |
+| A broken file that could not be read before | warns |
+| A lock file that is removed while its folder keeps other package files, and no file of that language in the folder lists packages | stops; warns when a lock file in a folder above was read |
+| No lock file that can be read | shown as "not checked, no readable lock file" |
+
+A scan that cannot run holds the change, and is never shown as clean. This includes a list that cannot be downloaded, a changed package file over 50 MB and more than 5,000 package files. A stop holds the change as a key does. GitHub's own merge button is not blocked.
+
+**Repair.** The builder gets two rounds to take a repaired version, when there is one, or to repair a broken file. Without a repaired version a person decides at once.
+
+The agent may run only your configured commands (`stack.testCommand`, `stack.buildCommand` and `stack.installCommand`). When none of them can change the lock file, as with `npm ci`, the two rounds are used and a person decides. To let an npm project's agent do it, set `stack.installCommand` to `npm install` and [run the zforge install again](settings.md). The agent may then run `npm install` with more words after it, such as a package and a version. zforge runs this command itself before the agent, too: what it writes must be committed or ignored, or the deploy refuses. This was read in the code and has not been tried in a real run.
+
+**What you do.** Take another version or another package and push, or comment `/zforge allow <id> <reason>` when the problem does not touch your project. You need write access. An allow counts for that problem in that version of the package.
+
+**What stays open.**
+
+- Only names and versions are compared with a public list. A new or unknown problem is not found, and no code is looked at.
+- A project without a lock file or another file from the list above is not checked, only warned about. `package.json`, `Cargo.toml`, `pyproject.toml`, `composer.json` or `go.sum` alone are not enough.
+- A first lock file only warns, whatever it lists.
+- `node_modules/` is skipped.
+- A `pom.xml` whose parent lies outside the repository may be followed to another file of the machine. This can only show names of packages with known problems.
+- Packages are not looked for in local runs.
+
 ## The merge line
 
 With `mergeLine.enabled` (the default) zforge can merge a pull request after a person with write access comments `/zforge merge`. A separate trusted job, `line`, does this: it holds no agent credential, checks out the default branch only, and runs nothing of the change. It has write access to contents, pull requests, issues and actions. `refs/zforge/line` is a schedule only, never a permission: an agent could write it, and the most that gives is a wasted or late turn. Every merge is decided again from GitHub and Git, and a read that fails (after a few tries) means no merge. An open "request changes" of a person with write access, or a missing approval on a high-risk change, means no merge. Code that came after the request (the default branch merged in, solved conflicts) is merged only when the run job that reports it verified it itself, or the run it restarted from did: the job outputs carry that, never a commit message or `refs/zforge/line`, both of which an agent can write. This holds for locally run changes (`zforge:local`) too, since the agent's job token can set that label. Since the small repairs, up to 40 lines (`mergeLine.repairLines`) that no person has read can land this way: only next to what the change or the default branch had changed, and only after the same run tested them and its own AI review passed them, or found only criteria it could not check that a person had accepted by label and the repair touches test files alone. The run job's output carries that too (`+green` or `+accepted:<n,...>`), and the job `line` checks the acceptance again. Records, comments, labels and `refs/zforge/line` stay untrusted: they can make a run verify and review once more, not merge. Set `0` to be asked each time. A new `/zforge merge` comment covers the code as it is when written, without a further verification by the run that merges it: a finished-looking change can rest on a forged record, so read what changed before you comment again. The runner's output file is saved and put back around every run of untrusted code, with the same limit as the other outputs: a process that outlives its session as the runner's user is not held off. The merge goes through GitHub's API, so your branch rules apply to it. It does not take a lease on the default branch: a person's merge in the same second is noticed only afterwards. All of this is tested against stand-ins only.

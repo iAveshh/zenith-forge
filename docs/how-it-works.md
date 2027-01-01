@@ -43,6 +43,7 @@ zforge is plain code, not AI. It runs as workflow steps around the agents.
 - **Runs your tests itself.** What the agent says about them does not count.
 - **Guards its own files.** If an agent changes them, the branch is rewound and the run fails. (In a run on a member's computer, nothing is pushed instead.)
 - **Looks for keys and passwords** in every commit of a change, and holds the change until a found one is settled. See [security](security.md#keys-and-passwords).
+- **Looks for packages with known problems** that a change brings in, and holds the change for a serious one. See [security](security.md#packages-with-known-problems).
 - **Records every step.**
 - **Deploys verified code only,** and only before the merge.
 
@@ -56,8 +57,8 @@ The tool and settings that judge a run always come from your default branch, nev
 | `await-spec-approval`, `await-plan-approval` | you |
 | `await-spec-answer` | you (a question of the spec needs an answer) |
 | `build`, `verify` | agent |
-| `scan-fix` | the builder takes a found key out of the change (after `build`, before `verify`) |
-| `await-scan` | you (a found key, or a scan that could not run) |
+| `scan-fix` | the builder takes a found key out, or a repaired package version (after `build`, before `verify`) |
+| `await-scan` | you (a found key or package problem, or a scan that could not run) |
 | `ai-review`, `ai-fix` | AI reviewer, then builder |
 | `await-decision`, `await-ai-review-help` | you |
 | `ci`, `ci-fix`, `await-ci` | your CI, the builder, or you (only with `ci.enabled`) |
