@@ -10,8 +10,8 @@ import { testPrograms } from '../../src/scan/tool.js';
 const sum = (bytes: string | Buffer): string => createHash('sha256').update(bytes).digest('hex');
 
 /** Only a program with a known sha256 is started: the real program of a test run is made known here. */
-const REAL_PROGRAMS = [process.env['ZFORGE_BETTERLEAKS'] ?? '', '/tmp/sec/b2/betterleaks'].filter((p) => p !== '' && existsSync(p));
-for (const p of REAL_PROGRAMS) testPrograms.add(sum(readFileSync(p)));
+const REAL_PROGRAM = process.env['ZFORGE_BETTERLEAKS'] ?? '';
+if (existsSync(REAL_PROGRAM)) testPrograms.add(sum(readFileSync(REAL_PROGRAM)));
 
 /** A CLI bundle that also starts the stand-ins of the tests: `lookingStandIn` and the `standIn`s of `bodies`. */
 export function testBundle(outfile: string, bodies: string[] = []): void {

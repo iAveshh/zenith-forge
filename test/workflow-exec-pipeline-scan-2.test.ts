@@ -7,7 +7,8 @@ import { COMMENT, EV, git, ISSUE, LABELED, localPush, pipeline, toLocalBuild, us
 usePipelineBundle();
 
 const BR = 'refs/heads/zforge/issue-1';
-const REAL = '/tmp/sec/b2/betterleaks';
+const REAL = process.env['ZFORGE_BETTERLEAKS'] ?? '';
+const REQUIRED = process.env['ZFORGE_BETTERLEAKS_REQUIRED'] === '1';
 type Run = ReturnType<Pipe['job']>;
 const ok = (j: Run): Run => {
   expect(j.rc, j.out).toBe(0);
@@ -76,7 +77,8 @@ describe('the key scan on other ways through the workflow', { timeout: 900_000 }
     expect(record(p)).toMatchObject({ fixRounds: 0, keys: [{ state: 'open', inTip: true }] });
   });
 
-  it.skipIf(!existsSync(REAL))('with the real program a key of a build is found and no value is kept', () => {
+  it.skipIf(!REAL && !REQUIRED)('with the real program a key of a build is found and no value is kept', () => {
+    expect(existsSync(REAL), 'ZFORGE_BETTERLEAKS names no program').toBe(true);
     const p = pipeline('scan-real', { scan: true, scanProgram: REAL });
     ok(p.job('run', ISSUE));
     p.approve('spec');

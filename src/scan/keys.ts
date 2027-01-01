@@ -4,12 +4,12 @@
  */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { toolPath } from '../cli/runner.js';
-import { runBetterleaks, type Confidence, type RawFinding } from './betterleaks.js';
+import { removeQuietly, runBetterleaks, type Confidence, type RawFinding } from './betterleaks.js';
 
 export interface KeyFinding { id: string; kind: string; title: string; confidence: Confidence; commit: string; file: string | null; line: number | null; inTip: boolean }
 export type KeyScan = { ok: true; commits: number; findings: KeyFinding[] } | { ok: false; detail: string };
@@ -62,7 +62,7 @@ async function inTempFolder<T>(work: (dir: string) => Promise<T>): Promise<T> {
   try {
     return await work(dir);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    removeQuietly(dir);
   }
 }
 

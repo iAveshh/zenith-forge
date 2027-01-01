@@ -89,6 +89,23 @@ function read(path: string): RawFinding[] | null {
 }
 
 /**
+ * Removes what a run wrote. On Windows a virus scanner can hold the program that just ended, so it is tried again. A
+ * failure leaves the file in the temporary folder and does not change the result of the run.
+ */
+export function removeQuietly(path: string): void {
+  try {
+    rmSync(path, { recursive: true, force: true, maxRetries: 3 });
+  } catch {
+    // What is left does no harm to the result.
+  }
+}
+
+const startFailure = (code: string | undefined): string =>
+  code === 'EACCES'
+    ? 'the temporary folder does not allow programs to run (set TMPDIR to one that does)'
+    : `the program did not start (${code ?? 'unknown'})`;
+
+/**
  * A copy of the program in the private folder of the run, checked: the bytes that are checked are the bytes that start,
  * whatever happens to the installed file, which the agent's account may be able to write. A string: why there is none.
  */
@@ -124,11 +141,11 @@ export async function runBetterleaks(o: { program: string; mode: string[]; cwd: 
       // Not spawn's own signal option: its error comes before the program has ended.
       kill = () => void child.kill('SIGKILL');
       o.signal?.addEventListener('abort', kill);
-      child.on('error', (e: NodeJS.ErrnoException) => done(`the program did not start (${e.code ?? 'unknown'})`));
+      child.on('error', (e: NodeJS.ErrnoException) => done(startFailure(e.code)));
       // It ends with 1 for a failed scan.
       child.on('close', (code, signal) => done(signal !== null ? 'the program did not finish in time' : code === 0 ? null : `the program ended with ${code}`));
-    } catch {
-      done('the program did not start');
+    } catch (e) {
+      done(startFailure((e as NodeJS.ErrnoException).code));
     }
   });
   o.signal?.removeEventListener('abort', kill);
@@ -137,7 +154,7 @@ export async function runBetterleaks(o: { program: string; mode: string[]; cwd: 
     const findings = read(out);
     return findings === null ? { ok: false, detail: 'the program gave no complete report' } : { ok: true, findings };
   } finally {
-    rmSync(out, { force: true });
-    rmSync(copy.path, { force: true });
+    removeQuietly(out);
+    removeQuietly(copy.path);
   }
 }
