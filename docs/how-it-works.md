@@ -42,6 +42,7 @@ zforge is plain code, not AI. It runs as workflow steps around the agents.
 - **Picks the next step** from the records and your approvals.
 - **Runs your tests itself.** What the agent says about them does not count.
 - **Guards its own files.** If an agent changes them, the branch is rewound and the run fails. (In a run on a member's computer, nothing is pushed instead.)
+- **Looks for keys and passwords** in every commit of a change, and holds the change until a found one is settled. See [security](security.md#keys-and-passwords).
 - **Records every step.**
 - **Deploys verified code only,** and only before the merge.
 
@@ -55,6 +56,8 @@ The tool and settings that judge a run always come from your default branch, nev
 | `await-spec-approval`, `await-plan-approval` | you |
 | `await-spec-answer` | you (a question of the spec needs an answer) |
 | `build`, `verify` | agent |
+| `scan-fix` | the builder takes a found key out of the change (after `build`, before `verify`) |
+| `await-scan` | you (a found key, or a scan that could not run) |
 | `ai-review`, `ai-fix` | AI reviewer, then builder |
 | `await-decision`, `await-ai-review-help` | you |
 | `ci`, `ci-fix`, `await-ci` | your CI, the builder, or you (only with `ci.enabled`) |
@@ -96,6 +99,7 @@ Each change has a folder, `zforge-evidence/<change-id>/`, on its branch. After t
 | `test-result.json`, `test-output.txt`, `baseline.json` | the tests zforge ran |
 | `meta.json`, `checkpoints.json`, `cost.json`, `deploy.json` | tier, checkpoints, cost, deploy |
 | `ai-review*.json` | the AI reviewer's findings and answers |
+| `security-scan.json` | the keys that were found, without their values, and what people allowed |
 
 A checkpoint is a check the agent records before it moves on. It asks the advisor (a second model) or a reviewer agent.
 
@@ -126,6 +130,7 @@ These are covered by offline tests. Only some have been seen on real GitHub: see
 | Spec, plan or ticket changes after approval | the approval no longer counts |
 | A bot or a person without write access approves | ignored |
 | The agent changes the workflow, settings or its own rules | the branch is rewound and a comment says why. (In a run on a member's computer, nothing is pushed instead.) |
+| A key or password is committed | the change waits until a person allows the finding |
 | Code is pushed after verification | verified again before any deploy |
 | Code is pushed while a deploy waits | the deploy is refused |
 | The default branch moves | zforge merges it in before planning, building or verifying, and at a change's turn in the merge line |

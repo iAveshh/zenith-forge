@@ -16,6 +16,10 @@ The changelog lists what is new. The trial before the release ran five tickets o
 - **Only tests show:** the repairs of the faults that these trials found (SR1 to SR4, RT1 and RT2), a plain `git rm` by an agent, the setting for the thinking effort, "Answered" lines in a spec. RT2 and SR4 change only the agents' instructions; no test shows that an agent follows them.
 - **Left open in `settle`:** a workflow that is force-cancelled (no further job runs), a settle job that fails (it says so on the pull request), a run of the same change that reads the branch before the settle job has pushed, and a run that started on a killed job's records whose agent force-pushes the settle commit away and ends with success. With `network.mode: off` an agent runs as the same user as the job's own scripts and can make the job end with success without its later checks, so `settle` does not run then; with the limit on, the agent has its own account. `deploy.json` is not yet one of the run job's trusted records: a successful run job keeps one its agent pushed.
 
+## Built, not merged
+
+- **The scan for leaked keys** ([security](security.md#keys-and-passwords)): built (PR 129), with tests against stand-ins and with the real program on Linux. Not merged when this was written, never run on real GitHub, and the hook was not run on a real runner or on Windows. Vulnerable packages (part 2) are not built.
+
 ## Seen on real GitHub
 
 | Area | What was seen |

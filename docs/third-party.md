@@ -74,11 +74,13 @@ Status: RUN BY THE WORKFLOW, NOT SHIPPED, and only for the tools a client's `zfo
 
 ## Betterleaks 2.0.3 (2026-12-31)
 
-Status: DOWNLOADED AT RUN TIME, NOT SHIPPED. `zforge scan install` takes the release file for the computer from github.com/betterleaks/betterleaks, checks it against the sha256 pinned in `src/scan/tool.ts` (this registry has no field for a sum) and unpacks only the program. zforge does not change or redistribute it.
+Status: DOWNLOADED AT RUN TIME, NOT SHIPPED. `zforge scan install` takes the release file for the computer from github.com/betterleaks/betterleaks, checks it against the sha256 pinned in `src/scan/tool.ts` (this registry has no field for a sum) and unpacks only the program. The program's own sha256 is pinned there too and checked before every start. zforge does not change or redistribute it.
+
+SHIPPED: zforge's copy of the program's default rules, `src/scan/betterleaks.toml`, which is built into zforge's bundles. It is Betterleaks 2.0.3's `config/betterleaks.toml` (MIT, licence text in the file's head) with a narrower list of skipped paths and one rule written so that it does not match itself.
 
 The `LICENSE` file of the repository (main, read 2026-12-31) is the MIT License, "Copyright (c) 2026 Zachary Rice". The sums were taken from the release's `checksums.txt` and compared with GitHub's own digests on 2026-12-31. The program's code was not read.
 
-A new version needs `BETTERLEAKS_VERSION`, the sums in `BETTERLEAKS_FILES` and this entry changed together.
+A new version needs `BETTERLEAKS_VERSION`, the sums in `BETTERLEAKS_FILES`, the copy of the rules with its changes, and this entry changed together.
 
 ## Images
 

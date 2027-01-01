@@ -63,6 +63,37 @@ If no rule requires a pull request yet, and your GitHub plan offers rules, `zfor
 
 zforge does not require that a second person approves a spec or plan. Whoever wrote the ticket can approve it, if they have write access. With `approvals.reviewersOnly: true` in `zforge.yaml`, only a person listed in `reviewers` can; a listed reviewer can still approve their own ticket. The deploy label is not limited.
 
+## Keys and passwords
+
+zforge looks for keys and passwords in the commits of a change, with the program [Betterleaks](third-party.md). Plain code does it, not an agent. The setting `securityScan.secrets` is `stop` (the default), `warn` (findings are only listed) or `off`. It is read from your default branch.
+
+**What is read.** Every commit the change has that your default branch does not, with its message. So a key that was added and removed again is found. A merge commit counts only for what none of its parents has. Nothing about your project is sent to anyone, and no finding is checked against its provider. The values are never written to a record, a comment or a log.
+
+**When.**
+
+- On GitHub, at each step of a run in which the branch has commits that were not scanned yet. This covers the build, fix runs, a person's push, a local run's push and a turn of the merge line.
+- In a local run, before zforge pushes: it asks you in the terminal.
+- With Claude Code, before the agent runs `git commit`: zforge refuses a commit with a key. This is a help, not a protection. Code that the agent writes can commit without it.
+
+**What stops.** A finding that the program is fairly or very sure of holds the change: nothing is verified, reviewed, deployed or merged. A finding it is less sure of, such as a plain password, is only a warning. The builder gets two rounds to take the key out of the file. A person still has to act, because the key stays in the history of the branch. A scan that cannot run holds the change too, and is never shown as clean.
+
+**What you do.**
+
+1. Replace the key at its provider. A key that reached GitHub is leaked.
+2. Comment `/zforge allow <id> <reason>` on the pull request, with the id from zforge's comment. You need write access. For a false alarm, use the same command and say so in the reason.
+
+**What stays open.** The scan catches mistakes, not a key hidden on purpose. It does not see:
+
+- a key split into two strings;
+- files that hold a NUL byte, UTF-16 files, and files over 64 MiB;
+- lock files (`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `go.sum` and others), `go.mod`, pictures (SVG included) and fonts;
+- `node_modules/`, many `vendor/` folders and Python library folders;
+- zforge's own saved test output and scan record;
+- keys that are on your default branch already;
+- text that is in no commit, such as a ticket or a comment.
+
+Commits made without the `git commit` hook are found only after the commit exists. A comment such as `gitleaks:allow` or `betterleaks:allow` beside a key does nothing, and a settings or ignore file for the program in your repository is not read.
+
 ## The merge line
 
 With `mergeLine.enabled` (the default) zforge can merge a pull request after a person with write access comments `/zforge merge`. A separate trusted job, `line`, does this: it holds no agent credential, checks out the default branch only, and runs nothing of the change. It has write access to contents, pull requests, issues and actions. `refs/zforge/line` is a schedule only, never a permission: an agent could write it, and the most that gives is a wasted or late turn. Every merge is decided again from GitHub and Git, and a read that fails (after a few tries) means no merge. An open "request changes" of a person with write access, or a missing approval on a high-risk change, means no merge. Code that came after the request (the default branch merged in, solved conflicts) is merged only when the run job that reports it verified it itself, or the run it restarted from did: the job outputs carry that, never a commit message or `refs/zforge/line`, both of which an agent can write. This holds for locally run changes (`zforge:local`) too, since the agent's job token can set that label. Since the small repairs, up to 40 lines (`mergeLine.repairLines`) that no person has read can land this way: only next to what the change or the default branch had changed, and only after the same run tested them and its own AI review passed them, or found only criteria it could not check that a person had accepted by label and the repair touches test files alone. The run job's output carries that too (`+green` or `+accepted:<n,...>`), and the job `line` checks the acceptance again. Records, comments, labels and `refs/zforge/line` stay untrusted: they can make a run verify and review once more, not merge. Set `0` to be asked each time. A new `/zforge merge` comment covers the code as it is when written, without a further verification by the run that merges it: a finished-looking change can rest on a forged record, so read what changed before you comment again. The runner's output file is saved and put back around every run of untrusted code, with the same limit as the other outputs: a process that outlives its session as the runner's user is not held off. The merge goes through GitHub's API, so your branch rules apply to it. It does not take a lease on the default branch: a person's merge in the same second is noticed only afterwards. All of this is tested against stand-ins only.

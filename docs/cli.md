@@ -248,6 +248,11 @@ In this repository, `npm run bundle` builds it as `dist/zforge.mjs`. From source
 | Command | Flags | What it does |
 |---|---|---|
 | `scan install` | `--dir <dir>` | trusted code and a person: downloads the pinned Betterleaks program from GitHub ([third-party](third-party.md)) into `<dir>/betterleaks-<version>/`, checks its sha256, unpacks it with the system's `tar` and prints its path. A program that is there is not downloaded again. Others can read and run it, only the owner can write it. Exit 1 with one line when it fails: `no-program` (none for this computer), `download` (two tries of 2 minutes each, `https` to GitHub only), `checksum` or `unpack`. `fetch` ignores `HTTPS_PROXY`, so it goes direct |
+| `scan install --github-env` | `--dir <dir> --config f` | workflow only: nothing when the scan is off; else adds `ZFORGE_SCAN_PROGRAM=<path>`, or `ZFORGE_SCAN_WHY=<reason>`, to `GITHUB_ENV` and exits 0 |
+| `scan run` | `--change id --git-dir d --base sha --tip sha --record f [--program p] [--why text] [--no-retry] [--repo o/r --pr n] [--config f]` | trusted: scans base..tip unless the record covers the tip (a failed scan is tried again unless `--no-retry`), then, with `--pr`, reads the `/zforge allow` comments and writes the record. Prints `changed`, `tip` (only what the record covers moved), `same` or `off` |
+| `scan covered` | `--change id --git-dir d --tip sha --record f` | prints `yes` when the record covers the tip, else `no` |
+| `scan start-fix` | `--record f --out dir [--undo]` | counts one fix round in the record and writes `<dir>/security-scan.md`, the builder's input. `--undo` takes a round back and needs no `--out` |
+| `hook pre-commit` | stdin: hook JSON | Claude Code hook on `Bash`: when the command holds a `git commit`, scans changed and new files and the message, and exits 2 for a key on a line HEAD does not have. Needs `ZFORGE_CHANGE_ID` and `ZFORGE_SCAN_PROGRAM`; lets the command through on any error and after 45 seconds |
 
 ## Details
 

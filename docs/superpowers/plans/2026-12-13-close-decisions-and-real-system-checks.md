@@ -148,8 +148,8 @@ Recommended when the work starts: B for public repositories with spend, findings
 Wiz was looked at and dropped because of its price. Design: `../specs/2026-12-31-security-scans-design.md`.
 
 - [x] The owner approved the design on 2026-12-31, with one addition: the numbers of the scan are always visible on the pull request, also when nothing is found.
-- [ ] Pull request 1: leaked keys (Betterleaks), with the table of numbers on the pull request.
-- [ ] Pull request 2: vulnerable packages (OSV-Scanner), with their row in the table.
+- [ ] Pull request 1: leaked keys (Betterleaks), with the table of numbers on the pull request. Built (PR 129), not merged. The try on real GitHub is still open (plan `2026-12-31-security-scan-keys.md`, task 6).
+- [ ] Pull request 2: vulnerable packages (OSV-Scanner), with their row in the table. Open: no plan and no code yet.
 - [ ] Seen on real GitHub in a trial repository, and one local run on Windows.
 
 ## To do later: lint and type checks (owner, 2026-12-30: "Not now")

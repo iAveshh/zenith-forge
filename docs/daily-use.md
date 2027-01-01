@@ -134,6 +134,7 @@ Write the command on the first line of a new comment. You need write, maintain o
 | `/zforge merge off` | takes it out again |
 | `/decide <id> <answer>` | answers a question of the AI reviewer |
 | `/dismiss <id> <reason>` | closes one finding of the AI reviewer that is a false alarm |
+| `/zforge allow <id> <reason>` | settles one [key or password](#keys-and-passwords) that the scan found, and runs zforge again |
 | `/dismiss stop <reason>`, then `/zforge` | overrules a reviewer's STOP (write access). [How it works](how-it-works.md) |
 
 Details that matter:
@@ -146,6 +147,23 @@ Details that matter:
 - A `fix` stopped at the time or step limit with half the work on the branch is not used up: comment `/zforge` and it runs again with all your points (the same cap of two retries). With `zforge run`, run the same command again.
 - Your command text is passed on up to 16,000 characters (fewer for some scripts). zforge says so when it cut something.
 - For a change built on a member's computer (label `zforge:local`), that member runs `zforge run <id>` after your comment.
+
+## Keys and passwords
+
+zforge looks for keys and passwords in every commit of a change ([what it finds and what it misses](security.md#keys-and-passwords)).
+
+**On the pull request.** The table "Is it safe?" has a row `Security scan`. Below the table stands the count of leaked keys: found, repaired by the agent, allowed by a person, open and warnings, with at most 10 findings by file and line. "Repaired by the agent" stays 0: taking a key out of a file does not undo the leak. "gave no result" or "not run yet" means just that, never "clean".
+
+**When it holds a change.** While a key is still in a file, the builder takes it out, in at most two rounds. Then zforge comments `zforge stopped: this change contains a leaked key` and waits.
+
+1. Replace each key at its provider.
+2. Comment `/zforge allow <id> <reason>`, one comment for each finding. The reason is shown on the pull request with your name.
+
+**A false alarm.** Use the same command and give that as the reason, for example `/zforge allow leak-3f9a2c test data`. An allow counts for that one finding in that one commit. The same key written again in a later commit is a new finding.
+
+**A scan that could not run.** The comment gives the reason. Comment `/zforge` to try again. "the temporary folder does not allow programs to run" means that the computer needs `TMPDIR` set to a folder where programs can run.
+
+**In a local run.** The first time, zforge downloads the program into its own folder. When it finds a key before the push, it asks `Is this a real key? [Y/n]`. Yes, no answer or no terminal: nothing is pushed. No: the commits are pushed, and GitHub holds the change until someone allows the finding.
 
 ## The merge line
 
@@ -274,7 +292,7 @@ It reads from the top down, and you can stop as soon as you know enough.
 
 1. The zforge logo and name. Every text zforge writes on GitHub starts with them.
 2. What you must do now, in a coloured box. A coloured box means zforge needs you or has stopped. Without a box nothing blocks the change.
-3. A table headed "Is it safe? | Measured by zforge": risk level, tests and build, what the ticket asked, AI review, existing tests and size. A `⚠️` marks a measured problem. A change over 400 changed lines gets a warning to split it.
+3. A table headed "Is it safe? | Measured by zforge": risk level, tests and build, what the ticket asked, AI review, existing tests, the security scan and size. A `⚠️` marks a measured problem. A change over 400 changed lines gets a warning to split it.
 4. The ticket it closes, then **What changed** and why, and **Risk and rollback**.
 5. Folded sections: how each point was checked, what is not part of this change, and the cost and technical facts.
 

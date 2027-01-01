@@ -4,6 +4,16 @@ Each release has a section here. Read "Needs your attention" before you update a
 
 ## Unreleased
 
+### New
+
+- **zforge looks for keys and passwords.** Every commit of a change is scanned, with [Betterleaks](docs/third-party.md). A found key holds the change: the builder takes it out of the file, and a person replaces it and comments `/zforge allow <id> <reason>`. The numbers are on the pull request. With Claude Code the agent's `git commit` is refused when it holds a key, and `zforge run` asks before it pushes one. The setting `securityScan.secrets` is `stop` (default), `warn` or `off`. See [security](docs/security.md#keys-and-passwords).
+
+### Needs your attention
+
+- Update each project with `zforge update` and merge its pull request. **A job of an older rendered workflow does not scan until then.**
+- A change that is in flight is scanned from where it left your default branch.
+- zforge downloads Betterleaks from GitHub, on the runner in each run job and on a member's computer once.
+
 ### Repaired
 
 - **Approved tests stay as they are when zforge solves a merge conflict.** The agent that solved a conflict could also change a test that had none, for example from "exactly four fields" to five, though you had approved four. zforge now puts such lines back and names the files in its comment. If the test then fails, the verify step repairs the code, or the test when the merged change really asks for it. When a test of either change is gone after the conflict, zforge takes the solution back and asks you. See [daily use](docs/daily-use.md#the-merge-line).

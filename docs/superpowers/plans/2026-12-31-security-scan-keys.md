@@ -18,7 +18,7 @@
 - Commits are given as full 40-character ids.
 - Confidence `medium` and `high` stop, `low` warns. A person's word is needed for every key that is in a commit on GitHub.
 - At most 2 rounds of `scan-fix`.
-- The rendered workflow stays under 275,000 bytes. The shell calls the CLI and decides nothing.
+- The rendered workflow stays under 315,000 bytes. The shell calls the CLI and decides nothing.
 - Fake keys in tests are made at run time (`'gh' + 'p_' + random`), never written in a file of this repository.
 - Wording follows `src/github/layout.ts` and the other texts (box, "What to do"). Plain words, no em dashes.
 - A setting `securityScan.secrets: stop | warn | off` (default `stop`), read from the default branch at run time.
@@ -60,9 +60,9 @@ The release files, read from GitHub on 2026-12-31 (`https://github.com/betterlea
 | win32-x64 | `betterleaks_2.0.3_windows_x64.zip` | `16a54819cfa171e42f71ff2814ae88c4bd6d29761b53d2c62b0d0b50f059b2f6` |
 | win32-arm64 | `betterleaks_2.0.3_windows_arm64.zip` | `c53585ba82ebcf6e04a02e9e0fa79b9742038c8d64d0449659c2ab3559aa95be` |
 
-- [ ] Tests, against a local archive made in the test: right sum gives an executable path; wrong sum is `checksum` and leaves nothing behind; a first failed download is tried once more; two are `download`; an unknown platform is `no-program`; a program that is there already is not downloaded again; two installs at the same time both end well (download to a temporary name, then rename).
-- [ ] Implement. `https` only, redirects followed only to GitHub's hosts (`github.com`, `*.githubusercontent.com`), 2 minutes for each try. The archive is unpacked with the system's `tar` (on Windows always `%SystemRoot%\System32\tar.exe`, which reads zip; the `tar` of Git Bash does not, and `unzip` is not there); only the one program file is taken.
-- [ ] Commit.
+- [x] Tests, against a local archive made in the test: right sum gives an executable path; wrong sum is `checksum` and leaves nothing behind; a first failed download is tried once more; two are `download`; an unknown platform is `no-program`; a program that is there already is not downloaded again; two installs at the same time both end well (download to a temporary name, then rename).
+- [x] Implement. `https` only, redirects followed only to GitHub's hosts (`github.com`, `*.githubusercontent.com`), 2 minutes for each try. The archive is unpacked with the system's `tar` (on Windows always `%SystemRoot%\System32\tar.exe`, which reads zip; the `tar` of Git Bash does not, and `unzip` is not there); only the one program file is taken.
+- [x] Commit.
 
 ### Task 2: reading the commits
 
@@ -87,9 +87,9 @@ export async function scanText(o: { program: string; files: { file: string; text
 - Left out: `zforge-evidence/<id>/test-output.txt` and `security-scan.json`.
 - A merge commit gives only what none of its parents has. Betterleaks with `--include merges` alone reports a key that the default branch brought in (seen 2026-12-31).
 
-- [ ] Tests with real git repositories and the real program (skipped with a clear message where it is not installed; CI installs it in one job and there a skip fails): a key added; added and removed again (`inTip` false); in a commit message; written in a merge itself; brought in by a clean merge of the default branch (nothing); beside `betterleaks:allow` and `gitleaks:allow`; with a `.betterleaks.toml` and `.gitleaks.toml` in the repository that switch everything off; a file name with a space, a quote and a pipe; a branch named like a short commit id. No test output and no returned object holds the value or its sha256.
-- [ ] The same parser with a stand-in program: exit 1 with no report, a report with another `scan.state`, a report that is no JSON: `ok: false`.
-- [ ] Implement, commit.
+- [x] Tests with real git repositories and the real program (skipped with a clear message where it is not installed; CI installs it in one job and there a skip fails): a key added; added and removed again (`inTip` false); in a commit message; written in a merge itself; brought in by a clean merge of the default branch (nothing); beside `betterleaks:allow` and `gitleaks:allow`; with a `.betterleaks.toml` and `.gitleaks.toml` in the repository that switch everything off; a file name with a space, a quote and a pipe; a branch named like a short commit id. No test output and no returned object holds the value or its sha256.
+- [x] The same parser with a stand-in program: exit 1 with no report, a report with another `scan.state`, a report that is no JSON: `ok: false`.
+- [x] Implement, commit.
 
 ### Task 3: the record, the stages and a person's word
 
@@ -115,8 +115,8 @@ export const SCAN_FIX_ROUNDS = 2;
 - Command: `/zforge allow <id> <reason>` in `parseCommand`, with its row in the help. It is not in the list of pending commands. `readAllows(comments, isPerson, record)` takes every comment newer than `readTo`: unedited, a person with write access, a known open id, a reason of 1 to 300 characters after cleaning. It returns the new record and one answer for each comment that did not count (unknown id, no reason, edited). A failed permission lookup stops there and leaves `readTo`.
 - `settle` puts the record back like the other trusted records; with none before the dead job it is removed.
 
-- [ ] Tests: every row of the state table; both rounds; the four ways an allow does not count; an allow after new commits; two allows of two people in one read; a waiting `/zforge fix` next to an allow stays pending; a record that is no JSON or has a wrong shape counts as `unscanned`; `settle` with and without an earlier record.
-- [ ] Implement, commit.
+- [x] Tests: every row of the state table; both rounds; the four ways an allow does not count; an allow after new commits; two allows of two people in one read; a waiting `/zforge fix` next to an allow stays pending; a record that is no JSON or has a wrong shape counts as `unscanned`; `settle` with and without an earlier record.
+- [x] Implement, commit.
 
 ### Task 4: the run loop
 
@@ -132,8 +132,8 @@ export const SCAN_FIX_ROUNDS = 2;
 - The deploy job and the merge line do not scan. They refuse when the fact is not `clean`, by `covered`.
 - With `securityScan` off nothing runs. The step is rendered always, so the setting needs no new install.
 
-- [ ] Pipeline tests with the real program where it is installed and a stand-in elsewhere: a key pushed in `build` leads to `scan-fix`, then `await-scan`, then after an allow to `verify`; a key pushed in an AI review fix and taken out again in the same run; the short road; a turn of the merge line; a pushed local run is recognised after a scan commit; a program that is missing waits and `/zforge` goes on; an agent that writes its own `security-scan.json`; the deploy job with an open finding; a change in flight without a record.
-- [ ] Re-pin the renders only after reading the diff. Commit.
+- [x] Pipeline tests with the real program where it is installed and a stand-in elsewhere: a key pushed in `build` leads to `scan-fix`, then `await-scan`, then after an allow to `verify`; a key pushed in an AI review fix and taken out again in the same run; the short road; a turn of the merge line; a pushed local run is recognised after a scan commit; a program that is missing waits and `/zforge` goes on; an agent that writes its own `security-scan.json`; the deploy job with an open finding; a change in flight without a record.
+- [x] Re-pin the renders only after reading the diff. Commit.
 
 ### Task 5: before the commit, before the push, and the numbers
 
@@ -145,12 +145,12 @@ export const SCAN_FIX_ROUNDS = 2;
 
 **Numbers.** `scanSection(record, config, o): { row: [string, string]; block: string }` gives the row `Security scan` for the table "Is it safe?" and the open block right below that table, in the form of the spec's example. In this part it has the row "Leaked keys" only. Never 0 when the scan failed or did not run.
 
-- [ ] Tests: `git commit -am`, `git add x && git commit -m y`, `git commit -F file`, a command with no commit, a value in the message, an ignored file; the three answers in the local run; the block for clean, allowed, open, warnings, 14 findings ("and 4 more"), failed, off, and a file name with a pipe and a mention.
-- [ ] Commit.
+- [x] Tests: `git commit -am`, `git add x && git commit -m y`, `git commit -F file`, a command with no commit, a value in the message, an ignored file; the three answers in the local run; the block for clean, allowed, open, warnings, 14 findings ("and 4 more"), failed, off, and a file name with a pipe and a mention.
+- [x] Commit.
 
 ### Task 6: texts and proof
 
-- [ ] `docs/security.md` (what it finds, what stays open), `docs/daily-use.md`, `docs/workflow.md`, `docs/how-it-works.md`, `docs/status.md`, `docs/handoff.md`, `CHANGELOG.md`, the master plan.
-- [ ] CI installs the program once in the job that runs `test/scan-*.test.ts`, on Linux and Windows.
+- [x] `docs/security.md` (what it finds, what stays open), `docs/daily-use.md`, `docs/workflow.md`, `docs/how-it-works.md`, `docs/status.md`, `docs/handoff.md`, `CHANGELOG.md`, the master plan.
+- [x] CI installs the program once in the job that runs `test/scan-*.test.ts`, on Linux and Windows.
 - [ ] Whole suite once, with the long pipeline tests, type check and bundle.
 - [ ] On real GitHub in `zforge-trial-pastebin`: a ticket that leads to a key, `/zforge allow`, and an ordinary ticket. Results in `acceptance/security-scan.md`.
