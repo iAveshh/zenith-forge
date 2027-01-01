@@ -10,7 +10,7 @@ import { getAdapter } from '../../src/harness/index.js';
 import { renderWorkflow } from '../../src/ci/workflow.js';
 import { PRELUDE_CORE, PRELUDE_LOADER, PRELUDE_PATH } from '../../src/ci/script.js';
 import { freshFixture } from './fresh-fixture.js';
-import { lookingStandIn } from './scan.js';
+import { lookingStandIn, testBundle } from './scan.js';
 import { GOOD_SPEC } from './docs.js';
 import { snapshotOf } from '../../src/github/ticket.js';
 type Obj = Record<string, any>;
@@ -120,6 +120,8 @@ else if (a[0] === 'ticket' && a[1] === 'starter' && process.env.STARTER === 'fai
 else if (a[0] === 'ticket' && a[1] === 'starter') { if (process.env.STARTER === 'stop') { writeFileSync(flag('--out'), '<!-- zforge:stopped -->\\nno write access'); console.log('stop'); } else console.log('go'); }
 else if (a[0] === 'ticket' && a[1] === 'guard' && process.env.GUARD === 'fail') process.exit(3);
 else if (a[0] === 'ticket' && a[1] === 'guard') { if (process.env.GUARD === 'stop') { writeFileSync(flag('--out'), '<!-- zforge:stopped -->\\nalready delivered'); console.log('stop'); } else console.log('go'); }
+// SCAN_SAYS: what scan run answers (default: nothing, as a record that did not move).
+else if (a[0] === 'scan' && a[1] === 'run' && process.env.SCAN_SAYS) console.log(process.env.SCAN_SAYS);
 else if (a[0] === 'run-format') { if (process.env.FORMAT_REWRITE) rewrite(); }
 else if (a[0] === 'run-tests' && a.includes('--install')) { if (process.env.INSTALL_REWRITE) rewrite(); process.exit(Number(process.env.INSTALL_EXIT ?? 0)); }
 else if (a[0] === 'run-tests' && a.includes('--baseline') && process.env.BASE_EXIT === 'none') process.exit(1);
@@ -188,8 +190,8 @@ export function useWorkflowExecBundle(): void {
   beforeAll(() => {
     root = mkdtempSync(join(tmpdir(), 'wf-exec-'));
     bundle = join(root, 'bundle.mjs');
-    const r = spawnSync(process.execPath, ['scripts/bundle.mjs', bundle], { encoding: 'utf8' });
-    if (r.status !== 0) throw new Error(`bundle failed: ${r.stderr}`);
+    // A CLI that also starts the stand-in for the key scan's program (lookingStandIn).
+    testBundle(bundle);
   }, 120_000);
   afterAll(() => {
     spawnSync('chmod', ['-R', 'u+w', root]);

@@ -503,6 +503,15 @@ exec "${join(bin, 'gh-stub')}" "$@"
       expect(logOf(r)).not.toContain('cli review fix-noop');
     });
 
+    it('(SCAN-OFF) with the key scan off, the CLI is asked once and the end of a run computes no stage again', () => {
+      const s = scenario('ai-scan-off', 'fake', OK_CLAUDE, { STUB_PR: '42', STAGES: 'ai-fix,await-ai-review-help', SCAN_SAYS: 'off' }, { preBranch: true, wf: wfAi });
+      expect(s.run('run'), s.out()).toBe(0);
+      const log = logOf(s);
+      expect(log.split('cli scan run ').length - 1).toBe(1);
+      // One for each of the two rounds of the loop.
+      expect(log.split('cli next-stage ').length - 1).toBe(2);
+    });
+
     it('(AI15) past the iteration cap a wait or done still acts: the job ends cleanly', () => {
       const six = 'ai-review,ai-fix,ai-review,ai-fix,ai-review,ai-fix';
       const s = scenario('ai-cap-wait', 'fake', REVIEWER, { STUB_PR: '42', STAGES: `${six},await-review` }, { preBranch: true, wf: wfAi });

@@ -3361,7 +3361,8 @@ compute_stage() {
 # THE KEY SCAN (zforge scan, securityScan). The record is written by trusted code only, so it is put back after an agent.
 TRUSTED_RECORDS+=(security-scan.json)
 # SCAN_TRIED: a scan that failed is run again once in each job. SCAN_WAITS: the record moved only in what it covers, so it
-# goes with the next evidence commit; scan_end commits it when none came.
+# goes with the next evidence commit; scan_end commits it when none came. SCAN_OFF: the CLI said the scan is off.
+SCAN_OFF=""
 SCAN_TRIED=""
 SCAN_WAITS=""
 scan_persist() {
@@ -3384,14 +3385,16 @@ scan_persist() {
 # and the comments that name the tip must come after it. A merge command's run pushes nothing.
 scan_branch() {
   local out main
-  [ -z "\${MERGE_RUN:-}" ] && [ -n "\${TIP_SHA:-}" ] && [ -d "$EV" ] && [ ! -L "$EV" ] || return 0
-  if ! fgit fetch -q --no-tags "$ORIGIN_URL" "+refs/heads/$DEFAULT_BRANCH:refs/remotes/main" || ! main="$(fgit rev-parse refs/remotes/main)" \\
-    || ! out="$(tcli scan run --change "$ID" --git-dir "$FR" --base "$main" --tip "$TIP_SHA" --record "$EV/security-scan.json" --program "\${ZFORGE_SCAN_PROGRAM:-}" --why "\${ZFORGE_SCAN_WHY:-}" \${SCAN_TRIED:+--no-retry} --repo "$GITHUB_REPOSITORY" \${PR:+--pr "$PR"} --config "$ZFORGE_CONFIG")"; then
+  [ -z "$SCAN_OFF" ] && [ -z "\${MERGE_RUN:-}" ] && [ -n "\${TIP_SHA:-}" ] && [ -d "$EV" ] && [ ! -L "$EV" ] || return 0
+  # Without the default branch the CLI gets no base: it still says "off", and a scan that is on fails.
+  main="$(fgit fetch -q --no-tags "$ORIGIN_URL" "+refs/heads/$DEFAULT_BRANCH:refs/remotes/main" && fgit rev-parse refs/remotes/main)" || main=""
+  if ! out="$(tcli scan run --change "$ID" --git-dir "$FR" --base "$main" --tip "$TIP_SHA" --record "$EV/security-scan.json" --program "\${ZFORGE_SCAN_PROGRAM:-}" --why "\${ZFORGE_SCAN_WHY:-}" \${SCAN_TRIED:+--no-retry} --repo "$GITHUB_REPOSITORY" \${PR:+--pr "$PR"} --config "$ZFORGE_CONFIG")"; then
     echo "::error::the scan for leaked keys could not be run"
     return 1
   fi
   SCAN_TRIED=1
   case "$out\${LOCAL_MODE:+ local}" in
+    off*) SCAN_OFF=1 ;;
     changed* | 'tip local') scan_persist || { echo "::error::the record of the key scan could not be saved"; return 1; } ;;
     tip) SCAN_WAITS=1 ;;
   esac
@@ -3401,13 +3404,14 @@ scan_branch() {
 # the scan now holds says await-scan, and a finished one that somebody pushed to keeps its old tip (the line: moved).
 scan_end() {
   local told="\${TIP_SHA:-}" was="\${STAGE:-}" pushed=""
-  [ "$FAILED" -eq 0 ] && [ -z "\${MERGE_RUN:-}" ] || return 0
+  [ "$FAILED" -eq 0 ] && [ -z "\${MERGE_RUN:-}" ] && [ -z "$SCAN_OFF" ] || return 0
   if [ "$(own_sha || true)" != "$told" ]; then
     pr_gone && return 0
-    extract_trusted && evidence_times || { FAILED=1; return 0; }
     pushed=1
   fi
-  scan_branch || { FAILED=1; return 0; }
+  # A new fresh repository: a \$(remote_tip) earlier in the loop removed the one FR still names.
+  extract_trusted && evidence_times && scan_branch || { FAILED=1; return 0; }
+  [ -z "$SCAN_OFF" ] || { TIP_SHA="$told"; return 0; }
   [ -z "$SCAN_WAITS" ] || scan_persist || echo "::warning::the record of the key scan could not be saved; a later run scans again"
   # An unfinished review round goes on in a new run, which scans first.
   [ "$DONE" -eq 1 ] && [ "\${TIP_SHA:-}" != "$told" ] || return 0
