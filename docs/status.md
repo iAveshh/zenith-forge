@@ -18,7 +18,7 @@ The changelog lists what is new. The trial before the release ran five tickets o
 
 ## Built, not merged
 
-- **The scan for leaked keys** ([security](security.md#keys-and-passwords)): built (PR 129), with tests against stand-ins and with the real program on Linux. Not merged when this was written, never run on real GitHub, and the hook was not run on a real runner or on Windows. Vulnerable packages (part 2) are not built.
+- **The scan for leaked keys** ([security](security.md#keys-and-passwords)): built (PR 129), with tests against stand-ins and with the real program on Linux. Seen on real GitHub on 2027-01-01 on two tickets in the pastebin trial, with a made-up key that was found, taken out, held and allowed (`acceptance/security-scan.md`). Not merged when this was written. The hook was not run on Windows by an agent, and a local run with the question before the push was not tried for real. Vulnerable packages (part 2) are not built.
 
 ## Seen on real GitHub
 

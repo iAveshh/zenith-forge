@@ -1,6 +1,6 @@
 # Security scans
 
-Status: approved by the owner on 2026-12-31, with the numbers on the pull request. Part 1, leaked keys, is built (PR 129), not merged and not yet tried on real GitHub. Part 2, packages, is not built.
+Status: approved by the owner on 2026-12-31, with the numbers on the pull request. Part 1, leaked keys, is built (PR 129), tried on real GitHub on 2027-01-01 (`acceptance/security-scan.md`) and not merged. Part 2, packages, is not built.
 
 ## Why
 
