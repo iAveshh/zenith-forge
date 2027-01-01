@@ -15,7 +15,7 @@ import { hasLocalResources } from '../../src/env/schema.js';
 import { getAdapter, loadCoreBundle } from '../../src/harness/index.js';
 import { GOOD_PR, GOOD_SPEC } from './docs.js';
 import { today } from './fresh-fixture.js';
-import { lookingStandIn, testBundle } from './scan.js';
+import { lookingOsv, lookingStandIn, testBundle } from './scan.js';
 /** printf-ready text (newlines as \\n) of a spec and pr.md that meet the documentation standard. */
 const pf = (t: string): string => t.replace(/\n/g, '\\n');
 const PIPE_SPEC = pf(GOOD_SPEC.replace('# Add a thing', '# Spec: add the feature').replace('The thing works.', '- The thing works.\n- It is logged.'));
@@ -752,9 +752,11 @@ fs.writeFileSync(path.join(top, 'SHADOW_RAN'), '1');
  */
 const RECORD_RE = `^100644 blob [0-9a-f]+$(printf '\\t')zforge-evidence/issue-1/(meta\\.json|spec\\.md|plan\\.md|review\\.md|security\\.md|test-output\\.txt|test-result\\.json|cost\\.json|checkpoints\\.json|deploy\\.json|pr\\.md|ticket\\.md|baseline\\.json|security-scan\\.json)$`;
 
-function pipeline(name: string, opts: { format?: boolean; noAgent?: boolean; failTests?: boolean; priorEvidence?: boolean; hostileInstall?: boolean; installProbe?: boolean; shadow?: boolean; nodeCopy?: boolean; deployApproval?: 'label'; redactProbe?: boolean; redBase?: boolean; seedDir?: string; yaml?: string; agentBin?: string; isolateEnv?: string[]; environments?: string; ci?: { requiredChecks?: string[]; waitMinutes?: number }; aiReview?: boolean; mergeLine?: false; scanProgram?: string; scan?: boolean } = {}): Pipe {
+function pipeline(name: string, opts: { format?: boolean; noAgent?: boolean; failTests?: boolean; priorEvidence?: boolean; hostileInstall?: boolean; installProbe?: boolean; shadow?: boolean; nodeCopy?: boolean; deployApproval?: 'label'; redactProbe?: boolean; redBase?: boolean; seedDir?: string; yaml?: string; agentBin?: string; isolateEnv?: string[]; environments?: string; ci?: { requiredChecks?: string[]; waitMinutes?: number }; aiReview?: boolean; mergeLine?: false; scanProgram?: string; scan?: boolean; osv?: boolean } = {}): Pipe {
   const dir = mkdtempSync(join(root, `${name}-`));
   const scanner = lookingStandIn(join(dir, 'scan-bin'));
+  // osv: how often the stand-in for OSV-Scanner started, and its switches (test/helpers/scan.ts).
+  if (opts.osv) mkdirSync(join(dir, 'osv-control'));
   const origin = join(dir, 'origin.git');
   const seed = join(dir, 'seed');
   const bin = join(dir, 'bin');
@@ -796,7 +798,7 @@ function pipeline(name: string, opts: { format?: boolean; noAgent?: boolean; fai
   const yaml5 = opts.ci === undefined ? yaml4 : `${yaml4}ci:\n  enabled: true\n${opts.ci.requiredChecks === undefined ? '' : `  requiredChecks: [${opts.ci.requiredChecks.join(', ')}]\n`}  waitMinutes: ${opts.ci.waitMinutes ?? 10}\n`;
   const yaml6 = opts.mergeLine === false ? `${yaml5}mergeLine:\n  enabled: false\n` : yaml5;
   // The key scan is off unless a test asks for it (`scan`): it adds its own record commit at the end of a run.
-  const yaml7 = opts.scan === true || /^securityScan:/m.test(yaml6) ? yaml6 : `${yaml6}securityScan:\n  secrets: off\n`;
+  const yaml7 = opts.scan === true || /^securityScan:/m.test(yaml6) ? yaml6 : `${yaml6}securityScan:\n  secrets: off\n  packages: off\n`;
   writeFileSync(join(seed, 'zforge.yaml'), opts.redactProbe ? yaml7.replace('testCommand: npm test', 'testCommand: sh probe.sh') : yaml7);
   // A default branch whose tests already fail (the committed FAIL_TESTS); the build removes it (AGENT_FIX_BASE).
   if (opts.redBase) writeFileSync(join(seed, 'FAIL_TESTS'), '');
@@ -890,6 +892,8 @@ function pipeline(name: string, opts: { format?: boolean; noAgent?: boolean; fai
       // As on GitHub's runners, the system temp directory is NOT where RUNNER_TEMP is.
       const systemTmp = join(dir, `tmp${p.n}`);
       mkdirSync(systemTmp);
+      // In place of the download by `zforge scan run`: the stand-in, where the CLI installs the pinned OSV-Scanner.
+      if (opts.osv) lookingOsv(join(rt, 'zforge-scan', 'osv-scanner-2.8.1'));
       // actions/checkout: a fresh clone, fetch-depth 0, no persisted credentials.
       sh(dir, `git clone -q "${origin}" "${ws}"`);
       // isolateEnv (the bench): only these names of the operator's environment, and a HOME of this job's own.

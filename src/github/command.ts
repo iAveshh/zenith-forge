@@ -132,7 +132,7 @@ const HELP = [
   "| `/zforge update renumber` | An update that may also rename this change's numbered files that were already deployed. An earlier request to merge no longer counts. |",
   '| `/zforge merge` | Once the change is finished, puts it in the merge line: zforge tests it with everything before it and merges it. |',
   '| `/zforge merge off` | Takes the change out of the merge line. |',
-  '| `/zforge allow <id> <reason>` | Settles one key or password that the scan found in this change, and runs zforge again. |',
+  '| `/zforge allow <id> <reason>` | Settles one key, password or package problem that the security scan found in this change, and runs zforge again. |',
 ];
 export const COMMANDS_HELP = HELP.join('\n');
 /** Without the merge line (mergeLine.enabled: false) its commands are not offered. */
@@ -258,7 +258,10 @@ function cleanReason(s: string, secrets: string[]): string {
  * reading stopped before that comment. `isPerson` must reject on a failed lookup (strictPerson).
  */
 export async function readAllows(comments: IssueComment[], isPerson: IsPerson, record: ScanRecord, secrets: string[] = secretValuesFrom()): Promise<{ record: ScanRecord; answers: { comment: number; text: string }[]; failed: boolean }> {
-  const out: ScanRecord = { ...record, keys: record.keys.map((k) => ({ ...k })) };
+  const out: ScanRecord = {
+    ...record, keys: record.keys.map((k) => ({ ...k })),
+    ...(record.packages === undefined ? {} : { packages: { ...record.packages, found: record.packages.found.map((f) => ({ ...f })) } }),
+  };
   const answers: { comment: number; text: string }[] = [];
   const allows = comments
     .flatMap((c) => {
@@ -276,12 +279,14 @@ export async function readAllows(comments: IssueComment[], isPerson: IsPerson, r
     out.readTo = c.id;
     if (!person) continue;
     const [, id, rest] = /^(\S*)([\s\S]*)$/.exec(c.text)!;
-    const key = out.keys.find((k) => k.id === id);
+    const pkg = out.packages?.found.find((f) => f.id === id);
+    const key = out.keys.find((k) => k.id === id) ?? pkg;
     const reason = cleanReason(rest!, secrets);
     const why = !unedited(c) ? 'the comment was edited after it was written. Write the command again as a new comment.'
       : id === '' ? 'it needs an id and a reason: `/zforge allow <id> <reason>`. Write it as a new comment.'
       : key === undefined ? 'there is no finding with this id. Copy the id from the zforge comment about the finding into a new comment.'
       : key.state === 'allowed' ? 'this finding is already allowed.'
+      : pkg !== undefined && (pkg.state === 'gone' || pkg.level === 'warn') ? 'this finding does not hold the change.'
       : reason === '' ? 'it needs a reason after the id, such as `test data`. Write the command again as a new comment.'
       : reason.length > SCAN_REASON_MAX ? `the reason is longer than ${SCAN_REASON_MAX} characters. Write the command again as a new comment.`
       : null;
@@ -1228,7 +1233,7 @@ export async function runKind(
   if (kind === 'allow' && o.scanOff?.() === true) {
     const marker = answeredMarker(c.id);
     if (!(await gh.issueComments(c.pr)).some((x) => x.body.includes(marker))) {
-      await gh.comment(c.pr, `${marker}\n${notRun({ kind: 'allow', login: c.login }, 'the scan for leaked keys is off (`securityScan.secrets` in `zforge.yaml` on the default branch), so there is nothing to allow.')}`);
+      await gh.comment(c.pr, `${marker}\n${notRun({ kind: 'allow', login: c.login }, 'the security scan is off (`securityScan.secrets` and `securityScan.packages` in `zforge.yaml` on the default branch), so there is nothing to allow.')}`);
     }
     return 'scan-off';
   }

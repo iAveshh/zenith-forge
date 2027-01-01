@@ -1060,6 +1060,16 @@ describe('cost.json figures', () => {
 });
 
 describe('the key scan in the status view', () => {
+  it.each([
+    ['an open package finding that the record has', true, 'await-scan'],
+    ['no packages part: nothing is held for it', false, 'verify'],
+  ])('%s', async (_n, part, stage) => {
+    const found = { id: 'pkg-000001', kind: 'problem', level: 'stop', ecosystem: 'npm', name: 'a', version: '1', file: 'package-lock.json', problem: 'GHSA-x', title: 't', severity: 9, fixed: [], state: 'open' };
+    const packages = { state: 'checked', of: 'f'.repeat(64), failed: null, files: 1, existing: 0, found: [found] };
+    const record = { version: 1, scannedTip: open16.head.sha, base: 'a'.repeat(40), commits: 1, failed: null, fixRounds: 0, readTo: 0, keys: [], ...(part ? { packages } : {}) };
+    const v = await readChange(fake({ [`/contents/zforge-evidence/issue-15/security-scan.json?ref=${open16.head.sha}`]: file(JSON.stringify(record)), '/issues/16/comments': [], [RUNS16]: { workflow_runs: [] } }), REPO, open16, await config());
+    expect(v.stage === 'await-scan').toBe(stage === 'await-scan');
+  });
   it('a change that waits for a person on the scan shows so, and is no failed run', async () => {
     const record = { version: 1, scannedTip: open16.head.sha, base: 'a'.repeat(40), commits: 1, failed: null, fixRounds: 2, readTo: 0, keys: [{ id: 'leak-000001', kind: 'github-pat', title: 'GitHub token', confidence: 'high', commit: '1'.repeat(40), file: 'a', line: 1, inTip: false, state: 'open' }] };
     const comment = { id: 9, body: '<!-- zforge:await-scan abc -->\n**zforge stopped: this change contains a leaked key.**', user: { login: 'github-actions[bot]', type: 'Bot' }, created_at: '2026-12-31T10:00:00Z', updated_at: '2026-12-31T10:00:00Z' };

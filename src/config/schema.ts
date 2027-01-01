@@ -133,16 +133,20 @@ export const MIGRATION_PATTERNS: readonly string[] = [
   '**/migrations/**', '**/migration/**', '**/*.sql', '**/db/migrate/**', '**/db/schema.rb', '**/alembic/versions/**',
 ];
 
-/** Package, lock, build and Docker files, as file patterns. */
-export const PACKAGE_PATTERNS: readonly string[] = [
+/** Package, lock and build files, as file patterns. */
+export const PACKAGE_FILES: readonly string[] = [
   '**/package.json', '**/package-lock.json', '**/npm-shrinkwrap.json', '**/pnpm-lock.yaml', '**/yarn.lock', '**/bun.lock', '**/bun.lockb',
   '**/requirements*.txt', '**/requirements/**/*.{txt,in}', '**/setup.py', '**/setup.cfg', '**/pdm.lock', '**/pyproject.toml', '**/Pipfile', '**/Pipfile.lock', '**/poetry.lock', '**/uv.lock',
   '**/deno.lock', '**/pnpm-workspace.yaml', '**/*.gemspec', '**/mix.exs', '**/mix.lock', '**/pubspec.yaml', '**/pubspec.lock',
   '**/go.work', '**/go.work.sum', '**/go.mod', '**/go.sum', '**/Cargo.toml', '**/Cargo.lock', '**/Gemfile', '**/Gemfile.lock', '**/composer.json', '**/composer.lock',
   '**/pom.xml', '**/*.gradle', '**/*.gradle.kts', '**/gradle.properties', '**/gradle.lockfile', '**/libs.versions.toml',
   '**/gradle-wrapper.properties', '**/*.csproj', '**/*.fsproj', '**/packages.config', '**/packages.lock.json', '**/Directory.Packages.props',
-  '**/Dockerfile*', '**/*.Dockerfile', '**/Containerfile', '**/docker-compose*', '**/compose.{yml,yaml}', '**/compose.*.{yml,yaml}',
 ];
+
+const DOCKER_PATTERNS = ['**/Dockerfile*', '**/*.Dockerfile', '**/Containerfile', '**/docker-compose*', '**/compose.{yml,yaml}', '**/compose.*.{yml,yaml}'];
+
+/** Package, lock, build and Docker files. */
+export const PACKAGE_PATTERNS: readonly string[] = [...PACKAGE_FILES, ...DOCKER_PATTERNS];
 
 /** `.github/` and the files that steer the agents or zforge, where a few lines change what every later run does. */
 export const STEERING_PATTERNS: readonly string[] = ['.github/**', '**/CLAUDE.md', '**/AGENTS.md', '**/.claude/**', '**/zforge.yaml'];
@@ -332,7 +336,7 @@ export const zforgeConfigSchema = z.strictObject({
   approvals: z.strictObject({ reviewersOnly: z.boolean().default(false) }).prefault({}),
   telemetry: z.strictObject({ optIn: z.boolean().default(false) }).prefault({}),
   /** The scan for keys and passwords in the commits of a change (docs/superpowers/specs/2026-12-31-security-scans-design.md). */
-  securityScan: z.strictObject({ secrets: z.enum(['stop', 'warn', 'off']).default('stop') }).prefault({}),
+  securityScan: z.strictObject({ secrets: z.enum(['stop', 'warn', 'off']).default('stop'), packages: z.enum(['stop', 'warn', 'off']).default('stop') }).prefault({}),
   /** The short road for small tickets (the label `zforge:small`): what counts as small. */
   smallTickets: z
     .strictObject({

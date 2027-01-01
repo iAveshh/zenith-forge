@@ -68,6 +68,7 @@ zenith-forge is early. Version 2 has run whole tickets on real GitHub in trial r
 - A person merges, or asks zforge to with `/zforge merge`. GitHub only. A deploy happens before the merge, so point it at staging or a sandbox, never production.
 - The trusted test run is a QUALITY CONTROL, not a security gate.
 - zforge looks for keys and passwords in every commit of a change. It catches mistakes, not a key hidden on purpose ([what it misses](docs/security.md#keys-and-passwords)).
+- zforge also looks for packages with known problems that a change brings in. It compares names and versions with a public list ([what it misses](docs/security.md#packages-with-known-problems)).
 - `deploy.secrets` do reach agent-authored code during the deploy step: use narrow, low-limit credentials.
 - Read the [security model and limits](docs/security.md) before you use it on work that matters.
 

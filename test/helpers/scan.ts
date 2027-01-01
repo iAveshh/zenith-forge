@@ -1,4 +1,4 @@
-// Fake keys, throwaway repositories and a stand-in for the Betterleaks program.
+// Fake keys, throwaway repositories and stand-ins for the Betterleaks and OSV-Scanner programs.
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -15,7 +15,7 @@ if (existsSync(REAL_PROGRAM)) testPrograms.add(sum(readFileSync(REAL_PROGRAM)));
 
 /** A CLI bundle that also starts the stand-ins of the tests: `lookingStandIn` and the `standIn`s of `bodies`. */
 export function testBundle(outfile: string, bodies: string[] = []): void {
-  const programs = [sum(LOOKING), ...bodies.map((b) => sum(standInText(b))), ...testPrograms];
+  const programs = [sum(LOOKING), sum(LOOKING_OSV), ...bodies.map((b) => sum(standInText(b))), ...testPrograms];
   const script = `import { buildCli } from ${JSON.stringify(pathToFileURL(resolve('scripts/bundle.mjs')).href)}; await buildCli(process.argv[1], { __BETTERLEAKS_TEST_PROGRAMS__: process.argv[2] });`;
   execFileSync(process.execPath, ['--input-type=module', '-e', script, outfile, JSON.stringify(programs)], { stdio: 'pipe' });
 }
@@ -157,3 +157,74 @@ if (a[0] === 'git') {
 }
 fs.writeFileSync(out, JSON.stringify({ scan: { state: 'complete' }, findings }));
 `;
+
+/**
+ * A shell program in the place of OSV-Scanner. In `body`, "$folder" is the folder it was asked to look at, "$out" the
+ * report file and "$given_path" the PATH it was started with.
+ */
+export function osvStandIn(dir: string, body: string): string {
+  const text = `#!/bin/sh\ngiven_path="$PATH"; PATH=/usr/bin:/bin\nfor a in "$@"; do [ "$prev" = --output-file ] && out="$a"; prev="$a"; folder="$a"; done\n${body}\n`;
+  return writeProgram(dir, 'osv-scanner', text);
+}
+
+/**
+ * A program in the place of OSV-Scanner that reads the folder. A lock file holds JSON: a list of
+ * `[name, version, ...[problem, severity, repaired version]]`; other text holds no package, and a file that starts with
+ * BROKEN cannot be read. `package.json`, `*.in` and `*.list` files are no lock files. In a requirements file as zforge
+ * writes it, each `name==version` line is a package, and `django==3.2` has a serious problem.
+ *
+ * A pipeline test steers it with a folder `osv-control` two levels above the program's own temporary folder: each start
+ * is noted in its file `runs`, and while it holds `no-list` the lists cannot be loaded.
+ */
+export const lookingOsv = (dir: string): string => writeProgram(dir, 'osv-scanner', LOOKING_OSV);
+
+function writeProgram(dir: string, name: string, text: string): string {
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, name);
+  writeFileSync(path, text);
+  testPrograms.add(sum(text));
+  chmodSync(path, 0o755);
+  return path;
+}
+
+// The program gets a PATH with nothing on it.
+const LOOKING_OSV = `#!${process.execPath}
+const fs = require('fs'), path = require('path');
+const a = process.argv.slice(2), out = a[a.indexOf('--output-file') + 1], folder = a[a.length - 1];
+const control = path.resolve('..', '..', 'osv-control');
+if (fs.existsSync(control)) {
+  fs.appendFileSync(path.join(control, 'runs'), 'run\\n');
+  if (fs.existsSync(path.join(control, 'no-list'))) { console.error('could not load db for RubyGems ecosystem: no network'); process.exit(127); }
+}
+const results = [];
+let read = 0, found = 0;
+const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => {
+  const p = path.join(d, e.name);
+  if (e.isDirectory()) return walk(p);
+  if (e.name === 'package.json' || /[.](in|list)$/.test(e.name)) return;
+  const text = fs.readFileSync(p, 'utf8');
+  if (text.startsWith('BROKEN')) return console.error('Error running ruby/gemfilelock extractor: ' + p.slice(1) + ': could not extract: bad');
+  const pinned = (l) => l.split('==').concat(l === 'django==3.2' ? [['GHSA-django', '9.8', '4.0']] : []);
+  const list = /^zforge-requirements-/.test(e.name) ? text.split('\\n').filter((l) => l.includes('==')).map(pinned)
+    : text.startsWith('[') ? JSON.parse(text) : [];
+  read++;
+  console.error('Scanned ' + p + ' file and found ' + list.length + ' packages');
+  const packages = list.map(([name, version, ...problems]) => {
+    found += problems.length;
+    return {
+      package: { name, version, ecosystem: 'RubyGems' },
+      groups: problems.map(([id, severity]) => ({ ids: [id], aliases: ['CVE-of-' + id], max_severity: severity })),
+      vulnerabilities: problems.map(([id, , fixed]) => ({ id, summary: 'Summary of ' + id,
+        affected: [{ package: { name, ecosystem: 'RubyGems' }, ranges: [{ type: 'ECOSYSTEM', events: fixed ? [{ introduced: '0' }, { fixed }] : [] }] }] })),
+    };
+  });
+  results.push({ source: { path: p, type: 'lockfile' }, packages });
+});
+walk(folder);
+if (read === 0) process.exit(128);
+fs.writeFileSync(out, JSON.stringify({ results }));
+process.exit(found === 0 ? 0 : 1);
+`;
+
+/** A lock file of `lookingOsv`: one package with a serious problem, and the version that repairs it when there is one. */
+export const badLock = (fixed?: string): string => JSON.stringify([['rack', '1.0', ['GHSA-x', '9.8', ...(fixed === undefined ? [] : [fixed])]]]);

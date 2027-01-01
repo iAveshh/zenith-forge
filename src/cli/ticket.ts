@@ -413,6 +413,7 @@ export async function gateCmd(argv: string[]): Promise<number> {
     const path = required(v, 'record');
     const record = existsSync(path) ? parseScanRecord(readFileSync(path, 'utf8')) : null;
     if (record !== null) g.scan = record;
+    g.scanModes = config(v).securityScan;
     const facts = str('facts');
     if (facts !== undefined && parseFacts(facts).scan?.state === 'unscanned') g.unscanned = true;
     g.secrets = secretValuesFrom();

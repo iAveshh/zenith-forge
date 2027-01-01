@@ -82,6 +82,14 @@ The `LICENSE` file of the repository (main, read 2026-12-31) is the MIT License,
 
 A new version needs `BETTERLEAKS_VERSION`, the sums in `BETTERLEAKS_FILES`, the copy of the rules with its changes, and this entry changed together.
 
+## OSV-Scanner 2.8.1 (2027-01-01)
+
+Status: DOWNLOADED AT RUN TIME, NOT SHIPPED. `zforge scan install --tool osv` takes the release file for the computer, the program itself, from github.com/google/osv-scanner and checks it against the sha256 pinned in `src/scan/tool.ts`, again before every start. zforge does not change or redistribute it. Its lists of known problems are downloaded by each run into a private folder from `osv-vulnerabilities.storage.googleapis.com` and removed after it; names of packages are not sent.
+
+The licence is Apache-2.0. The sums were taken from the release's `osv-scanner_SHA256SUMS`, read on 2027-01-01. The program's code was not read.
+
+A new version needs `OSV_VERSION`, the sums in `OSV_FILES` and this entry changed together.
+
 ## Images
 
 Container images (local resources, step E1 of the cloud-environments design) are pinned by digest, not by version: a tag can move, a digest cannot.

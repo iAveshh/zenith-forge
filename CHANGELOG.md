@@ -7,12 +7,15 @@ Each release has a section here. Read "Needs your attention" before you update a
 ### New
 
 - **zforge looks for keys and passwords.** Every commit of a change is scanned, with [Betterleaks](docs/third-party.md). A found key holds the change: the builder takes it out of the file, and a person replaces it and comments `/zforge allow <id> <reason>`. The numbers are on the pull request. With Claude Code the agent's `git commit` is refused when it holds a key, and `zforge run` asks before it pushes one. The setting `securityScan.secrets` is `stop` (default), `warn` or `off`. See [security](docs/security.md#keys-and-passwords).
+- **zforge looks for packages with known problems.** When a change alters a package or lock file, [OSV-Scanner](docs/third-party.md) compares it with your default branch. A new problem of severity 7.0 or more, or with no severity, holds the change: the builder takes a repaired version, or a person comments `/zforge allow <id> <reason>`. What your project already had does not stop a change. The setting `securityScan.packages` is `stop` (default), `warn` or `off`. Local runs do not look for packages. See [security](docs/security.md#packages-with-known-problems).
 
 ### Needs your attention
 
 - Update each project with `zforge update` and merge its pull request. **A job of an older rendered workflow does not scan until then.**
 - A change that is in flight is scanned at its next run, from where it left your default branch.
 - The workflow downloads Betterleaks from GitHub's release page (github.com), and the download does not use `HTTPS_PROXY`. A self-hosted runner that cannot reach that page holds every built change. The way out is `securityScan.secrets: off` in `zforge.yaml` on your default branch. A member's computer downloads the program once.
+- The package scan downloads OSV-Scanner from github.com and its list from `osv-vulnerabilities.storage.googleapis.com` (226 MB for npm), when a package file changed. A runner that cannot reach them holds such a change. The way out is `securityScan.packages: off`.
+- The agent can change a lock file only when one of your commands can. With `npm ci` a person decides. See [security](docs/security.md#packages-with-known-problems).
 - The scan holds what zforge does. GitHub's own merge button is not blocked by it.
 
 ### Repaired

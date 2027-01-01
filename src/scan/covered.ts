@@ -30,3 +30,13 @@ export async function scanCovered(record: ScanRecord | null, o: { gitDir: string
     return false;
   }
 }
+
+/** Whether `tip` differs from `from` outside zforge-evidence/; true when that cannot be told. */
+export async function codeChanged(o: { gitDir: string; from: string; tip: string }): Promise<boolean> {
+  try {
+    const files = await hardenedGit(o.gitDir)(['diff-tree', '-r', '--no-renames', '--name-only', '-z', o.from, o.tip]);
+    return files.toString().split('\0').some((f) => f !== '' && !f.startsWith('zforge-evidence/'));
+  } catch {
+    return true;
+  }
+}

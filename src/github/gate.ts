@@ -24,7 +24,7 @@ import type { RoadFacts } from '../road/road.js';
 import { isRoadAccepted } from '../road/road.js';
 import { ROAD_IGNORED, ROAD_TAKEN, roadAcceptedText, roadIgnoredText, roadLine, roadStopMarker, roadStopText, roadTakenText, skippedLine } from '../road/texts.js';
 import { isGateRecord, isZforge, type Identity } from './identity.js';
-import type { ScanRecord } from '../scan/record.js';
+import type { ScanModes, ScanRecord } from '../scan/record.js';
 import { waitComment } from '../scan/text.js';
 import { acceptedText } from '../review/accepted.js';
 
@@ -108,8 +108,10 @@ export interface GateInput {
   docUrl?: string;
   /** The change is run on a member's computer (LOCAL_MODE): a label starts no run by itself. */
   local?: boolean;
-  /** scan: the key scan record. */
+  /** scan: the security scan record. */
   scan?: ScanRecord;
+  /** scan: the settings of both scans. */
+  scanModes?: ScanModes;
   /** scan: the facts say that the newest commits were not scanned. */
   unscanned?: boolean;
   /** ci: what the trusted shell read again just now (`readCi`), the fix rounds used, the config's wait, and local mode. */
@@ -690,9 +692,10 @@ export async function postGate(gh: GateClient, g: GateInput, warn: (m: string) =
     }
     case 'scan': {
       if (g.scan === undefined && g.unscanned !== true) return 'skipped';
-      const { mark, text } = waitComment(g.scan ?? null, g.secrets ?? [], g.unscanned === true);
+      const { mark, text } = waitComment(g.scan ?? null, g.scanModes ?? { secrets: 'stop', packages: 'stop' }, g.secrets ?? [], g.unscanned === true);
+      const failed = g.scan?.failed != null || g.scan?.packages?.failed != null;
       // A scan that could not run, or is missing, is said again to a person who asks.
-      return has(mark) && !(g.asked === true && (g.unscanned === true || g.scan?.failed != null)) ? 'skipped' : post(text);
+      return has(mark) && !(g.asked === true && (g.unscanned === true || failed)) ? 'skipped' : post(text);
     }
     case 'ci': {
       const ci = g.ci;

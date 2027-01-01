@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { validateEvidenceName } from '../src/cli/evidence.js';
 import { parseFacts } from '../src/cli/stage.js';
 import { CI_OWNED } from '../src/local/run-steps.js';
-import { mergeScan, recordText } from '../src/scan/record.js';
+import { mergePackages, mergeScan, recordText, type ScanRecord } from '../src/scan/record.js';
 
 const CLI = resolve('src/cli.ts');
 const FIXTURE = resolve('test/fixtures/zforge.valid.yaml');
@@ -17,7 +17,7 @@ const facts = (...args: string[]) => {
   expect(r.status, r.stderr).toBe(0);
   return (JSON.parse(r.stdout) as { scan?: unknown }).scan;
 };
-const record = (inTip: boolean) => mergeScan(null, { ok: true, commits: 1, findings: [{ id: 'leak-111111', kind: 'k', title: 't', confidence: 'high', commit: '1'.repeat(40), file: 'a', line: 1, inTip }] }, { base: 'a'.repeat(40), tip: 'b'.repeat(40) });
+const record = (inTip: boolean): ScanRecord => ({ ...mergeScan(null, { ok: true, commits: 1, findings: [{ id: 'leak-111111', kind: 'k', title: 't', confidence: 'high', commit: '1'.repeat(40), file: 'a', line: 1, inTip }] }, { base: 'a'.repeat(40), tip: 'b'.repeat(40) }), packages: mergePackages(undefined, { ok: true, state: 'unchanged', of: 'f'.repeat(64) }) });
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'zforge-scan-facts-'));
@@ -42,10 +42,15 @@ describe('zforge facts --scan', () => {
       expect(facts('--scan', '--scan-record', 'scan.json', '--scan-covered', 'yes')).toEqual({ state: 'unscanned', rounds: 0 });
     }
   });
-  it('has no fact when the setting is off or warn', () => {
+  it('is unscanned while a part in stop mode was never looked at', () => {
+    const { packages: _, ...keys } = record(true);
+    writeFileSync(join(dir, 'scan.json'), recordText(keys));
+    expect(facts('--scan', '--scan-record', 'scan.json', '--scan-covered', 'yes')).toEqual({ state: 'unscanned', rounds: 0 });
+  });
+  it('has no fact when both settings are off or warn', () => {
     const yaml = readFileSync(join(dir, 'zforge.yaml'), 'utf8');
     for (const mode of ['off', 'warn']) {
-      writeFileSync(join(dir, 'zforge.yaml'), `${yaml}\nsecurityScan: { secrets: ${mode} }\n`);
+      writeFileSync(join(dir, 'zforge.yaml'), `${yaml}\nsecurityScan: { secrets: ${mode}, packages: ${mode} }\n`);
       expect(facts('--scan', '--scan-record', 'scan.json', '--scan-covered', 'yes')).toBeUndefined();
     }
   });

@@ -103,13 +103,13 @@ async function scanContents(program: string, contents: { file: string; bytes: Bu
 
 const sha256 = (s: string): string => createHash('sha256').update(s).digest('hex');
 
-/** `leak-` and the start of the hash of where a finding is; six characters, more where two would be equal. */
-export function findingIds(places: string[][], hash: (s: string) => string = sha256): string[] {
+/** `prefix` and the start of the hash of where a finding is; six characters, more where two would be equal. */
+export function findingIds(places: string[][], hash: (s: string) => string = sha256, prefix = 'leak-'): string[] {
   const hashes = places.map((p) => hash(JSON.stringify(p)));
   return hashes.map((h) => {
     let n = 6;
     while (n < h.length && hashes.some((other) => other !== h && other.startsWith(h.slice(0, n)))) n++;
-    return `leak-${h.slice(0, n)}`;
+    return `${prefix}${h.slice(0, n)}`;
   });
 }
 

@@ -45,7 +45,10 @@ describe('the key scan on other ways through the workflow', { timeout: 900_000 }
     p.setGh((s) => { s.events.push({ id: s.events.length + 1, event: 'labeled', label: { name: 'zforge:small' }, actor: { login: 'alice' }, created_at: new Date(Date.now() - 10_000).toISOString() }); });
     p.approve('spec');
     const built = ok(p.job('run', LABELED, { AGENT_CONTENT: key(fakeToken()) }));
-    expect(stages(built.out), built.out).toEqual(['build', 'scan-fix', 'scan-fix', 'await-scan']);
+    // The stand-in repairs nothing in its round, so there is no second one.
+    expect(stages(built.out), built.out).toEqual(['build', 'scan-fix', 'await-scan']);
+    expect(record(p)).toMatchObject({ fixRounds: 2, keys: [{ state: 'open', inTip: true }] });
+    expect(record(p)).not.toHaveProperty('fixFrom');
   });
 
   it('a turn of the merge line lands a change; a key that is already on the default branch is not this change\'s', () => {
@@ -121,7 +124,7 @@ describe('the key scan on other ways through the workflow', { timeout: 900_000 }
     p.approve('plan');
     const token = fakeToken();
     const built = ok(p.job('run', LABELED, { AGENT_CONTENT: key(token) }));
-    expect(stages(built.out), built.out).toEqual(['build', 'scan-fix', 'scan-fix', 'await-scan']);
+    expect(stages(built.out), built.out).toEqual(['build', 'scan-fix', 'await-scan']);
     expect(record(p)).toMatchObject({ failed: null, keys: [{ state: 'open', inTip: true }] });
     expect(built.out).not.toContain(token);
     expect(p.remoteFile(`${EV}/security-scan.json`)).not.toContain(token);

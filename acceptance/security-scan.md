@@ -30,3 +30,37 @@ Design: `docs/superpowers/specs/2026-12-31-security-scans-design.md`, plan: `doc
 ## Not seen on real GitHub
 
 A scan that could not run, a second fix round, `securityScan.secrets: warn`, a local run with its question before the push, and a key that is found by the deploy job or at a turn of the merge line. These are shown by tests.
+
+# Acceptance: the scan for vulnerable packages on real GitHub
+
+Plan: `docs/superpowers/plans/2027-01-01-security-scan-packages.md`. Run on 2027-01-01 in `zforge-trial-pastebin` (AI review on, medium tier, Sonnet 5.6 on a Claude licence) with builds of zenith-forge PR 130: first 6cbbbe8 (its pull request 187), later 7f958c3 (its pull request 192). A Claude session did what a person does. The project already had 15 packages with known problems.
+
+- Ticket C: issue 188, pull request 191, asks for `semver` exactly at 7.3.7, which has a known problem (GHSA-c2qf-rxjj-qqgw, 7.5, repaired in 7.5.2).
+- Ticket D: issue 189, pull request 190, asks for a helper with the package `ms`, an ordinary change.
+
+## Rows
+
+| Row | What was done | Expected | Result |
+|---|---|---|---|
+| SP1 | Ticket D, build to AI review | the scan runs because a package file changed, and holds nothing | Pass: "1 package file checked, nothing open", and a line that the project already had 15 packages with known problems |
+| SP2 | Ticket C: the builder adds the package, but cannot change the lock file (`ERR_PNPM_OUTDATED_LOCKFILE`) | the scan says that it does not know the new package | Gap found: it said "nothing open". Repaired: see Found 1 |
+| SP3 | Ticket C: the lock file is pushed | the package is found and holds the change | Pass: `pkg-c70c95`, 7.5, repaired in 7.5.2 |
+| SP4 | Ticket C: the fix round | the agent does not go against the approved spec | Pass: it changed nothing and asked a person. A second paid round did the same. Repaired: see Found 2 |
+| SP5 | Ticket C: `/zforge allow pkg-c70c95 <reason>` | allowed with name and reason, and the change goes on | Pass: verified, reviewed, and the deploy was asked for |
+| SP6 | Ticket D: a person pushes `semver` 7.3.7 with its lock file | found before the AI review; the agent takes the repaired version | Pass, one round: the agent wrote 7.5.2 into `package.json` and the lock file, added a test, and the table says "1 found, 1 repaired, 0 open" |
+| SP7 | Ticket D: after the round | the reviewer sees the package that nobody asked for | Pass: the AI review asked a person whether `semver` should stay. After `/decide d1 No ...` the agent took it out again with its test and its lock file entries |
+| SP8 | Ticket C: deploy and merge | the scan holds nothing after the allow | Pass: deployed to the sandbox, then merged by hand after the project's own checks and the code owner's review (bf3ed74) |
+| SP9 | Ticket D: deploy and merge | as an ordinary change | Pass: deployed to the sandbox and merged by hand (e7ea7c8), with `ms` only |
+
+Worth 9.09 USD at API prices on a Claude licence, by `cost.json`: 4.14 for ticket C and 4.95 for ticket D. The detours of the try (two lock files pushed by hand, a second fix round, a package pushed on purpose) are in it.
+
+## Found
+
+1. **A lock file that does not fit its manifest ended clean.** Repaired (ed2369d, 7f958c3, 42eec78, af0f5a4, e3e1e31): a new or altered package that the lock file does not hold is a finding of its own. It was not seen live: in this project the install at the start of a run already fails when a person pushes such a state. Tests with real lock files of npm, pnpm, yarn and composer show it.
+2. **A second fix round after one that changed nothing.** Repaired (7f958c3): the change then waits for a person at once. Shown by tests.
+3. **pnpm refuses to change a lock file on a build server** unless `--no-frozen-lockfile` is given. The builder's skill and note now say so, for yarn 2 and later too. Ticket D's agent then changed the lock file twice and named the option in its comment.
+4. **The agent suggested `/zforge fix` before the verification**, where it is refused. It belongs to the to-do "a reply does not reach a build run" in the master plan. Not repaired here.
+
+## Not seen on real GitHub
+
+A scan that could not run, `securityScan.packages: warn`, other languages than npm packages, and a lock file that is behind its manifest. These are shown by tests. Nothing was run on Windows or macOS.

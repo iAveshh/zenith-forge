@@ -1,6 +1,6 @@
 # Security scans
 
-Status: approved by the owner on 2026-12-31, with the numbers on the pull request. Part 1, leaked keys, is built (PR 129), tried on real GitHub on 2027-01-01 (`acceptance/security-scan.md`) and not merged. Part 2, packages, is not built.
+Status: approved by the owner on 2026-12-31, with the numbers on the pull request. Part 1, leaked keys, is built (PR 129), tried on real GitHub on 2027-01-01 (`acceptance/security-scan.md`) and merged. Part 2, packages, is built (`../plans/2027-01-01-security-scan-packages.md`) and not merged; only tests show it. The text below says where building changed it.
 
 ## Why
 
@@ -47,7 +47,7 @@ The numbers are always on the pull request, also when nothing was found (the own
 
 > **Security scan** · 6 commits and 2 package files checked · nothing open
 >
-> | | Found | Repaired by the agent | Allowed by a person | Open | Warnings |
+> | | Found | Repaired | Allowed by a person | Open | Warnings |
 > |---|---|---|---|---|---|
 > | Leaked keys | 1 | 0 | 1 | **0** | 1 |
 > | Vulnerable packages | 3 | 3 | 0 | **0** | 2 |
@@ -59,7 +59,7 @@ The numbers are always on the pull request, also when nothing was found (the own
 - **Found** counts what stops the change, over its whole life. Repaired, allowed and open add up to it. A key that the agent took out of the file stays open until a person allows it, because it is still in the history.
 - The list below the table names each allowed or open finding and each warning, at most 10, then "and 4 more".
 - The row in "Is it safe?" reads `Security scan: nothing open`, or `Security scan: 1 open`.
-- **Packages** says "not changed" in place of numbers when no package file changed, and "not checked, no lock file" when OSV-Scanner cannot read them. A scan that gave no result says so, never 0. A scan that is switched off says "off".
+- **Packages** says "not changed" in place of numbers when no package file changed, and "not checked, no readable lock file" when OSV-Scanner cannot read them. A scan that gave no result says so, never 0. A scan that is switched off says "off".
 - The line about what the project already had appears only when packages were checked.
 - Trusted code writes it all from `security-scan.json`, which therefore keeps closed findings too. File names and reasons are data and are made harmless as in the rest of the description. The numbers are brought up to date after each scan.
 
@@ -92,7 +92,7 @@ Both come after `build` and before `verify`. A failed test does not have to come
 
 **Keys.** Betterleaks reads every commit of the change since it left the default branch, and the commit messages. So a key that was added and removed again is found.
 
-**Packages.** Only when the change adds, changes or removes a package or lock file (`PACKAGE_PATTERNS`, without the Docker files). OSV-Scanner then runs twice with the same list, on the change and on the default branch commit it left from. A pair of package and problem that only the change has is new.
+**Packages.** Only when the change adds, changes or removes a package or lock file (`PACKAGE_PATTERNS`, without the Docker files). OSV-Scanner then runs once over both sides, the change and the default branch commit it left from, so both see the same list (decided while building; the design said two runs). A pair of package and problem that only the change has is new. A changed package file over 50 MB, or more than 5,000 package files on a side, gives no result.
 
 ### 2. What stops and what only warns
 
@@ -103,7 +103,10 @@ Both come after `build` and before `verify`. A failed test does not have to come
 | A new package problem of severity 7.0 or more, or with no severity | stops |
 | A new one below 7.0 | a warning |
 | A project without a lock file OSV-Scanner can read | a warning, "not checked" |
-| The default branch can be read and the change cannot (its lock file was removed or is broken) | stops |
+| A file that was read before and is broken now | stops |
+| A broken file that was not read before | a warning |
+| A lock file removed while its folder keeps other package files, and no file of that language in the folder lists packages | stops; a warning when a lock file of that language above was read (the per-folder rule) |
+| Any problem in a first lock file (none of that language could be read before) | a warning |
 | Anything already on the default branch | counted, never stops |
 
 In the trial the medium level found 10 of 12 kinds with no false alarm on 6 harmless look-alikes. The low level found the other two (a plain password and a secret with no known format) with one false alarm.
@@ -112,7 +115,7 @@ In the trial the medium level found 10 of 12 kinds with no false alarm on 6 harm
 
 `scan-fix` gets `zforge-work/security-scan.md`, under the usual header for untrusted data, without values: kind, file, line, commit, and for a package the version that repairs it.
 
-- **A package:** the agent takes the repaired version. With no repaired version, or where the agent may not change packages, a person decides.
+- **A package:** the agent takes the repaired version. With no repaired version a person decides. Where no configured command lets the agent change the lock file, it says so, and a person decides after the two rounds.
 - **A key:** the agent takes it out of the file and reads it from the environment. The commit stays in the history, so the change then waits in `await-scan` for a person who replaces the key.
 
 ### 4. Before a commit exists
@@ -195,4 +198,4 @@ Both are `stop` when nothing is set. They are read from the default branch, like
 3. The long pipeline tests: a finding after `build`, after an AI review fix, on the short road, in a turn of the merge line and in a pushed local run.
 4. On real GitHub, in a trial repository: a ticket that leads the agent to write a key; one that adds a vulnerable package; a `/zforge allow`; a ticket in the pastebin trial, which has 11 packages with known problems today and must not stop. One local run on Windows.
 
-Not verified yet: that the releases of both tools have programs for Windows, macOS and Linux with fixed sums (their release pages could not be opened from the cloud session). The builder checks this first.
+Verified on 2027-01-01: the releases of both tools have programs for six computers (Windows, macOS and Linux, each on x64 and arm64), with fixed sums (`src/scan/tool.ts`).

@@ -134,7 +134,7 @@ Write the command on the first line of a new comment. You need write, maintain o
 | `/zforge merge off` | takes it out again |
 | `/decide <id> <answer>` | answers a question of the AI reviewer |
 | `/dismiss <id> <reason>` | closes one finding of the AI reviewer that is a false alarm |
-| `/zforge allow <id> <reason>` | settles one [key or password](#keys-and-passwords) that the scan found, and runs zforge again |
+| `/zforge allow <id> <reason>` | settles one finding of the security scan, a [key or password](#keys-and-passwords) or a [package](#packages-with-known-problems), and runs zforge again |
 | `/dismiss stop <reason>`, then `/zforge` | overrules a reviewer's STOP (write access). [How it works](how-it-works.md) |
 
 Details that matter:
@@ -152,7 +152,7 @@ Details that matter:
 
 zforge looks for keys and passwords in every commit of a change ([what it finds and what it misses](security.md#keys-and-passwords)).
 
-**On the pull request.** The table "Is it safe?" has a row `Security scan`. Below the table stands the count of leaked keys: found, repaired by the agent, allowed by a person, open and warnings, with at most 10 findings by file and line. "Repaired by the agent" stays 0: taking a key out of a file does not undo the leak. "gave no result" or "not run yet" means just that, never "clean".
+**On the pull request.** The table "Is it safe?" has a row `Security scan`. Below the table stands the count of leaked keys: found, repaired, allowed by a person, open and warnings, with at most 10 findings by file and line. "Repaired" stays 0: taking a key out of a file does not undo the leak. "gave no result" or "not run yet" means just that, never "clean".
 
 **When it holds a change.** While a key is still in a file, the builder takes it out, in at most two rounds. Then zforge comments `zforge stopped: this change contains a leaked key` and waits. zforge merges and deploys nothing meanwhile. GitHub's own merge button is not blocked by the scan, so do not merge by hand.
 
@@ -164,6 +164,23 @@ zforge looks for keys and passwords in every commit of a change ([what it finds 
 **A scan that could not run.** The comment gives the reason. Comment `/zforge` to try again. "the temporary folder does not allow programs to run" means that the computer needs `TMPDIR` set to a folder where programs can run.
 
 **In a local run.** The first time, zforge downloads the program into its own folder. When it finds a key before the push, it asks `Is this a real key? [Y/n]`. Yes, no answer or no terminal: nothing is pushed. No: the commits are pushed, and GitHub holds the change until someone allows the finding.
+
+## Packages with known problems
+
+zforge also looks for packages with known problems that a change brings in ([what stops and what it misses](security.md#packages-with-known-problems)).
+
+**On the pull request.** The count below the table has a second line, `Vulnerable packages`, with the same numbers. "Repaired" counts the findings that are gone, whoever repaired them. In place of numbers it can say "not changed" (no package file changed), "not checked, no readable lock file", "not run yet", "gave no result" or "off". The row `Security scan` then says, for example, `nothing open, packages not checked`. A line says how many packages your project already had with known problems. They do not stop the change.
+
+**When it holds a change.** When there is a repaired version, the builder takes it, in at most two rounds. Then zforge comments `zforge stopped: this change brings in a package with a known problem` and waits. Without a repaired version it asks you at once. A package file that can no longer be read holds the change too. Do one of these:
+
+1. Take another version or another package and push. After your push comment `/zforge` if no run starts.
+2. Comment `/zforge allow <id> <reason>`, with the `pkg-` id from the comment, when the problem does not touch your project.
+
+When the builder says that no command of the project can change the lock file, see how to [allow one](security.md#packages-with-known-problems).
+
+**A scan that could not run.** Comment `/zforge` to try again.
+
+**In a local run.** Packages are not looked for on your computer. GitHub finds them after the push.
 
 ## The merge line
 
@@ -182,7 +199,7 @@ If merging cannot be finished, zforge says so on the pull request: comment `/zfo
 
 A turn that stops at the Claude usage limit is different: the change keeps its place and the line waits. After the limit resets, comment `/zforge` on it. Any later step of the line also gives turns again.
 
-The command counts only from a person with write access, on an unedited comment. If the change is not finished, the answer names the next step. A push starts no run by itself: after your own push comment `/zforge`, and `/zforge merge` again when the change is ready. It does not cover code that a person pushes later, and a later `/zforge fix`, `/zforge revise` or `/zforge update renumber` takes the change out. zforge may also adapt a few lines outside the conflicting files, for example a test that needs a new column. It lands such a small repair by itself and lists it in the comment before the merge. **No person has read those lines**; they passed the tests and the AI review in the same run.
+The command counts only from a person with write access, on an unedited comment. If the change is not finished, the answer names the next step. A push may start no run by itself: if zforge has not said since your push that the change is ready, comment `/zforge`, and then `/zforge merge` again. It does not cover code that a person pushes later, and a later `/zforge fix`, `/zforge revise` or `/zforge update renumber` takes the change out. zforge may also adapt a few lines outside the conflicting files, for example a test that needs a new column. It lands such a small repair by itself and lists it in the comment before the merge. **No person has read those lines**; they passed the tests and the AI review in the same run.
 
 That run does not always have both: the AI reviewer may have asked a question in between, and the run after your answer checks only the answer. Then the run that finishes the change tests and reviews it once more, which costs one verification, one AI review, or both. It does this only while a `/zforge merge` counts, the branch has the newest default branch and the change is not high-risk. When zforge stops with such a question, its comment lists the repaired files: if you have read them, comment `/zforge merge` right after your answer to skip the second test and review. A run that has no time left to test again asks you instead. A criterion that you accepted by label does not stop a repair that touches only source files of tests. `mergeLine.repairLines: 0` switches all of this off.
 

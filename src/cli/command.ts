@@ -75,7 +75,8 @@ function mergeLineOn(v: Record<string, unknown>): boolean {
 /** A config that cannot be read says not off: then the run reads the allow itself. */
 function scanOff(v: Record<string, unknown>): boolean {
   try {
-    return config(trusted(v)).securityScan.secrets === 'off';
+    const { secrets, packages } = config(trusted(v)).securityScan;
+    return secrets === 'off' && packages === 'off';
   } catch {
     return false;
   }

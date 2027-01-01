@@ -58,7 +58,7 @@ describe('a scan that finds nothing new makes no commit', { timeout: 900_000 }, 
     expect(d.rc, d.out).not.toBe(0);
     expect(d.out).toContain('next-stage is await-scan');
     expect(deployed(p)).toBe(false);
-    expect(about(p, 'the scan for leaked keys holds this change')).toHaveLength(1);
+    expect(about(p, 'the security scan holds this change')).toHaveLength(1);
     expect(about(p, 'zforge:await-scan')).toHaveLength(1);
     expect(d.out + comments(p).join('\n')).not.toContain(token);
   });

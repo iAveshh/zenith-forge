@@ -858,7 +858,7 @@ describe('runKind: what a run of a pull request is', () => {
     const kind = () => runKind(gh, { pr: 7, event: 'issue_comment', comment: () => 9, line: () => true, deploy: false, scanOff: () => true });
     expect([await kind(), await kind()]).toEqual(['scan-off', 'scan-off']);
     expect(out).toHaveLength(1);
-    expect(out[0]).toContain('the scan for leaked keys is off');
+    expect(out[0]).toContain('the security scan is off');
   });
   it('a closed pull request: every event ends; revise, fix and update get the refusal a later run finds, /zforge one line', async () => {
     for (const event of ['pull_request', 'pull_request_review_comment', 'run']) expect((await run('', { open: false, event })).kind, event).toBe('closed');

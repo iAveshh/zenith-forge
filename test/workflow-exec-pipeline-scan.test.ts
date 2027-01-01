@@ -56,14 +56,14 @@ describe('the key scan in the workflow', { timeout: 900_000 }, () => {
     expect(p.job('run', LABELED).out).toContain('stage deploy');
   });
 
-  it('two rounds that change nothing end at await-scan; the deploy job refuses; an agent record counts for nothing', () => {
+  it('a round that changes nothing ends at await-scan; the deploy job refuses; an agent record counts for nothing', () => {
     const p = pipeline('scan-rounds', { scan: true });
     const token = fakeToken();
     // The agent also writes a record of its own that says all is well.
     const forged = 'printf \'{"version":1,"scannedTip":"%s","base":"%s","commits":0,"failed":null,"fixRounds":0,"keys":[],"readTo":0}\' "$(git rev-parse HEAD)" "$(git rev-parse HEAD)" > "zforge-evidence/$ID/security-scan.json"; git add -A zforge-evidence; git commit -qm mine; git push -q origin HEAD';
     const built = toBuild(p, { ...leak(token), AGENT_DO_AT: 'build', AGENT_DO: forged });
     expect(built.rc, built.out).toBe(0);
-    expect(stages(built.out), built.out).toEqual(['build', 'scan-fix', 'scan-fix', 'await-scan']);
+    expect(stages(built.out), built.out).toEqual(['build', 'scan-fix', 'await-scan']);
     expect(record(p)).toMatchObject({ fixRounds: 2, keys: [{ state: 'open', inTip: true }] });
     const d = p.job('deploy', LABELED);
     expect(d.rc, d.out).not.toBe(0);

@@ -148,9 +148,16 @@ Recommended when the work starts: B for public repositories with spend, findings
 Wiz was looked at and dropped because of its price. Design: `../specs/2026-12-31-security-scans-design.md`.
 
 - [x] The owner approved the design on 2026-12-31, with one addition: the numbers of the scan are always visible on the pull request, also when nothing is found.
-- [ ] Pull request 1: leaked keys (Betterleaks), with the table of numbers on the pull request. Built (PR 129) and tried on real GitHub on 2027-01-01 (`acceptance/security-scan.md`, plan `2026-12-31-security-scan-keys.md`), not merged.
-- [ ] Pull request 2: vulnerable packages (OSV-Scanner), with their row in the table. Open: no plan and no code yet.
-- [ ] Seen on real GitHub in a trial repository, and one local run on Windows.
+- [x] Pull request 1: leaked keys (Betterleaks), with the table of numbers on the pull request. Built (PR 129) and tried on real GitHub on 2027-01-01 (`acceptance/security-scan.md`, plan `2026-12-31-security-scan-keys.md`), merged on 2027-01-01.
+- [x] Pull request 2: vulnerable packages (OSV-Scanner), with their row in the table. Plan: `2027-01-01-security-scan-packages.md`. Built (PR 130) and tried on real GitHub on 2027-01-01 (`acceptance/security-scan.md`), merged with PR 130.
+- [x] Seen on real GitHub in a trial repository.
+- [ ] One local run on Windows.
+
+## To do: a reply does not reach a build run (seen 2027-01-01)
+
+In the trial of the key scan (zforge-trial-pastebin PR 185) the agent was stuck and told the person to "reply here, then start the build again". A plain reply is never given to a build run. Only `/zforge revise` (spec and plan) and `/zforge fix` (after verification) carry a person's words. In the trial of the package scan (its PR 191) an agent suggested `/zforge fix` before the verification, where it is refused.
+
+- [ ] Either give a build run the replies of people with write access since it stopped, or have agents name only commands that work. Needs a short design. Not part of the security scan.
 
 ## To do later: lint and type checks (owner, 2026-12-30: "Not now")
 

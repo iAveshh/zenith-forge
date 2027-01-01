@@ -13,7 +13,7 @@ import { changeRequesters } from '../line/reviews.js';
 import { answeredIds, descriptionRepaired, readDecisions, readReplies, readReviewRecord, reviewerOwed, startBlocked, waitingFindings, REVIEWER_OWED_IDS, type Decisions, type Replies, type ReviewRecord } from '../review/records.js';
 import { fingerprint, noProgress } from '../review/findings.js';
 import { acceptedAsBuilt, authorisedOrThrow, decideRoad, measureChange, smallLabel, type RoadFacts, type SmallLabel } from '../road/road.js';
-import { parseScanRecord, SCAN_RECORD_MAX, scanFact, type ScanRecord } from '../scan/record.js';
+import { parseScanRecord, presentModes, SCAN_RECORD_MAX, scanFact, type ScanRecord } from '../scan/record.js';
 import { countingApprovals, requiredGates, type AiReviewFacts, type Approval, type CiFacts, type RunFacts } from './gates.js';
 import { settleQuestions, type SpecApprovalClient } from './spec-approval.js';
 import { issueNumberOf } from '../change-id.js';
@@ -80,7 +80,12 @@ export interface FactsInput {
    * The key scan record file and whether it covers the tip; absent: no `scan` fact, so that a workflow rendered by an
    * older zforge, which scans nothing, keeps working.
    */
-  scan?: { record?: string | undefined; covered: boolean } | undefined;
+  scan?: {
+    record?: string | undefined;
+    covered: boolean;
+    /** On a member's computer: a part that the record does not have holds nothing here. */
+    presentOnly?: boolean;
+  } | undefined;
   /** The road of a small ticket (see roadFacts); absent: no `road` fact, the normal road. */
   road?: RoadInput | undefined;
   /** The change's branch to read, with its history, at `tip`; absent: nothing a person accepted stays accepted. */
@@ -403,7 +408,9 @@ export async function deriveFacts(o: FactsInput): Promise<RunFacts> {
   const ci = await ciFacts(o.config, o.ci);
   if (ci !== undefined) facts.ci = ci;
   if (o.scan !== undefined) {
-    const scan = scanFact(scanRecord(o.scan.record), { mode: o.config.securityScan.secrets, covered: o.scan.covered, change: o.folder.changeId });
+    const record = scanRecord(o.scan.record);
+    const modes = o.scan.presentOnly ? presentModes(record, o.config.securityScan) : o.config.securityScan;
+    const scan = scanFact(record, { modes, covered: o.scan.covered, change: o.folder.changeId });
     if (scan !== undefined) facts.scan = scan;
   }
   return facts;

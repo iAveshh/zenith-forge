@@ -4,7 +4,7 @@ Shared instructions for every harness. zforge turns a ticket into a reviewed, ve
 
 ## Stages
 
-Order: `draft-spec`, `await-spec-approval`, `await-spec-answer` (a question of the spec needs an answer), `draft-plan`, `await-plan-approval`, `build`, `scan-fix` and `await-scan` (only when the scan for leaked keys holds the change; `scan-fix` is a fix run of the builder, prompted as `Stage: ai-fix`), `verify`, `ci` (only with `ci.enabled`: the workflow waits for the client's own checks and runs `ci-fix` and `await-ci` itself), `await-review` (high tier only), `deploy`, `done`. The workflow computes the stage with the trusted CLI (`next-stage`) and passes it in the run prompt (`Stage: <stage>`). Do only that stage and never redo earlier stages. The workflow handles every `await-*` stage itself.
+Order: `draft-spec`, `await-spec-approval`, `await-spec-answer` (a question of the spec needs an answer), `draft-plan`, `await-plan-approval`, `build`, `scan-fix` and `await-scan` (only when the security scan holds the change; `scan-fix` is a fix run of the builder, prompted as `Stage: ai-fix`), `verify`, `ci` (only with `ci.enabled`: the workflow waits for the client's own checks and runs `ci-fix` and `await-ci` itself), `await-review` (high tier only), `deploy`, `done`. The workflow computes the stage with the trusted CLI (`next-stage`) and passes it in the run prompt (`Stage: <stage>`). Do only that stage and never redo earlier stages. The workflow handles every `await-*` stage itself.
 
 ## Rules
 

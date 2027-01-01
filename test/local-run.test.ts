@@ -38,7 +38,8 @@ beforeAll(() => {
   const r = spawnSync(process.execPath, ['scripts/bundle.mjs', bundle], { encoding: 'utf8' });
   if (r.status !== 0) throw new Error(`bundle failed: ${r.stderr}`);
 }, 120_000);
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+// It removes the folders of every test of this file: more than the usual 10 s on a slow runner.
+afterAll(() => rmSync(root, { recursive: true, force: true }), 120_000);
 
 const gitEnv = {
   GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null',
@@ -2513,7 +2514,7 @@ exit \${SL_EXIT:-0} ;; esac
       expect(s.remoteFile(BR, 'code.txt')).toContain('clean');
       // CI has not scanned the fix: no later step starts on it.
       const again = await run(s, {}, fakeGh({ pr: 7, events: approved }));
-      expect(again.out + again.err).toContain('Waiting for CI to scan the key fix of issue-1.');
+      expect(again.out + again.err).toContain('Waiting for CI to scan the security fix of issue-1.');
     }, 60_000);
 
     it.each([
@@ -2528,7 +2529,20 @@ exit \${SL_EXIT:-0} ;; esac
       const record = JSON.stringify({ version: 1, scannedTip: '2'.repeat(40), base: '2'.repeat(40), commits: 1, failed: null, fixRounds: 1, readTo: 0, ...change });
       sh(s.dir, `git clone -q -b ${BR} "${s.origin}" by-hand && cd by-hand && git config user.email h@h && git config user.name h && echo '${record}' > ${EV}/security-scan.json && git commit -qam "zforge: evidence for ${ID} (scan)" && echo more > more.txt && git add more.txt && git commit -qm "by hand" && git push -q origin HEAD`);
       const again = await run(s, {}, fakeGh({ pr: 7, events: approved }));
-      expect((again.out + again.err).includes('Waiting for CI to scan the key fix'), again.out + again.err).toBe(waits);
+      expect((again.out + again.err).includes('Waiting for CI to scan the security fix'), again.out + again.err).toBe(waits);
+    }, 60_000);
+
+    it('a package with a repaired version is a fix round here too', async () => {
+      const found = { id: 'pkg-abcdef', kind: 'problem', level: 'stop', ecosystem: 'npm', name: 'a', version: '1', file: 'package-lock.json', problem: 'GHSA-x', title: 't', severity: 9, fixed: ['2'], state: 'open' };
+      const part = JSON.stringify({ state: 'checked', of: 'f'.repeat(64), failed: null, files: 1, existing: 0, found: [found] });
+      const s = scenario('scan-package', 'cp zforge-work/security-scan.md "$DIR/scan-copy" && echo clean > code.txt && git commit -qam fix');
+      await verifiedBranch(s, () => scanned().replace(`"keys":[${JSON.stringify(KEY)}]`, `"keys":[],"packages":${part}`));
+      const r = await run(s, {}, fakeGh({ pr: 7, events: approved }));
+      expect(r.code, r.err).toBe(0);
+      expect(r.out).toContain('Running scan-fix for issue-1');
+      expect(readFileSync(join(s.dir, 'scan-copy'), 'utf8')).toContain('pkg-abcdef: ecosystem "npm", name "a"');
+      const again = await run(s, {}, fakeGh({ pr: 7, events: approved }));
+      expect(again.out + again.err).toContain('Waiting for CI to scan the security fix of issue-1.');
     }, 60_000);
 
     it('scan-fix stopped by a usage limit: the round is given back', async () => {
