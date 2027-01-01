@@ -1,3 +1,5 @@
+<p><a href="../README.md"><img src="../images/zforge-logo.svg" alt="zforge documentation" width="40" align="middle"></a>&nbsp; <a href="../get-started.md">Get started</a> · <a href="../daily-use.md">Daily use</a> · <a href="../best-practices.md">Best practices</a> · <a href="../how-it-works.md">How it works</a> · <a href="../technical-overview.md">Technical overview</a> · <a href="../security.md">Security</a> · <a href="../README.md">All pages</a></p>
+
 # Make your own CI part of the gate
 
 zforge can read your repository's CI results before a change goes to review and deploy. A failed check gets an automatic fix attempt.
@@ -90,6 +92,7 @@ An agent wrote the code on `zforge/*` branches. Treat them like pull requests fr
 
 - If you use local services under `environments`, your CI must provide the same ones. See [Services](services.md). The builder is told not to skip or mock tests to get around it.
 - With `environments`, an image that cannot be pulled fails the job before zforge's steps. See [When a service fails](services.md#when-a-service-fails).
+- [The merge line](merge-line.md) does not start your CI. With `ci.enabled` or required checks, a turn stops until a person starts them.
 - A deploy adds an evidence commit after your checks ran. A branch protection rule that requires checks needs one more run before you merge.
 - If a required check turns red before the deploy, the deploy refuses.
 

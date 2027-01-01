@@ -124,7 +124,7 @@ export const SETTINGS: readonly Setting[] = [
     ['aiReview.effort', 'not set (the model\'s own)', 'How hard the reviewer and its second look think, with the same values as `effort`, which they do not take over.', { example: 'high' }],
     ['aiReview.levels.low.model', 'not set', 'The reviewer model for reviews at level `low`.', { example: 'claude-haiku-5-5' }],
     ['aiReview.levels.balanced.model', 'not set', 'The reviewer model for reviews at level `balanced`.', { example: 'claude-sonnet-5-6' }],
-    ['aiReview.levels.max.model', 'not set', 'The reviewer model for reviews at level `max`.', { example: 'claude-opus-5-5' }],
+    ['aiReview.levels.max.model', 'not set', 'The reviewer model for reviews at level `max`.', { example: 'claude-opus-5-6' }],
     ['aiReview.levelByTier.low', 'not set', 'The review level of low-risk changes.', { ...R, example: 'low' }],
     ['aiReview.levelByTier.medium', 'not set', 'The review level of medium-risk changes.', { ...R, example: 'balanced' }],
     ['aiReview.levelByTier.high', 'not set', 'The review level of high-risk changes.', { ...R, example: 'max' }],
@@ -210,6 +210,8 @@ export function settingsMarkdown(): string {
   ]);
   return [
     '<!-- Generated from src/settings/catalog.ts. Do not edit: npm run bundle && node dist/zforge.mjs settings --markdown > docs/settings.md -->',
+    '<p><a href="README.md"><img src="images/zforge-logo.svg" alt="zforge documentation" width="40" align="middle"></a>&nbsp; <a href="get-started.md">Get started</a> · <a href="daily-use.md">Daily use</a> · <a href="best-practices.md">Best practices</a> · <a href="how-it-works.md">How it works</a> · <a href="technical-overview.md">Technical overview</a> · <a href="security.md">Security</a> · <a href="README.md">All pages</a></p>',
+    '',
     '# Settings',
     '',
     'Every setting of zenith-forge, and where it lives. To see the settings of one project, change one, and see what is still missing, run these in the project:',

@@ -1,10 +1,12 @@
+<img src="docs/images/banner.svg" alt="zforge: from ticket to reviewed pull request, with a person at every gate" width="100%">
+
 # zenith-forge
 
-You write a ticket (a GitHub issue that says what you want). An AI coding agent writes the spec (what will be built), the plan (how) and the code, and checks them. You approve the steps that matter, and you merge the pull request.
+zenith-forge is for teams that want an AI coding agent to do the work while people keep the decisions. You write a ticket (a GitHub issue that says what you want). The agent writes the spec (what will be built), the plan (how) and the code, and checks them. You approve the steps that matter, and you merge the pull request. It runs on GitHub Actions in your own repository. The command you install is called `zforge`.
 
-It runs on GitHub Actions in your own repository. The command you install is called `zforge`.
+[Get started](docs/get-started.md) · [Daily use](docs/daily-use.md) · [Best practices](docs/best-practices.md) · [How it works](docs/how-it-works.md) · [Technical overview](docs/technical-overview.md) · [Security](docs/security.md)
 
-<img src="docs/images/architecture-light.svg" alt="How zenith-forge works. The zforge command sets up and changes one file, zforge.yaml, in your GitHub repository, through a pull request you merge. You write a ticket. An AI agent writes the spec and you approve it. It writes the plan and you approve it. It builds, verifies and reviews the change. A high-risk change also needs a named reviewer, and a deploy, if you set one up, needs your approval. You merge. zforge, plain code and not AI, picks each next step, runs your tests, guards its own files, records every step and deploys only verified code." width="100%">
+<img src="docs/images/architecture-light.svg" alt="How zenith-forge works. The zforge command sets up, checks, changes and updates zforge in your GitHub repository; its file changes arrive as a pull request you merge. Your settings are in one file, zforge.yaml. You can also ask the assistant. You write a ticket. An AI agent writes the spec and you approve it. It writes the plan and you approve it. It builds, verifies and reviews the change, and fixes and repeats. A high-risk change also needs a named reviewer, and a deploy, if you set one up, needs your approval. You merge. zforge is plain code, not AI: it picks each next step, runs your tests itself, looks for keys and bad packages, guards its own files, records steps and spend, merges in turn when you ask, and deploys only verified code. Tickets come from GitHub issues or Jira. The agent is Claude Code, or Copilot (early). It runs on GitHub or your computer, uses your tests and your CI, and deploys with your command, if you have one." width="100%">
 
 ## Set it up
 
@@ -54,19 +56,33 @@ zforge update          # move to a newer zforge version, with a pull request
 
 More: [Daily use](docs/daily-use.md) and [update zforge](docs/guides/updating.md).
 
+## What you get
+
+- **Approvals that fit the risk.** Spec, plan, named reviewer and deploy, by [risk tier](docs/how-it-works.md#risk-tiers).
+- **Tests zforge runs itself**, not the agent's word for them ([how](docs/how-it-works.md#zforge)).
+- **An AI review** of each change against its spec and plan, with Claude Code ([AI review](docs/guides/ai-review.md)).
+- **A scan for leaked keys and bad packages**, from release 2.4.0 ([security scan](docs/guides/security-scan.md)).
+- **A merge line** that tests finished changes together before they land ([merge line](docs/guides/merge-line.md)).
+- **A short road for small tickets**, with one approval less ([small tickets](docs/guides/small-tickets.md)).
+- **Free numbers** for files such as migrations ([numbered files](docs/guides/numbered-files.md)).
+- **Tickets from Jira**, and agent runs on [your own computer](docs/guides/local-runs.md) if you want ([Jira](docs/guides/jira.md)).
+- **A deploy to staging before the merge**, with your command ([deploy](docs/guides/deploy.md)).
+- **Spend on each pull request**, for each agent, with Claude Code ([how to read it](docs/daily-use.md#what-a-change-used)).
+
 ## What it costs
 
 Each stage is its own paid agent run on your key or subscription, plus GitHub Actions minutes. AI review adds runs, [with a cap per run](docs/guides/ai-review.md). Set a spending limit on the key.
-As one example, a small trial ticket with an API key cost about 2 US dollars. With Claude Code, each pull request shows the tokens and dollars of each agent and in total ([how to read it](docs/daily-use.md#what-a-change-used)).
+In our trials an ordinary change cost under 1 US dollar on average with Haiku 5.5, and 6 to 11 US dollars with Sonnet 5.6, reviewed by Opus 5.6, at API prices. Two high-risk changes cost 19 and 22. With Claude Code, each pull request shows the tokens and dollars of each agent and in total ([how to read it](docs/daily-use.md#what-a-change-used)).
 
 ## Status
 
-zenith-forge is early. Version 2 has run whole tickets on real GitHub in trial repositories, not yet for a client. `zforge setup` has been run for real only without a terminal, and Copilot has been tested offline only. [What has been tried for real](docs/status.md).
+zenith-forge is early. Version 2 has run whole tickets on real GitHub in trial repositories, not yet for a client. Copilot has been tested offline only. [What has been tried for real](docs/status.md).
 
 ## Limits and safety
 
 - A person merges, or asks zforge to with `/zforge merge`. GitHub only. A deploy happens before the merge, so point it at staging or a sandbox, never production.
 - The trusted test run is a QUALITY CONTROL, not a security gate.
+- The two scans below come with release 2.4.0.
 - zforge looks for keys and passwords in every commit of a change. It catches mistakes, not a key hidden on purpose ([what it misses](docs/security.md#keys-and-passwords)).
 - zforge also looks for packages with known problems that a change brings in. It compares names and versions with a public list ([what it misses](docs/security.md#packages-with-known-problems)).
 - `deploy.secrets` do reach agent-authored code during the deploy step: use narrow, low-limit credentials.
@@ -74,19 +90,14 @@ zenith-forge is early. Version 2 has run whole tickets on real GitHub in trial r
 
 ## Read more
 
+All pages, by reader and question: [documentation](docs/README.md).
+
 | Your question | Page |
 |---|---|
-| How do I reach my first merged ticket? | [Get started](docs/get-started.md) |
-| What do I do each day? | [Daily use](docs/daily-use.md) |
-| What happens behind the scenes? | [How it works](docs/how-it-works.md) |
-| How do I move to a newer version? | [Update zforge](docs/guides/updating.md) |
-| How do I remove zforge? | [Remove zforge](docs/guides/updating.md#remove-zforge) |
-| What can the agent reach, and what must I set? | [Security](docs/security.md) |
+| How do I move to a newer version, or remove zforge? | [Update](docs/guides/updating.md), [remove](docs/guides/updating.md#remove-zforge) |
 | Something stopped. Why? | [Troubleshooting](docs/troubleshooting.md) |
 | Which settings and commands exist? | [Settings](docs/settings.md), [commands](docs/cli.md) |
 | How do I set it up without `zforge setup`? | [Set up by hand](docs/guides/set-up-by-hand.md) |
-
-Guides: [sign-in](docs/guides/sign-in.md), [Copilot](docs/guides/copilot.md), [deploy](docs/guides/deploy.md), [updating](docs/guides/updating.md), [assistant](docs/guides/assistant.md), [AI review](docs/guides/ai-review.md), [project notes](docs/guides/project-notes.md), [your CI](docs/guides/your-ci.md), [services](docs/guides/services.md), [network limits](docs/guides/network.md), [zforge's name and logo](docs/guides/identity.md), [Jira](docs/guides/jira.md), [local runs](docs/guides/local-runs.md), [set up by hand](docs/guides/set-up-by-hand.md).
 
 For maintainers: [maintainers](docs/maintainers.md), [status](docs/status.md), [the workflow](docs/workflow.md), [`acceptance/`](acceptance/); build with `npm run bundle`, test with `npm test`.
 

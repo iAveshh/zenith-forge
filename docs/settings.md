@@ -1,4 +1,6 @@
 <!-- Generated from src/settings/catalog.ts. Do not edit: npm run bundle && node dist/zforge.mjs settings --markdown > docs/settings.md -->
+<p><a href="README.md"><img src="images/zforge-logo.svg" alt="zforge documentation" width="40" align="middle"></a>&nbsp; <a href="get-started.md">Get started</a> · <a href="daily-use.md">Daily use</a> · <a href="best-practices.md">Best practices</a> · <a href="how-it-works.md">How it works</a> · <a href="technical-overview.md">Technical overview</a> · <a href="security.md">Security</a> · <a href="README.md">All pages</a></p>
+
 # Settings
 
 Every setting of zenith-forge, and where it lives. To see the settings of one project, change one, and see what is still missing, run these in the project:
@@ -181,7 +183,7 @@ stack:
 | `aiReview.effort` | How hard the reviewer and its second look think, with the same values as `effort`, which they do not take over. Example: `high`. | not set (the model's own) | no |
 | `aiReview.levels.low.model` | The reviewer model for reviews at level `low`. Example: `claude-haiku-5-5`. | not set | no |
 | `aiReview.levels.balanced.model` | The reviewer model for reviews at level `balanced`. Example: `claude-sonnet-5-6`. | not set | no |
-| `aiReview.levels.max.model` | The reviewer model for reviews at level `max`. Example: `claude-opus-5-5`. | not set | no |
+| `aiReview.levels.max.model` | The reviewer model for reviews at level `max`. Example: `claude-opus-5-6`. | not set | no |
 | `aiReview.levelByTier.low` | The review level of low-risk changes. Example: `low`. | not set | yes |
 | `aiReview.levelByTier.medium` | The review level of medium-risk changes. Example: `balanced`. | not set | yes |
 | `aiReview.levelByTier.high` | The review level of high-risk changes. Example: `max`. | not set | yes |

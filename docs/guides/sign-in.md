@@ -1,3 +1,5 @@
+<p><a href="../README.md"><img src="../images/zforge-logo.svg" alt="zforge documentation" width="40" align="middle"></a>&nbsp; <a href="../get-started.md">Get started</a> · <a href="../daily-use.md">Daily use</a> · <a href="../best-practices.md">Best practices</a> · <a href="../how-it-works.md">How it works</a> · <a href="../technical-overview.md">Technical overview</a> · <a href="../security.md">Security</a> · <a href="../README.md">All pages</a></p>
+
 # Choose how the agent signs in
 
 This page helps you pick who pays for the agent, and set it up.
@@ -20,7 +22,7 @@ zforge has no sign-in for Amazon Bedrock, Google Cloud or Microsoft Foundry.
 
 For a repository that more than one person uses, prefer an API key or `copilot-org`. A subscription or licence token is one person's, and it pays for every run, whoever opened the ticket. Check that its terms allow this.
 
-The API key has run the whole way on real GitHub. The others have had less testing, and Copilot none: see [Status](../status.md).
+The API key and the Claude subscription have each run a ticket from start to merge on real GitHub. The other choices have had less testing, and Copilot none: see [Status](../status.md).
 
 ## Set it up
 

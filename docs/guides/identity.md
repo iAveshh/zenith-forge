@@ -1,15 +1,17 @@
+<p><a href="../README.md"><img src="../images/zforge-logo.svg" alt="zforge documentation" width="40" align="middle"></a>&nbsp; <a href="../get-started.md">Get started</a> · <a href="../daily-use.md">Daily use</a> · <a href="../best-practices.md">Best practices</a> · <a href="../how-it-works.md">How it works</a> · <a href="../technical-overview.md">Technical overview</a> · <a href="../security.md">Security</a> · <a href="../README.md">All pages</a></p>
+
 # zforge's own name and logo on GitHub
 
 zforge can open pull requests, comment, review and commit under its own name and logo, in place of `github-actions[bot]`. For that you make a GitHub App that belongs to your own account or organisation. `zforge identity` makes it for you. Nothing goes through our systems.
 
-`zforge identity` and the App ran on real GitHub on 2026-12-31, in one trial project of a personal account. Not tried yet: an organisation, a second repository, a renamed App and a replaced key (see [status](../status.md)).
+`zforge identity` and the App ran on real GitHub in one trial project of a personal account. Not tried yet: an organisation, a second repository, a renamed App and a replaced key (see [status](../status.md)).
 
 ## Without an App
 
 You do nothing. Every project gets this with the update:
 
 - A pull request description starts with a small logo and **zforge**.
-- Every comment and review that zforge posts ends with the same line.
+- Every comment and review that zforge posts starts with the same line.
 - The agent no longer comments by itself. zforge posts its words for it, under **Agent summary.**, and says they are the agent's own words.
 
 The author stays `github-actions[bot]`. If the picture does not load, the name still reads.
@@ -96,7 +98,7 @@ Switching it off does not end the key. For that, delete the key or the App on Gi
 ## What still shows github-actions[bot]
 
 - Labels, reviewer requests and later edits of a title or description.
-- Merges by zforge, and the comments of [the merge line](../daily-use.md#the-merge-line)'s own job.
+- Merges by zforge, and the comments of [the merge line](merge-line.md)'s own job.
 - Deployments, and all comments of the deploy job.
 - The records that a gate reads: "approvals revoked" and the stamp of spec, plan and ticket.
 - zforge's pushes in the activity list, and the Actions tab.

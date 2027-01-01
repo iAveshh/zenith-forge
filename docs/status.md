@@ -1,3 +1,5 @@
+<p><a href="README.md"><img src="images/zforge-logo.svg" alt="zforge documentation" width="40" align="middle"></a>&nbsp; <a href="get-started.md">Get started</a> · <a href="daily-use.md">Daily use</a> · <a href="best-practices.md">Best practices</a> · <a href="how-it-works.md">How it works</a> · <a href="technical-overview.md">Technical overview</a> · <a href="security.md">Security</a> · <a href="README.md">All pages</a></p>
+
 # zenith-forge status: what is proven and what is not
 
 Up to 1.4.0 the product was called adaptive-software-factory and its command `factory`; this page uses the new name throughout.
@@ -85,7 +87,7 @@ The known-bug set has planted bugs in a toy app, so it is easier than real work.
 | Features in several pull requests and the `/zforge` commands | partly seen (`acceptance/workflow-gaps.md`) |
 | A whole change in a project whose agent files are links; a project whose own title check judges zforge's title | not run |
 | Windows: timeouts and Ctrl-C of a local run | unit tests with fakes only |
-| The merge line (`/zforge merge`, conflicts solved by the builder) | built, tested against stand-ins, partly seen on real GitHub on 2026-12-25 and 26 (`acceptance/merge-line.md`) |
+| The merge line (`/zforge merge`, conflicts solved by the builder) | built, tested against stand-ins, partly seen on real GitHub between 2026-12-25 and 2026-12-31 (`acceptance/merge-line.md`) |
 | Real cloud accounts (sandbox, deploy, promotion) | put off; not built |
 
 ## Known gaps and open defects

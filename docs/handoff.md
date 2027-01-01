@@ -1,3 +1,5 @@
+<p><a href="README.md"><img src="images/zforge-logo.svg" alt="zforge documentation" width="40" align="middle"></a>&nbsp; <a href="get-started.md">Get started</a> · <a href="daily-use.md">Daily use</a> · <a href="best-practices.md">Best practices</a> · <a href="how-it-works.md">How it works</a> · <a href="technical-overview.md">Technical overview</a> · <a href="security.md">Security</a> · <a href="README.md">All pages</a></p>
+
 # Handoff: zenith-forge
 
 This page brings a new session up to speed: what the project is, where it stands, what is pending and how to work here. It describes `main` at 0fd74ee (version 2.3.0, the last published release).
@@ -113,7 +115,7 @@ The rename is done: this repository, every part of the product, our projects and
 
 ### Docs
 
-The docs rewrite is merged (PR 57). It carries out the docs reminder (added 2026-12-21) in the plan `superpowers/plans/2026-12-13-close-decisions-and-real-system-checks.md`.
+The docs were redone in zforge's own style on 2027-01-02 (plan `superpowers/plans/2027-01-02-docs-in-zforge-style.md`): a docs front page (`docs/README.md`), a [technical overview](technical-overview.md) with a detailed architecture picture, [best practices](best-practices.md), and four guides split out of `daily-use.md`. The rewrite before it was PR 57. That one carried out the docs reminder (added 2026-12-21) in the plan `superpowers/plans/2026-12-13-close-decisions-and-real-system-checks.md`.
 
 ### Still to build or fix
 
@@ -235,8 +237,9 @@ Read in this order:
 1. This page.
 2. [`status.md`](status.md): what is proven, untested and why.
 3. The plan: `superpowers/plans/2026-12-13-close-decisions-and-real-system-checks.md`.
-4. [`workflow.md`](workflow.md): the workflow and trust model. Read it before you touch `src/ci/`.
-5. [`decisions.md`](decisions.md): decisions and their costs.
+4. [`technical-overview.md`](technical-overview.md): features, parts and trust model in short.
+5. [`workflow.md`](workflow.md): the workflow and trust model. Read it before you touch `src/ci/`.
+6. [`decisions.md`](decisions.md): decisions and their costs.
 
 Also: [`cli.md`](cli.md) (every command), `superpowers/specs/` (designs), `acceptance/` (real results).
 

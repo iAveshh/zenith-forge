@@ -1,3 +1,5 @@
+<p><a href="README.md"><img src="images/zforge-logo.svg" alt="zforge documentation" width="40" align="middle"></a>&nbsp; <a href="get-started.md">Get started</a> · <a href="daily-use.md">Daily use</a> · <a href="best-practices.md">Best practices</a> · <a href="how-it-works.md">How it works</a> · <a href="technical-overview.md">Technical overview</a> · <a href="security.md">Security</a> · <a href="README.md">All pages</a></p>
+
 # Set up and use zforge
 
 The setup guide is now several short pages; this page sends old links to the right one.
@@ -98,7 +100,7 @@ New here? Start with [Get started](get-started.md). What is proven and what is n
 
 ## The documentation standard
 
-[Write a good ticket and read the pull request](daily-use.md).
+[Write a good ticket](daily-use.md#write-a-good-ticket) and [read the pull request](daily-use.md#what-the-pull-request-description-holds).
 
 ## First run
 
