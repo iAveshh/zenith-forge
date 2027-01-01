@@ -421,16 +421,25 @@ describe.skipIf(!posix)('scanPackages', () => {
     expect(await done()).toMatchObject({ findings: [] });
   });
 
-  it('another lock file of the folder that reads well makes it no finding', async () => {
-    onMain(() => {
-      lock('Gemfile.lock', ['a', '1']);
-      lock('b/Gemfile.lock', ['a', '1']);
-    });
-    repo.write('Gemfile.lock', 'BROKEN');
-    lock('gems.locked', ['a', '1']);
+  it('another lock file of the folder that reads well makes a gone file no finding', async () => {
+    onMain(() => lock('b/Gemfile.lock', ['a', '1']));
     repo.remove('b/Gemfile.lock');
     lock('b/gems.locked', ['a', '1']);
     expect(await done()).toMatchObject({ findings: [] });
+  });
+
+  it('a file that was read and is broken now stops, also beside and below a file that reads well', async () => {
+    onMain(() => {
+      lock('Gemfile.lock', ['a', '1']);
+      lock('sub/Gemfile.lock', ['a', '1']);
+    });
+    repo.write('Gemfile.lock', 'BROKEN');
+    lock('gems.locked', ['a', '1']);
+    repo.write('sub/Gemfile.lock', 'BROKEN');
+    expect(levels((await done()).findings)).toEqual([
+      ['unreadable', 'stop', 'Gemfile.lock'],
+      ['unreadable', 'stop', 'sub/Gemfile.lock'],
+    ]);
   });
 
   it('only warns when a file above was read, as for a workspace that moved to one lock file', async () => {
@@ -564,6 +573,12 @@ describe.skipIf(!posix)('scanPackages', () => {
     // The stand-in does not read *.list files: the real program reads this one through the file that names it.
     repo.write('shared/base.list', '-r ../../outside\n');
     expect(levels((await done()).findings)).toEqual([['unreadable', 'stop', 'shared/base.list']]);
+  });
+
+  it('says nothing about a file that only -c names and the program does not read', async () => {
+    repo.write('requirements.txt', '-c pins.list\n');
+    repo.write('pins.list', '-r ../outside\n');
+    expect(await done()).toMatchObject({ state: 'checked', findings: [] });
   });
 
   it('says why there is no result, and leaves no folder behind', async () => {

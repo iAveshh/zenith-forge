@@ -120,6 +120,11 @@ interface Listing {
   broken: Set<string>;
   /** The files that each requirements file names with `-r`, which are read where it is. */
   follows: Map<string, string[]>;
+  /**
+   * Files that only `-c` names and the program does not read by their name. Constraints install nothing by themselves,
+   * so what cannot be read there is no finding.
+   */
+  constraints: Set<string>;
 }
 
 /** The package files of a commit, plain files only (no links, no submodules), in the order of their paths. */
@@ -158,8 +163,11 @@ async function packageFiles(git: Git, commit: string): Promise<Listing> {
       }
     }
   }
+  const followed = new Set([...follows.values()].flat());
+  // The program also reads a name such as "dev-requirements.txt".
+  const constraints = new Set([...found].filter((path) => !isPackageFile(path) && !followed.has(path) && !/requirements[^/]*\.txt$/.test(path)));
   const files = [...found].sort().map((path): Listed => [path, tree.get(path)!.id]);
-  return { files, broken, follows };
+  return { files, broken, follows, constraints };
 }
 
 async function writeSide(git: Git, dir: string, { files, broken }: Listing): Promise<void> {
@@ -196,6 +204,7 @@ function side(run: Extract<OsvRun, { ok: true }>, name: 'before' | 'change', lis
   // The log names only the file that the program started with, not the files that it names.
   for (const file of read) for (const named of listing.follows.get(file) ?? []) read.add(named);
   for (const file of broken) read.delete(file);
+  for (const file of listing.constraints) broken.delete(file);
   return { paths: listing.files.map(([path]) => path), read, broken, problems };
 }
 
@@ -241,13 +250,13 @@ const unreadable = (file: string, level: 'stop' | 'warn'): Draft => ({
 /** The files that were read before and can no longer be, and the broken ones that never were. */
 function unreadableFiles(before: Side, change: Side): Draft[] {
   const there = new Set(change.paths);
-  const lost = [...before.read].filter((file) => {
-    const gone = !there.has(file) && ofFamily(there, file, same).length > 0;
-    return (change.broken.has(file) || gone) && ofFamily(change.read, file, same).length === 0;
-  });
-  // A file above that is read can hold what this one held, as the one lock file of a workspace does.
-  const drafts = lost.map((file) => unreadable(file, ofFamily(change.read, file, isAbove).length > 0 ? 'warn' : 'stop'));
-  return [...drafts, ...[...change.broken].filter((file) => !before.read.has(file)).map((file) => unreadable(file, 'warn'))];
+  // Another file of the folder that reads well, or one above, can hold what a gone file held, as when a project changes
+  // its package manager or moves to the one lock file of a workspace. Nothing excuses a broken file.
+  const gone = [...before.read].filter((file) => !there.has(file) && ofFamily(there, file, same).length > 0 && ofFamily(change.read, file, same).length === 0);
+  return [
+    ...gone.map((file) => unreadable(file, ofFamily(change.read, file, isAbove).length > 0 ? 'warn' : 'stop')),
+    ...[...change.broken].map((file) => unreadable(file, before.read.has(file) ? 'stop' : 'warn')),
+  ];
 }
 
 function withIds(drafts: Draft[]): PackageFinding[] {
