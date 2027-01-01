@@ -210,12 +210,13 @@ export function mergePackages(prev: PackagesPart | undefined, scan: PackageScan 
     return was?.allowed !== undefined && samePackage(was, next) ? { ...next, state: 'allowed', allowed: was.allowed } : { ...next, state: 'open' };
   });
   const given = new Set(now.map((f) => f.id));
-  // Not seen is not repaired: nothing was read at all, or the finding's file was not.
-  const unread = new Set(now.filter((f) => f.kind === 'unreadable').map((f) => f.file));
+  // Not seen is not repaired: nothing was read at all, or the finding's file was not. One that lost an include was read.
+  const unread = new Set(looked.findings.filter((f) => f.kind === 'unreadable' && !f.partial).map((f) => f.file));
   const notSeen = (f: Package): boolean => scan.state === 'no-lock-file' || unread.has(f.file);
   // The same problem at another version is the finding now: not repaired and open at once.
   const moved = (f: Package): boolean =>
-    f.state === 'open' && f.kind === 'problem' && now.some((n) => n.ecosystem === f.ecosystem && n.name === f.name && n.problem === f.problem && n.version !== f.version);
+    f.state === 'open' && f.kind === 'problem' && !notSeen(f) &&
+    now.some((n) => n.state === 'open' && n.ecosystem === f.ecosystem && n.name === f.name && n.problem === f.problem && n.version !== f.version);
   const left = old.found
     .filter((f) => !given.has(f.id) && !moved(f) && (f.state === 'allowed' || f.level === 'stop'))
     .map((f): Package => (f.state === 'open' && !notSeen(f) ? { ...f, state: 'gone' } : f));

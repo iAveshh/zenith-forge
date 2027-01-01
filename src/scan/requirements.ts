@@ -8,6 +8,8 @@ import { posix } from 'node:path';
 export interface Requirements {
   /** Cannot be read, or names with `-r` something outside the repository, an address or nothing. */
   broken: boolean;
+  /** How many lines name with `-r` something that cannot be read. */
+  lost: number;
   /** One `name` or `name==version` line for each requirement; null where the file cannot be read at all. */
   text: string | null;
   /** The files that `-r` names, as paths of the repository. */
@@ -149,8 +151,8 @@ function written(requirement: string): string | null {
 /** `from`: the file's path in the repository. `plain`: whether the repository has such a file, which can be written. */
 export function readRequirements(from: string, bytes: Buffer, plain: (path: string) => boolean): Requirements {
   const lines = decode(bytes)?.split(BREAK);
-  if (lines === undefined || lines.some((line) => line.length > MAX_LINE)) return { broken: true, text: null, includes: [], constraints: [] };
-  let lost = false;
+  if (lines === undefined || lines.some((line) => line.length > MAX_LINE)) return { broken: true, lost: 0, text: null, includes: [], constraints: [] };
+  let lost = 0;
   const includes: string[] = [];
   const constraints: string[] = [];
   const kept: string[] = [];
@@ -167,11 +169,11 @@ export function readRequirements(from: string, bytes: Buffer, plain: (path: stri
       if (found?.option === 'c') {
         if (there) constraints.push(path!);
       } else if (there) includes.push(path!);
-      else lost = true;
+      else lost++;
       continue;
     }
     const requirement = written(withoutBackslashes(before(line, '-').trim(), false).trim());
     if (requirement !== null) kept.push(`${requirement}\n`);
   }
-  return { broken: lost, text: kept.join(''), includes, constraints };
+  return { broken: lost > 0, lost, text: kept.join(''), includes, constraints };
 }

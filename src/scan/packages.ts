@@ -16,7 +16,7 @@ import { packageName, runOsv, TOTAL_MS, type OsvProblem, type OsvRun } from './o
 import { readRequirements, type Requirements } from './requirements.js';
 import { OSV_VERSION, type ToolResult } from './tool.js';
 
-export interface PackageFinding { id: string; kind: 'problem' | 'unreadable'; level: 'stop' | 'warn'; ecosystem: string; name: string; version: string; file: string; problem: string; title: string; severity: number | null; fixed: string[]; first?: true }
+export interface PackageFinding { id: string; kind: 'problem' | 'unreadable'; level: 'stop' | 'warn'; ecosystem: string; name: string; version: string; file: string; problem: string; title: string; severity: number | null; fixed: string[]; first?: true; partial?: true }
 export type PackageScan =
   | { ok: true; state: 'unchanged'; of: string }
   | { ok: true; state: 'checked' | 'no-lock-file'; of: string; files: number; existing: number; findings: PackageFinding[] }
@@ -87,7 +87,7 @@ type Listed = [path: string, blob: Blob];
 interface Listing {
   files: Listed[];
   /** What was read of each requirements file; the text is null for one that cannot be given to the program. */
-  requirements: Map<string, Pick<Requirements, 'broken' | 'text'>>;
+  requirements: Map<string, Pick<Requirements, 'broken' | 'lost' | 'text' | 'includes'>>;
   /** Links and submodules. */
   other: Set<string>;
 }
@@ -143,12 +143,12 @@ async function packageFiles(git: Git, commit: string): Promise<Listing> {
     };
     const files = [...round];
     // A file over the limit is not read, and cannot be given to the program.
-    for (const [path, isOne] of files) if (isOne && tree.get(path)!.size > MAX_FILE) requirements.set(path, { broken: true, text: null });
+    for (const [path, isOne] of files) if (isOne && tree.get(path)!.size > MAX_FILE) requirements.set(path, { broken: true, lost: 0, text: null, includes: [] });
     const small = files.filter(([path]) => tree.get(path)!.size <= MAX_FILE);
     await eachBlob(git, small.map(([path]) => tree.get(path)!), (bytes, i) => {
       const [from, isOne] = small[i]!;
       const read = readRequirements(from, bytes, plain);
-      if (isOne) requirements.set(from, { broken: read.broken, text: read.text });
+      if (isOne) requirements.set(from, read);
       for (const path of read.includes.filter((p) => !installed(p))) {
         found.add(path);
         queue(path, true);
@@ -209,7 +209,7 @@ async function runOnBoth(program: string, git: Git, before: Listing, change: Lis
  * `full`: the read files that hold a package. `broken`: files that could not be read; `partial`: requirements files that
  * were read but for an include, which are in `read` too.
  */
-interface Side { paths: string[]; other: Set<string>; read: Set<string>; full: Set<string>; broken: Set<string>; partial: Set<string>; problems: OsvProblem[] }
+interface Side { paths: string[]; other: Set<string>; read: Set<string>; full: Set<string>; broken: Set<string>; partial: Set<string>; requirements: Listing['requirements']; problems: OsvProblem[] }
 
 /** What the run says about the files below `name`, with paths of the repository. */
 function side(run: Extract<OsvRun, { ok: true }>, name: 'before' | 'change', listing: Listing, names: Map<string, string>): Side {
@@ -226,7 +226,7 @@ function side(run: Extract<OsvRun, { ok: true }>, name: 'before' | 'change', lis
   for (const file of broken) read.delete(file);
   const full = new Set(own(run.read.filter((p) => !empty.has(p))).filter((p) => read.has(p)));
   const partial = new Set(requirements.filter(([path, r]) => r.broken && read.has(path)).map(([path]) => path));
-  return { paths: listing.files.map(([path]) => path), other: listing.other, read, full, broken, partial, problems };
+  return { paths: listing.files.map(([path]) => path), other: listing.other, read, full, broken, partial, requirements: listing.requirements, problems };
 }
 
 const folderOf = (path: string): string => path.slice(0, Math.max(path.lastIndexOf('/'), 0));
@@ -271,12 +271,18 @@ function unreadableFiles(before: Side, change: Side): Draft[] {
   // Another file of the folder with packages, or one above, can hold what a gone file held, as when a project changes
   // its package manager or moves to the one lock file of a workspace. Nothing excuses a broken file.
   const gone = [...before.full].filter((file) => !there.has(file) && !change.other.has(file) && ofFamily(there, file, same).length > 0 && ofFamily(change.full, file, same).length === 0);
-  // A file that was read but for an include, and still is, lost nothing that was compared before.
-  const stops = (file: string): boolean => before.read.has(file) && !(before.partial.has(file) && change.partial.has(file));
+  // An include that was read before is one of the lost ones now: its line stays or is another, its file is not read.
+  const lostOne = (file: string): boolean => {
+    const [was, is] = [before.requirements.get(file)!, change.requirements.get(file)!];
+    return is.lost > was.lost && was.includes.some((name) => !is.includes.includes(name));
+  };
+  // A file that was read but for an include, and still is, stops only when it lost one more that could be read.
+  const stops = (file: string): boolean => before.read.has(file) && (!(before.partial.has(file) && change.partial.has(file)) || lostOne(file));
   return [
     ...gone.map((file) => unreadable(file, ofFamily(change.full, file, isAbove).length > 0 ? 'warn' : 'stop')),
     ...replaced.map((file) => unreadable(file, 'stop')),
-    ...[...change.broken, ...change.partial].map((file) => unreadable(file, stops(file) ? 'stop' : 'warn')),
+    ...[...change.broken].map((file) => unreadable(file, stops(file) ? 'stop' : 'warn')),
+    ...[...change.partial].map((file): Draft => ({ ...unreadable(file, stops(file) ? 'stop' : 'warn'), partial: true })),
   ];
 }
 
@@ -313,7 +319,9 @@ export async function scanPackages(o: { program: () => Promise<ToolResult>; gitD
     });
     const before = await packageFiles(git, from.toString('utf8').trim());
     const change = await packageFiles(git, o.tip);
-    of = createHash('sha256').update(JSON.stringify([OSV_VERSION, before.files, change.files])).digest('hex');
+    // A link or submodule where a package file was decides a finding too.
+    const replaced = before.files.map(([path]) => path).filter((path) => change.other.has(path));
+    of = createHash('sha256').update(JSON.stringify([OSV_VERSION, before.files, change.files, replaced])).digest('hex');
     if (of === o.known) return { ok: true, state: 'same' };
     if (JSON.stringify(before.files) === JSON.stringify(change.files)) return { ok: true, state: 'unchanged', of };
     withinLimits(before, change);

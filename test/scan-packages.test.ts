@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runOsv, type OsvRun } from '../src/scan/osv.js';
 import { readRequirements } from '../src/scan/requirements.js';
 import { PACKAGE_FILE_FAMILIES, scanPackages, type PackageFinding } from '../src/scan/packages.js';
+import { mergePackages } from '../src/scan/record.js';
 import { PACKAGE_FILES } from '../src/config/schema.js';
 import type { ToolResult } from '../src/scan/tool.js';
 import { lookingOsv, newRepo, osvStandIn, type Repo } from './helpers/scan.js';
@@ -709,6 +710,61 @@ describe.skipIf(!posix)('scanPackages', () => {
     expect(levels((await done()).findings)).toEqual([['unreadable', 'stop', 'Gemfile.lock']]);
   });
 
+  it('says which unreadable files were read but for an include, so that their findings can be repaired', async () => {
+    onMain(() => repo.write('requirements.txt', '-r https://example.com/r.txt\nidna==1\n'));
+    repo.write('requirements.txt', '-r https://example.com/r.txt\nidna==1\ndjango==3.2\n');
+    repo.write('Gemfile.lock', 'BROKEN');
+    const first = await done();
+    expect(first.findings.map((f) => [f.kind, f.file, f.partial])).toEqual([['unreadable', 'Gemfile.lock', undefined], ['unreadable', 'requirements.txt', true], ['problem', 'requirements.txt', undefined]]);
+    repo.remove('Gemfile.lock');
+    repo.write('requirements.txt', '-r https://example.com/r.txt\nidna==1\ndjango==4.0\n');
+    const merged = mergePackages(mergePackages(undefined, first), await done());
+    expect(merged.found.find((f) => f.name === 'django')?.state).toBe('gone');
+    expect(merged.found.filter((f) => 'partial' in f)).toEqual([]);
+  });
+
+  it.each<[string, () => void]>([
+    ['the included file is removed', () => repo.remove('base.list')],
+    ['the include is pointed at an address', () => repo.write('requirements.txt', '-r https://example.com/r.txt\n-r https://example.com/base.list\nidna==1\n')],
+  ])('a file that already had a lost include stops when %s', async (_name, change) => {
+    onMain(() => {
+      repo.write('requirements.txt', '-r https://example.com/r.txt\n-r base.list\nidna==1\n');
+      repo.write('base.list', 'six==1\n');
+    });
+    change();
+    expect(levels((await done()).findings)).toEqual([['unreadable', 'stop', 'requirements.txt']]);
+  });
+
+  it('a file that already had a lost include only warns when the change takes an include out', async () => {
+    onMain(() => {
+      repo.write('requirements.txt', '-r https://example.com/r.txt\n-r base.list\nidna==1\n');
+      repo.write('base.list', 'six==1\n');
+    });
+    repo.write('requirements.txt', '-r https://example.com/r.txt\nidna==1\n');
+    expect(levels((await done()).findings)).toEqual([['unreadable', 'warn', 'requirements.txt']]);
+  });
+
+  it('a lock file that became a link, and then is removed, is not the same result', async () => {
+    onMain(() => lock('Gemfile.lock', ['a', '1']));
+    repo.remove('Gemfile.lock');
+    lock('gems.locked', ['a', '1']);
+    symlinkSync('README.md', join(repo.dir, 'Gemfile.lock'));
+    const linked = await done();
+    expect(levels(linked.findings)).toEqual([['unreadable', 'stop', 'Gemfile.lock']]);
+    repo.remove('Gemfile.lock');
+    expect((await done({ known: linked.of })).findings).toEqual([]);
+  });
+
+  it('a link at the path of a removed lock file is not the same result', async () => {
+    onMain(() => lock('Gemfile.lock', ['a', '1']));
+    repo.remove('Gemfile.lock');
+    lock('gems.locked', ['a', '1']);
+    const removed = await done();
+    expect(removed.findings).toEqual([]);
+    symlinkSync('README.md', join(repo.dir, 'Gemfile.lock'));
+    expect(levels((await done({ known: removed.of })).findings)).toEqual([['unreadable', 'stop', 'Gemfile.lock']]);
+  });
+
   it('says why there is no result, and leaves no folder behind', async () => {
     lock('Gemfile.lock', ['a', '1']);
     const r = await scan({ program: async () => ({ ok: false, why: 'download', detail: 'github.com: status 503' }) });
@@ -764,7 +820,7 @@ describe('readRequirements', () => {
   );
 
   it.each(['-i "x', "--index-url 'x", '-c "x', '--constraint "x', '--pre -r "x'])('a line that cannot be split, %j, is left out', (line) => {
-    expect(read(`${line}\nfoo==1\n`)).toEqual({ broken: false, text: 'foo==1\n', includes: [], constraints: [] });
+    expect(read(`${line}\nfoo==1\n`)).toEqual({ broken: false, lost: 0, text: 'foo==1\n', includes: [], constraints: [] });
   });
 
   it.each<[string, string]>([
@@ -790,9 +846,9 @@ describe('readRequirements', () => {
     const text = '-r x\nfoo==1\n';
     const le = Buffer.from(`\ufeff${text}`, 'utf16le');
     const be = Buffer.from(le).swap16();
-    for (const bytes of [Buffer.from(`\ufeff${text}`), le, be]) expect(read(bytes)).toEqual({ broken: false, text: 'foo==1\n', includes: ['x'], constraints: [] });
+    for (const bytes of [Buffer.from(`\ufeff${text}`), le, be]) expect(read(bytes)).toEqual({ broken: false, lost: 0, text: 'foo==1\n', includes: ['x'], constraints: [] });
     for (const bytes of [Buffer.from(text, 'utf16le'), Buffer.from([0x66, 0xff, 0x0a]), Buffer.from('a\0b'), Buffer.from(`a==1 ${' '.repeat(4096)}`)]) {
-      expect(read(bytes)).toEqual({ broken: true, text: null, includes: [], constraints: [] });
+      expect(read(bytes)).toEqual({ broken: true, lost: 0, text: null, includes: [], constraints: [] });
     }
   });
 

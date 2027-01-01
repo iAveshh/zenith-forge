@@ -54,6 +54,23 @@ describe('mergePackages', () => {
     const other = [pkg(3, { name: 'x', version: '3', problem: 'GHSA-y' }), pkg(4, { name: 'x', version: '3', ecosystem: 'PyPI' })];
     expect(states(mergePackages(mergePackages(undefined, checked(again(1, '1'))), checked(...other)))[0]).toEqual([pkg(1).id, 'gone']);
   });
+  const unreadable = (o: Partial<PackageFinding>): PackageFinding => pkg(9, { kind: 'unreadable', ecosystem: '', name: '', version: '', problem: '', ...o });
+  it('a finding of a file that was read but for an include can be repaired', () => {
+    const first = mergePackages(undefined, checked(pkg(1)));
+    const second = mergePackages(first, checked(unreadable({ level: 'warn', partial: true })));
+    expect(states(second)).toEqual([[pkg(1).id, 'gone'], [pkg(9).id, 'open']]);
+    expect(second.found[1]).not.toHaveProperty('partial');
+  });
+  it('a finding of a file that could not be read stays open, also when the problem is at another version elsewhere', () => {
+    const first = mergePackages(undefined, checked(pkg(1, { name: 'x' })));
+    const second = mergePackages(first, checked(pkg(2, { name: 'x', version: '2', file: 'other/yarn.lock' }), unreadable({})));
+    expect(states(second)).toEqual([[pkg(1).id, 'open'], [pkg(2).id, 'open'], [pkg(9).id, 'open']]);
+  });
+  it('an allowed version does not stand in for an open one', () => {
+    const again = (n: number, version: string): PackageFinding => pkg(n, { name: 'x', version });
+    const first = allow(mergePackages(undefined, checked(again(1, '1'), again(2, '2'))), pkg(2).id);
+    expect(states(mergePackages(first, checked(again(2, '2'))))).toEqual([[pkg(1).id, 'gone'], [pkg(2).id, 'allowed']]);
+  });
   it('one that comes back is open again, or allowed when it was', () => {
     const first = allow(mergePackages(undefined, checked(pkg(1), pkg(2))), pkg(2).id);
     const third = mergePackages(mergePackages(first, checked()), checked(pkg(1), pkg(2)));
