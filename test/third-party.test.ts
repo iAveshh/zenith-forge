@@ -94,9 +94,9 @@ describe('committed third-party.json', () => {
     const newest = Math.max(...entries.map((x) => Date.parse(x.reviewedAt)));
     expect(checkRegistry(entries, new Date(newest + 100 * 86400000)).problems).toEqual([]);
   });
-  // The day of the newest review in the registry (Betterleaks, 2026-12-31).
-  it('passes with an injected now of 2026-12-31', () => {
-    expect(checkRegistry(entries, new Date('2026-12-31T00:00:00Z'))).toEqual({ ok: true, problems: [] });
+  // The day of the newest review in the registry (OSV-Scanner, 2027-01-01).
+  it('passes with an injected now of 2027-01-01', () => {
+    expect(checkRegistry(entries, new Date('2027-01-01T00:00:00Z'))).toEqual({ ok: true, problems: [] });
   });
   it('every action the workflow can use is reviewed at the ref it is used at', () => {
     for (const ref of Object.values(PINNED_ACTIONS)) {

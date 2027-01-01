@@ -9,7 +9,7 @@ const banner = {
 };
 
 // Each build returns esbuild's metafiles: what went into the file (test/third-party.test.ts reads them).
-// `define`: only zforge's own tests give one, to name their stand-ins for the scan program.
+// `define`: only zforge's own tests give one, to name their stand-ins for the scan programs.
 export async function buildProgram(entry, outfile, define = {}) {
   const { metafile } = await build({ metafile: true, entryPoints: [entry], bundle: true, platform: 'node', format: 'esm', target: 'node22', outfile, banner, logLevel: 'warning',
     define: { __BETTERLEAKS_RULES__: JSON.stringify(readFileSync('src/scan/betterleaks.toml', 'utf8')), __BETTERLEAKS_TEST_PROGRAMS__: '[]', ...define } });

@@ -32,7 +32,7 @@ const ARGS = ['--no-banner', '-s', '-l', 'error', '--redact', '--no-allow-signat
  * Only what a program needs to start: no BETTERLEAKS_* (they can replace the rules), no token, no credential of the
  * agent. Home and temporary folder are the private one of this run.
  */
-function cleanEnv(folder: string): NodeJS.ProcessEnv {
+export function cleanEnv(folder: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { PATH: process.env['PATH'] ?? '', HOME: folder, USERPROFILE: folder, TMPDIR: folder, TMP: folder, TEMP: folder };
   if (process.env['SystemRoot'] !== undefined) env['SystemRoot'] = process.env['SystemRoot'];
   return env;
@@ -100,7 +100,7 @@ export function removeQuietly(path: string): void {
   }
 }
 
-const startFailure = (code: string | undefined): string =>
+export const startFailure = (code: string | undefined): string =>
   code === 'EACCES'
     ? 'the temporary folder does not allow programs to run (set TMPDIR to one that does)'
     : `the program did not start (${code ?? 'unknown'})`;
@@ -109,12 +109,12 @@ const startFailure = (code: string | undefined): string =>
  * A copy of the program in the private folder of the run, checked: the bytes that are checked are the bytes that start,
  * whatever happens to the installed file, which the agent's account may be able to write. A string: why there is none.
  */
-function checkedCopy(program: string, folder: string): { path: string } | string {
-  const path = join(folder, process.platform === 'win32' ? 'betterleaks.exe' : 'betterleaks');
+export function checkedCopy(program: string, folder: string, name = 'betterleaks', pinned: (bytes: Buffer) => boolean = isPinned): { path: string } | string {
+  const path = join(folder, process.platform === 'win32' ? `${name}.exe` : name);
   try {
     if (!statSync(program).isFile()) return 'the program did not start (not a file)';
     const bytes = readFileSync(program);
-    if (!isPinned(bytes)) return 'the scan program was changed';
+    if (!pinned(bytes)) return 'the scan program was changed';
     writeFileSync(path, bytes);
     chmodSync(path, 0o700);
     return { path };

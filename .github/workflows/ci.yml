@@ -89,18 +89,21 @@ jobs:
       - run: npm run typecheck
       - run: npm run bundle
       - run: npm run check:third-party
-      # The tests of the key scan run with the pinned program, installed as zforge itself installs it (download, sums,
+      # The tests of the security scan run with the pinned programs, installed as zforge itself installs them (download, sums,
       # unpacking), in this job and the Windows job only: elsewhere they are skipped.
-      # ZFORGE_BETTERLEAKS_REQUIRED makes them fail, not skip, when it is missing.
-      - name: the pinned scan program
+      # ZFORGE_BETTERLEAKS_REQUIRED and ZFORGE_OSV_REQUIRED make them fail, not skip, when one is missing.
+      - name: the pinned scan programs
         run: |
           program="$(node dist/zforge.mjs scan install --dir "$RUNNER_TEMP/zforge-scan")" || program="$(node dist/zforge.mjs scan install --dir "$RUNNER_TEMP/zforge-scan")"
           echo "ZFORGE_BETTERLEAKS=$program" >> "$GITHUB_ENV"
           echo ZFORGE_BETTERLEAKS_REQUIRED=1 >> "$GITHUB_ENV"
-      - name: the tests with the real scan program
+          program="$(node dist/zforge.mjs scan install --tool osv --dir "$RUNNER_TEMP/zforge-scan")" || program="$(node dist/zforge.mjs scan install --tool osv --dir "$RUNNER_TEMP/zforge-scan")"
+          echo "ZFORGE_OSV=$program" >> "$GITHUB_ENV"
+          echo ZFORGE_OSV_REQUIRED=1 >> "$GITHUB_ENV"
+      - name: the tests with the real scan programs
         run: |
           git config --global user.name ci && git config --global user.email ci@example.invalid
-          npx vitest run test/scan-keys.test.ts
+          npx vitest run test/scan-keys.test.ts test/scan-packages.test.ts
           npx vitest run test/precommit-hook.test.ts test/local-run.test.ts test/workflow-exec-pipeline-scan-2.test.ts -t 'with the real program'
 
   windows:
@@ -138,18 +141,21 @@ jobs:
           second="$(zforge.cmd install --target "$RUNNER_TEMP/client")"
           printf '%s\n' "$second"
           if grep -q '^skipped ' <<< "$second"; then echo "a second install skipped a file" >&2; exit 1; fi
-      # The tests of the key scan run with the pinned program, installed as zforge itself installs it (download, sums,
+      # The tests of the security scan run with the pinned programs, installed as zforge itself installs them (download, sums,
       # unpacking), in this job and the Linux job `checks` only: elsewhere they are skipped.
-      # ZFORGE_BETTERLEAKS_REQUIRED makes them fail, not skip, when it is missing.
-      - name: the pinned scan program
+      # ZFORGE_BETTERLEAKS_REQUIRED and ZFORGE_OSV_REQUIRED make them fail, not skip, when one is missing.
+      - name: the pinned scan programs
         run: |
           npm run bundle
           program="$(node dist/zforge.mjs scan install --dir "$RUNNER_TEMP/zforge-scan")" || program="$(node dist/zforge.mjs scan install --dir "$RUNNER_TEMP/zforge-scan")"
           echo "ZFORGE_BETTERLEAKS=$program" >> "$GITHUB_ENV"
           echo ZFORGE_BETTERLEAKS_REQUIRED=1 >> "$GITHUB_ENV"
-      - name: the key scan
+          program="$(node dist/zforge.mjs scan install --tool osv --dir "$RUNNER_TEMP/zforge-scan")" || program="$(node dist/zforge.mjs scan install --tool osv --dir "$RUNNER_TEMP/zforge-scan")"
+          echo "ZFORGE_OSV=$program" >> "$GITHUB_ENV"
+          echo ZFORGE_OSV_REQUIRED=1 >> "$GITHUB_ENV"
+      - name: the security scan
         run: |
-          npx vitest run test/scan-keys.test.ts test/scan-tool.test.ts
+          npx vitest run test/scan-keys.test.ts test/scan-tool.test.ts test/scan-packages.test.ts
           npx vitest run test/precommit-hook.test.ts -t 'with the real program'
       - name: editing zforge.yaml
         run: npx vitest run test/settings-edit.test.ts test/risk.test.ts
