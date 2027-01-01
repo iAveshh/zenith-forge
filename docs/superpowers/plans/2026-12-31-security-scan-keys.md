@@ -152,5 +152,5 @@ export const SCAN_FIX_ROUNDS = 2;
 
 - [x] `docs/security.md` (what it finds, what stays open), `docs/daily-use.md`, `docs/workflow.md`, `docs/how-it-works.md`, `docs/status.md`, `docs/handoff.md`, `CHANGELOG.md`, the master plan.
 - [x] CI installs the program once in the job that runs `test/scan-*.test.ts`, on Linux and Windows.
-- [ ] Whole suite once, with the long pipeline tests, type check and bundle.
+- [x] Whole suite once, with the long pipeline tests, type check and bundle.
 - [x] On real GitHub in `zforge-trial-pastebin`: a ticket that leads to a key, `/zforge allow`, and an ordinary ticket. Results in `acceptance/security-scan.md`. Done on 2027-01-01.
