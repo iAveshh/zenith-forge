@@ -24,7 +24,7 @@
 
 ## Global constraints
 
-- Only the trusted CLI decides. The rendered workflow gets no new step and stays under 315,000 bytes; in the shell only words change.
+- Only the trusted CLI decides. The rendered workflow gets no new step and stays under 315,000 bytes; in the shell only words change, and the two calls that need it get `--config "$ZFORGE_CONFIG"`.
 - The program and the lists are fetched only when a package file changed. The program is checked against its pinned sha256 and run as a checked copy in a private folder, as Betterleaks is. The lists are downloaded into that private folder each time, never kept where the agent's account can write, and removed after the run.
 - The program's environment: what Betterleaks gets, plus `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`, `SSL_CERT_DIR` where set, plus the list folder. No token, no agent credential.
 - Only exit 0, 1 and 128 can be a result. 127, any other code, a missing or odd report: "gave no result", never clean.
@@ -64,13 +64,13 @@ export type OsvRun = { ok: true; read: string[]; broken: string[]; packages: num
 export async function runOsv(o: { program: string; folder: string; timeoutMs?: number }): Promise<OsvRun>;
 
 // packages.ts
-export interface PackageFinding { id: string; kind: 'problem' | 'unreadable'; level: 'stop' | 'warn'; ecosystem: string; name: string; version: string; file: string; problem: string; title: string; severity: number | null; fixed: string[] }
+export interface PackageFinding { id: string; kind: 'problem' | 'unreadable'; level: 'stop' | 'warn'; ecosystem: string; name: string; version: string; file: string; problem: string; title: string; severity: number | null; fixed: string[]; first?: true }
 export type PackageScan =
   | { ok: true; state: 'unchanged'; of: string }
   | { ok: true; state: 'checked' | 'no-lock-file'; of: string; files: number; existing: number; findings: PackageFinding[] }
   | { ok: false; of: string; detail: string };
-/** `known`: the `of` of an earlier good result; equal means nothing to do, and null is returned. `program` is only called when it is needed. */
-export async function scanPackages(o: { program: () => Promise<ToolResult>; gitDir: string; base: string; tip: string; known?: string }): Promise<PackageScan | null>;
+/** `known`: the `of` of an earlier good result; equal means that the earlier result still holds, and `{ ok: true, state: 'same' }` is returned. `program` is only called when it is needed. */
+export async function scanPackages(o: { program: () => Promise<ToolResult>; gitDir: string; base: string; tip: string; known?: string }): Promise<PackageScan | { ok: true; state: 'same' }>;
 ```
 
 Release files (`https://github.com/google/osv-scanner/releases/download/v2.8.1/<file>`, sums from `osv-scanner_SHA256SUMS`, read 2027-01-01):
@@ -92,12 +92,18 @@ Release files (`https://github.com/google/osv-scanner/releases/download/v2.8.1/<
 - The same list on both sides: `unchanged`, with no download. Otherwise the files go to `<private>/scan/before/...` and `<private>/scan/change/...`. A path with a control character, a `..` part or a leading `/` is not written and counts as a file that was not read.
 - `problem` is the group's id that starts with `GHSA-`, the first in order; with none, the first id in order. `names` is `ids` and `aliases` together. `title`: `summary` of a vulnerability in the group, else `problem`. `fixed`: all different repaired versions of the same package in the group, at most 5. A `max_severity` that is no number from 0 to 10 counts as none.
 - New: no entry of "before" has the same ecosystem and name and a name of the problem in common. Another version with the same problem is not new. The same finding in several files is listed once, with the first file in order.
+- Repaired versions come only from ranges of type `SEMVER` or `ECOSYSTEM` (never `GIT`) of the same package and ecosystem, and only from the range that holds the installed version. Where that cannot be told, versions that are plainly lower than the installed one are left out. Lowest first, then at most 5. Seen: ws 8.21.0 gives 5.2.10, 6.2.9, 7.5.16 and 8.23.4, of which only 8.23.4 helps; flask gives commit hashes beside 2.2.5 and 2.3.2.
 - `existing`: how many different packages (ecosystem, name, version) of "before" have a problem.
 - `files`: how many package files of the change were read.
-- `unreadable`, level `stop`, `fixed: []`: (a) a file of the change that could not be read, when "before" has the same path and it was read there; (b) "before" had a file that was read, the change has none that was read, and still has a package file. In (b) `file` is the first path of "before" that was read and is gone or broken. A file that is broken on both sides, or broken and new, is no finding while another file of the change was read; with none read on either side the state is `no-lock-file`.
+- **Families.** Each package file belongs to one language family (node, python, go, rust, ruby, php, java, dotnet, dart, elixir, deno). "Near" a file means the same family, in its folder or a folder above.
+- `unreadable`, `fixed: []`: a file that was read in "before" and in the change is broken, or is gone while its folder still has a package file of its family, and no other file of the family in that folder was read. Level `stop`; `warn` when a file near it, in a folder above, was read (a workspace that moved to one lock file). A whole part of the project that is removed, or a change to another lock file that reads well, is no finding.
+- A broken file that is new, or broken on both sides: `unreadable` with level `warn`. With no file read on either side the state is `no-lock-file`.
+- **A first lock file.** When "before" had package files of the family near the file of a finding, but none of them was read, all its problems are level `warn`: they may be old. The finding says so with `first: true`.
+- **Files to look at:** `PACKAGE_FILES`, and the other names the program reads (`gems.locked`, `pylock.toml`, `pylock.*.toml`, `buildscript-gradle.lockfile`, `gradle/verification-metadata.xml`), and every file that a requirements file names with `-r`, `--requirement`, `-c` or `--constraint`, followed inside the repository. A requirements file that names one outside the repository, or one that is not there, counts as broken and is not given to the program.
+- **Time:** the program, its lists and both tries have 6 minutes together. After a run that was stopped for time there is no second one.
 - All package files removed: `checked`, no findings.
 - `id`: `pkg-` and the first 6 hex characters of sha256 over kind, ecosystem, name, version, problem (for `unreadable`: kind and file); longer where two of one change are equal, as in `keys.ts`.
-- The program is started once more after a run that gave no result. Time limit of one run: 4 minutes. Its log is kept to 1 MB and is never shown; `detail` is one of our own sentences (`the list of known problems could not be downloaded` for 127).
+- The program is started once more after a run that gave no result. Time limit of one run: 4 minutes. Its log is read line by line as it comes and is never shown; a line of an error while loading a list means no result, whatever the exit code (seen: 1 when only one of two lists is missing); `detail` is one of our own sentences (`the list of known problems could not be downloaded` for 127).
 - Exit 128 with at least one `Scanned` line: read, no packages. With none: nothing was read.
 
 - [ ] Tests of `ensureOsv` as for Betterleaks (right sum, wrong sum leaves nothing, one failed download is tried again, unknown computer, already there, changed on disk).
@@ -108,7 +114,7 @@ Release files (`https://github.com/google/osv-scanner/releases/download/v2.8.1/<
 
 ### Task 2: the record, the stage, the setting and a person's word
 
-**Files:** modify `src/scan/record.ts`, `src/scan/text.ts` (only `scanHolds`), `src/cli/scan.ts`, `src/gates/facts.ts`, `src/config/schema.ts`, `src/settings/catalog.ts` (then `docs/settings.md` from it), `src/github/command.ts`, `src/cli/command.ts`, `src/local/run.ts`, `src/status-app/change.ts`; tests beside them.
+**Files:** modify `src/scan/record.ts`, `src/scan/text.ts` (only `scanHolds`), `src/cli/scan.ts`, `src/gates/facts.ts`, `src/config/schema.ts`, `src/settings/catalog.ts` (then `docs/settings.md` from it), `src/github/command.ts`, `src/cli/command.ts`, `src/local/run.ts`, `src/status-app/change.ts`, `src/local/trusted-facts.ts`, `src/review/settled.ts`; tests beside them.
 
 **Consumes:** `scanPackages`, `PackageFinding`, `ensureOsv`.
 
@@ -124,9 +130,9 @@ export interface PackagesPart {
   found: (PackageFinding & { state: 'open' | 'allowed' | 'gone'; allowed?: ScanRecord['keys'][number]['allowed'] })[];
   more?: number; moreSerious?: number;
 }
-// ScanRecord gets `packages?: PackagesPart`
+// ScanRecord gets `packages?: PackagesPart` and `keysOff?: true` (the newest scan did not look for keys)
 export type ScanModes = { secrets: 'stop' | 'warn' | 'off'; packages: 'stop' | 'warn' | 'off' }; // = ZforgeConfig['securityScan']
-export function mergePackages(prev: PackagesPart | undefined, scan: PackageScan): PackagesPart;
+export function mergePackages(prev: PackagesPart | undefined, scan: PackageScan | { ok: true; state: 'same' }): PackagesPart;
 export function scanFact(r: ScanRecord | null, o: { modes: ScanModes; covered: boolean; change?: string }): ScanFact | undefined;
 // text.ts
 export const scanHolds: (r: ScanRecord, modes: ScanModes) => boolean;
@@ -138,11 +144,17 @@ export const scanHolds: (r: ScanRecord, modes: ScanModes) => boolean;
 - `unchanged` after findings (the change took its package change back): the open ones are `gone`.
 - A failed scan keeps what was there, `of` included, and sets `failed`. At most 150 findings, the serious and open first; `more` and `moreSerious` as for keys.
 - `scanFact`: each part counts only in `stop` mode; `undefined` only when neither is. Packages that were never looked at (`packages` absent) in `stop` mode: `unscanned`. Order: `unscanned`, `failed` (either part), then `person` when something did not fit, `fix`, `person`, `clean`. `fix`: an open key as today, or an open package finding with a repaired version or of kind `unreadable`. A mix of `fix` and `person` is `fix` first. Two rounds for both together.
-- `scan run` runs each part whose mode is not `off`, and prints `off` only when both are. With `secrets: off` the record's `keys`, `failed` and `commits` stay as they were (none, null, 0). Keys are scanned as today. Packages are scanned when the tip is not covered, when the part is missing, or when it failed (with `--no-retry`: not again). `known` is the `of` in the record, so a commit that changes no package file costs nothing.
+- `same`: everything stays and `failed` is cleared, so a failed scan whose files were taken back does not wait for ever.
+- `scan run` runs each part whose mode is not `off`, and prints `off` only when both are. `scannedTip` and `base` are set whenever either part ran. With `secrets: off` the record gets `keysOff: true` and its `keys`, `failed` and `commits` stay as they were (none, null, 0). In `stop` mode `keysOff` means `unscanned`; `scan run` then scans the keys also for a covered tip, and removes it.
+- Packages: `scanPackages` is called in every `scan run` while its mode is not `off`, with `known` from the record: for unchanged package files that is a cheap look at git. So switching the part off and on cannot leave a gap. After a failure: not again with `--no-retry` on a covered tip.
+- `mergeScan` carries `packages`, and `mergePackages` the keys.
+- **Changes in flight.** `seen()` treats an absent `packages` like a clean one, so a clean first look makes no commit. Only CI says `unscanned` for an absent part. `local/trusted-facts.ts` and the status app leave out the scan fact when a part in `stop` mode is absent, as they do today for a tip that is not covered.
+- `review/settled.ts` (`heldAfterSettle`): the rule for allows that a settle commit took back holds for `packages.found` too, and `packages.of` becomes `''`, so that they are looked at again.
+- Sizes: each text of a finding has a length limit as in `CAP`, package findings 150 KB together, those of keys 350 KB (from 450). A test fills both, with an allow on each, and stays under `SCAN_RECORD_MAX`.
 - `scan install` still installs only Betterleaks, and nothing with `secrets: off`. OSV-Scanner goes to `$RUNNER_TEMP/zforge-scan`, or a private temporary folder without `RUNNER_TEMP`.
 - `seen()` counts the new part (`failed`, ids, states), so that what a person or the next stage sees is committed at once. A pure change of `of`, `files` or `existing` is `tip`.
 - `readAllows` finds an id in both parts. A `gone` finding and one of level `warn` cannot be allowed: "this finding does not hold the change." `command.ts:1228` refuses an allow only when both scans are off.
-- `settle` needs no change; add a test that a record with the new part is put back.
+- `settle.ts` needs no change; add a test that a record with the new part is put back.
 - `local/run.ts` and `status-app/change.ts` pass the modes. A local change with an open package finding is told to run `zforge run` for the repair, as for a key.
 
 - [ ] Tests: every row of the fact's order; all nine combinations of the two modes in one table test for `scanFact` and `scan run`; each decision above; a record of part 1 with no `packages`; the cap; an allow for a package, an unknown id, a warning's id; a commit after an allow that changes no package file does not call the program.
@@ -150,7 +162,7 @@ export const scanHolds: (r: ScanRecord, modes: ScanModes) => boolean;
 
 ### Task 3: the texts and the numbers
 
-**Files:** modify `src/scan/text.ts`, `src/scan/table.ts`, `src/cli/pr-body.ts` if needed, `src/ci/script.ts`, `src/ci/stop-shell.ts`, `src/ci/workflow.ts` (words only), `src/github/command.ts` (the help row), `src/github/gate.ts`, `core/skills/zforge-build/SKILL.md`, the command note of `scan-fix`; tests beside them.
+**Files:** modify `src/scan/text.ts`, `src/scan/table.ts`, `src/cli/pr-body.ts` if needed, `src/ci/script.ts`, `src/ci/stop-shell.ts`, `src/ci/workflow.ts` (words only), `src/github/command.ts` (the help row), `src/github/gate.ts`, `src/cli/ticket.ts`, `src/cli/scan.ts` (`start-fix`), `src/local/run.ts` (its call), `core/skills/zforge-build/SKILL.md`, the command note of `scan-fix`; tests beside them.
 
 **Decisions:**
 
@@ -159,8 +171,11 @@ export const scanHolds: (r: ScanRecord, modes: ScanModes) => boolean;
 - The row in "Is it safe?" gives the sum of what is open in both parts; `gave no result` when either part in use failed; `off` only when both are off.
 - List entries: `` - `pkg-3f9a2c` lodash 4.17.20 (GHSA-..., severity 7.4), `pnpm-lock.yaml`: open, repaired in 4.17.21 ``; an `unreadable` one: `` - `pkg-...` `pnpm-lock.yaml` can no longer be read: open ``. Open of both parts first, then allowed, then warnings, 10 together. Repaired ones are only counted.
 - The line "The project already had N packages with known problems. They do not stop this change." only in state `checked` with N above 0.
+- `waitComment` and `builderNote` take the modes and speak only of parts in `stop` mode. `scan start-fix` gets `--config`: in the shell `"$ZFORGE_CONFIG"`, in a local run the settings of the default branch, never the file in the work tree. The `await-scan` comment gets them in `ticket.ts`.
 - `await-scan`: one comment for both parts. Its first line names what is there: `this change contains a leaked key`, `this change brings in a package with a known problem`, or both. The advice for a package: take another version or another package and push, or `/zforge allow <id> <reason>` when the problem does not touch this project. The sentence about the history stays with keys only. The mark holds the open ids of both parts, and the failed part.
-- The comment of a failed scan names the part that failed and its own setting (`securityScan.packages: off`).
+- The comment of a failed scan names the part that failed and its own setting (`securityScan.packages: off`), and still lists the open findings of the other part.
+- Too many package findings to record: the comment says to take the package change back, or to set `securityScan.packages: warn`.
+- A warning with `first`: "first lock file, so these may be old". Said once, not for each.
 - `builderNote` gets a second list: id, ecosystem, name, version, problem, file, repaired versions, all as JSON texts. The skill says: take the lowest repaired version that fits, with the project's own package manager, so that the lock file changes too; change nothing else; never edit a lock file by hand; for an unreadable lock file make it again; say so in `zforge-work/say.md` when it cannot be done.
 
 - [ ] Tests: the block for each state above, both parts mixed, 14 findings, a package name with a pipe and a mention; the comment for a key, a package, both, each failed part; the note; the same open set gives the same mark.
