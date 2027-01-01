@@ -2,6 +2,8 @@
  * The layout of what zforge writes for a person on GitHub: one box for what the reader must do, folds for the rest,
  * and the same text for every stop.
  */
+import { stripInvisible } from '../review/findings.js';
+import { unlink, unmention } from './safe-text.js';
 
 /** The text in GitHub's alert box; only zforge's own text can start one (pr-body's defang breaks `[!`). */
 export const box = (kind: 'IMPORTANT' | 'WARNING', text: string): string =>
@@ -58,6 +60,13 @@ const escapePipes = (s: string): string => s.replace(/(?<!\\)(\\*)\|/g, (_, slas
  * GitHub still links an e-mail address written this way, so callers run `unmention` first.
  */
 const entities = (s: string): string => s.replace(/[!-/:-@[-`{-~]/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** Untrusted text as plain words: no Markdown, HTML, pipe, mention, issue reference or link. */
+export const plain = (s: string): string =>
+  entities(unlink(unmention(stripInvisible(s).replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, ' ').replace(/:\/\/|www(?=\.)/gi, '$&\u200b'))));
+
+/** Untrusted text shown as it is, in a code element: nothing in it can act. */
+export const literal = (s: string): string => `<code>${entities(unmention(stripInvisible(s).replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, ' ')))}</code>`;
 
 /**
  * The code spans of `s` whose content has a backslash before a pipe, as GitHub finds them: a run of backticks, not

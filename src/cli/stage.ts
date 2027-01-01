@@ -466,6 +466,7 @@ export function parseFacts(text: string): RunFacts {
   if (r['aiReview'] !== undefined) parseAiReview(r['aiReview']);
   if (r['ci'] !== undefined) parseCi(r['ci']);
   if (r['road'] !== undefined) parseRoad(r['road']);
+  if (r['scan'] !== undefined) parseScan(r['scan']);
   if (r['specQuestions'] !== undefined) parseSpecQuestions(r['specQuestions']);
   return r as unknown as RunFacts;
 }
@@ -502,6 +503,15 @@ function parseSpecQuestions(x: unknown): void {
 function parseRoad(x: unknown): void {
   const road = typeof x === 'object' && x !== null ? (x as Record<string, unknown>)['road'] : undefined;
   if (!(ROADS as readonly unknown[]).includes(road)) throw new UsageError(`--facts.road.road must be one of ${ROADS.join(', ')}`);
+}
+
+const SCAN_STATES = ['clean', 'fix', 'person', 'failed', 'unscanned'];
+
+function parseScan(x: unknown): void {
+  const s = (typeof x === 'object' && x !== null ? x : {}) as Record<string, unknown>;
+  if (typeof s['state'] !== 'string' || !SCAN_STATES.includes(s['state']) || !Number.isInteger(s['rounds']) || (s['rounds'] as number) < 0) {
+    throw new UsageError(`--facts.scan must be {state: ${SCAN_STATES.join('|')}, rounds: whole number}`);
+  }
 }
 
 const CI_STATES = ['green', 'pending', 'missing', 'failed', 'unknown'];

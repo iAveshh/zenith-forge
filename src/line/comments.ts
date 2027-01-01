@@ -44,6 +44,7 @@ function nextStep(stage: string): string {
     case 'await-review': return 'a named reviewer approves this pull request, then comment `/zforge`';
     case 'await-deploy-approval': return 'a person with write access adds the label `zforge:deploy-approved`';
     case 'await-conflict-help': return 'solve the conflicts and push, then comment `/zforge`';
+    case 'await-scan': return 'comment `/zforge`, which scans the newest commits and says what is left to do';
     case 'await-numbers':
     case 'await-road':
     case 'await-ai-review-help':

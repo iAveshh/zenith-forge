@@ -22,6 +22,7 @@ const WAITING_ON: Record<string, string> = {
   'await-deploy-approval': 'deploy approval',
   ci: 'your CI',
   'await-ci': 'your CI',
+  'await-scan': 'the security scan',
   'pending-deployment': 'deploy approval',
 };
 

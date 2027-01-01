@@ -19,7 +19,7 @@
  * - `starter --repo R --login L --out <file>`: Q4; prints go when L (the labeller) has write access, else stop (the
  *   comment is in --out). A failed lookup is stop: this check is a gate.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { signed } from '../github/signature.js';
 import { join } from 'node:path';
 import { hasJiraId } from '../evidence/document.js';
@@ -33,6 +33,8 @@ import { blockedStop, featureContext, postOnce, relationLines } from '../github/
 import { changedComment, changeSummary, deliveredStop, LOGIN_RE, recordStartedBy, parseSnapshot, PEOPLE_MAX, readTicket, requesters, snapshotRecord, starterCheck, ticketFile, TICKET_HEADER, type TicketParts } from '../github/ticket.js';
 import { approverCheck } from '../github/client.js';
 import { Blocked, COMMON_OPTS, config, folderFor, identityFrom, parse, parsePr, required, requireInitialised, UsageError } from './context.js';
+import { parseScanRecord } from '../scan/record.js';
+import { parseFacts } from './stage.js';
 import { lostApproval, GATE_KINDS, gateInputProblems, notCountedApproval, postGate, type GateInput, type GateKind } from '../github/gate.js';
 import { spawnRunner } from './runner.js';
 import { isJiraChange, issueNumberOf } from '../change-id.js';
@@ -405,6 +407,14 @@ export async function gateCmd(argv: string[]): Promise<number> {
     const run = str('run');
     const repo = required(v, 'repo');
     if (run !== undefined && /^[0-9]+$/.test(run)) g.run = `${process.env['GITHUB_SERVER_URL'] || 'https://github.com'}/${repo}/actions/runs/${run}`;
+    g.secrets = secretValuesFrom();
+  }
+  if (kind === 'scan') {
+    const path = required(v, 'record');
+    const record = existsSync(path) ? parseScanRecord(readFileSync(path, 'utf8')) : null;
+    if (record !== null) g.scan = record;
+    const facts = str('facts');
+    if (facts !== undefined && parseFacts(facts).scan?.state === 'unscanned') g.unscanned = true;
     g.secrets = secretValuesFrom();
   }
   if (kind === 'ci') {

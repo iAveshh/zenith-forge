@@ -160,3 +160,7 @@ describe('how many runs gave a dollar figure', () => {
     expect(sumSpends([a, a])!.rows[0]).toMatchObject({ runs: 4, priced: 2 });
   });
 });
+
+it('a key fix has its own line', () => {
+  expect(spend([run('scan-fix', 1)]).rows.map((r) => r.agent)).toEqual(['Key fixes']);
+});

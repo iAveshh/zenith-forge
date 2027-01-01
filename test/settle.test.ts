@@ -11,6 +11,8 @@ import type { CommandRunner } from '../src/github/client.js';
 import { codeSig, type Git } from '../src/local/trusted-facts.js';
 import { aiReviewFactsOf } from '../src/gates/facts.js';
 import { readReviewRecord } from '../src/review/records.js';
+import { heldAfterSettle } from '../src/review/settled.js';
+import { parseScanRecord, recordText, type ScanRecord } from '../src/scan/record.js';
 
 const ID = 'issue-1';
 const EV = `zforge-evidence/${ID}`;
@@ -163,6 +165,81 @@ describe('zforge settle', () => {
     expect(show(out, 'cost.json')).toBe('2');
     expect(show(out, 'review.md')).toBe('kept');
     expect(show(out, 'spec.md')).toBe('spec');
+  });
+
+  it('puts the key scan record back as it was, and removes one that was not there', async () => {
+    before({ [`${EV}/security-scan.json`]: 'old scan' });
+    commit({ [`${EV}/security-scan.json`]: 'forged' });
+    push(150);
+    expect(show(await settle(), 'security-scan.json')).toBe('old scan');
+  });
+
+  it('removes a key scan record that the dead job brought', async () => {
+    before();
+    commit({ [`${EV}/security-scan.json`]: 'forged' });
+    push(150);
+    expect(show(await settle(), 'security-scan.json')).toBeNull();
+  });
+
+  const scanRecord = (o: Partial<ScanRecord>): string => recordText({
+    version: 1, scannedTip: 'b'.repeat(40), base: 'a'.repeat(40), commits: 2, failed: null, fixRounds: 0, readTo: 7,
+    keys: [{ id: 'leak-111111', kind: 'k', title: 't', confidence: 'high', commit: '1'.repeat(40), file: 'a', line: 1, inTip: true, state: 'open' }], ...o,
+  });
+  const after = async (): Promise<ScanRecord | null> => {
+    const text = show(await settle(), 'security-scan.json');
+    return text === null ? null : parseScanRecord(text);
+  };
+
+  it('keeps the round a job spent that died during scan-fix', async () => {
+    before({ [`${EV}/security-scan.json`]: scanRecord({ fixRounds: 1 }) });
+    commit({ [`${EV}/security-scan.json`]: scanRecord({ fixRounds: 2, keys: [], readTo: 99 }) }, `zforge: evidence for ${ID} (scan)`);
+    push(150);
+    expect(await after()).toEqual(JSON.parse(scanRecord({ fixRounds: 2 })));
+  });
+
+  it('does not lower the rounds to what the dead job left', async () => {
+    before({ [`${EV}/security-scan.json`]: scanRecord({ fixRounds: 2 }) });
+    commit({ [`${EV}/security-scan.json`]: scanRecord({ fixRounds: 0 }) });
+    push(150);
+    expect((await after())?.fixRounds).toBe(2);
+  });
+
+  it('keeps an empty record with the rounds when there was none before', async () => {
+    before();
+    commit({ [`${EV}/security-scan.json`]: scanRecord({ fixRounds: 1 }) });
+    push(150);
+    const r = await after();
+    expect(r).toEqual({ version: 1, scannedTip: 'a'.repeat(40), base: 'a'.repeat(40), commits: 0, failed: 'not finished', fixRounds: 1, keys: [], readTo: 0 });
+  });
+
+  it('takes the highest count of all versions since the old tip, not only the newest', async () => {
+    before({ [`${EV}/security-scan.json`]: scanRecord({ fixRounds: 1 }) });
+    commit({ [`${EV}/security-scan.json`]: scanRecord({ fixRounds: 2 }) }, `zforge: evidence for ${ID} (scan)`);
+    commit({ [`${EV}/security-scan.json`]: scanRecord({ fixRounds: 0 }) });
+    push(150);
+    expect((await after())?.fixRounds).toBe(2);
+  });
+
+  it('a record held by a job during a settle commit: the allow that was taken back is open, and it is scanned again', () => {
+    const allowed = { by: 'a', at: 'x', reason: 'r', comment: 9 };
+    const key = JSON.parse(scanRecord({})).keys[0] as ScanRecord['keys'][number];
+    const ok = { ...key, state: 'allowed' as const, allowed };
+    const held = scanRecord({ fixRounds: 2, keys: [ok, { ...ok, id: 'leak-222222' }] });
+    const next = (was: string, left: string | null): ScanRecord => parseScanRecord(heldAfterSettle(`x/security-scan.json`, held, was, left)!)!;
+    // The first allow stood when the job began and settle did not leave it; the second one is this job's own.
+    const r = next(scanRecord({ keys: [ok] }), scanRecord({}));
+    expect(r.keys.map((k) => k.state)).toEqual(['open', 'allowed']);
+    expect(r).toMatchObject({ readTo: 0, fixRounds: 2, scannedTip: '0'.repeat(40) });
+    for (const left of [null, held]) expect(next('{}', left)).toMatchObject({ readTo: 7, scannedTip: '0'.repeat(40) });
+    expect(next(held, null).keys.map((k) => k.state)).toEqual(['open', 'open']);
+    expect(heldAfterSettle('x/security-scan.json', held, held, 'x')).not.toBeNull();
+  });
+
+  it('removes a record with no rounds when there was none before', async () => {
+    before();
+    commit({ [`${EV}/security-scan.json`]: scanRecord({ fixRounds: 0 }) });
+    push(150);
+    expect(await after()).toBeNull();
   });
 
   it('takes back both, and removes a record that is a folder', async () => {

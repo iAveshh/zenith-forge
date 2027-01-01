@@ -72,12 +72,21 @@ function mergeLineOn(v: Record<string, unknown>): boolean {
   }
 }
 
+/** A config that cannot be read says not off: then the run reads the allow itself. */
+function scanOff(v: Record<string, unknown>): boolean {
+  try {
+    return config(trusted(v)).securityScan.secrets === 'off';
+  } catch {
+    return false;
+  }
+}
+
 export async function commandClassify(argv: string[]): Promise<number> {
   const v = parse(argv, { repo: { type: 'string' }, pr: { type: 'string' }, comment: { type: 'string' }, event: { type: 'string' } });
   const gh = client(required(v, 'repo'));
   const pr = parsePr(required(v, 'pr'));
   const event = typeof v['event'] === 'string' ? v['event'] : 'issue_comment';
-  process.stdout.write(`${await runKind(gh, { pr, event, comment: () => commentId(required(v, 'comment')), line: () => mergeLineOn(v), deploy: process.env['GITHUB_JOB'] === 'deploy' })}\n`);
+  process.stdout.write(`${await runKind(gh, { pr, event, comment: () => commentId(required(v, 'comment')), line: () => mergeLineOn(v), scanOff: () => scanOff(v), deploy: process.env['GITHUB_JOB'] === 'deploy' })}\n`);
   return 0;
 }
 

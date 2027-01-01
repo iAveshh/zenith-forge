@@ -15,6 +15,7 @@ import { hasLocalResources } from '../../src/env/schema.js';
 import { getAdapter, loadCoreBundle } from '../../src/harness/index.js';
 import { GOOD_PR, GOOD_SPEC } from './docs.js';
 import { today } from './fresh-fixture.js';
+import { lookingStandIn, testBundle } from './scan.js';
 /** printf-ready text (newlines as \\n) of a spec and pr.md that meet the documentation standard. */
 const pf = (t: string): string => t.replace(/\n/g, '\\n');
 const PIPE_SPEC = pf(GOOD_SPEC.replace('# Add a thing', '# Spec: add the feature').replace('The thing works.', '- The thing works.\n- It is logged.'));
@@ -36,8 +37,7 @@ export function usePipelineBundle(): void {
   beforeAll(() => {
     root = mkdtempSync(join(tmpdir(), 'wf-pipe-'));
     bundle = join(root, 'bundle.mjs');
-    const r = spawnSync(process.execPath, ['scripts/bundle.mjs', bundle], { encoding: 'utf8' });
-    if (r.status !== 0) throw new Error(`bundle failed: ${r.stderr}`);
+    testBundle(bundle);
   }, 120_000);
   afterAll(() => {
     // A killed job leaves a folder that nobody may read: read and search too, not only write.
@@ -750,10 +750,11 @@ fs.writeFileSync(path.join(top, 'SHADOW_RAN'), '1');
  * CODE SIG exclusion (W3 fix round 2): only the zforge RECORD files, as regular non-executable files directly in
  * zforge-evidence/issue-1/. Everything else under zforge-evidence/ is part of the signature.
  */
-const RECORD_RE = `^100644 blob [0-9a-f]+$(printf '\\t')zforge-evidence/issue-1/(meta\\.json|spec\\.md|plan\\.md|review\\.md|security\\.md|test-output\\.txt|test-result\\.json|cost\\.json|checkpoints\\.json|deploy\\.json|pr\\.md|ticket\\.md|baseline\\.json)$`;
+const RECORD_RE = `^100644 blob [0-9a-f]+$(printf '\\t')zforge-evidence/issue-1/(meta\\.json|spec\\.md|plan\\.md|review\\.md|security\\.md|test-output\\.txt|test-result\\.json|cost\\.json|checkpoints\\.json|deploy\\.json|pr\\.md|ticket\\.md|baseline\\.json|security-scan\\.json)$`;
 
-function pipeline(name: string, opts: { format?: boolean; noAgent?: boolean; failTests?: boolean; priorEvidence?: boolean; hostileInstall?: boolean; installProbe?: boolean; shadow?: boolean; nodeCopy?: boolean; deployApproval?: 'label'; redactProbe?: boolean; redBase?: boolean; seedDir?: string; yaml?: string; agentBin?: string; isolateEnv?: string[]; environments?: string; ci?: { requiredChecks?: string[]; waitMinutes?: number }; aiReview?: boolean; mergeLine?: false } = {}): Pipe {
+function pipeline(name: string, opts: { format?: boolean; noAgent?: boolean; failTests?: boolean; priorEvidence?: boolean; hostileInstall?: boolean; installProbe?: boolean; shadow?: boolean; nodeCopy?: boolean; deployApproval?: 'label'; redactProbe?: boolean; redBase?: boolean; seedDir?: string; yaml?: string; agentBin?: string; isolateEnv?: string[]; environments?: string; ci?: { requiredChecks?: string[]; waitMinutes?: number }; aiReview?: boolean; mergeLine?: false; scanProgram?: string; scan?: boolean } = {}): Pipe {
   const dir = mkdtempSync(join(root, `${name}-`));
+  const scanner = lookingStandIn(join(dir, 'scan-bin'));
   const origin = join(dir, 'origin.git');
   const seed = join(dir, 'seed');
   const bin = join(dir, 'bin');
@@ -794,7 +795,9 @@ function pipeline(name: string, opts: { format?: boolean; noAgent?: boolean; fai
   // ci: the client's CI block (the last top-level key, after the thirdParty list).
   const yaml5 = opts.ci === undefined ? yaml4 : `${yaml4}ci:\n  enabled: true\n${opts.ci.requiredChecks === undefined ? '' : `  requiredChecks: [${opts.ci.requiredChecks.join(', ')}]\n`}  waitMinutes: ${opts.ci.waitMinutes ?? 10}\n`;
   const yaml6 = opts.mergeLine === false ? `${yaml5}mergeLine:\n  enabled: false\n` : yaml5;
-  writeFileSync(join(seed, 'zforge.yaml'), opts.redactProbe ? yaml6.replace('testCommand: npm test', 'testCommand: sh probe.sh') : yaml6);
+  // The key scan is off unless a test asks for it (`scan`): it adds its own record commit at the end of a run.
+  const yaml7 = opts.scan === true || /^securityScan:/m.test(yaml6) ? yaml6 : `${yaml6}securityScan:\n  secrets: off\n`;
+  writeFileSync(join(seed, 'zforge.yaml'), opts.redactProbe ? yaml7.replace('testCommand: npm test', 'testCommand: sh probe.sh') : yaml7);
   // A default branch whose tests already fail (the committed FAIL_TESTS); the build removes it (AGENT_FIX_BASE).
   if (opts.redBase) writeFileSync(join(seed, 'FAIL_TESTS'), '');
   if (opts.redactProbe) {
@@ -900,12 +903,14 @@ function pipeline(name: string, opts: { format?: boolean; noAgent?: boolean; fai
         LOG: log, FAKE_STREAM: resolve('test/helpers/fake-stream.mjs'), GHSTATE: state, ORIGIN_PATH: origin, FIXTURE: resolve('test/fixtures/claude-run.json'), ERROR_FIXTURE: resolve('test/fixtures/claude-run-real-error.json'), LIMIT_FIXTURE: resolve('test/fixtures/claude-run-usage-limit.json'), AGENT_FILE: 'src/feature.js',
         TMPDIR: systemTmp, RUNNER_TEMP: rt, GITHUB_REPOSITORY: 'o/r', GITHUB_SERVER_URL: `file://${join(dir, 'srv')}`, GITHUB_RUN_ID: String(p.n),
         GH_TOKEN: 'ghs_jobtoken0123456789abcdef', ANTHROPIC_API_KEY: 'sk-ant-apikey0123456789', DEPLOY_TOKEN: 'dep-secret-value',
-        DEFAULT_BRANCH: 'main', ZFORGE_CONFIG: join(rt, 'zforge.yaml'), ZFORGE_STATE_DIR: rt, ZFORGE_TICKET: join(rt, 'ticket.md'),
+        DEFAULT_BRANCH: 'main', ZFORGE_CONFIG: join(rt, 'zforge.yaml'), ZFORGE_STATE_DIR: rt,
+        // In place of step scan-tools, which downloads: a program that looks for the fake tokens of these tests.
+        ZFORGE_SCAN_PROGRAM: opts.scanProgram ?? scanner, ZFORGE_TICKET: join(rt, 'ticket.md'),
         EVENT_NAME: '', ISSUE_NUMBER: '', PR_NUMBER: '', PR_HEAD_REF: '',
         ...event, ...extra,
       };
       // `early` and `line-failed` run only after a failed step (failure()); test/workflow.test.ts covers them.
-      const steps = (wf['jobs'][kind].steps as Obj[]).filter((s) => typeof s['run'] === 'string' && s['id'] !== 'harness-setup' && !String(s['if'] ?? '').includes('failure()'));
+      const steps = (wf['jobs'][kind].steps as Obj[]).filter((s) => typeof s['run'] === 'string' && s['id'] !== 'harness-setup' && s['id'] !== 'scan-tools' && !String(s['if'] ?? '').includes('failure()'));
       // The gate job of the event, whose change id the run and deploy jobs queue under.
       if (event['EVENT_NAME']) {
         const gateOut = join(rt, 'gate-out');
@@ -1158,6 +1163,8 @@ function refusedDeploy(p: Pipe, d: { rc: number; out: string }): void {
     const steps: Record<string, string> = {
       'draft-spec': `printf '${PIPE_SPEC.replace('A small change.', `A small change (local run ${p.n}).`)}' > "${draft}"${ask} && ${F} evidence write --change issue-1 --name spec.md --from "${draft}" > /dev/null && printf '${PIPE_PR}' > "${draft}" && ${F} evidence write --change issue-1 --name pr.md --from "${draft}" > /dev/null && ${F} checkpoint record --change issue-1 --id pre-design --source advisor --summary "scope ok" > /dev/null`,
       'draft-plan': `printf '# Plan\\n\\n1. test first\\n' > "${draft}" && ${F} evidence write --change issue-1 --name plan.md --from "${draft}" > /dev/null && ${F} checkpoint record --change issue-1 --id post-plan --source advisor --summary "plan ok" > /dev/null`,
+      // The round that zforge run counts before the builder takes a found key out.
+      'scan-fix': `${F} scan start-fix --change issue-1 --record ${EV}/security-scan.json --out "${draft}.d"`,
       // describe: the builder's final description, as on the short road.
       build: o.describe ? `printf '${PIPE_PR_VERIFIED}' > "${draft}" && ${F} evidence write --change issue-1 --name pr.md --from "${draft}" > /dev/null` : 'true',
       verify: `printf '${PIPE_PR_VERIFIED}' > "${draft}" && ${F} evidence write --change issue-1 --name pr.md --from "${draft}" > /dev/null && printf 'reviewed locally\\n' > "${draft}" && ${F} evidence write --change issue-1 --name review.md --from "${draft}" > /dev/null && printf 'scan performed\\n' > "${draft}" && ${F} evidence write --change issue-1 --name security.md --from "${draft}" > /dev/null && ${F} checkpoint record --change issue-1 --id pre-done --source advisor --summary "complete" > /dev/null${o.preDeploy === false ? '' : ` && ${F} checkpoint record --change issue-1 --id pre-deploy --source advisor --summary "safe to deploy" > /dev/null`}`,

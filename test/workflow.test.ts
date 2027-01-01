@@ -1512,6 +1512,7 @@ describe('AI review in the workflow', () => {
   const sha = (s: string): string => execFileSync('sha256sum', { input: s, encoding: 'utf8' }).split(' ')[0]!;
 
   it('on, default: the render is the one before round 2, byte for byte', () => {
+    // Re-pinned 2026-12-31 (key scan record): security-scan.json is in RECORD_NAMES, so only the prelude's sha256 moved (render diff checked).
     // Re-pinned 2026-12-30 (small repairs without asking): the run makes the missing proof before stage done; with the line off only one line of review_open and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-30 (W128): the settle jobs, the needs of restart and line, and the prelude's sha256 (settled_record, settle_only); render diff checked: nothing else.
     // Re-pinned 2026-12-30 (W128, review repairs): the jobs' `local` output and ZFORGE_CHANGE_START_TIP in resolve, the settle jobs' second
@@ -1628,10 +1629,11 @@ describe('AI review in the workflow', () => {
     // --renamed-out, --numbers-only and --renamed and knows `numbers`, the loop calls it again before verify, and the
     // prelude's sha256 (render diff checked: only those lines).
     // Re-pinned 2026-12-30 (numbered files before a deploy): numbers_begin in the deploy step, --config for deploy-check, the loop looks again at await-deploy-approval, and the prelude's sha256 (render diff checked: only those lines).
+    // Re-pinned 2026-12-31 (key scan, a local change): the prelude's sha256 (render diff checked: only those lines).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '17f8632d1e915cce26611ac30e907011835a1301aabd2f87372ef001e4ac39b2'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '1161312d925b74f7643db3f3becdb38950619f44b77904ed69436d6f023c2604'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '4752b7292564b5ad20e08c6cc9b32717279cee7af1c1d3a528ee890a5b1ae88b'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '4f65c15712951fcd2b1758bedf9ef937f0039899f6ca904ff1dd2a57047896b7'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', 'a689a2be429da8ac14a319fc5058374fa56eba3c1c4fe9853126cae887c0865b'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', 'f4c560de34036ddb1301d472467d57e2f9c95902554c706687126fc2a6fe92b7'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -1641,6 +1643,7 @@ describe('AI review in the workflow', () => {
   // The same day: the recorded answers (Zforge-Fix-Answer) in fix_done and in the refused trailers (render diff checked).
   // Re-pinned 2026-12-26 (a retried /zforge fix is compared with the code before its first try): earlier_fix and cmd_done.
   it('off: equals the workflow rendered before the AI reviewer, byte for byte', () => {
+    // Re-pinned 2026-12-31 (key scan record): security-scan.json is in RECORD_NAMES, so only the prelude's sha256 moved (render diff checked).
     // Re-pinned 2026-12-30 (small repairs without asking): the run makes the missing proof before stage done; with the line off only one line of review_open and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-30 (W128): the settle jobs, the needs of restart and line, and the prelude's sha256 (settled_record, settle_only); render diff checked: nothing else.
     // Re-pinned 2026-12-30 (W128, review repairs): the jobs' `local` output and ZFORGE_CHANGE_START_TIP in resolve, the settle jobs' second
@@ -1808,10 +1811,11 @@ describe('AI review in the workflow', () => {
     // --renamed-out, --numbers-only and --renamed and knows `numbers`, the loop calls it again before verify, and the
     // prelude's sha256 (render diff checked: only those lines).
     // Re-pinned 2026-12-30 (numbered files before a deploy): numbers_begin in the deploy step, --config for deploy-check, the loop looks again at await-deploy-approval, and the prelude's sha256 (render diff checked: only those lines).
+    // Re-pinned 2026-12-31 (key scan, a local change): the prelude's sha256 (render diff checked: only those lines).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '419e60b1a4df5029f1961f9bd42f5e2246320e4dd8f92ad20a9494740aa1505c'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '6834d8c3a8936294788dfd6bf49c4166996f990ef4a2c18744f1ea2f4586988e'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '230d5532287bbf2b65700c7e0af37efc951a4a49061c726405c0b1e381e1fc01'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '5accec4ca7aebe95bde7534b873c9addaf0ebbf0a1edeb5882b72ed5b284d91d'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', 'd8db23aa11f1cd40c7e7bcf8706ad3dc9b0f1ce7e4726bff861c4ee8049846fc'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '59f34a564a9e715917e91047116d59b8c4ae66a24f8b105132158933eba5dcb4'],
     ];
     for (const [c, h, want] of cases) {
       const a = getAdapter(h as never);
@@ -2274,10 +2278,11 @@ describe('shared prelude: loaded from .zforge/prelude.sh by its sha256, not carr
   // Raised from 250,000 on 2026-12-24: the merge line adds a job and its part of the run loop, about 24,000 bytes. GitHub's limit is 500 KB.
   // Raised from 275,000 on 2026-12-27: the short road for small tickets adds its calls to the run loop and the deploy job.
   // Raised from 280,000 on 2026-12-30: the two settle jobs (W128) add about 26,000 bytes, most of it their config step.
-  it('frees room: with everything on, the workflow is under 310,000 bytes', () => {
+  // Raised from 310,000 on 2026-12-31: the key scan's calls in the run loop and its install step.
+  it('frees room: with everything on, the workflow is under 315,000 bytes', () => {
     for (const a of [adapter, getAdapter('copilot')]) {
       const c = a === adapter ? FULL_ON : zforgeConfigSchema.parse({ ...FULL_ON, agents: undefined, harness: 'copilot', harnessVersion: '1.2.3' });
-      expect(Buffer.byteLength(renderWorkflow(c, a))).toBeLessThan(310_000);
+      expect(Buffer.byteLength(renderWorkflow(c, a))).toBeLessThan(315_000);
     }
   });
 
@@ -2358,10 +2363,10 @@ describe('off render pin (Batch B, network limits)', () => {
   // branch_update and of the loop, and the prelude's sha256 (render diff checked: only those lines).
   // Re-pinned 2026-12-30 (numbered files before a deploy): numbers_begin in the deploy step, --config for deploy-check, the loop looks again at await-deploy-approval, and the prelude's sha256 (render diff checked: only those lines).
   const PINNED: Record<string, string> = {
-    'anthropic-key': '9ee0fd92dcad642419612b3364c843633fbdd115ab0741bb0e06fbf6a0ddc8ed',
-    'claude-licence': '048f900257fb46ff185df63e169c6619e6340ced43415f56f73d974c95828bf0',
-    'openrouter-key': 'eb7618bcdb29836e2549227e9f8eadda26b30b15f5604c47a883c85d741218df',
-    'copilot-licence': 'd90de4e09b6ef81e7cd0fbbd2d8330274a296cf5a80293182640fcbe302c0aec',
+    'anthropic-key': '2139c70ba73456594a2b899524eec95383497e3bf9c844596f7b97aca4a30fd9',
+    'claude-licence': '81df8a2f58346f2e176a3a39675cd9985223a8b912db686f8809507980142e34',
+    'openrouter-key': '9554422c722ff607b7d9d291c8c54df65e7edd8cfdd25128b38338b6015559d1',
+    'copilot-licence': '8943b52de06d60adaea39571ce1fe524256250165e9a8e2e70aea031f9819d62',
   };
   // Re-pinned 2026-12-24 (the builder's runs get 120 steps), here and above: only `--max-turns 60` became 120 on the builder's
   // command line in the claude-code renders (render diff against the commit before checked). copilot-licence did not move.
@@ -2407,6 +2412,8 @@ describe('off render pin (Batch B, network limits)', () => {
 // Re-pinned 2026-12-26 (W83, W84): the verify and deploy stop comments come from the CLI (verify-note, deploy-note), and the
 // concurrent-push note moved into the prelude (raced_note) to keep the size limit.
 it('off render, prelude hash aside, is the render before Batch B', () => {
+  // Re-pinned 2026-12-31 (the key scan in the run loop), here and the other pins: step scan-tools, `allow` in resolve, scan_branch,
+  // scan_end, round_done and the case arm in the loop, security-scan in local_pushed, the CI_FIX_RUN lines, and the prelude's sha256 (render diff checked).
   // Re-pinned 2026-12-30 (small repairs without asking): the run makes the missing proof before stage done; with the line off only one line of review_open and the prelude's sha256 (render diff checked).
   // Re-pinned 2026-12-30 (W128): the settle jobs, the needs of restart and line, and the prelude's sha256 (settled_record, settle_only); render diff checked: nothing else.
   // Re-pinned 2026-12-30 (W128, review repairs): the jobs' `local` output and ZFORGE_CHANGE_START_TIP in resolve, the settle jobs' second
@@ -2729,8 +2736,8 @@ describe('client CI (ci.enabled)', () => {
     expect(arm).toContain('gate ci');
     // The fix has no review replies and no no-op check (HUMAN_FIX), and the settings are reset after the run.
     const after = run.slice(run.indexOf('run_harness "$STAGE" "$SKILL"'));
-    expect(after.slice(0, 600)).toMatch(/HUMAN_FIX=""[\s\S]*CMD_IN=""|CMD_IN=""[\s\S]*HUMAN_FIX=""/);
-    expect(runOf(parse(renderWorkflow(on, adapter, { keepComments: true })) as Obj, 'run', 'harness')).toContain('that is intended');
+    expect(after.slice(0, 600)).toContain('  round_done\n');
+    expect(PRELUDE_CORE).toMatch(/round_done\(\) \{\n[^\n]*\n  STAGE="\$CI_FIX_RUN" HUMAN_FIX="" CMD_IN="" CMD_NOTE="" CI_FIX_RUN=""\n/);
   });
 
   it('the last pass of the loop at ci posts the gate, and ci-fix ends at await-ci when the results do not read as failed twice', () => {
@@ -2874,7 +2881,7 @@ describe('network limits in the workflow (Phase 3, Tasks 11 and 12)', () => {
   // $RUNNER_TEMP/zforge-trusted.mjs is one fixed, writable file with no checksum. Every use of it therefore comes before
   // anything that runs code of the pull request or an agent (later steps make their own checked copy).
   it('uses the fixed-path CLI copy only before any step that runs PR code or an agent', () => {
-    const trusted = /^(uses:actions\/(checkout|setup-[a-z]+)|tool-[a-z]+|stack-tools|config|harness-setup|review-tools|env-start|resolve|early|ticket|stale|restart|report|check|line|settle|Validate zforge config|Check the Jira token)$/;
+    const trusted = /^(uses:actions\/(checkout|setup-[a-z]+)|tool-[a-z]+|stack-tools|config|harness-setup|review-tools|scan-tools|env-start|resolve|early|ticket|stale|restart|report|check|line|settle|Validate zforge config|Check the Jira token)$/;
     for (const net of [undefined, NET]) {
       const o = w(net, { ci: { enabled: true }, stack: { ...WIDE.stack, tools: { node: '22', python: '3.12' } } }, true);
       for (const [job, j] of Object.entries(o['jobs'] as Obj)) {
@@ -3209,7 +3216,7 @@ describe('stack.tools in the workflow', () => {
   const IF = "github.event_name != 'pull_request' || startsWith(github.event.pull_request.head.ref, 'zforge/')";
 
   it('without tools there is no new step and the fingerprint is the one from before tools existed', () => {
-    for (const job of ['run', 'deploy']) expect(jobSteps(wf, job).map(label).filter((l) => /tool/.test(l))).toEqual([]);
+    for (const job of ['run', 'deploy']) expect(jobSteps(wf, job).map(label).filter((l) => /^tool|stack-tools/.test(l))).toEqual([]);
     expect(commandsFingerprint(config)).toBe('09865f638fba0c937e8a144fb823cb624f8de9f951051405194d7da943258908');
   });
   it('the fingerprint changes when a version changes', () => {
@@ -3221,7 +3228,9 @@ describe('stack.tools in the workflow', () => {
   it('run and deploy: checkout, the tool steps, stack-tools, the zforge node 22, config; then the rest as before', () => {
     for (const job of ['run', 'deploy']) {
       const l = jobSteps(on, job).map(label);
-      expect(l.slice(0, 11), job).toEqual(['actions/checkout', 'tool-node', 'tool-python', 'tool-java', 'tool-go', 'tool-dotnet', 'stack-tools', 'actions/setup-node', 'config', 'harness-setup', 'resolve']);
+      expect(l.slice(0, 10), job).toEqual(['actions/checkout', 'tool-node', 'tool-python', 'tool-java', 'tool-go', 'tool-dotnet', 'stack-tools', 'actions/setup-node', 'config', 'harness-setup']);
+      // The deploy job installs the scan's program too: it scans for itself.
+      expect(l.slice(10, 12), job).toEqual(['scan-tools', 'resolve']);
       expect(l.slice(8), job).toEqual(jobSteps(wf, job).map(label).slice(2));
     }
   });
@@ -3454,7 +3463,7 @@ esac
     // Re-pinned 2026-12-30 (numbered files before a deploy): numbers_begin in the deploy step, --config for deploy-check, the loop looks again at await-deploy-approval, and the prelude's sha256 (render diff checked: only those lines).
     // Re-pinned 2026-12-31 (approved tests in conflicts): resolve_keep and the shared resolve_* helpers, in_line for --in-turn, and RESOLVE_NOTE.
     const text = renderWorkflow(zforgeConfigSchema.parse({ client: 'c', harness: 'claude-code', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' } }), adapter);
-    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('f3b4e3aa4b28c6de86d7ea539f009b8d6256ee9d38abef0383d8e2f651b81550');
+    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('7e31937890b4adbd41a23077015f15b61f6f0c126a8df5e8cf282075009f8015');
   });
 
   /** A shell function of the merge line as the run step carries it. */

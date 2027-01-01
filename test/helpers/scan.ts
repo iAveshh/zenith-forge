@@ -1,0 +1,159 @@
+// Fake keys, throwaway repositories and a stand-in for the Betterleaks program.
+import { execFileSync } from 'node:child_process';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { crc32 } from 'node:zlib';
+import { testPrograms } from '../../src/scan/tool.js';
+
+const sum = (bytes: string | Buffer): string => createHash('sha256').update(bytes).digest('hex');
+
+/** Only a program with a known sha256 is started: the real program of a test run is made known here. */
+const REAL_PROGRAM = process.env['ZFORGE_BETTERLEAKS'] ?? '';
+if (existsSync(REAL_PROGRAM)) testPrograms.add(sum(readFileSync(REAL_PROGRAM)));
+
+/** A CLI bundle that also starts the stand-ins of the tests: `lookingStandIn` and the `standIn`s of `bodies`. */
+export function testBundle(outfile: string, bodies: string[] = []): void {
+  const programs = [sum(LOOKING), ...bodies.map((b) => sum(standInText(b))), ...testPrograms];
+  const script = `import { buildCli } from ${JSON.stringify(pathToFileURL(resolve('scripts/bundle.mjs')).href)}; await buildCli(process.argv[1], { __BETTERLEAKS_TEST_PROGRAMS__: process.argv[2] });`;
+  execFileSync(process.execPath, ['--input-type=module', '-e', script, outfile, JSON.stringify(programs)], { stdio: 'pipe' });
+}
+
+const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+
+/** A GitHub token that does not exist. Its 36 characters are all different, so it never counts as low entropy. */
+export function fakeToken(): string {
+  const left = [...ALPHABET];
+  let body = '';
+  while (body.length < 36) body += left.splice(randomInt(left.length), 1)[0];
+  return 'gh' + 'p_' + body;
+}
+
+/** The lines of the body of a private key that does not exist. */
+export function fakeKeyBody(): string[] {
+  return randomBytes(768).toString('base64').match(/.{1,64}/g)!;
+}
+/** A file with one private key block; the first line is built so that this file holds none. */
+export function keyBlock(body: string[]): string {
+  const edge = (word: string): string => `-----${word} RSA PRIVATE ${'KEY'}-----`;
+  return `${[edge('BEGIN'), ...body, edge('END')].join('\n')}\n`;
+}
+
+export interface Repo {
+  dir: string;
+  git: (...args: string[]) => string;
+  write: (file: string, text: string | Buffer) => void;
+  remove: (file: string) => void;
+  /** Stages everything and commits; returns the full id. */
+  commit: (message: string) => string;
+  head: () => string;
+}
+
+export function newRepo(dir: string): Repo {
+  mkdirSync(dir, { recursive: true });
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+  const git = (...args: string[]): string => execFileSync('git', args, { cwd: dir, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.email', 'test@example.invalid');
+  git('config', 'user.name', 'test');
+  git('config', 'core.autocrlf', 'false');
+  const write = (file: string, text: string | Buffer): void => {
+    mkdirSync(dirname(join(dir, file)), { recursive: true });
+    writeFileSync(join(dir, file), text);
+  };
+  return {
+    dir,
+    git,
+    write,
+    remove: (file) => rmSync(join(dir, file)),
+    commit: (message) => {
+      git('add', '-A', '-f');
+      git('commit', '-q', '--allow-empty', '-m', message);
+      return git('rev-parse', 'HEAD');
+    },
+    head: () => git('rev-parse', 'HEAD'),
+  };
+}
+
+/** A zip archive with one file, stored as it is. */
+export function zipOf(name: string, text: string): Buffer {
+  const data = Buffer.from(text);
+  const header = (signature: number, length: number): Buffer => {
+    const b = Buffer.alloc(length);
+    b.writeUInt32LE(signature, 0);
+    return b;
+  };
+  const sizes = (b: Buffer, at: number): void => {
+    b.writeUInt32LE(crc32(data), at);
+    b.writeUInt32LE(data.length, at + 4);
+    b.writeUInt32LE(data.length, at + 8);
+    b.writeUInt16LE(name.length, at + 12);
+  };
+  const local = header(0x04034b50, 30);
+  sizes(local, 14);
+  const central = header(0x02014b50, 46);
+  sizes(central, 16);
+  const entry = Buffer.concat([local, Buffer.from(name), data]);
+  const directory = Buffer.concat([central, Buffer.from(name)]);
+  const end = header(0x06054b50, 22);
+  end.writeUInt16LE(1, 8);
+  end.writeUInt16LE(1, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(entry.length, 16);
+  return Buffer.concat([entry, directory, end]);
+}
+
+const standInText = (body: string): string => `#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done\n${body}\n`;
+
+/** A shell program in the place of Betterleaks. In `body`, "$out" is the report file it was asked for. */
+export function standIn(dir: string, body: string): string {
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, 'betterleaks');
+  writeFileSync(path, standInText(body));
+  testPrograms.add(sum(standInText(body)));
+  chmodSync(path, 0o755);
+  return path;
+}
+
+/**
+ * A program in the place of Betterleaks that really looks: every `gh` + `p_` token of the added lines and messages of
+ * the listed commits, or of the files of the folder `files`.
+ */
+export function lookingStandIn(dir: string): string {
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, 'betterleaks');
+  writeFileSync(path, LOOKING);
+  testPrograms.add(sum(LOOKING));
+  chmodSync(path, 0o755);
+  return path;
+}
+
+const LOOKING = `#!/usr/bin/env node
+const fs = require('fs'), path = require('path'), cp = require('child_process');
+const a = process.argv.slice(2), out = a[a.indexOf('-o') + 1];
+const RE = new RegExp('gh' + 'p_[A-Za-z0-9]{36}');
+const findings = [];
+const add = (file, line, sha) => findings.push({ rule_id: 'github-pat', confidence: 'high', description: 'Uncovered a GitHub token, which', location: { path: file, start_line: line, end_line: line, start_column: 1 },
+  attributes: sha === undefined ? {} : { 'git.sha': sha, resource: file === '' ? 'git.commit_message' : 'git.patch' } });
+if (a[0] === 'git') {
+  const git = (...args) => cp.execFileSync('git', ['--git-dir', a[1], ...args], { encoding: 'utf8', maxBuffer: 64 << 20 });
+  for (const c of fs.readFileSync(a[a.indexOf('--commit-list-file') + 1], 'utf8').split('\\n').filter(Boolean)) {
+    if (RE.test(git('log', '-1', '--format=%B', c))) add('', 1, c);
+    let file = '', line = 0;
+    for (const l of git('diff-tree', '-p', '-U0', '--root', '-r', '--no-renames', '--no-commit-id', c).split('\\n')) {
+      if (l.startsWith('+++ ')) file = l.slice(6);
+      else if (l.startsWith('@@ ')) line = Number(/\\+(\\d+)/.exec(l)[1]);
+      else if (l.startsWith('+')) { if (RE.test(l)) add(file, line, c); line++; }
+    }
+  }
+} else {
+  const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => {
+    const p = path.posix.join(d, e.name);
+    if (e.isDirectory()) return walk(p);
+    fs.readFileSync(p, 'utf8').split('\\n').forEach((l, i) => { if (RE.test(l)) add(p, i + 1); });
+  });
+  walk(a[1]);
+}
+fs.writeFileSync(out, JSON.stringify({ scan: { state: 'complete' }, findings }));
+`;

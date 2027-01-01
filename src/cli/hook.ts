@@ -8,6 +8,7 @@ import type { EvidenceFolder } from '../evidence/folder.js';
 import { verifyEvidence } from '../evidence/verify.js';
 import { requiredGates } from '../gates/gates.js';
 import { roadFromEnv } from '../road/road.js';
+import { preCommit } from '../scan/precommit.js';
 import { missingBefore } from './checkpoints-shared.js';
 import { parseChangeId, tierFromMeta } from './context.js';
 
@@ -161,4 +162,41 @@ export async function hookPreDeploy(_argv: string[]): Promise<number> {
     const reasons = [...ev.missing, ...cks.filter((c) => !ev.missing.includes(c))];
     return reasons.length > 0 ? ['deploy refused: evidence or checkpoints missing:', ...reasons] : [];
   });
+}
+
+/** Well under the 60 seconds of the hook's own limit (claude-code.ts), after which nothing here could clean up. */
+const PRE_COMMIT_MS = 45_000;
+
+/** Unlike the other hooks it allows when anything fails: the scan of the branch decides. */
+export async function hookPreCommit(_argv: string[]): Promise<number> {
+  const changeId = process.env['ZFORGE_CHANGE_ID'];
+  if (!changeId) return ALLOW;
+  // At the time limit, and when told to end: git and the scanner are killed and the scan's folder is removed.
+  const end = new AbortController();
+  const stop = (): void => end.abort();
+  process.once('SIGTERM', stop);
+  process.once('SIGINT', stop);
+  try {
+    parseChangeId(changeId);
+    // The variable can only shorten the limit.
+    const ms = Math.min(Number(process.env['ZFORGE_SCAN_COMMIT_MS']) || PRE_COMMIT_MS, PRE_COMMIT_MS);
+    const signal = AbortSignal.any([end.signal, AbortSignal.timeout(ms)]);
+    // An input that is never closed must not keep the hook.
+    const close = (): void => void process.stdin.destroy();
+    signal.addEventListener('abort', close);
+    const input = await readHookJson();
+    signal.removeEventListener('abort', close);
+    const command = (input['tool_input'] as { command?: unknown } | undefined)?.command;
+    if (typeof command !== 'string') return ALLOW;
+    const cwd = typeof input['cwd'] === 'string' ? input['cwd'] : process.cwd();
+    const reasons = await preCommit({ command, cwd, changeId, env: process.env, signal });
+    if (signal.aborted || reasons.length === 0) return ALLOW;
+    process.stderr.write(`zforge: ${reasons.join('\n')}\n`);
+    return BLOCK;
+  } catch {
+    return ALLOW;
+  } finally {
+    process.off('SIGTERM', stop);
+    process.off('SIGINT', stop);
+  }
 }

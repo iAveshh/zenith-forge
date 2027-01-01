@@ -24,9 +24,11 @@ import { jiraClient } from '../src/jira/client.js';
 import { SIGNATURE } from '../src/github/signature.js';
 import { fakeJira, jiraIssueBody } from './helpers/fake-jira.js';
 import { OWN_NOTE } from '../src/numbers/comments.js';
+import { fakeToken, lookingStandIn, standIn } from './helpers/scan.js';
 
 const ID = 'issue-1';
 const BR = `zforge/${ID}`;
+
 let root: string;
 let bundle: string;
 
@@ -216,12 +218,14 @@ interface FakeCi {
 }
 
 interface Captured { code: number; out: string; err: string }
+// No test downloads the scan program.
+const NO_SCAN: NonNullable<RunDeps['installScan']> = async () => ({ ok: false, why: 'no-program', detail: 'none in this test' });
 async function run(s: Scn, over: Partial<RunOptions> = {}, gh = fakeGh(), deps: Partial<RunDeps> = {}): Promise<Captured> {
   let out = '';
   let err = '';
   const code = await runLocal(
     { changeId: ID, keep: false, repo: 'o/r', cwd: s.work, selfPath: join(s.work, '.zforge/zforge.mjs'), env: s.env, ...over },
-    { gh, tmpdir: () => s.tmp, out: (l) => (out += l + '\n'), err: (l) => (err += l + '\n'), ...deps },
+    { gh, tmpdir: () => s.tmp, out: (l) => (out += l + '\n'), err: (l) => (err += l + '\n'), installScan: NO_SCAN, ...deps },
   );
   return { code, out, err };
 }
@@ -2488,6 +2492,63 @@ exit \${SL_EXIT:-0} ;; esac
       expect(s.ran()).toBe(false);
     }, 60_000);
 
+    // As CI leaves a change with a found key that is still in the code: its record commit, by zforge, names the tip before it.
+    const KEY = { id: 'leak-abcdef', kind: 'github-pat', title: 'GitHub token', confidence: 'high', commit: '1'.repeat(40), file: 'code.txt', line: 1, inTip: true, state: 'open' };
+    const scanned = (): string => `T="$(git rev-parse HEAD)" && echo '{"version":1,"scannedTip":"'"$T"'","base":"'"$T"'","commits":1,"failed":null,"fixRounds":0,"keys":[${JSON.stringify(KEY)}],"readTo":0}' > ${EV}/security-scan.json && git add -A && GIT_COMMITTER_NAME=zforge-bot GIT_COMMITTER_EMAIL=zforge-bot@zforge.invalid git commit -qm "zforge: evidence for ${ID} (scan)"`;
+
+    it('scan-fix: counts the round on the branch, hands the builder the findings and no value, and pushes the fix', async () => {
+      const s = scenario('scan-fix', 'cp zforge-work/security-scan.md "$DIR/scan-copy" && git show HEAD:zforge-evidence/issue-1/security-scan.json > "$DIR/record-before" && echo clean > code.txt && git commit -qam fix');
+      await verifiedBranch(s, scanned);
+      const r = await run(s, {}, fakeGh({ pr: 7, events: approved }));
+      expect(r.code, r.err).toBe(0);
+      expect(r.out).toContain('Running scan-fix for issue-1');
+      const args = readFileSync(join(s.dir, 'args'), 'utf8');
+      expect(args).toContain('Run the zforge-build skill for change issue-1. Stage: ai-fix.');
+      expect(args).toContain('Security fix:');
+      expect(readFileSync(join(s.dir, 'scan-copy'), 'utf8')).toContain('leak-abcdef');
+      // Counted before the agent started.
+      expect(JSON.parse(readFileSync(join(s.dir, 'record-before'), 'utf8')).fixRounds).toBe(1);
+      expect(JSON.parse(s.remoteFile(BR, `${EV}/security-scan.json`)!).fixRounds).toBe(1);
+      expect(s.lastCommitMessage(BR)).toMatch(/^zforge: evidence for issue-1 \(scan-fix\)\n/);
+      expect(s.remoteFile(BR, 'code.txt')).toContain('clean');
+      // CI has not scanned the fix: no later step starts on it.
+      const again = await run(s, {}, fakeGh({ pr: 7, events: approved }));
+      expect(again.out + again.err).toContain('Waiting for CI to scan the key fix of issue-1.');
+    }, 60_000);
+
+    it.each([
+      ['allowed findings only: a later hand commit waits for nothing', false, { keys: [{ ...KEY, state: 'allowed', allowed: { by: 'alice', at: '2026-12-31T10:00:00Z', reason: 'test data', comment: 1 } }] }],
+      ['a failed scan: it waits', true, { failed: 'download failed', keys: [] }],
+      ['too many findings to list: it waits', true, { keys: [], more: 1, moreSerious: 1 }],
+    ] as const)('after a scan-fix, a record with %s', async (_n, waits, change) => {
+      const s = scenario('scan-after', 'echo clean > code.txt && git commit -qam fix');
+      await verifiedBranch(s, scanned);
+      expect((await run(s, {}, fakeGh({ pr: 7, events: approved }))).code).toBe(0);
+      // As CI and a person leave it: CI's record of the fix, then a commit that is no record of zforge.
+      const record = JSON.stringify({ version: 1, scannedTip: '2'.repeat(40), base: '2'.repeat(40), commits: 1, failed: null, fixRounds: 1, readTo: 0, ...change });
+      sh(s.dir, `git clone -q -b ${BR} "${s.origin}" by-hand && cd by-hand && git config user.email h@h && git config user.name h && echo '${record}' > ${EV}/security-scan.json && git commit -qam "zforge: evidence for ${ID} (scan)" && echo more > more.txt && git add more.txt && git commit -qm "by hand" && git push -q origin HEAD`);
+      const again = await run(s, {}, fakeGh({ pr: 7, events: approved }));
+      expect((again.out + again.err).includes('Waiting for CI to scan the key fix'), again.out + again.err).toBe(waits);
+    }, 60_000);
+
+    it('scan-fix stopped by a usage limit: the round is given back', async () => {
+      const limit = readFileSync(new URL('./fixtures/claude-run-usage-limit.json', import.meta.url), 'utf8').trim();
+      const s = scenario('scan-fix-limit', `cat <<'JSON'\n${limit}\nJSON\nexit 1`);
+      await verifiedBranch(s, scanned);
+      const r = await run(s, {}, fakeGh({ pr: 7, events: approved }));
+      expect(r.code).toBe(1);
+      expect(r.err).toContain('5-hour limit');
+      expect(JSON.parse(s.remoteFile(BR, `${EV}/security-scan.json`)!).fixRounds).toBe(0);
+    }, 60_000);
+
+    it('a key that is no longer in the code waits for a person: no agent', async () => {
+      const gone = scenario('scan-person', 'true');
+      await verifiedBranch(gone, () => scanned().replace('"inTip":true', '"inTip":false'));
+      const held = await run(gone, {}, fakeGh({ pr: 7, events: approved }));
+      expect(held.out + held.err).toContain('issue-1 is at await-scan');
+      expect(gone.ran()).toBe(false);
+    }, 60_000);
+
     it('ai-fix: runs the builder; its replies are committed as review-replies-input.json for CI', async () => {
       const s = scenario('ai-fix', 'mkdir -p zforge-work/review && echo \'{"l1":"intended"}\' > zforge-work/review/replies.json', { yaml: AI_YAML });
       const rec = (sig: string): string => JSON.stringify({
@@ -3403,5 +3464,121 @@ describe('zforge run on the short road', { timeout: 300_000 }, () => {
     expect(r.out, r.err).toContain('Running ai-review for issue-1');
     expect(agent(s).prompt).toContain(' Road: short. plan.md, review.md and security.md are missing on purpose');
     expect(agent(s).road).toBe('short');
+  });
+});
+
+describe('zforge run: the key scan before the push', () => {
+  const KEY = `${DRAFT_SPEC}
+printf 'const k = "%s"\\n' "$FAKE" > mail.ts && git add mail.ts && git commit -qm mail
+echo "$ZFORGE_SCAN_PROGRAM|$ZFORGE_SCAN_MODE" > "$DIR/scan-env"`;
+  const keyed = (name: string, opts: Parameters<typeof scenario>[2] = {}): Scn & { key: string; program: string; asked: string[] } => {
+    const s = scenario(name, KEY, opts);
+    const key = fakeToken();
+    s.env['FAKE'] = key;
+    return { ...s, key, program: lookingStandIn(join(s.dir, 'scanner')), asked: [] };
+  };
+  const scanning = (s: ReturnType<typeof keyed>, answer: string | undefined): Partial<RunDeps> => ({
+    installScan: async () => ({ ok: true, path: s.program }),
+    ask: async (q) => (s.asked.push(q), answer),
+  });
+  const noValue = (s: ReturnType<typeof keyed>, r: Captured): void => expect(r.out + r.err).not.toContain(s.key.slice(4, 16));
+
+  it.each([['yes', 'y'], ['no answer', ''], ['no terminal', undefined]])('pushes nothing: %s', async (_n, answer) => {
+    const s = keyed('key');
+    const r = await run(s, {}, fakeGh(), scanning(s, answer));
+    expect(r.code, r.err + r.out).toBe(1);
+    expect(s.remoteTip(`zforge/${ID}`)).toBeNull();
+    expect(s.asked).toEqual(['Is this a real key? [Y/n] ']);
+    expect(r.out).toContain('"mail.ts", line 1');
+    expect(r.err).toContain('Nothing was pushed');
+    expect(r.err).toContain('git worktree remove --force');
+    expect(s.worktrees()).toHaveLength(1);
+    expect(r.out).toContain('Yes: nothing is pushed. No: it is pushed, and GitHub holds the change until a person allows it.');
+    expect(r.err.includes('If it is no real key, run zforge run in a terminal and answer n.')).toBe(answer === undefined);
+    noValue(s, r);
+  });
+
+  const real = process.env['ZFORGE_BETTERLEAKS'] ?? '';
+  it.skipIf(!real && process.env['ZFORGE_BETTERLEAKS_REQUIRED'] !== '1')('finds the key with the real program, in the linked worktree of the run', async () => {
+    expect(existsSync(real), 'ZFORGE_BETTERLEAKS names no program').toBe(true);
+    const s = keyed('real');
+    const r = await run(s, {}, fakeGh(), { ...scanning(s, ''), installScan: async () => ({ ok: true, path: real }) });
+    expect(r.code, r.err + r.out).toBe(1);
+    expect(r.out).toContain('"mail.ts", line 1');
+    expect(s.remoteTip(`zforge/${ID}`)).toBeNull();
+    noValue(s, r);
+  });
+
+  it('pushes on "no", and says that GitHub holds the change', async () => {
+    const s = keyed('nokey');
+    const r = await run(s, {}, fakeGh(), scanning(s, 'n'));
+    expect(r.code, r.err + r.out).toBe(0);
+    expect(s.remoteTip(`zforge/${ID}`)).not.toBeNull();
+    expect(r.out).toMatch(/GitHub will hold the change until someone comments `\/zforge allow leak-[0-9a-f]{6} <reason>`/);
+    noValue(s, r);
+  });
+
+  it('the description of the pull request shows the scan', async () => {
+    const s = keyed('body');
+    const gh = fakeGh();
+    await run(s, {}, gh, scanning(s, 'n'));
+    expect(gh.bodies.join('\n')).toContain('| **Security scan** | not run yet |');
+  });
+
+  it('gives the agent the program and the setting of the default branch', async () => {
+    const s = keyed('env');
+    s.env['ZFORGE_SCAN_PROGRAM'] = '/the/members/own';
+    await run(s, {}, fakeGh(), scanning(s, 'n'));
+    expect(readFileSync(join(s.dir, 'scan-env'), 'utf8').trim()).toBe(`${s.program}|stop`);
+  });
+
+  it('warn: lists and pushes without asking', async () => {
+    const s = keyed('warn', { yaml: (y) => `${y}securityScan:\n  secrets: warn\n` });
+    const r = await run(s, {}, fakeGh(), scanning(s, ''));
+    expect(r.code, r.err).toBe(0);
+    expect(s.asked).toEqual([]);
+    expect(r.out).toContain('"mail.ts", line 1');
+  });
+
+  it('off: installs and scans nothing', async () => {
+    const s = keyed('off', { yaml: (y) => `${y}securityScan:\n  secrets: off\n` });
+    let installs = 0;
+    const r = await run(s, {}, fakeGh(), { installScan: async () => (installs++, { ok: true, path: s.program }), ask: async () => '' });
+    expect(r.code, r.err).toBe(0);
+    expect(installs).toBe(0);
+    expect(r.out).not.toContain('scan');
+    expect(readFileSync(join(s.dir, 'scan-env'), 'utf8').trim()).toBe('|off');
+  });
+
+  it('a program that was not installed: one line, and the push', async () => {
+    const s = keyed('noprog');
+    s.env['ZFORGE_SCAN_PROGRAM'] = s.program;
+    const r = await run(s, {}, fakeGh(), { installScan: async () => ({ ok: false, why: 'download', detail: 'github.com: timed out' }) });
+    expect(r.code, r.err).toBe(0);
+    expect(r.out.split('\n').filter((l) => /scan/i.test(l))).toEqual(['The commits were not scanned for keys on this computer (github.com: timed out); GitHub scans them after the push.']);
+    expect(readFileSync(join(s.dir, 'scan-env'), 'utf8').trim()).toBe('|stop');
+  });
+
+  it('a scan that fails: one line, and the push', async () => {
+    const s = keyed('failscan');
+    const r = await run(s, {}, fakeGh(), { installScan: async () => ({ ok: true, path: standIn(join(s.dir, 'broken'), 'exit 1') }) });
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toContain('The commits were not scanned for keys on this computer (');
+  });
+
+  it('says in one line that it downloads, into its own folder', async () => {
+    const s = keyed('download');
+    let dir = '';
+    const r = await run(s, {}, fakeGh(), {
+      installScan: async (o) => {
+        dir = o.dir;
+        await o.fetchImpl!('data:,a');
+        await o.fetchImpl!('data:,b');
+        return { ok: true, path: s.program };
+      },
+      ask: async () => 'n',
+    });
+    expect(dir).toBe(join(s.dir, 'state', 'zforge', 'tools'));
+    expect(r.out.match(/Downloading/g)).toHaveLength(1);
   });
 });

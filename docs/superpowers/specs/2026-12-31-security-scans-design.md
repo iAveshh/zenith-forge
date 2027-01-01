@@ -1,6 +1,6 @@
 # Security scans
 
-Status: approved by the owner on 2026-12-31, with the numbers on the pull request. Nothing is built yet.
+Status: approved by the owner on 2026-12-31, with the numbers on the pull request. Part 1, leaked keys, is built (PR 129), tried on real GitHub on 2027-01-01 (`acceptance/security-scan.md`) and not merged. Part 2, packages, is not built.
 
 ## Why
 
@@ -79,7 +79,7 @@ The value itself is never shown, logged or recorded.
 
 A trusted scan has its own record, bound to commits. It is not part of the test result, and not bound to the verified code: that signature covers the files, so a key that was pushed and taken out again would leave it unchanged.
 
-On GitHub, the run loop scans whenever the branch holds commits that were not scanned yet, before it computes the next stage. Commits that change only zforge's own records do not count. In the trial it took about two seconds. So every road is covered: build, verify, an AI review fix, a CI fix, a person's push, a push from a local run and a turn of the merge line.
+On GitHub, the run loop scans whenever the branch holds commits that were not scanned yet, before it computes the next stage. Every scan covers the whole change, from the default branch to the tip (decided while building: a repair changes what is still in the file, and a scan is quick). Commits that change only zforge's own records do not count. In the trial it took about two seconds. So every road is covered: build, verify, an AI review fix, a CI fix, a person's push, a push from a local run and a turn of the merge line.
 
 Two stages are new, made like `ci-fix` and `await-ci`:
 
@@ -88,7 +88,7 @@ Two stages are new, made like `ci-fix` and `await-ci`:
 | `scan-fix` | a finding at the stop level that the agent can work on, and fewer than two rounds spent | one run of the builder with the findings |
 | `await-scan` | a finding at the stop level that only a person can settle, or two rounds spent | the comment above; no agent runs |
 
-Both come after `build` and before `verify`. A failed test does not have to come first, and nothing is verified, reviewed, deployed or merged while a finding is open. The deploy job and the merge line check the record too.
+Both come after `build` and before `verify`. A failed test does not have to come first, and zforge verifies, reviews, deploys and merges nothing while a finding is open (GitHub's own merge button is not blocked). The deploy job and a `/zforge merge` run scan for themselves (decided after the final review). A clean change gets no commit of its own for the scan: the record goes with the next evidence commit.
 
 **Keys.** Betterleaks reads every commit of the change since it left the default branch, and the commit messages. So a key that was added and removed again is found.
 
@@ -161,7 +161,7 @@ Other rules:
 
 ## Install and update
 
-- Both programs are downloaded from their GitHub releases at a pinned version and checked against a sha256 in `third-party.json`. A wrong sum is an error. On GitHub this is one step before any code of the repository; on a computer they are kept in zforge's own folder.
+- Both programs are downloaded from their GitHub releases at a pinned version and checked against a sha256. For Betterleaks the sums are in `src/scan/tool.ts`, as the registry `third-party.json` has no field for them, and the unpacked program's own sha256 is checked before each start. A wrong sum is an error. On GitHub this is one step before any code of the repository; on a computer they are kept in zforge's own folder.
 - A computer for which no program exists: `zforge run` says that it did not scan, and pushes. The run on GitHub scans in any case. The hook of section 4 is for Claude Code only; with Copilot the scans count alone.
 - Existing projects get the scans with the next `zforge update`. The release notes say so.
 
@@ -180,10 +180,11 @@ Both are `stop` when nothing is set. They are read from the default branch, like
 - Record: `zforge-evidence/<id>/security-scan.json`, in `RECORD_NAMES`, `TRUSTED_RECORDS`, the list of `zforge settle` and the lists of records only CI may write. It holds the commit that was scanned, the findings and what people allowed. It holds no value, no part of one and no hash of one: Betterleaks' own `fingerprint` is the plain SHA-256 of the value, and a weak password can be guessed from it.
 - **Merge commits.** Without `--include merges` a key written in a merge itself is missed. With it, a key that the default branch brings in counts as the change's own. Both were seen. A merge commit may only give what none of its parents has.
 - **Local changes.** `local_pushed` (`src/ci/script.ts`) and `pendingLocalRun` (`src/local/run.ts`) find a member's run by the newest evidence commit. Both must skip the commit that saves the scan record, or the member is asked to build again. In a local change `scan-fix` waits for the member's next run, as `ai-fix` does.
-- **`/zforge allow` is not a pending command like `fix`.** The newest of those replaces the older ones, and none is handled for a local change. All open `allow` comments are read, in every mode, before the stage is computed, and none displaces a waiting `fix`. The record of what was allowed and the note that the comment was handled go into one commit.
+- **`/zforge allow` is not a pending command like `fix`.** The newest of those replaces the older ones, and none is handled for a local change. All open `allow` comments are read, in every mode, before the stage is computed, and none displaces a waiting `fix`. The record holds the newest handled comment (`readTo`) beside what was allowed, so both go into one commit and no separate handled note is needed.
+- zforge ships its own copy of Betterleaks' rules (`src/scan/betterleaks.toml`) and passes it with `--config`. The list of skipped paths is narrower than the program's, which skipped ordinary source files such as `src/bootstrap.js`.
 - Betterleaks ends with 1 for findings and for a failed scan. Read `scan.state` in the report. Give it full commit ids: a branch with a short name was read as a commit id and reported clean.
 - The two stages also need their place in the files that list the stages (`src/gates/gates.ts`, `src/github/gate.ts`, `src/cli/pr-state.ts`, `src/ci/stop-shell.ts`, `src/local/`, `src/evidence/spend.ts`, `src/status-app/`).
-- The rendered workflow is close to its test limit of 275,000 bytes. The logic belongs in the trusted CLI (`zforge scan`), and the shell only calls it.
+- The rendered workflow is close to its test limit of 315,000 bytes. The logic belongs in the trusted CLI (`zforge scan`), and the shell only calls it.
 - Two pull requests: keys first, then packages. Each is useful alone.
 - `docs/security.md`, `docs/settings.md`, `docs/daily-use.md`, `docs/workflow.md`, `docs/status.md`, `docs/handoff.md` and the master plan change with them.
 

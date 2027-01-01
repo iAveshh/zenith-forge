@@ -331,6 +331,8 @@ export const zforgeConfigSchema = z.strictObject({
    */
   approvals: z.strictObject({ reviewersOnly: z.boolean().default(false) }).prefault({}),
   telemetry: z.strictObject({ optIn: z.boolean().default(false) }).prefault({}),
+  /** The scan for keys and passwords in the commits of a change (docs/superpowers/specs/2026-12-31-security-scans-design.md). */
+  securityScan: z.strictObject({ secrets: z.enum(['stop', 'warn', 'off']).default('stop') }).prefault({}),
   /** The short road for small tickets (the label `zforge:small`): what counts as small. */
   smallTickets: z
     .strictObject({

@@ -169,6 +169,7 @@ const SHORT_WAIT: Partial<Record<ChangeView['stage'], string>> = {
   'pending-deployment': 'deploy approval',
   ci: 'your CI',
   'await-ci': 'your CI',
+  'await-scan': 'the security scan',
 };
 
 /** A row's state in a few words; `rowStatus` has the full ones. */

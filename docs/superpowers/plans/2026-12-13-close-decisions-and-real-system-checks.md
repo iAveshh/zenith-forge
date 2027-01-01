@@ -148,8 +148,8 @@ Recommended when the work starts: B for public repositories with spend, findings
 Wiz was looked at and dropped because of its price. Design: `../specs/2026-12-31-security-scans-design.md`.
 
 - [x] The owner approved the design on 2026-12-31, with one addition: the numbers of the scan are always visible on the pull request, also when nothing is found.
-- [ ] Pull request 1: leaked keys (Betterleaks), with the table of numbers on the pull request.
-- [ ] Pull request 2: vulnerable packages (OSV-Scanner), with their row in the table.
+- [ ] Pull request 1: leaked keys (Betterleaks), with the table of numbers on the pull request. Built (PR 129) and tried on real GitHub on 2027-01-01 (`acceptance/security-scan.md`, plan `2026-12-31-security-scan-keys.md`), not merged.
+- [ ] Pull request 2: vulnerable packages (OSV-Scanner), with their row in the table. Open: no plan and no code yet.
 - [ ] Seen on real GitHub in a trial repository, and one local run on Windows.
 
 ## To do later: lint and type checks (owner, 2026-12-30: "Not now")
@@ -705,7 +705,7 @@ A gap that stops a wave is brought to the owner at once and does not wait for th
 Design: `docs/superpowers/specs/2026-12-31-approved-tests-in-conflicts-design.md`; plan: `docs/superpowers/plans/2026-12-31-approved-tests-in-conflicts.md`.
 
 - [x] RT6 with the two smaller points RT5 and RT7: built, reviewed by another agent, compared with the 23 real conflicts of `zforge-trial-orders` (PR 127).
-- [ ] Merge, with the owner's yes.
+- [x] Merge, with the owner's yes (PR 127, 2026-12-31).
 - [ ] Seen on real GitHub: ML-32 to ML-34, with the next real conflict. No trial of its own.
 
 ## Next: clearer text on GitHub (owner, 2026-12-25)

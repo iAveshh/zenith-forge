@@ -33,8 +33,8 @@ function toCi(p: Pipe, extra: NodeJS.ProcessEnv = {}, mutate: (r: string) => str
 }
 
 describe('client CI in the loop', { timeout: 600_000 }, () => {
-  it('green on the verified tip: the change goes on to deploy, with no ci comment and no new commit', () => {
-    const p = pipeline('ci-green', { ci: { requiredChecks: ['build'] } });
+  it.each([false, true])('green on the verified tip: the change goes on to deploy, with no ci comment and no new commit (key scan %s)', (scan) => {
+    const p = pipeline(`ci-green-${scan}`, { ci: { requiredChecks: ['build'] }, scan });
     setChecks(p, { tip: [run('build')] });
     const j = toCi(p);
     expect(j.rc, j.out).toBe(0);

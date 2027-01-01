@@ -24,6 +24,8 @@ import type { RoadFacts } from '../road/road.js';
 import { isRoadAccepted } from '../road/road.js';
 import { ROAD_IGNORED, ROAD_TAKEN, roadAcceptedText, roadIgnoredText, roadLine, roadStopMarker, roadStopText, roadTakenText, skippedLine } from '../road/texts.js';
 import { isGateRecord, isZforge, type Identity } from './identity.js';
+import type { ScanRecord } from '../scan/record.js';
+import { waitComment } from '../scan/text.js';
 import { acceptedText } from '../review/accepted.js';
 
 export interface GateClient {
@@ -34,8 +36,8 @@ export interface GateClient {
   prAuthor(pr: number): Promise<string>;
 }
 
-export type GateKind = 'spec-ready' | 'spec-question' | 'plan-ready' | 'review-ready' | 'await-review' | 'deploy-approval' | 'deploy-wait' | 'ticket-changed' | 'ci' | 'road-stop' | 'road-ignored' | 'road-accepted';
-export const GATE_KINDS: readonly GateKind[] = ['spec-ready', 'spec-question', 'plan-ready', 'review-ready', 'await-review', 'deploy-approval', 'deploy-wait', 'ticket-changed', 'ci', 'road-stop', 'road-ignored', 'road-accepted'];
+export type GateKind = 'spec-ready' | 'spec-question' | 'plan-ready' | 'review-ready' | 'await-review' | 'deploy-approval' | 'deploy-wait' | 'ticket-changed' | 'ci' | 'road-stop' | 'road-ignored' | 'road-accepted' | 'scan';
+export const GATE_KINDS: readonly GateKind[] = ['spec-ready', 'spec-question', 'plan-ready', 'review-ready', 'await-review', 'deploy-approval', 'deploy-wait', 'ticket-changed', 'ci', 'road-stop', 'road-ignored', 'road-accepted', 'scan'];
 
 export interface GateInput {
   kind: GateKind;
@@ -106,6 +108,10 @@ export interface GateInput {
   docUrl?: string;
   /** The change is run on a member's computer (LOCAL_MODE): a label starts no run by itself. */
   local?: boolean;
+  /** scan: the key scan record. */
+  scan?: ScanRecord;
+  /** scan: the facts say that the newest commits were not scanned. */
+  unscanned?: boolean;
   /** ci: what the trusted shell read again just now (`readCi`), the fix rounds used, the config's wait, and local mode. */
   ci?: { state: CiState; checks: CiCheck[]; rounds: number; waitMinutes: number; local: boolean; /** The run has too little job time left to start a fix round: the next run fixes. */ noTime?: boolean; /** No commit of the pull request carries the verified code: no check can count. */ noCommits?: boolean };
 }
@@ -681,6 +687,12 @@ export async function postGate(gh: GateClient, g: GateInput, warn: (m: string) =
         `${key}\n${text[0]}`, text[1]!,
         'While a deploy request is open, runs for newer pushes to this change wait behind it: rejecting it frees them. If that run has ended, look for the newest zforge run in the Actions tab.',
       ].join('\n\n'));
+    }
+    case 'scan': {
+      if (g.scan === undefined && g.unscanned !== true) return 'skipped';
+      const { mark, text } = waitComment(g.scan ?? null, g.secrets ?? [], g.unscanned === true);
+      // A scan that could not run, or is missing, is said again to a person who asks.
+      return has(mark) && !(g.asked === true && (g.unscanned === true || g.scan?.failed != null)) ? 'skipped' : post(text);
     }
     case 'ci': {
       const ci = g.ci;

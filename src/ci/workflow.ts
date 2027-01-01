@@ -4,7 +4,7 @@ import { appInUse, type App } from '../github/app.js';
 import { configVoice, harnessVoice, resolveAuthor, resolveVoice, ticketVoice, withAuthor } from './voice-shell.js';
 import type { CiAuth, HarnessAdapter } from '../harness/types.js';
 import {
-  CONFIG_SCRIPT, DEPLOY_CHECK_SCRIPT, EARLY_FAILURE_SCRIPT, HEALTH_SCRIPT, JIRA_CHECK_SCRIPT, JIRA_REPORT_SCRIPT, LINE_FAILED_SCRIPT, LINE_SCRIPT, PROMPT_PLACEHOLDER, restartScript, SETTLE_FAILED_SCRIPT, SETTLE_SCRIPT, REVIEW_TOOLS_SCRIPT, STALE_SCRIPT, TICKET_SCRIPT, ticketScript, agentSecretCheck,
+  CONFIG_SCRIPT, DEPLOY_CHECK_SCRIPT, EARLY_FAILURE_SCRIPT, HEALTH_SCRIPT, JIRA_CHECK_SCRIPT, JIRA_REPORT_SCRIPT, LINE_FAILED_SCRIPT, LINE_SCRIPT, PROMPT_PLACEHOLDER, restartScript, SETTLE_FAILED_SCRIPT, SETTLE_SCRIPT, REVIEW_TOOLS_SCRIPT, SCAN_TOOLS_SCRIPT, STALE_SCRIPT, TICKET_SCRIPT, ticketScript, agentSecretCheck,
   STEP_SHELL, stackToolsScript, type AiReviewRender, type LoopMode, deployHarnessScript, restoreStepScript, deployStepScript, depsScript, harnessCommand, EFFORT_PLACEHOLDER, MODEL_PLACEHOLDER, predeployScript, gateScript,
   resolveScript, runHarnessScript, PRELUDE_CORE, PRELUDE_LOADER, PRELUDE_SHA256, envStartScript, netSetupScript,
 } from './script.js';
@@ -327,6 +327,9 @@ function prepSteps(config: ZforgeConfig, adapter: HarnessAdapter, withStale: boo
       run: REVIEW_TOOLS_SCRIPT,
     });
   }
+  // Both jobs: the deploy job scans too. Without the program (a failed download, an offline runner) the scan says it
+  // could not run; the job goes on.
+  steps.splice(steps.findIndex((st) => st['id'] === 'resolve'), 0, { id: 'scan-tools', name: 'Install the key scan program', if: CHANGE_REF_IF, 'continue-on-error': true, 'timeout-minutes': 5, run: SCAN_TOOLS_SCRIPT });
   // Right after the trusted config, before anything that can run repository code.
   if (app !== undefined) steps.splice(afterConfig, 0, voiceStep(app));
   return steps;

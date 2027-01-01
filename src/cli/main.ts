@@ -12,7 +12,7 @@ import { docTimesCmd } from './doc-times.js';
 import { settleCmd } from './settle.js';
 import { installCmd } from './install.js';
 import { profileAddCmd } from './profile.js';
-import { hookPreDeploy, hookStop } from './hook.js';
+import { hookPreCommit, hookPreDeploy, hookStop } from './hook.js';
 import { evidenceInit, evidenceRaiseTier, evidenceVerify, evidenceWrite } from './evidence.js';
 import { prBodyCmd } from './pr-body.js';
 import { harnessArgsCmd } from './harness-args.js';
@@ -37,6 +37,7 @@ import { usageLimitCmd } from './usage-limit.js';
 import { agentSummaryCmd } from './agent-summary.js';
 import { sayCmd } from './say.js';
 import { deployNoteCmd, verifyNoteCmd } from './stop-notes.js';
+import { scanCoveredCmd, scanInstall, scanRun, scanStartFix } from './scan.js';
 
 type Handler = (argv: string[]) => Promise<number>;
 
@@ -61,6 +62,7 @@ const HANDLERS: Record<(typeof SUBCOMMANDS)[number], Handler> = {
   deploy: deployCmd,
   'hook stop': hookStop,
   'hook pre-deploy': hookPreDeploy,
+  'hook pre-commit': hookPreCommit,
   facts: factsCmd,
   'cost record': costRecord,
   'cost show': costShow,
@@ -131,6 +133,10 @@ const HANDLERS: Record<(typeof SUBCOMMANDS)[number], Handler> = {
   'net own': netOwn,
   settings: settingsCmd,
   'usage-limit': usageLimitCmd,
+  'scan install': scanInstall,
+  'scan run': scanRun,
+  'scan covered': scanCoveredCmd,
+  'scan start-fix': scanStartFix,
 };
 
 export async function main(argv: string[]): Promise<number> {

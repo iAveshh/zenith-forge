@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import type { CiCommit } from '../checks/state.js';
 import { readAgain } from '../line/step.js';
 import { specPlanApprovers, type ZforgeConfig, type Tier } from '../config/schema.js';
@@ -15,7 +15,8 @@ import type { EvidenceFolder } from '../evidence/folder.js';
 import { nextStage, requiredGates, type RunFacts, type Stage } from '../gates/gates.js';
 import { approvalsFromEvents, authorisedApprovals, WORKFLOW_BOT, type BranchPush, type GithubClient, type Review } from '../github/client.js';
 import { classifyRisk, raiseOnly } from '../risk/tier.js';
-import { deriveFacts, type RoadInput } from '../gates/facts.js';
+import { deriveFacts, scanRecord, type RoadInput } from '../gates/facts.js';
+import { scanCovered } from '../scan/covered.js';
 import { issueNumberOf } from '../change-id.js';
 import { MAX_INPUT } from '../cli/input.js';
 import { DIFF_TOO_LARGE, ROAD_DIFF_ARGS } from '../road/road.js';
@@ -525,7 +526,13 @@ export async function localStage(o: {
   const labelMatters = o.config.smallTickets.enabled && o.config.aiReview.enabled
     && (road.lines.includes('short') || (!road.planned && !existsSync(join(folder.root, 'plan.md'))));
   const issue = labelMatters ? issueNumberOf(o.changeId) ?? undefined : undefined;
+  // The key scan is CI's. Its record counts while it covers the tip; else CI scans first and nothing is held here.
+  const record = join(folder.root, 'security-scan.json');
+  const scanned = existsSync(record) && await scanCovered(scanRecord(record), {
+    gitDir: resolve(dirname(o.evidenceDir), (await o.git(['rev-parse', '--git-common-dir'])).trim()), tip: (await o.git(['rev-parse', `${o.tip}^{commit}`])).trim(), change: o.changeId,
+  });
   const facts = await deriveFacts({
+    ...(scanned ? { scan: { record, covered: true } } : {}),
     road: {
       lines: road.lines, stopAt: road.stopAt, fullStopAt: road.fullStopAt, planned: road.planned, diff: road.diff,
       // Without a pull request nothing is approved yet, so no label can change the next step.

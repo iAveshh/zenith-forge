@@ -8,6 +8,7 @@ import { specPlanApprovers, type ZforgeConfig, type Tier } from '../config/schem
 import { AI_REVIEW_OVERRIDE, aiReviewFactsOf } from '../gates/facts.js';
 import { acceptable, mergeAsked } from '../review/accepted.js';
 import { nextStage, requiredGates, type AiReviewFacts } from '../gates/gates.js';
+import { parseScanRecord, scanFact } from '../scan/record.js';
 import { questionFacts } from '../evidence/document.js';
 import { docStandardOf } from '../evidence/folder.js';
 import {
@@ -159,7 +160,7 @@ export type { Login, RawComment, RawRun } from './timeline.js';
 /** Runs looked at to find the latest one a person started (each zforge bot push adds an empty run). */
 const RUNS_PAGE = 20;
 
-const WAITING_STAGES: ReadonlySet<string> = new Set(['await-spec-approval', 'await-spec-answer', 'await-plan-approval', 'await-decision', 'await-ai-review-help', 'await-review', 'await-deploy-approval', 'ci', 'await-ci']);
+const WAITING_STAGES: ReadonlySet<string> = new Set(['await-spec-approval', 'await-spec-answer', 'await-plan-approval', 'await-decision', 'await-ai-review-help', 'await-review', 'await-deploy-approval', 'ci', 'await-ci', 'await-scan']);
 const TIERS: readonly string[] = ['low', 'medium', 'high'];
 
 /** An evidence file at `ref` as text: undefined when it is missing (404). */
@@ -306,7 +307,7 @@ const MARKER_LINES = /^(?:<!-- zforge:[^\n]*-->\r?\n)+/;
 /** The comment on the command a failed run had claimed (src/github/command.ts), as 2.x and as now. */
 const COMMAND_FAILED = ['Zforge: the run for the `/zforge', '**zforge stopped: the run for `/zforge'];
 /** Stops that wait for a person but are no failed run: a conflict, a paused AI review or a gate the run got to. */
-const NO_FAILURE = /<!-- zforge:(?:conflict-help|resolve-help|await-deploy-approval|await-ci|ai-review-paused) /;
+const NO_FAILURE = /<!-- zforge:(?:conflict-help|resolve-help|await-deploy-approval|await-ci|await-scan|ai-review-paused) /;
 /** How the workflow's comments start when a run ended without success and a person has to act (src/ci, src/git, src/github). */
 const RUN_FAILED = [
   'Zforge run failed',
@@ -450,6 +451,12 @@ export async function readChangeAndText(c: ReadClient, repo: string, pr: PullSum
   // As src/gates/facts.ts: under documentation standard 3 a question that needs an answer holds the change.
   const spec = docStandardOf(meta) === 3 ? await evidenceText(c, repo, id, 'spec.md', pr.head.sha) : undefined;
   if (spec !== undefined && spec.trim() !== '') facts.specQuestions = questionFacts(spec);
+  // The key scan's record, so that a change it holds shows so; how far it covers the branch only zforge's run can tell.
+  if (cfg.securityScan.secrets === 'stop' && facts.built) {
+    const text = await evidenceText(c, repo, id, 'security-scan.json', pr.head.sha);
+    const record = text === undefined ? null : parseScanRecord(text);
+    if (record !== null) facts.scan = scanFact(record, { mode: 'stop', covered: true, change: id })!;
+  }
   const labelEvents = labelEventsFromRest(rawEvents);
   const seen = reviewsFromRest(rawReviews, rawEvents);
   let reviews = seen;
@@ -529,7 +536,7 @@ export async function readChangeAndText(c: ReadClient, repo: string, pr: PullSum
   if (status !== 'waiting') waitingSince = null;
   else if (stage === 'await-spec-approval' || stage === 'await-spec-answer') waitingSince = facts.specUpdatedAt ?? null;
   else if (stage === 'await-plan-approval') waitingSince = road?.state === 'stopped' ? (onRoad!.stoppedAt ?? null) : (facts.planUpdatedAt ?? null);
-  else if (stage === 'await-review' || stage === 'await-deploy-approval' || stage === 'await-ci') waitingSince = newestMarked(comments, MARKERS[stage]!);
+  else if (stage === 'await-review' || stage === 'await-deploy-approval' || stage === 'await-ci' || stage === 'await-scan') waitingSince = newestMarked(comments, MARKERS[stage]!);
   else if (stage === 'await-decision' || stage === 'await-ai-review-help') waitingSince = ai?.rec?.at ?? null;
 
   const issueInfo = issueData?.data;

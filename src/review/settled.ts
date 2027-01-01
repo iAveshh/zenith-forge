@@ -52,7 +52,8 @@ function review(held: Item, left: unknown): Item {
  * started on, `left` the one in the settle commit (null: none).
  */
 export function heldAfterSettle(file: string, held: string, was: string, left: string | null): string | null {
-  if (held === left) return held;
+  // The scan record is always marked for a new scan, whatever a settle commit (anyone's) holds.
+  if (held === left && basename(file) !== 'security-scan.json') return held;
   const [h, w, l] = [json(held), json(was), json(left)];
   const text = (v: unknown): string => JSON.stringify(v, null, 2);
   switch (basename(file)) {
@@ -67,6 +68,24 @@ export function heldAfterSettle(file: string, held: string, was: string, left: s
     case 'ai-review-posted.json':
       if (!isObject(h) || !isObject(w)) break;
       return text(Object.fromEntries(Object.entries(h).map(([k, v]) => [k, Array.isArray(v) ? kept(v, w[k], isObject(l) ? l[k] : undefined) : v])));
+    case 'security-scan.json': {
+      if (!isObject(h) || !Array.isArray(h['keys'])) break;
+      // As anyone can write a settle commit, nothing is taken from it: it only says which allows still stand.
+      const allows = (v: unknown): Set<string> =>
+        new Set((isObject(v) && Array.isArray(v['keys']) ? (v['keys'] as unknown[]) : []).flatMap((k) => (isObject(k) && k['allowed'] !== undefined ? [key([k['id'], k['allowed']])] : [])));
+      const [before, after] = [allows(w), allows(l)];
+      let reopened = false;
+      const keys = (h['keys'] as unknown[]).map((k) => {
+        if (!isObject(k) || k['allowed'] === undefined) return k;
+        const id = key([k['id'], k['allowed']]);
+        if (!before.has(id) || after.has(id)) return k;
+        reopened = true;
+        const { allowed: _a, ...rest } = k;
+        return { ...rest, state: 'open' };
+      });
+      // No commit: nothing counts as scanned, so the next pass scans again.
+      return `${text({ ...h, keys, ...(reopened ? { readTo: 0 } : {}), scannedTip: '0'.repeat(40) })}\n`;
+    }
     case 'checkpoints.json':
       // A STOP only holds work back: none is taken out.
       if (!Array.isArray(h)) return held;

@@ -15,6 +15,7 @@ export const SUBCOMMANDS = [
   'deploy',
   'hook stop',
   'hook pre-deploy',
+  'hook pre-commit',
   'facts',
   'cost record',
   'cost show',
@@ -87,5 +88,9 @@ export const SUBCOMMANDS = [
   'say',
   'verify-note',
   'deploy-note',
+  'scan install',
+  'scan run',
+  'scan covered',
+  'scan start-fix',
 ] as const;
 export type Subcommand = (typeof SUBCOMMANDS)[number];
