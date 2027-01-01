@@ -5,7 +5,7 @@
  */
 import { posix } from 'node:path';
 import picomatch from 'picomatch';
-import { parse as parseYaml } from 'yaml';
+import { parse as parseYaml, parseAllDocuments } from 'yaml';
 
 export interface OsvPackage { file: string; name: string; version: string }
 
@@ -119,24 +119,42 @@ function yaml(text: string | undefined): Json {
 const keysOf = (v: unknown): string[] => Object.entries(record(v)).flatMap(([key, inner]) => [key, ...keysOf(inner)]);
 /** The package a key of `overrides` or `resolutions` is for: the last name of "a>b@^1" and of "parent/b". */
 const targetOf = (key: string): string => /(?:^|[>/])((?:@[^>/@]+\/)?[^>/@]+)(?:@[^>/]*)?$/.exec(key)?.[1] ?? key;
-/** A key for a package wherever it is asked for: no parent, no version. */
-const EVERYWHERE = /^(?:\*\*\/)?((?:@[^>/@]+\/)?[^>/@]+)$/;
+/** A key for a package under no parent; a version in it makes it an override of some versions only. */
+const NO_PARENT = /^(?:\*\*\/)?((?:@[^>/@]+\/)?[^>/@]+)(@[^>/]*)?$/;
 
-/** What an override puts in the place of a package, wherever it is asked for. */
-const swapsOf = (setting: unknown): [string, string][] =>
-  Object.entries(record(setting)).flatMap(([key, value]): [string, string][] => {
-    const name = EVERYWHERE.exec(key)?.[1];
+interface Swap { to: string; everywhere: boolean }
+
+/** What overrides put in the place of a package. */
+function swapsOf(settings: unknown[]): Map<string, Swap[]> {
+  const out = new Map<string, Swap[]>();
+  for (const [key, value] of settings.flatMap((s) => Object.entries(record(s)))) {
+    const found = NO_PARENT.exec(key);
     const to = isRecord(value) ? value['.'] : value;
-    return name !== undefined && typeof to === 'string' ? [[name, to]] : [];
-  });
+    if (found && typeof to === 'string') out.set(found[1]!, [...(out.get(found[1]!) ?? []), { to: to.replace(OWN_VERSION, ''), everywhere: found[2] === undefined }]);
+  }
+  return out;
+}
 
-/** The entry as the overrides leave it: another package, nothing that is locked, or as it is. */
-function swapped(name: string, spec: string, swaps: Map<string, string>): [string, string] | undefined {
-  const to = swaps.get(name)?.replace(OWN_VERSION, '');
-  if (to === undefined) return [name, spec];
-  if (to === '-' || NOT_LOCKED.test(to)) return undefined;
-  const alias = ALIAS.exec(to);
-  return alias ? [alias[1]!, alias[2] ?? ''] : [name, spec];
+type Want = NonNullable<ReturnType<typeof wanted>>;
+
+/**
+ * Each package an entry can be about, any of which the lock file may hold; undefined when it need hold none. Which of
+ * them it is, is not always sure, and what the lock file holds is scanned in any case.
+ */
+function candidates(name: string, spec: string, swaps: Map<string, Swap[]>, kind: Kind): Want[] | undefined {
+  const own = wanted(name, spec, kind);
+  if (own === undefined || kind.ecosystem !== 'npm') return own && [own];
+  const out = [own];
+  // `npm:latest` is a tag of the package itself, as far as its form tells.
+  const alias = ALIAS.exec(spec.replace(OWN_VERSION, ''));
+  if (alias && alias[2] === undefined) out.push({ name, exact: undefined });
+  for (const { to } of swaps.get(name) ?? []) {
+    if (to.startsWith('catalog:')) continue;
+    if (to === '-' || NOT_LOCKED.test(to)) return undefined;
+    const target = ALIAS.exec(to)?.[1];
+    if (target !== undefined) out.push({ name: target, exact: undefined });
+  }
+  return out;
 }
 
 /** The folder patterns of a workspace: pnpm reads its own file, the others package.json. */
@@ -146,12 +164,29 @@ function patterns(locks: string[], root: Json, pnpm: Json): string[] {
     const list = posix.basename(lock) === 'pnpm-lock.yaml' ? pnpm['packages'] : isRecord(workspaces) ? workspaces['packages'] : workspaces;
     return Array.isArray(list) ? list : [];
   });
-  return of.filter((p): p is string => typeof p === 'string').map((p) => p.replace(/^(!?)\.\//, '$1').replace(/\/+$/, ''));
+  return of.filter((p): p is string => typeof p === 'string').map(folderPattern).filter((p) => p !== '');
+}
+
+/** A pattern as the package managers read it: `.\\apps//*\/` is `apps/*`. Empty when it names no folder below. */
+function folderPattern(written: string): string {
+  const not = written.startsWith('!') ? '!' : '';
+  const path = written.slice(not.length).replaceAll('\\', '/').replace(/\/{2,}/g, '/').replace(/^(\.?\/)+/, '').replace(/\/$/, '');
+  return path === '' ? '' : `${not}${path}`;
 }
 
 /** Whether a folder, seen from that of the lock file, is in the workspace. */
 function membership(list: string[]): (folder: string) => boolean {
-  const matching = (some: string[]): ((folder: string) => boolean) => (some.length === 0 ? () => false : picomatch(some));
+  const matching = (some: string[]): ((folder: string) => boolean) => {
+    // A pattern that picomatch refuses matches nothing.
+    const each = some.flatMap((p) => {
+      try {
+        return [picomatch(p)];
+      } catch {
+        return [];
+      }
+    });
+    return (folder) => each.some((is) => is(folder));
+  };
   const inside = matching(list.filter((p) => !p.startsWith('!')));
   const outside = matching(list.filter((p) => p.startsWith('!')).map((p) => p.slice(1)));
   return (folder) => inside(folder) && !outside(folder);
@@ -162,7 +197,9 @@ interface Project {
   /** The folder of a manifest is that of the lock files or a member of their workspace. */
   member: (folder: string) => boolean;
   overridden: Set<string>;
-  swaps: Map<string, string>;
+  swaps: Map<string, Swap[]>;
+  /** What the pnpm-lock.yaml records of catalogs and overrides; undefined without one. */
+  pnpm: { catalogs: Json; overrides: Json } | undefined;
   /** The workspace's own packages. */
   own: Set<string>;
   held: { lock: string; names: Set<string>; versions: Set<string>; other: Set<string>; keys: Set<string>; firstForm: boolean }[];
@@ -187,6 +224,24 @@ function heldBy(input: StaleInput, lock: string, kind: Kind): Project['held'][nu
   };
 }
 
+/** pnpm 12 writes two documents where package.json names the package manager: the part is in one of them. */
+function pnpmLock(text: string | undefined): { catalogs: Json; overrides: Json } {
+  let documents: Json[] = [];
+  try {
+    documents = [...parseAllDocuments(text ?? '')].map((d) => record(d.toJS() as unknown));
+  } catch {
+    // Nothing is recorded.
+  }
+  const part = (key: string): Json => record(documents.find((d) => d[key] !== undefined)?.[key]);
+  return { catalogs: part('catalogs'), overrides: part('overrides') };
+}
+
+/** What an override of a name everywhere puts in its place. */
+const everywhere = (project: Project, name: string): string | undefined => project.swaps.get(name)?.filter((s) => s.everywhere).pop()?.to;
+
+/** The catalog of `catalog:` and `catalog:name`. */
+const catalogOf = (spec: string): string => spec.slice('catalog:'.length) || 'default';
+
 function projectOf(input: StaleInput, locks: string[], kind: Kind): Project {
   const folder = folderOf(locks[0]!);
   const npm = kind.ecosystem === 'npm';
@@ -206,7 +261,8 @@ function projectOf(input: StaleInput, locks: string[], kind: Kind): Project {
   return {
     member,
     overridden: new Set(settings.flatMap(keysOf).map(targetOf)),
-    swaps: new Map(settings.flatMap(swapsOf)),
+    swaps: swapsOf(settings),
+    pnpm: locks.some((l) => posix.basename(l) === 'pnpm-lock.yaml') ? pnpmLock(input.text(inFolder(folder, 'pnpm-lock.yaml'))) : undefined,
     own: new Set(own.filter((n): n is string => typeof n === 'string')),
     held: locks.map((lock) => heldBy(input, lock, kind)),
   };
@@ -214,18 +270,27 @@ function projectOf(input: StaleInput, locks: string[], kind: Kind): Project {
 
 /** `undefined` when a lock file holds the entry, else how much that counts. */
 function missing(input: StaleInput, project: Project, [name, spec]: [string, string], kind: Kind): 'stop' | 'warn' | undefined {
-  const entry = swapped(name, spec, project.swaps);
-  const want = entry && wanted(entry[0], entry[1], kind);
-  if (want === undefined || project.own.has(want.name)) return undefined;
-  const over = project.overridden.has(name) || project.overridden.has(want.name);
+  let version = spec;
+  if (spec.startsWith('catalog:') && project.pnpm) {
+    const to = everywhere(project, name);
+    if (to === undefined) return record(project.pnpm.catalogs[catalogOf(spec)])[name] === undefined ? 'stop' : undefined;
+    if (!to.startsWith('catalog:')) return undefined;
+    // pnpm records no catalog that an override takes: the name itself must be there.
+    version = '*';
+  }
+  const wants = candidates(name, version, project.swaps, kind);
+  if (wants === undefined || wants.some((w) => project.own.has(w.name))) return undefined;
+  const over = project.overridden.has(name);
   let found: 'stop' | 'warn' = 'stop';
   for (const { lock, names, versions, other, keys, firstForm } of project.held) {
-    const exact = over || other.has(want.name) ? undefined : want.exact;
-    if (!names.has(want.name) || (exact !== undefined && !versions.has(`${want.name.toLowerCase()} ${exact}`))) continue;
-    if (!input.unchanged.has(lock)) return undefined;
-    // Seen with yarn 1, and with pnpm 10 for an overridden package: these lock files can rightly stay as they are.
-    if (keys.has(`${name}@${spec}`) || (posix.basename(lock) === 'pnpm-lock.yaml' && over)) return undefined;
-    if (firstForm && exact === undefined) found = 'warn';
+    for (const want of wants) {
+      const exact = over || project.overridden.has(want.name) || other.has(want.name) ? undefined : want.exact;
+      if (!names.has(want.name) || (exact !== undefined && !versions.has(`${want.name.toLowerCase()} ${exact}`))) continue;
+      if (!input.unchanged.has(lock) || (firstForm && exact !== undefined)) return undefined;
+      // Seen with yarn 1, and with pnpm 10 for an overridden package: these lock files can rightly stay as they are.
+      if (keys.has(`${name}@${spec}`) || (posix.basename(lock) === 'pnpm-lock.yaml' && over)) return undefined;
+      if (firstForm) found = 'warn';
+    }
   }
   return found;
 }
@@ -251,12 +316,27 @@ function catalogEntries(pnpm: Json): [string, string, string][] {
     Object.entries(record(list)).flatMap(([name, spec]): [string, string, string][] => (typeof spec === 'string' || typeof spec === 'number' ? [[catalog, name, String(spec)]] : [])));
 }
 
-/** `catalog name` of each entry that a package.json of the project takes from a catalog. */
+/** `catalog name` of each entry that a package.json of the project, or an override, takes from a catalog. */
 function catalogUses(input: StaleInput, project: Project): Set<string> {
   const kind = KINDS['package.json'];
   const manifests = input.paths.filter((p) => posix.basename(p) === 'package.json' && project.member(folderOf(p)));
-  return new Set(manifests.flatMap((p) => entries(record(json(input.text(p))), kind).flatMap(([name, spec]) =>
-    (spec.startsWith('catalog:') ? [`${spec.slice('catalog:'.length) || 'default'} ${name}`] : []))));
+  const taken = manifests.flatMap((p) => entries(record(json(input.text(p))), kind));
+  const overrides = [...project.swaps.keys()].map((name): [string, string] => [name, everywhere(project, name) ?? '']);
+  return new Set([...taken, ...overrides].flatMap(([name, spec]) => (spec.startsWith('catalog:') ? [`${catalogOf(spec)} ${name}`] : [])));
+}
+
+/** Whether the pnpm-lock.yaml holds a catalog entry as it now is. */
+function recorded(project: Project, [catalog, name, spec]: [string, string, string]): boolean {
+  const to = everywhere(project, name);
+  if (to === undefined) return record(record(project.pnpm!.catalogs[catalog])[name])['specifier'] === spec;
+  // An override of another kind: what is locked does not come from the catalog.
+  if (!to.startsWith('catalog:')) return true;
+  // pnpm records the value with the override, not with a catalog.
+  const value = project.pnpm!.overrides[name];
+  if (typeof value === 'string') return value === spec;
+  const want = wanted(name, spec, KINDS['package.json']);
+  const { names, versions } = project.held[0]!;
+  return want === undefined || (names.has(want.name) && (want.exact === undefined || versions.has(`${want.name.toLowerCase()} ${want.exact}`)));
 }
 
 /** The added or altered catalog entries that the pnpm-lock.yaml beside the file does not record. pnpm records the used ones. */
@@ -264,10 +344,9 @@ function staleCatalogs(input: StaleInput, file: string, project: Project): Stale
   const old = new Set(catalogEntries(yaml(input.before(file))).map((e) => JSON.stringify(e)));
   const changed = catalogEntries(yaml(input.text(file))).filter((e) => !old.has(JSON.stringify(e)));
   if (changed.length === 0) return [];
-  const recorded = record(yaml(input.text(inFolder(folderOf(file), 'pnpm-lock.yaml')))['catalogs']);
   const used = catalogUses(input, project);
   return changed
-    .filter(([catalog, name, spec]) => used.has(`${catalog} ${name}`) && !project.overridden.has(name) && record(record(recorded[catalog])[name])['specifier'] !== spec)
+    .filter((e) => used.has(`${e[0]} ${e[1]}`) && !recorded(project, e))
     .map(([, name, version]) => ({ level: 'stop', file, ecosystem: 'npm', name, version }));
 }
 

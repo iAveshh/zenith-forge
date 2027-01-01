@@ -124,13 +124,34 @@ describe('staleEntries', () => {
   ])('looks for what %s put in the place of a package', (_name, setting) => {
     const change = { 'package.json': manifest({ dependencies: { vite: '^7.0.0' }, ...setting }), [LOCK]: 'new' };
     expect(stale({ change, held: [[LOCK, 'rolldown-vite', '7.1.14']] })).toEqual([]);
-    expect(stale({ change, held: [[LOCK, 'vite', '7.0.0']] })).toEqual(['package.json: vite ^7.0.0']);
+    // Which of the two the lock file should hold is not sure: either will do.
+    expect(stale({ change, held: [[LOCK, 'vite', '7.0.0']] })).toEqual([]);
+    expect(stale({ change, held: [[LOCK, 'other', '7.0.0']] })).toEqual(['package.json: vite ^7.0.0']);
   });
 
   it.each(['-', 'link:../a', 'file:./a.tgz', 'workspace:*', 'https://example.com/a.tgz'])('wants nothing of a package that an override takes out: %s', (value) => {
     expect(stale({ change: { 'package.json': manifest({ dependencies: { a: '^1' }, pnpm: { overrides: { a: value } } }), [LOCK]: 'new' } })).toEqual([]);
     // Under a parent it is about that package's dependency, not this entry.
     expect(stale({ change: { 'package.json': manifest({ dependencies: { a: '^1' }, pnpm: { overrides: { 'b>a': value } } }), [LOCK]: 'new' } })).toEqual(['package.json: a ^1']);
+  });
+
+  it.each(['packages\\*', './/packages//*', '/packages/*', './packages/*/'])('reads the pattern %s as packages/*', (pattern) => {
+    expect(below('packages/a', { 'package.json': root([pattern]) })).toEqual(stops('packages/a'));
+  });
+
+  it.each([['./'], ['!'], [''], ['a'.repeat(70_000)]])('goes on past a pattern that picomatch refuses: %s', (odd) => {
+    const files = { 'package.json': root([odd, 'packages/*']) };
+    expect(below('packages/a', files)).toEqual(stops('packages/a'));
+    expect(below('templates/t', files)).toEqual(warns('templates/t'));
+  });
+
+  it('takes a target from an override of some versions, and accepts the own name of a tag', () => {
+    const change = { 'package.json': manifest({ dependencies: { vite: '^7.0.0' }, pnpm: { overrides: { 'vite@^7': 'npm:rolldown-vite@7.1.14' } } }), [LOCK]: 'new' };
+    expect(stale({ change, held: [[LOCK, 'rolldown-vite', '7.1.14']] })).toEqual([]);
+    expect(stale({ change })).toEqual(['package.json: vite ^7.0.0']);
+    expect(stale({ change: { 'package.json': manifest({ dependencies: { a: '^1' }, pnpm: { overrides: { 'a@^1': '-' } } }), [LOCK]: 'new' } })).toEqual([]);
+    expect(added({ a: 'npm:latest' }, [['a', '3.0.0']])).toEqual([]);
+    expect(added({ a: 'npm:latest' })).toEqual(['package.json: a npm:latest']);
   });
 
   const catalog = (yaml: string, lock: string, users: Deps = { ms: 'catalog:', 'is-number': 'catalog:old' }, was = 'packages:\n  - packages/*\n'): string[] => stale({
@@ -140,6 +161,51 @@ describe('staleEntries', () => {
   });
   /** As pnpm 10 writes it. */
   const PNPM = "lockfileVersion: '9.0'\n\ncatalogs:\n  default:\n    ms:\n      specifier: ^2.1.0\n      version: 2.1.3\n  old:\n    is-number:\n      specifier: ^6\n      version: 6.0.0\n\nimporters:\n\n  .: {}\n";
+
+  /** The first document that pnpm 12 writes where package.json names the package manager. */
+  const MANAGER = "---\nlockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    packageManagerDependencies:\n      pnpm:\n        specifier: 12.0.0\n        version: 12.0.0\n\n---\n";
+
+  it('reads the catalogs of a pnpm-lock.yaml of two documents', () => {
+    expect(catalog('catalog:\n  ms: ^2.1.0\n', `${MANAGER}${PNPM}`)).toEqual([]);
+    expect(catalog('catalog:\n  ms: ^3.0.0\n', `${MANAGER}${PNPM}`)).toEqual(['pnpm-workspace.yaml: ms ^3.0.0']);
+  });
+
+  it('is not silenced by an override under a parent or of some versions', () => {
+    for (const key of ['foo>ms', 'ms@^2']) {
+      expect(catalog(`catalog:\n  ms: ^3.0.0\noverrides:\n  ${key}: 2.1.1\n`, PNPM)).toEqual(['pnpm-workspace.yaml: ms ^3.0.0']);
+    }
+    expect(catalog('catalog:\n  ms: ^3.0.0\noverrides:\n  ms: 2.1.1\n', PNPM)).toEqual([]);
+  });
+
+  /** As pnpm 10 writes it for `overrides: { ms: "catalog:" }`: no `catalogs`, the value in `overrides`. */
+  const OVERRIDDEN = "lockfileVersion: '9.0'\n\noverrides:\n  ms: ^2.1.0\n\nimporters:\n\n  .: {}\n";
+
+  it('compares a catalog entry that an override uses', () => {
+    const of = (ms: string, lock = OVERRIDDEN): string[] => catalog(`catalog:\n  ms: ${ms}\noverrides:\n  ms: 'catalog:'\n`, lock, {});
+    expect(of('^2.1.0')).toEqual([]);
+    expect(of('^3.0.0')).toEqual(['pnpm-workspace.yaml: ms ^3.0.0']);
+    // Without the value in the lock file: by name, and by an exact version.
+    const bare = "lockfileVersion: '9.0'\n";
+    expect(of('^3.0.0', bare)).toEqual([]);
+    expect(of('2.1.3', bare)).toEqual([]);
+    expect(of('3.0.0', bare)).toEqual(['pnpm-workspace.yaml: ms 3.0.0']);
+  });
+
+  const uses = (spec: string, held: [string, string, string][] = [], yaml = 'packages:\n  - packages/*\n', lock = PNPM): string[] => {
+    const files = { 'pnpm-workspace.yaml': yaml, 'package.json': manifest({}), 'pnpm-lock.yaml': lock };
+    return stale({ before: files, change: { ...files, 'packages/a/package.json': deps({ lodash: spec }) }, held });
+  };
+
+  it('names a new user of a catalog that the pnpm-lock.yaml does not record', () => {
+    expect(uses('catalog:')).toEqual(['packages/a/package.json: lodash catalog:']);
+    expect(uses('catalog:', [], undefined, PNPM.replaceAll('ms:', 'lodash:'))).toEqual([]);
+    expect(uses('catalog:old', [], undefined, PNPM.replaceAll('ms:', 'lodash:'))).toEqual(['packages/a/package.json: lodash catalog:old']);
+    const overridden = "packages:\n  - packages/*\noverrides:\n  lodash: 'catalog:'\n";
+    expect(uses('catalog:', [['pnpm-lock.yaml', 'lodash', '4.17.21']], overridden)).toEqual([]);
+    expect(uses('catalog:', [], overridden)).toEqual(['packages/a/package.json: lodash catalog:']);
+    // A pnpm-lock.yaml can rightly stay as it is for an overridden name that it holds.
+    expect(uses('^4', [['pnpm-lock.yaml', 'lodash', '4.17.21']], overridden)).toEqual([]);
+  });
 
   it('names a catalog entry that the pnpm-lock.yaml does not record', () => {
     const now = (ms: string, old: string): string => `catalog:\n  ms: ${ms}\n  unused: ^1\ncatalogs:\n  old:\n    is-number: ${old}\n`;
@@ -231,6 +297,11 @@ describe('staleEntries', () => {
     expect(of('^1', v1)).toEqual(['package.json: a ^1 (warn)']);
     expect(of('^1', '{"lockfileVersion":3}')).toEqual(['package.json: a ^1']);
     expect(of('2.0.0', v1)).toEqual(['package.json: a 2.0.0']);
+  });
+
+  it('is content with an exact version that an unchanged package-lock.json of the first form holds', () => {
+    const v1 = '{"lockfileVersion":1,"dependencies":{"a":{"version":"1.0.0"}}}';
+    expect(stale({ before: { 'package.json': deps({}), [LOCK]: v1 }, change: { 'package.json': deps({ a: '1.0.0' }), [LOCK]: v1 }, held: [[LOCK, 'a', '1.0.0']] })).toEqual([]);
   });
 
   it('is quick for many changed manifests', () => {
