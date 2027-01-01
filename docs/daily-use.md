@@ -62,14 +62,14 @@ The text after "If you approve" says what the spec does now. **Approving the spe
 
 **Your own words win.** A comment that you write before the build starts (up to the plan approval; on a small ticket without a plan, until the current code is verified), on the pull request or the ticket, goes to the later steps: plan, build, verify and AI review. A plain comment counts too. You need write access. Where your words differ from the spec's answer, your words win.
 
+If your project has no spec approval (`gates`), nothing is answered this way, and the AI review asks each question.
+
 **Answer a run that asked something.** Write a comment on the pull request, then comment `/zforge` (for a change built on your computer: then run `zforge run <id>`). A plain comment starts no run. You can also put the words on the lines below `/zforge`. `/zforge some words` on one line is an unknown command.
 
-- The build, verification, AI review and AI fix read what you wrote in the pull request's conversation after the plan was written. Review threads, reviews and ticket comments are not read for this.
-- The AI review and AI fix read only what was written before the first round of the AI reviewer. After that use `/decide` or `/zforge fix`.
+- The build, verification, AI review and AI fix read what you wrote in the pull request's conversation after the plan was written (a small ticket has no plan: after its spec was approved or written). Review threads, reviews and ticket comments are not read for this.
+- The AI review and AI fix read only what was written before the first round of the AI reviewer. After that use `/decide` or `/zforge fix`, also when a later verification does not pass.
 - An edited comment counts and is marked. With `approvals.reviewersOnly: true` only unedited comments of the `reviewers` count.
 - Your answer can correct the plan. More work than the ticket asks for needs a new ticket.
-
-If your project has no spec approval (`gates`), nothing is answered this way, and the AI review asks each question.
 
 ### Needs an answer
 

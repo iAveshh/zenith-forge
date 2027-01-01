@@ -5104,7 +5104,11 @@ ${ai === null ? '' : `  # An ai-fix run changes the code: the verify after it ma
     node -e '${reportSay(300)}${REPORT_ACTIONS}' "$LAST_RESULT" 2> /dev/null || echo "agent: no readable output"
     # Only the build and the verification read an answer in a comment.
     ANSWER_HOW=""
-    case "$STAGE" in build | verify) ANSWER_HOW=' If the agent asked something above, first answer in a comment on the pull request.' ;; esac
+    # After the first round of the AI reviewer its later steps read no new comment.
+    case "$STAGE:$FACTS" in
+      verify:*'"aiFirstReviewAt":'*) ANSWER_HOW=' If the agent asked something above, answer with \`/zforge fix <answer>\` on the pull request.' ;;
+      build:* | verify:*) ANSWER_HOW=' If the agent asked something above, first answer in a comment on the pull request.' ;;
+    esac
     [ -n "\${SAID:-}" ] || ${stopCall('the last step made no progress while $(step_words $STAGE)', `open the ${RUN_LOG} to see why, then try again.`, 'Step `$STAGE` did not advance after a run.$ANSWER_HOW To try again, comment `/zforge` on the pull request. Before there is one, remove the label `zforge` from the issue and add it again.')}
     FAILED=1
     break

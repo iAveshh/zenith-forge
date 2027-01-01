@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { answerByHand } from '../src/evidence/document.js';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { commandPeople } from '../src/cli/command.js';
@@ -787,7 +787,8 @@ describe('peopleFor: answers after the plan was written', () => {
     }
   });
   it('never returns no file while authors stayed unchecked', async () => {
-    const text = (await peopleFor(gh(readers), { pr: 7, stage: 'verify', planAt: at(4) }))!;
+    const many = Array.from({ length: 32 }, (_, i) => say(600 + i, `reader${100 + i}`, 20, `me too ${i}`));
+    const text = (await peopleFor(gh(many), { pr: 7, stage: 'verify', planAt: at(4) }))!;
     expect(text).toMatch(/\(2 older or unchecked texts left out\)/);
   });
   it('throws when a permission lookup for an answer fails', async () => {
@@ -810,8 +811,57 @@ describe('peopleFor: answers after the plan was written', () => {
   it('a shorter answer still finds room after one that did not fit', async () => {
     const later = [say(1, 'amy', 9, 'short one'), ...[2, 3, 4].map((i) => say(i, 'amy', 9 + i, `long ${i} ${'x'.repeat(3900)}`))];
     const text = (await peopleFor(gh(later), { pr: 7, stage: 'verify', planAt: at(4) }))!;
-    expect(text).toContain('short one');
-    expect(text).not.toContain('long 2 ');
+    // `long 2` does not fit the 8 KB of the newest answers; it takes room the other texts do not need.
+    for (const want of ['short one', 'long 2 ', 'long 3 ', 'long 4 ']) expect(text, want).toContain(want);
+    expect(text).not.toContain('left out or cut');
+  });
+  it('an answer too long in bytes is cut by bytes, not left out', async () => {
+    const text = (await peopleFor(gh([say(1, 'amy', 9, '\u4e00'.repeat(3999))]), { pr: 7, stage: 'verify', planAt: at(4) }))!;
+    expect(text).toContain('\u4e00'.repeat(1000));
+    expect(text).not.toContain('\ufffd');
+    expect(text).toMatch(/\[cut at \d+ bytes\]/);
+    expect(text).toContain('(Some comments written after the plan are left out or cut.)');
+    expect(Buffer.byteLength(text)).toBeLessThanOrEqual(8 * 1024 + 500);
+  });
+  it('many later comments never push out the texts of /zforge revise, /zforge fix and /decide', async () => {
+    const commands = [say(1, 'amy', 5, '/zforge revise keep the old address'), say(2, 'amy', 5, '/zforge fix sort by name'), say(3, 'amy', 5, '/decide d1 keep 90 days')];
+    const later = Array.from({ length: 26 }, (_, i) => say(10 + i, 'amy', 9, `later ${i}.`, { at: at(9), updatedAt: at(9) }));
+    const text = (await peopleFor(gh([...commands, ...later]), { pr: 7, stage: 'verify', planAt: at(7) }))!;
+    for (const want of ['keep the old address', 'sort by name', 'keep 90 days']) expect(text, want).toContain(want);
+    // The newest five, and the places the other texts leave.
+    expect(text.match(/later \d+\./g)).toHaveLength(22);
+  });
+  it('looks up more authors for the answers, so that readers do not hide one', async () => {
+    const many = Array.from({ length: 25 }, (_, i) => say(500 + i, `reader${i}`, 20, `no ${i}`));
+    const text = (await peopleFor(gh([say(1, 'amy', 9, 'the answer'), ...many]), { pr: 7, stage: 'verify', planAt: at(4) }))!;
+    expect(text).toContain('the answer');
+    expect(text).not.toContain('unchecked');
+  });
+  it('with approvers only their approval of the plan ends the window of the plan', async () => {
+    const c = { ...gh([say(1, 'bo', 5, 'from another writer')]), labelEvents: async () => [{ label: 'zforge:plan-approved', actor: 'bo', action: 'labeled' as const, createdAt: at(8) }] };
+    const text = (await peopleFor(c, { pr: 7, stage: 'build', planAt: at(4), approvers: ['amy'] }))!;
+    expect(text).not.toContain('from another writer');
+    expect(text).toContain(REVIEWERS_ONLY(1));
+    expect(await peopleFor(c, { pr: 7, stage: 'build', planAt: at(4), approvers: ['Bo'] })).toContain('from another writer');
+    expect(await peopleFor(c, { pr: 7, stage: 'build', planAt: at(4) })).toContain('from another writer');
+  });
+  it('with approvers and no plan, what is written or edited after the spec approval is an answer', async () => {
+    const comments = [
+      say(1, 'bo', 5, 'before the approval'), say(2, 'bo', 9, 'another writer after it'), say(3, 'amy', 9, 'edited after it', { updatedAt: at(10) }),
+      say(4, 'amy', 9, 'a reviewer after it'),
+    ];
+    const c = { ...gh(comments), reviewBodies: async (): Promise<ReviewBody[]> => [{ id: 1, login: 'amy', at: at(10), body: 'a review after it' }, { id: 2, login: 'bo', at: at(10), body: 'another review' }] };
+    const specWindow = { since: at(3), until: at(12), at: at(8) };
+    for (const stage of ['build', 'verify', 'ai-review'] as const) {
+      const text = (await peopleFor(c, { pr: 7, stage, approvers: ['amy'], specAt: at(3), specWindow }))!;
+      for (const want of [`${at(5)}\nbefore the approval`, `${at(9)}, after the spec was approved\na reviewer after it`, 'a review after it']) expect(text, `${stage}: ${want}`).toContain(want);
+      for (const no of ['another writer after it', 'edited after it\n', 'another review']) expect(text, `${stage}: ${no}`).not.toContain(no);
+      expect(text).toContain('(Comments left out: 3. After the spec was approved only unedited comments of people who may approve it count here.)');
+      expect(text).not.toContain('approval of the spec are left out or cut');
+    }
+    // With a plan the window up to its approval stays; without approvers nothing changes.
+    expect(await peopleFor(c, { pr: 7, stage: 'verify', approvers: ['amy'], planAt: at(11), specWindow })).toContain('another writer after it');
+    expect(await peopleFor(c, { pr: 7, stage: 'verify', specWindow })).toContain('another writer after it');
   });
 });
 
@@ -875,9 +925,13 @@ describe('zforge command people (the command)', () => {
       return { exitCode: 0, stdout: JSON.stringify(out) };
     };
     const out = join(dir, 'people.md');
+    // The trusted copy of the config, as the workflow has it: without one nobody's words after the plan would count.
+    copyFileSync('test/fixtures/zforge.valid.yaml', join(dir, 'zforge.yaml'));
+    vi.stubEnv('RUNNER_TEMP', dir);
     const given = facts({ planDrafted: true, planWrittenAt: at(4), planUpdatedAt: at(6) });
     expect(await commandPeople(['--repo', 'o/r', '--pr', '7', '--stage', 'build', '--facts', JSON.stringify(given), '--out', out], run)).toBe(0);
     expect(readFileSync(out, 'utf8')).toContain('keep the old name');
+    vi.unstubAllEnvs();
     rmSync(dir, { recursive: true, force: true });
   });
 });

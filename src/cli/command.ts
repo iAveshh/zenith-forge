@@ -164,7 +164,7 @@ export async function commandPeople(argv: string[], run = spawnRunner): Promise<
   } catch {
     approvers = [];
   }
-  const text = await peopleFor(gh, { pr, stage, planAt: facts.planDrafted ? facts.planUnraisedAt ?? facts.planWrittenAt : undefined, specAt: facts.specDrafted ? facts.specUnraisedAt ?? facts.specWrittenAt : undefined, firstReviewAt: facts.aiFirstReviewAt, approvers, issue, who: identityFrom(trusted({})), ...(a === undefined ? {} : { specWindow: { since: a.since, until: a.until } }) });
+  const text = await peopleFor(gh, { pr, stage, planAt: facts.planDrafted ? facts.planUnraisedAt ?? facts.planWrittenAt : undefined, specAt: facts.specDrafted ? facts.specUnraisedAt ?? facts.specWrittenAt : undefined, firstReviewAt: facts.aiFirstReviewAt, approvers, issue, who: identityFrom(trusted({})), ...(a === undefined ? {} : { specWindow: { since: a.since, until: a.until, at: a.at } }) });
   if (text !== null) writeFileSync(out, text, { mode: 0o600 });
   return 0;
 }

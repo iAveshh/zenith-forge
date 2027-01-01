@@ -157,7 +157,7 @@ Wiz was looked at and dropped because of its price. Design: `../specs/2026-12-31
 
 In the trial of the key scan (zforge-trial-pastebin PR 185) the agent was stuck and told the person to "reply here, then start the build again". A plain reply is never given to a build run. Only `/zforge revise` (spec and plan) and `/zforge fix` (after verification) carry a person's words. In the trial of the package scan (its PR 191) an agent suggested `/zforge fix` before the verification, where it is refused.
 
-- [ ] Either give a build run the replies of people with write access since it stopped, or have agents name only commands that work. Needs a short design. Not part of the security scan.
+- [x] A build, a verification and the AI review read what people with write access answer on the pull request, and agents name the way that works at each stage. Design: `../specs/2027-01-01-answers-reach-the-build-design.md`. In 2.4.0; shown by tests, not seen on real GitHub yet.
 
 ## To do later: lint and type checks (owner, 2026-12-30: "Not now")
 
@@ -706,6 +706,15 @@ A gap that stops a wave is brought to the owner at once and does not wait for th
 - [x] After publishing: the install lines, `PUBLISHED`, [status](../../status.md) and [handoff](../../handoff.md).
 - [ ] 2.3.0 in `zforge-trial-pastebin`; the status app built again on the owner's computer.
 - [ ] Later: the real cloud accounts that were put off.
+
+## Release 2.4.0 (owner, 2027-01-01: "Prepare the next release")
+
+- [x] The gap "a reply does not reach a build run" (section above).
+- [x] Version 2.4.0, changelog, status and handoff.
+- [ ] One local run on Windows with the key scan, on the owner's computer.
+- [ ] All tests together on the release commit, long pipeline tests and Windows included.
+- [ ] Merge and publish, each with the owner's yes. Then the version in the install lines.
+- [ ] See on real GitHub: an answer that reaches a build, and an approved test that a conflict would have changed (ML-32).
 
 ## Approved tests in merge conflicts (owner, 2026-12-31: "Yes, repair it")
 

@@ -1338,7 +1338,7 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
       try {
         const a = st.facts.specQuestions?.approved;
         // As CI: a fix run of the security scan reads as an ai-fix.
-        const people = await peopleFor(d.gh, { pr, stage: scanFix ? 'ai-fix' : stage, planAt: st.facts.planDrafted ? st.facts.planUnraisedAt ?? st.facts.planWrittenAt : undefined, specAt: st.facts.specDrafted ? st.facts.specUnraisedAt ?? st.facts.specWrittenAt : undefined, firstReviewAt: st.facts.aiFirstReviewAt, approvers: specPlanApprovers(config), issue: issueNumberOf(id) ?? undefined, who: identityOf(config), ...(a === undefined ? {} : { specWindow: { since: a.since, until: a.until } }) });
+        const people = await peopleFor(d.gh, { pr, stage: scanFix ? 'ai-fix' : stage, planAt: st.facts.planDrafted ? st.facts.planUnraisedAt ?? st.facts.planWrittenAt : undefined, specAt: st.facts.specDrafted ? st.facts.specUnraisedAt ?? st.facts.specWrittenAt : undefined, firstReviewAt: st.facts.aiFirstReviewAt, approvers: specPlanApprovers(config), issue: issueNumberOf(id) ?? undefined, who: identityOf(config), ...(a === undefined ? {} : { specWindow: { since: a.since, until: a.until, at: a.at } }) });
         if (people !== null) writeFileSync(join(path, 'zforge-work', 'people.md'), people);
       } catch (e) {
         err(`warning: what people wrote on the pull request could not be read (${firstLine(e)}); the agent runs without it`);

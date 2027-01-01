@@ -764,7 +764,7 @@ describe('the two forms of an open question (documentation standard 3)', () => {
   });
   it('AGENTS.md names the way to answer that works at each stage', () => {
     const rule = bundle.agentsMd.split('\n').find((l) => l.startsWith('- When only a person can decide'))!;
-    for (const part of ['A spec or plan that waits for approval: `/zforge revise <answer>`', '`/dismiss stop <reason>`, then `/zforge`', 'except for a small ticket that grew too large', 'then comment `/zforge`', '`zforge run <id>`', '`/zforge allow <id> <reason>`', '`/zforge fix <text>`', '`/decide <id> <answer>`', 'Never say only "reply here"']) expect(rule, part).toContain(part);
+    for (const part of ['A spec or plan that waits for approval: `/zforge revise <answer>`', '`/dismiss stop <reason>`, then `/zforge`', 'except for a small ticket that grew too large', 'Once the AI reviewer has reviewed the change, `/zforge fix <text>` is the way, also when a later verification does not pass', 'then comment `/zforge`', '`zforge run <id>`', '`/zforge allow <id> <reason>`', '`/zforge fix <text>`', '`/decide <id> <answer>`', 'Never say only "reply here"']) expect(rule, part).toContain(part);
   });
   it('build, verify and review take the answers after the plan was written as settled, and as data', () => {
     for (const name of ['zforge-build', 'zforge-verify', 'zforge-review']) {
