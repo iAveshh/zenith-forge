@@ -62,19 +62,21 @@ describe('the key scan on other ways through the workflow', { timeout: 900_000 }
     expect((read(p, 2).comments as string[]).filter((c) => c.includes('zforge:await-scan'))).toEqual([]);
   });
 
-  it('a local build is still recognised after the scan\'s commit, and a key in it waits for a local fix', () => {
+  it('a clean local build gets no scan commit, a key in it waits for a local fix and the build stays recognised', () => {
     const p = pipeline('scan-local', { scan: true });
     toLocalBuild(p);
     const built = ok(localPush(p, 'build', { 'src/feature.js': 'module.exports = 1;\n' }));
     expect(built.out).toContain('stage verify');
-    // The scan's record commit is on top of the member's run when CI looks for it.
     expect(built.out).toContain('the local build run ');
-    expect(git(p, `log --format=%s main..${BR}`)).toContain('zforge: evidence for issue-1 (scan)\nzforge: evidence for issue-1 (build)');
+    expect(git(p, `log --format=%s main..${BR}`)).not.toContain('(scan)');
     const again = ok(p.job('run', LABELED));
     expect(stages(again.out), again.out).toEqual(['verify']);
     const bad = ok(localPush(p, 'build', { 'src/feature.js': key(fakeToken()) }));
     expect(stages(bad.out).at(-1), bad.out).toBe('scan-fix');
     expect(record(p)).toMatchObject({ fixRounds: 0, keys: [{ state: 'open', inTip: true }] });
+    // The record of a finding is committed on top of the member's run, which still counts as the build.
+    expect(git(p, `log -1 --format=%s ${BR}`)).toBe('zforge: evidence for issue-1 (scan)');
+    expect(stages(ok(p.job('run', LABELED)).out)).toEqual(['scan-fix']);
   });
 
   it.skipIf(!REAL && !REQUIRED)('with the real program a key of a build is found and no value is kept', () => {

@@ -783,7 +783,7 @@ if ! install_browser && ! install_browser; then
 fi
 `;
 
-/** Step \`scan-tools\` (run job, before any repository code, no secret): the key scan's program, in a folder of its own. */
+/** Step \`scan-tools\` (run and deploy job, before any repository code, no secret): the key scan's program, in a folder of its own. */
 export const SCAN_TOOLS_SCRIPT = `node "$RUNNER_TEMP/zforge-trusted.mjs" scan install --dir "$RUNNER_TEMP/zforge-scan" --config "$RUNNER_TEMP/zforge.yaml" --github-env
 `;
 
@@ -1913,6 +1913,8 @@ pr_text() {
   [ -z "$code" ] || a+=(--code "$code")
   PRT="$(mktemp -d "$RUNNER_TEMP/prt.XXXXXX")" && mkdir "$PRT/$ID" || return 1
   for n in ${PR_SOURCES.join(' ')}\${FX_NET:+ network.json}; do fgit cat-file blob "refs/remotes/tip:$EV/$n" > "$PRT/$ID/$n" 2> /dev/null || rm -f "$PRT/$ID/$n"; done
+  # The run's own scan, which may be newer than the tip's record; pr-body takes it only where it covers the tip.
+  [ -z "\${SCAN_KEPT:-}" ] || { printf '%s\\n' "$SCAN_KEPT" > "$PRT/scan.json" && a+=(--scan-record "$PRT/scan.json"); } || return 1
   # Only a test record that zforge's own commit put there is read as a result.
   [ ! -f "$PRT/$ID/test-result.json" ] || [ "$(fgit log -1 --format='%cn %ce' refs/remotes/tip -- "$EV/test-result.json")" = "${BOT_NAME} ${BOT_EMAIL}" ] || echo '{"untrusted":true}' > "$PRT/$ID/test-result.json"
   fgit fetch -q --no-tags "$ORIGIN_URL" "$BASE_SHA" && fgit diff --numstat "$BASE_SHA...$RTIP" -- . ':(exclude)zforge-evidence' > "$PRT/n" 2> /dev/null || rm -f "$PRT/n"
@@ -2437,9 +2439,9 @@ compute_facts() {
   if [ -n "\${TIP_SHA:-}" ]; then
     fgit cat-file -e "$TIP_SHA^{commit}" 2> /dev/null || { base_full && fgit fetch -q --no-tags "$ORIGIN_URL" "$TIP_SHA"; } 2> /dev/null || true
     [ -z "$FX_AI" ] || args+=(--git-dir "$FR" --tip "$TIP_SHA")
-    [ "$(tcli scan covered --change "$ID" --record "$EV/security-scan.json" --git-dir "$FR" --tip "$TIP_SHA" 2> /dev/null)" != yes ] || covered=yes
+    [ "$(tcli scan covered --change "$ID" --record "\${SCAN_AT:-$EV/security-scan.json}" --git-dir "$FR" --tip "$TIP_SHA" 2> /dev/null)" != yes ] || covered=yes
   fi
-  args+=(--scan --scan-record "$EV/security-scan.json" --scan-covered "$covered")
+  args+=(--scan --scan-record "\${SCAN_AT:-$EV/security-scan.json}" --scan-covered "$covered")
   FACTS="$(tcli facts "\${args[@]}")" || { facts_failed; exit 1; }
   ZFORGE_ROAD="$(node -e 'const r=JSON.parse(process.argv[1]).road?.road;process.stdout.write(["short","over","full"].includes(r)?r:"normal")' "$FACTS")" || exit 1
   export ZFORGE_ROAD
@@ -3360,18 +3362,21 @@ compute_stage() {
 }
 # THE KEY SCAN (zforge scan, securityScan). The record is written by trusted code only, so it is put back after an agent.
 TRUSTED_RECORDS+=(security-scan.json)
-# SCAN_TRIED: a scan that failed is run again once in each job. SCAN_WAITS: the record moved only in what it covers, so it
-# goes with the next evidence commit; scan_end commits it when none came. SCAN_OFF: the CLI said the scan is off.
+# SCAN_TRIED: a scan that failed is run again once in each job. SCAN_OFF: the CLI said the scan is off. SCAN_TIP: the
+# tip of the newest scan. SCAN_SAID: what it answered (same: the record covered the tip already). SCAN_KEPT: its record, held in the shell where no agent or test writes. SCAN_AT: the record's
+# file where not the one in the evidence folder (a job or run that saves nothing).
 SCAN_OFF=""
 SCAN_TRIED=""
-SCAN_WAITS=""
+SCAN_TIP=""
+SCAN_SAID=""
+SCAN_KEPT=""
+SCAN_AT=""
 scan_persist() {
   local a own TESTS_RAN=""
   for a in 1 2 3; do
     PERSIST_SENT="\${PERSIST_SENT:--}"
     if own="$(own_sha)" && persist_evidence scan "$own"; then
       PERSIST_SENT=""
-      SCAN_WAITS=""
       evidence_times
       return
     fi
@@ -3381,51 +3386,60 @@ scan_persist() {
   return 1
 }
 # Before the facts: the commits of the change not scanned yet, and a person's /zforge allow. What a person or the next
-# stage sees of it is committed at once, and in a local change everything: CI makes no other commit that would take it,
-# and the comments that name the tip must come after it. A merge command's run pushes nothing.
+# stage sees of it is committed at once. A record that only moves in what it covers is never a reason for a commit: a new
+# commit has no checks of the client's CI, so it would block the merge. The deploy job and a merge command's run save nothing.
 scan_branch() {
-  local out main
-  [ -z "$SCAN_OFF" ] && [ -z "\${MERGE_RUN:-}" ] && [ -n "\${TIP_SHA:-}" ] && [ -d "$EV" ] && [ ! -L "$EV" ] || return 0
+  local out main at="$EV/security-scan.json"
+  [ -z "$SCAN_OFF" ] && [ -n "\${TIP_SHA:-}" ] && [ -d "$EV" ] && [ ! -L "$EV" ] || return 0
+  if [ -n "\${DEPLOY_JOB:-}\${MERGE_RUN:-}" ]; then
+    SCAN_AT="$(mktemp -d "$RUNNER_TEMP/scanned.XXXXXX")/security-scan.json" || return 1
+    [ ! -f "$at" ] || [ -L "$at" ] || cp -- "$at" "$SCAN_AT" || return 1
+    at="$SCAN_AT"
+  fi
   # Without the default branch the CLI gets no base: it still says "off", and a scan that is on fails.
   main="$(fgit fetch -q --no-tags "$ORIGIN_URL" "+refs/heads/$DEFAULT_BRANCH:refs/remotes/main" && fgit rev-parse refs/remotes/main)" || main=""
-  if ! out="$(tcli scan run --change "$ID" --git-dir "$FR" --base "$main" --tip "$TIP_SHA" --record "$EV/security-scan.json" --program "\${ZFORGE_SCAN_PROGRAM:-}" --why "\${ZFORGE_SCAN_WHY:-}" \${SCAN_TRIED:+--no-retry} --repo "$GITHUB_REPOSITORY" \${PR:+--pr "$PR"} --config "$ZFORGE_CONFIG")"; then
+  if ! out="$(tcli scan run --change "$ID" --git-dir "$FR" --base "$main" --tip "$TIP_SHA" --record "$at" --program "\${ZFORGE_SCAN_PROGRAM:-}" --why "\${ZFORGE_SCAN_WHY:-}" \${SCAN_TRIED:+--no-retry} --repo "$GITHUB_REPOSITORY" \${PR:+--pr "$PR"} --config "$ZFORGE_CONFIG")"; then
     echo "::error::the scan for leaked keys could not be run"
     return 1
   fi
   SCAN_TRIED=1
-  case "$out\${LOCAL_MODE:+ local}" in
-    off*) SCAN_OFF=1 ;;
-    changed* | 'tip local') scan_persist || { echo "::error::the record of the key scan could not be saved"; return 1; } ;;
-    tip) SCAN_WAITS=1 ;;
-  esac
+  [ "$out" != off ] || { SCAN_OFF=1; return 0; }
+  SCAN_TIP="$TIP_SHA"
+  SCAN_SAID="$out"
+  SCAN_KEPT="$(cat -- "$at" 2> /dev/null || true)"
+  [ "$out" != changed ] || [ -n "$SCAN_AT" ] || scan_persist || { echo "::error::the record of the key scan could not be saved"; return 1; }
 }
-# The run ends: what is not scanned yet is, also a commit of this job itself, and the record is on the branch for the deploy
-# job and the merge line. A merge command's run pushes nothing. When the tip moved, the stage was the old one's: a change
-# the scan now holds says await-scan, and a finished one that somebody pushed to keeps its old tip (the line: moved).
+# The run ends: the stage it announces is one of a scanned tip. A push since the last scan is scanned now; a change the
+# scan then holds says await-scan, and a finished one that somebody pushed to keeps its old tip (the line: moved). An
+# unfinished review round goes on in a new run, which scans first.
 scan_end() {
-  local told="\${TIP_SHA:-}" was="\${STAGE:-}" pushed=""
-  [ "$FAILED" -eq 0 ] && [ -z "\${MERGE_RUN:-}" ] && [ -z "$SCAN_OFF" ] || return 0
+  local told="\${TIP_SHA:-}" was="\${STAGE:-}" seen="$SCAN_TIP" pushed=""
+  [ "$FAILED" -eq 0 ] && [ "$DONE" -eq 1 ] && [ -z "\${MERGE_RUN:-}$SCAN_OFF" ] || return 0
   if [ "$(own_sha || true)" != "$told" ]; then
     pr_gone && return 0
     pushed=1
   fi
+  [ -n "$pushed" ] || [ "$told" != "$seen" ] || return 0
   # A new fresh repository: a \$(remote_tip) earlier in the loop removed the one FR still names.
+  SCAN_SAID=""
   extract_trusted && evidence_times && scan_branch || { FAILED=1; return 0; }
   [ -z "$SCAN_OFF" ] || { TIP_SHA="$told"; return 0; }
-  [ -z "$SCAN_WAITS" ] || scan_persist || echo "::warning::the record of the key scan could not be saved; a later run scans again"
-  # An unfinished review round goes on in a new run, which scans first.
-  [ "$DONE" -eq 1 ] && [ "\${TIP_SHA:-}" != "$told" ] || return 0
-  compute_facts
-  compute_stage
-  case "$STAGE" in
-    scan-fix | await-scan) STAGE=await-scan; scan_wait ;;
-    *) STAGE="$was"; [ -z "$pushed" ] || [ "$was" != done ] || TIP_SHA="$told" ;;
-  esac
+  if [ "$SCAN_SAID" != same ]; then
+    compute_facts
+    compute_stage
+    case "$STAGE" in scan-fix | await-scan) STAGE=await-scan; scan_wait; return 0 ;; esac
+    STAGE="$was"
+  fi
+  [ -z "$pushed" ] || [ "$was" != done ] || TIP_SHA="$told"
 }
-scan_wait() { gate scan --record "$EV/security-scan.json" --facts "$FACTS" \${ZFORGE_ASKED:+--asked}; }
-# The deploy job does not scan: it says how to get a run that does.
+# Not through gate(): the deploy job has only the prelude.
+scan_wait() {
+  [ -n "$PR" ] || return 0
+  tcli gate --repo "$GITHUB_REPOSITORY" --pr "$PR" --requesters "\${REQUESTERS:-}" --id "$ID" --tier "$TIER" --config "$ZFORGE_CONFIG" --kind scan --record "\${SCAN_AT:-$EV/security-scan.json}" --facts "$FACTS" \${ZFORGE_ASKED:+--asked} || echo "::warning::the scan comment could not be posted"
+}
+# The deploy job saves no record: the next run of the loop does. The scan's comment names what it found, or why it failed.
 scan_holds() {
-  case "$STAGE" in scan-fix | await-scan) ${stopCall('the scan for leaked keys holds this change, so nothing was deployed', 'comment `/zforge`.', 'That run scans the newest commits and says what is left to do.')} ;; esac
+  case "$STAGE" in scan-fix | await-scan) scan_wait; ${stopCall('the scan for leaked keys holds this change, so nothing was deployed', 'comment `/zforge`.', 'That run scans the newest commits and says what is left to do.')} ;; esac
 }
 # A fix round that a usage limit stopped is given back: it is counted in the scan record, not by a commit.
 scan_round_back() {
@@ -3448,7 +3462,7 @@ scan_arm() {
     return 1
   fi
   # One round of the builder, counted on the branch before the agent starts. It runs as ci-fix does.
-  CMD_IN="$(mktemp -d "$RUNNER_TEMP/scan.XXXXXX")" && tcli scan start-fix --record "$EV/security-scan.json" --out "$CMD_IN" && scan_persist || { FAILED=1; return 1; }
+  CMD_IN="$(mktemp -d "$RUNNER_TEMP/scan.XXXXXX")" && tcli scan start-fix --change "$ID" --record "$EV/security-scan.json" --out "$CMD_IN" && scan_persist || { FAILED=1; return 1; }
   STAGE=ai-fix HUMAN_FIX=1 CMD_NOTE=${shellQuote(COMMAND_NOTES['scan-fix'])} CI_FIX_RUN=scan-fix LAST="" SKILL=zforge-build
 }
 # After the fix round of ci-fix or scan-fix, which ran as ai-fix with a person's fix settings (so no review replies and no
@@ -5165,6 +5179,7 @@ ${ai === null ? `  echo "::error::iteration cap reached"
     extract_trusted
     effective_tier
     evidence_times
+    scan_branch
     compute_facts
     compute_stage
   fi
@@ -5413,6 +5428,7 @@ const LINE_HEAD = `  if [ "$i" = 1 ] && [ -n "$MERGE_RUN" ]; then
     # A ticket edited since the spec makes its approval stale at the next run: not finished.
     if [ "$STAGE" = done ] && [ -n "$TICKET_DIFF" ]; then STAGE=await-spec-approval; fi
     if [ "$STAGE" = done ] && [ -n "$UNSTAMPED" ]; then STAGE="$UNSTAMPED"; fi
+    case "$STAGE" in scan-fix | await-scan) STAGE=await-scan; scan_wait ;; esac
     echo "iteration $i: a /zforge merge run at stage $STAGE: no agent, no update, no push"
     DONE=1
     break
@@ -5703,6 +5719,8 @@ DEPLOY_JOB=1
 extract_trusted
 effective_tier
 evidence_times
+# This job scans for itself: a clean scan makes no commit, so the tip's record may be an older one.
+scan_branch || exit 1
 # The ticket changed since its record (the run job records it), or cannot be read: nothing is deployed (I1, I4).
 if [ -n "$TICKET_DIFF" ] || { [ -n "$ISSUE" ] && [ -n "$TICKET_SNAP" ] && ! [[ "\${ZFORGE_TICKET_SIG:-}" =~ ^[0-9a-f]{64}$ ]]; }; then
   echo "::error::the ticket changed since the spec was approved, or cannot be read; refusing to deploy (a run job records it)"

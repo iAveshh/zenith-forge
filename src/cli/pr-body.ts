@@ -192,11 +192,18 @@ function scanOf(scan: { text: string | null; covered: boolean }, config: ZforgeC
   return scanSection(record, config, { secrets, ...(why === undefined ? {} : { why }) });
 }
 
-/** The scan's record of `tip` and whether it covers that commit, read in the repository `gitDir`. */
-export async function scanOfTip(git: (args: string[]) => Promise<string | null>, gitDir: string, tip: string, id: string): Promise<{ text: string | null; covered: boolean }> {
+/**
+ * The scan's record of `tip` and whether it covers that commit, read in the repository `gitDir`. `own`: the record of the
+ * run's own scan, which a clean scan does not commit; it counts only where it covers the tip.
+ */
+export async function scanOfTip(git: (args: string[]) => Promise<string | null>, gitDir: string, tip: string, id: string, own: string | null = null): Promise<{ text: string | null; covered: boolean }> {
+  const covers = async (text: string | null): Promise<boolean> => {
+    const record = text === null ? null : parseScanRecord(text);
+    return record !== null && await scanCovered(record, { gitDir, tip, change: id });
+  };
+  if (own !== null && await covers(own)) return { text: own, covered: true };
   const text = await git(['cat-file', 'blob', `${tip}:zforge-evidence/${id}/security-scan.json`]).catch(() => null);
-  const record = text === null ? null : parseScanRecord(text);
-  return { text, covered: record !== null && await scanCovered(record, { gitDir, tip, change: id }) };
+  return { text, covered: await covers(text) };
 }
 
 /**
@@ -479,7 +486,7 @@ export async function deployedCodeSig(git: (args: string[]) => Promise<string>, 
 export async function prBodyCmd(argv: string[]): Promise<number> {
   const v = parse(argv, {
     ...COMMON_OPTS, 'numstat-file': { type: 'string' }, 'title-out': { type: 'string' }, 'body-out': { type: 'string' }, repo: { type: 'string' },
-    'git-dir': { type: 'string' }, tip: { type: 'string' }, base: { type: 'string' }, 'patch-file': { type: 'string' }, 'network-file': { type: 'string' },
+    'git-dir': { type: 'string' }, tip: { type: 'string' }, base: { type: 'string' }, 'patch-file': { type: 'string' }, 'network-file': { type: 'string' }, 'scan-record': { type: 'string' },
     stage: { type: 'string' }, facts: { type: 'string' }, failed: { type: 'boolean' }, code: { type: 'string' }, local: { type: 'boolean' }, 'in-turn': { type: 'boolean' },
   });
   const folder = folderFor(v);
@@ -525,7 +532,7 @@ export async function prBodyCmd(argv: string[]): Promise<number> {
     scan = await scanOfTip(async (args) => {
       const out = await git(args);
       return out.code === 0 ? out.stdout : null;
-    }, gitDir, tip, folder.changeId);
+    }, gitDir, tip, folder.changeId, typeof v['scan-record'] === 'string' ? readText(v['scan-record']) : null);
   }
   const state: PrState = {
     ...(checksOn === undefined ? {} : { checksOn }),

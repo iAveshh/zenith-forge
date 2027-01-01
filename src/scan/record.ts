@@ -125,8 +125,17 @@ export function mergeScan(prev: ScanRecord | null, scan: KeyScan, o: { base: str
   };
 }
 
+/** Files of a change's evidence folder that only zforge writes. They are put back after each agent run. */
+const OWN_FILES = /^(ticket\.md|baseline\.json|cost\.json|network\.json|security-scan\.json|ai-review(-replies|-decisions|-posted)?\.json)$/;
+
+/** True for a finding no agent can repair: it is in such a file of change `change`, so a person deals with it. */
+export function onlyZforgeWrites(file: string | null, change: string | undefined): boolean {
+  const folder = `zforge-evidence/${change ?? ''}/`;
+  return change !== undefined && file !== null && file.startsWith(folder) && OWN_FILES.test(file.slice(folder.length));
+}
+
 /** `covered`: every commit after the scanned one changes only zforge's record files. Undefined: nothing is held. */
-export function scanFact(r: ScanRecord | null, o: { mode: 'stop' | 'warn' | 'off'; covered: boolean }): ScanFact | undefined {
+export function scanFact(r: ScanRecord | null, o: { mode: 'stop' | 'warn' | 'off'; covered: boolean; change?: string }): ScanFact | undefined {
   if (o.mode !== 'stop') return undefined;
   const rounds = r?.fixRounds ?? 0;
   if (r === null || !o.covered) return { state: 'unscanned', rounds };
@@ -134,5 +143,5 @@ export function scanFact(r: ScanRecord | null, o: { mode: 'stop' | 'warn' | 'off
   const open = r.keys.filter((k) => k.state === 'open' && k.confidence !== 'low');
   // What did not fit can be neither shown nor allowed.
   if ((r.moreSerious ?? 0) > 0) return { state: 'person', rounds };
-  return { state: open.length === 0 ? 'clean' : open.some((k) => k.inTip) ? 'fix' : 'person', rounds };
+  return { state: open.length === 0 ? 'clean' : open.some((k) => k.inTip && !onlyZforgeWrites(k.file, o.change)) ? 'fix' : 'person', rounds };
 }

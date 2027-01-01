@@ -455,7 +455,7 @@ export async function readChangeAndText(c: ReadClient, repo: string, pr: PullSum
   if (cfg.securityScan.secrets === 'stop' && facts.built) {
     const text = await evidenceText(c, repo, id, 'security-scan.json', pr.head.sha);
     const record = text === undefined ? null : parseScanRecord(text);
-    if (record !== null) facts.scan = scanFact(record, { mode: 'stop', covered: true })!;
+    if (record !== null) facts.scan = scanFact(record, { mode: 'stop', covered: true, change: id })!;
   }
   const labelEvents = labelEventsFromRest(rawEvents);
   const seen = reviewsFromRest(rawReviews, rawEvents);

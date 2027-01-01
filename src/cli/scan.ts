@@ -115,7 +115,7 @@ export async function scanCoveredCmd(argv: string[]): Promise<number> {
  * `--undo` it takes a round back that a usage limit stopped.
  */
 export async function scanStartFix(argv: string[]): Promise<number> {
-  const v = parse(argv, { record: { type: 'string' }, out: { type: 'string' }, undo: { type: 'boolean' } });
+  const v = parse(argv, { change: { type: 'string' }, record: { type: 'string' }, out: { type: 'string' }, undo: { type: 'boolean' } });
   const path = required(v, 'record');
   const record = readRecord(path);
   if (record === null) throw new UsageError('there is no scan record to fix');
@@ -126,6 +126,6 @@ export async function scanStartFix(argv: string[]): Promise<number> {
   const out = required(v, 'out');
   writeRecord(path, { ...record, fixRounds: record.fixRounds + 1 });
   mkdirSync(out, { recursive: true });
-  writeFileSync(join(out, 'security-scan.md'), builderNote(record));
+  writeFileSync(join(out, 'security-scan.md'), builderNote(record, typeof v['change'] === 'string' ? v['change'] : undefined));
   return 0;
 }

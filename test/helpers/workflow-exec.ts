@@ -120,8 +120,8 @@ else if (a[0] === 'ticket' && a[1] === 'starter' && process.env.STARTER === 'fai
 else if (a[0] === 'ticket' && a[1] === 'starter') { if (process.env.STARTER === 'stop') { writeFileSync(flag('--out'), '<!-- zforge:stopped -->\\nno write access'); console.log('stop'); } else console.log('go'); }
 else if (a[0] === 'ticket' && a[1] === 'guard' && process.env.GUARD === 'fail') process.exit(3);
 else if (a[0] === 'ticket' && a[1] === 'guard') { if (process.env.GUARD === 'stop') { writeFileSync(flag('--out'), '<!-- zforge:stopped -->\\nalready delivered'); console.log('stop'); } else console.log('go'); }
-// SCAN_SAYS: what scan run answers (default: nothing, as a record that did not move).
-else if (a[0] === 'scan' && a[1] === 'run' && process.env.SCAN_SAYS) console.log(process.env.SCAN_SAYS);
+// SCAN_SAYS: what scan run answers (default: same, a record that did not move).
+else if (a[0] === 'scan' && a[1] === 'run') console.log(process.env.SCAN_SAYS ?? 'same');
 else if (a[0] === 'run-format') { if (process.env.FORMAT_REWRITE) rewrite(); }
 else if (a[0] === 'run-tests' && a.includes('--install')) { if (process.env.INSTALL_REWRITE) rewrite(); process.exit(Number(process.env.INSTALL_EXIT ?? 0)); }
 else if (a[0] === 'run-tests' && a.includes('--baseline') && process.env.BASE_EXIT === 'none') process.exit(1);

@@ -1269,7 +1269,7 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
     if (scanFix) {
       const rel = `zforge-evidence/${id}/security-scan.json`;
       const out = mkdtempSync(join(tmp, 'zforge-scan-'));
-      await scanStartFix(['--record', join(path, rel), '--out', out]);
+      await scanStartFix(['--change', id, '--record', join(path, rel), '--out', out]);
       scanFindings = readFileSync(join(out, 'security-scan.md'), 'utf8');
       rmSync(out, { recursive: true, force: true });
       await wt(['add', '--', rel]);

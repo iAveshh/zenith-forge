@@ -102,10 +102,10 @@ describe('the key scan in the workflow', { timeout: 900_000 }, () => {
   it('a change in flight without a record is scanned from where it left the default branch', () => {
     const p = pipeline('scan-flight', { scan: true });
     expect(toBuild(p, {}).rc).toBe(0);
-    sh(p.dir, `git clone -q -b zforge/issue-1 "${p.origin}" by-hand && cd by-hand && git rm -q ${EV}/security-scan.json && git -c user.name=h -c user.email=h@h commit -qm "no record yet" && git push -q origin HEAD`);
+    sh(p.dir, `git clone -q -b zforge/issue-1 "${p.origin}" by-hand && cd by-hand && git rm -q --ignore-unmatch ${EV}/security-scan.json && git -c user.name=h -c user.email=h@h commit -q --allow-empty -m "no record yet" && git push -q origin HEAD`);
     const next = comment(p, '/zforge');
     expect(next.rc, next.out).toBe(0);
     expect(stages(next.out), next.out).not.toContain('await-scan');
-    expect(record(p).keys).toEqual([]);
+    expect(String(p.gh()['prBody'])).toContain('nothing open');
   });
 });

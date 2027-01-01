@@ -327,10 +327,9 @@ function prepSteps(config: ZforgeConfig, adapter: HarnessAdapter, withStale: boo
       run: REVIEW_TOOLS_SCRIPT,
     });
   }
-  if (withStale) {
-    // Without the program (a failed download, an offline runner) the scan says it could not run; the job goes on.
-    steps.splice(steps.findIndex((st) => st['id'] === 'resolve'), 0, { id: 'scan-tools', name: 'Install the key scan program', if: CHANGE_REF_IF, 'continue-on-error': true, 'timeout-minutes': 5, run: SCAN_TOOLS_SCRIPT });
-  }
+  // Both jobs: the deploy job scans too. Without the program (a failed download, an offline runner) the scan says it
+  // could not run; the job goes on.
+  steps.splice(steps.findIndex((st) => st['id'] === 'resolve'), 0, { id: 'scan-tools', name: 'Install the key scan program', if: CHANGE_REF_IF, 'continue-on-error': true, 'timeout-minutes': 5, run: SCAN_TOOLS_SCRIPT });
   // Right after the trusted config, before anything that can run repository code.
   if (app !== undefined) steps.splice(afterConfig, 0, voiceStep(app));
   return steps;

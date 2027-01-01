@@ -403,7 +403,7 @@ export async function deriveFacts(o: FactsInput): Promise<RunFacts> {
   const ci = await ciFacts(o.config, o.ci);
   if (ci !== undefined) facts.ci = ci;
   if (o.scan !== undefined) {
-    const scan = scanFact(scanRecord(o.scan.record), { mode: o.config.securityScan.secrets, covered: o.scan.covered });
+    const scan = scanFact(scanRecord(o.scan.record), { mode: o.config.securityScan.secrets, covered: o.scan.covered, change: o.folder.changeId });
     if (scan !== undefined) facts.scan = scan;
   }
   return facts;
