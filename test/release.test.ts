@@ -27,7 +27,7 @@ describe('release-check', () => {
     const repo = readReleaseFiles(resolve('.'));
     const { version } = JSON.parse(repo.packageJson) as { version: string };
     // Not before the newest review in the registry.
-    expect(releaseProblems(`v${version}`, repo, new Date('2026-12-31T12:00:00Z'))).toEqual([]);
+    expect(releaseProblems(`v${version}`, repo, new Date('2027-01-01T12:00:00Z'))).toEqual([]);
   });
 
   it('refuses a tag that is not v and the version in package.json', () => {
