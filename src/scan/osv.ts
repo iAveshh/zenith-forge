@@ -9,11 +9,12 @@ import { join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import type { Readable } from 'node:stream';
 import { checkedCopy, cleanEnv, removeQuietly, startFailure } from './betterleaks.js';
+import type { OsvPackage } from './stale.js';
 import { isPinnedOsv } from './tool.js';
 
 export interface OsvProblem { ecosystem: string; name: string; version: string; file: string; problem: string; names: string[]; title: string; severity: number | null; fixed: string[] }
-/** `empty`: the files that were read and hold no package. */
-export type OsvRun = { ok: true; read: string[]; empty: string[]; broken: string[]; problems: OsvProblem[] } | { ok: false; detail: string };
+/** `empty`: the files that were read and hold no package. `packages`: all that the files hold. */
+export type OsvRun = { ok: true; read: string[]; empty: string[]; broken: string[]; problems: OsvProblem[]; packages: OsvPackage[] } | { ok: false; detail: string };
 
 const RUN_MS = 4 * 60_000;
 /** For the program, its lists and both tries. */
@@ -196,11 +197,12 @@ function packageProblems(v: unknown, file: string): OsvProblem[] | null {
 }
 
 /** Null unless every file and package of the report can be read. Files outside the folder are left out. */
-function readReport(path: string, within: (path: string) => string | null): { problems: OsvProblem[] } | null {
+function readReport(path: string, within: (path: string) => string | null): { problems: OsvProblem[]; packages: OsvPackage[] } | null {
   try {
     const report: unknown = JSON.parse(readFileSync(path, 'utf8'));
     if (!isRecord(report) || !Array.isArray(report['results'])) return null;
     const problems: OsvProblem[] = [];
+    const packages: OsvPackage[] = [];
     for (const result of report['results']) {
       if (!isRecord(result) || !isRecord(result['source']) || typeof result['source']['path'] !== 'string' || !Array.isArray(result['packages'])) return null;
       const file = within(result['source']['path']);
@@ -209,9 +211,12 @@ function readReport(path: string, within: (path: string) => string | null): { pr
         const found = packageProblems(entry, file);
         if (found === null) return null;
         problems.push(...found);
+        // packageProblems has seen that both are texts.
+        const { name, version } = (entry as { package: OsvPackage }).package;
+        packages.push({ file, name, version });
       }
     }
-    return { problems };
+    return { problems, packages };
   } catch {
     return null;
   }
@@ -223,7 +228,7 @@ function outcome(end: End, log: ReturnType<typeof logReader>, out: string, withi
   if (log.seen.listFailed) return { ok: false, detail: NO_LIST };
   // 0: nothing found, 1: found, 128: no package in any file, and no report.
   if (end.code !== 0 && end.code !== 1 && end.code !== 128) return { ok: false, detail: `the program ended with ${end.code}` };
-  if (end.code === 128) return { ok: true, ...log.files(), problems: [] };
+  if (end.code === 128) return { ok: true, ...log.files(), problems: [], packages: [] };
   const report = log.seen.lines === 0 ? null : readReport(out, within);
   return report === null ? { ok: false, detail: NO_REPORT } : { ok: true, ...log.files(), ...report };
 }

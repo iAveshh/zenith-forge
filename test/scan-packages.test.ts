@@ -56,7 +56,7 @@ const vulnerability = (id: string, name: string, ranges: unknown[], over: object
 describe.skipIf(!posix)('runOsv', () => {
   it('ends with 0: the files that were read and no problem', async () => {
     const r = await good([log(scanned('a/package-lock.json', 2)), report({ results: [result('a/package-lock.json', [entry('x'), entry('y')])] }), 'exit 0'].join('\n'));
-    expect(r).toEqual({ ok: true, read: ['a/package-lock.json'], empty: [], broken: [], problems: [] });
+    expect(r).toEqual({ ok: true, read: ['a/package-lock.json'], empty: [], broken: [], problems: [], packages: ['x', 'y'].map((name) => ({ file: 'a/package-lock.json', name, version: '1.0.0' })) });
   });
 
   it('ends with 1: the problems, with one name, a title, the severity and the repaired versions', async () => {
@@ -149,8 +149,8 @@ describe.skipIf(!posix)('runOsv', () => {
   });
 
   it('ends with 128: files without packages were read, and without any line nothing was', async () => {
-    expect(await good([log(scanned('a.lock', 0)), 'exit 128'].join('\n'))).toEqual({ ok: true, read: ['a.lock'], empty: ['a.lock'], broken: [], problems: [] });
-    expect(await good([log('No package sources found, --help for usage information.'), 'exit 128'].join('\n'))).toEqual({ ok: true, read: [], empty: [], broken: [], problems: [] });
+    expect(await good([log(scanned('a.lock', 0)), 'exit 128'].join('\n'))).toEqual({ ok: true, read: ['a.lock'], empty: ['a.lock'], broken: [], problems: [], packages: [] });
+    expect(await good([log('No package sources found, --help for usage information.'), 'exit 128'].join('\n'))).toEqual({ ok: true, read: [], empty: [], broken: [], problems: [], packages: [] });
   });
 
   it('any other end is no result', async () => {
@@ -184,7 +184,7 @@ describe.skipIf(!posix)('runOsv', () => {
     );
     const outside = { source: { path: '/etc/other.lock' }, packages: [entry('y', [{ ids: ['A'], aliases: [], max_severity: '9' }], [])] };
     const r = await good([lines, report({ results: [result('a.lock', [entry('x')]), outside] }), 'exit 1'].join('\n'));
-    expect(r).toEqual({ ok: true, read: ['a.lock'], empty: [], broken: [], problems: [] });
+    expect(r).toEqual({ ok: true, read: ['a.lock'], empty: [], broken: [], problems: [], packages: [{ file: 'a.lock', name: 'x', version: '1.0.0' }] });
   });
 
   it.each<[string, string]>([
@@ -765,6 +765,34 @@ describe.skipIf(!posix)('scanPackages', () => {
     expect(levels((await done({ known: removed.of })).findings)).toEqual([['unreadable', 'stop', 'Gemfile.lock']]);
   });
 
+  const manifest = (dependencies: Record<string, string>): string => JSON.stringify({ name: 'app', dependencies });
+
+  it('a package that the manifest gains and the lock file does not hold stops', async () => {
+    onMain(() => {
+      repo.write('package.json', manifest({ old: '^1' }));
+      lock('package-lock.json', ['ms', '2.1.3']);
+    });
+    repo.write('package.json', manifest({ old: '^1', semver: '7.3.7' }));
+    const r = await done();
+    expect(r).toMatchObject({ state: 'checked', files: 1 });
+    const id = createHash('sha256').update(JSON.stringify(['stale', 'package.json', 'semver', '7.3.7'])).digest('hex').slice(0, 6);
+    expect(r.findings).toEqual([
+      {
+        id: `pkg-${id}`, kind: 'stale', level: 'stop', ecosystem: 'npm', name: 'semver', version: '7.3.7', file: 'package.json', problem: '',
+        title: 'the lock file does not hold it', severity: null, fixed: [],
+      },
+    ]);
+    lock('package-lock.json', ['ms', '2.1.3'], ['semver', '7.3.7']);
+    expect((await done()).findings).toEqual([]);
+  });
+
+  it('says nothing about a manifest without a lock file, or with one that cannot be read', async () => {
+    repo.write('package.json', manifest({ semver: '7.3.7' }));
+    expect((await done()).findings).toEqual([]);
+    repo.write('package-lock.json', 'BROKEN');
+    expect(levels((await done()).findings)).toEqual([['unreadable', 'warn', 'package-lock.json']]);
+  });
+
   it('says why there is no result, and leaves no folder behind', async () => {
     lock('Gemfile.lock', ['a', '1']);
     const r = await scan({ program: async () => ({ ok: false, why: 'download', detail: 'github.com: status 503' }) });
@@ -961,5 +989,28 @@ describe.skipIf(real === '' && !required)('scanPackages with the real program (Z
     const r = await scanPackages({ program: async () => ({ ok: true, path: real }), gitDir: join(repo.dir, '.git'), base, tip: repo.commit('uuid') });
     expect(r).toMatchObject({ ok: true, state: 'checked', files: 1, findings: [] });
     expect(existsSync(mark)).toBe(false);
+  });
+
+  it('says which entries of a package.json the lock files of npm, pnpm and yarn 1 do not hold', { timeout: 120_000 }, async () => {
+    if (real === '') throw new Error('ZFORGE_OSV_REQUIRED=1 but ZFORGE_OSV names no program');
+    const repo = newRepo(join(root, 'repo'));
+    const manifest = (dependencies: Record<string, string>): string => JSON.stringify({ name: 'app', version: '1.0.0', dependencies });
+    const npm = JSON.stringify({ name: 'app', lockfileVersion: 3, packages: { '': { name: 'app' }, 'node_modules/ms': { version: '2.1.3' }, 'node_modules/al': { name: 'semver', version: '7.5.0' } } });
+    const pnpm = "lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      ms:\n        specifier: 2.1.3\n        version: 2.1.3\n\npackages:\n\n  ms@2.1.3:\n    resolution: {integrity: sha512-x}\n\n  semver@7.5.0:\n    resolution: {integrity: sha512-x}\n\nsnapshots:\n\n  ms@2.1.3: {}\n\n  semver@7.5.0: {}\n";
+    const yarn = '# yarn lockfile v1\n\n\nms@2.1.3:\n  version "2.1.3"\n\n"al@npm:semver@7.5.0":\n  version "7.5.0"\n';
+    const locks = { n: ['package-lock.json', npm], p: ['pnpm-lock.yaml', pnpm], y: ['yarn.lock', yarn] } as const;
+    for (const [folder, [name, text]] of Object.entries(locks)) {
+      repo.write(`${folder}/package.json`, manifest({}));
+      repo.write(`${folder}/${name}`, text);
+    }
+    const base = repo.commit('base');
+    for (const folder of Object.keys(locks)) repo.write(`${folder}/package.json`, manifest({ ms: '2.1.3', al: 'npm:semver@7.5.0', 'is-number': '^7' }));
+    // Changed lock files: each entry is then held or not by what the program reads.
+    repo.write('n/package-lock.json', `${npm}\n`);
+    repo.write('p/pnpm-lock.yaml', `${pnpm}\n`);
+    repo.write('y/yarn.lock', `${yarn}\n`);
+    const r = await scanPackages({ program: async () => ({ ok: true, path: real }), gitDir: join(repo.dir, '.git'), base, tip: repo.commit('change') });
+    if (!r.ok || r.state !== 'checked') throw new Error(JSON.stringify(r));
+    expect(r.findings.filter((f) => f.kind !== 'problem').map((f) => `${f.kind} ${f.file} ${f.name}`)).toEqual(['stale n/package.json is-number', 'stale p/package.json is-number', 'stale y/package.json is-number']);
   });
 });

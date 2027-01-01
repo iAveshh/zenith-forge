@@ -177,6 +177,17 @@ describe('the packages on the pull request', () => {
     ]);
   });
 
+  it('a package that the lock file does not hold, open and allowed', () => {
+    const stale = { kind: 'stale' as const, name: 'semver', version: '7.3.7', file: 'package.json', problem: '', severity: null, fixed: [] };
+    const { block } = both(record([], { packages: part([
+      pkg({ id: 'pkg-000001', ...stale }), pkg({ id: 'pkg-000002', ...stale, state: 'allowed', allowed: { by: 'amy', at: 'x', reason: 'not used', comment: 2 } }),
+    ]) }));
+    expect(shown(block).split('\n').filter((l) => l.startsWith('- '))).toEqual([
+      '- `pkg-000001` `package.json` names semver 7.3.7, but the lock file does not hold it: open',
+      '- `pkg-000002` `package.json` names semver 7.3.7, but the lock file does not hold it: allowed by `amy`, "not used"',
+    ]);
+  });
+
   it('a warning on a first lock file is explained once; an unreadable warning', () => {
     const { block } = both(record([], { packages: part([
       pkg({ id: 'pkg-000001', level: 'warn', first: true }), pkg({ id: 'pkg-000002', level: 'warn', first: true }),

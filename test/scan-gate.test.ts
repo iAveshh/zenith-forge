@@ -88,6 +88,7 @@ const pkg = (n: number, o: Partial<Pkg> = {}): Pkg => ({
 });
 const part = (found: Pkg[], o: Partial<NonNullable<ScanRecord['packages']>> = {}): NonNullable<ScanRecord['packages']> => ({ state: 'checked', of: 'c'.repeat(64), failed: null, files: 1, existing: 0, found, ...o });
 const unreadable = pkg(9, { kind: 'unreadable', name: '', version: '', problem: '', severity: null, fixed: [] });
+const stale = pkg(8, { kind: 'stale', name: 'semver', version: '7.3.7', file: 'package.json', problem: '', title: 'the lock file does not hold it', severity: null, fixed: [] });
 const shown = (s: string): string => s.replace(/&#(\d+);/g, (_, n: string) => String.fromCharCode(Number(n))).replace(/<\/?code>/g, '`').replace(/\u200b/g, '');
 const fresh = async (scan: ScanRecord, o: Partial<GateInput> = {}): Promise<string> => {
   posts.length = 0;
@@ -196,6 +197,21 @@ describe('gate scan with packages', () => {
     expect(text).not.toContain('@octo');
     expect(text).not.toContain('<!-- zforge:x');
     expect(text.split('\n').filter((l) => l.includes('pkg-000001'))).toHaveLength(1);
+  });
+});
+
+describe('a package that the lock file does not hold', () => {
+  it('is said in the comment, with what to do', async () => {
+    posts.length = 0;
+    const text = shown((await post(record({ keys: [], packages: part([stale]) })))!);
+    expect(text).toContain('**zforge stopped: this change names a package that its lock file does not hold.**');
+    expect(text).toContain('- `pkg-000008` `package.json` names semver 7.3.7, but the lock file does not hold it: open');
+    expect(text).toContain('bring the lock file up to date with your package manager and push. When that is not needed, comment `/zforge allow <id> <reason>`.');
+    expect(text).not.toContain('brings in a package');
+  });
+  it('is in the builder note', () => {
+    expect(builderNote(record({ packages: part([stale]) }), { secrets: 'stop', packages: 'stop' }))
+      .toContain('- pkg-000008: the file "package.json" names "semver" "7.3.7", but the lock file does not hold it');
   });
 });
 

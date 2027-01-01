@@ -25,6 +25,7 @@ function keyNote(k: Key): string {
 
 function packageNote(f: Package): string {
   if (f.kind === 'unreadable') return `- ${f.id}: the file ${q(f.file)} can no longer be read`;
+  if (f.kind === 'stale') return `- ${f.id}: the file ${q(f.file)} names ${q(f.name)} ${q(f.version)}, but the lock file does not hold it`;
   const repair = f.fixed.length === 0 ? 'no repaired version' : `repaired in ${f.fixed.map(q).join(', ')}`;
   return `- ${f.id}: ecosystem ${q(f.ecosystem)}, name ${q(f.name)}, version ${q(f.version)}, problem ${q(f.problem)}, file ${q(f.file)}, ${repair}`;
 }
@@ -62,6 +63,7 @@ const ALLOW = '`/zforge allow <id> <reason>`';
 const KEY_ADVICE = `replace each key at its provider, then comment ${ALLOW}. For a false alarm, use the same command with that as the reason.`;
 const PACKAGE_ADVICE = `take another version or another package and push. When the problem does not touch this project, comment ${ALLOW}.`;
 const FILE_ADVICE = `repair the file, or make it again with your package manager when it is a lock file, and push. When that is not needed, comment ${ALLOW}.`;
+const STALE_ADVICE = `bring the lock file up to date with your package manager and push. When that is not needed, comment ${ALLOW}.`;
 /** What did not fit the record cannot be allowed, so an allow is no way out. */
 const TOO_MANY_ADVICE = 'take the package change back and push, or set `securityScan.packages: warn` in `zforge.yaml` on the default branch, then comment `/zforge`.';
 
@@ -70,6 +72,7 @@ function packageAdvice({ tooMany, open }: Held<Package>): [string, string][] {
   return [
     ...(open.some((f) => f.kind === 'problem') ? [['a package', PACKAGE_ADVICE] as [string, string]] : []),
     ...(open.some((f) => f.kind === 'unreadable') ? [['a package file', FILE_ADVICE] as [string, string]] : []),
+    ...(open.some((f) => f.kind === 'stale') ? [['a lock file', STALE_ADVICE] as [string, string]] : []),
   ];
 }
 
@@ -94,13 +97,17 @@ function afterList(keys: Held<Key>, packages: Held<Package>): string[] {
   ];
 }
 
+/** What the change has of packages, in the words of the first line: the worst of it. */
+function packagesFound({ tooMany, open }: Held<Package>): string[] {
+  const has = (kind: Package['kind']): boolean => open.some((f) => f.kind === kind);
+  if (tooMany || has('problem')) return ['brings in a package with a known problem'];
+  if (has('stale')) return ['names a package that its lock file does not hold'];
+  return has('unreadable') ? ['has a package file that can no longer be read'] : [];
+}
+
 /** What the change has, in the words of the first line. */
 function found(keys: Held<Key>, packages: Held<Package>): string {
-  const lockOnly = !packages.tooMany && packages.open.length > 0 && packages.open.every((f) => f.kind === 'unreadable');
-  const parts = [
-    ...(keys.open.length > 0 || keys.tooMany ? ['contains a leaked key'] : []),
-    ...(lockOnly ? ['has a package file that can no longer be read'] : packages.open.length > 0 || packages.tooMany ? ['brings in a package with a known problem'] : []),
-  ];
+  const parts = [...(keys.open.length > 0 || keys.tooMany ? ['contains a leaked key'] : []), ...packagesFound(packages)];
   return parts.length === 0 ? 'this change is held by the security scan' : `this change ${parts.join(' and ')}`;
 }
 

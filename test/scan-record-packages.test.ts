@@ -54,6 +54,16 @@ describe('mergePackages', () => {
     const other = [pkg(3, { name: 'x', version: '3', problem: 'GHSA-y' }), pkg(4, { name: 'x', version: '3', ecosystem: 'PyPI' })];
     expect(states(mergePackages(mergePackages(undefined, checked(again(1, '1'))), checked(...other)))[0]).toEqual([pkg(1).id, 'gone']);
   });
+  const staleOne = (file: string): PackageFinding => pkg(1, { kind: 'stale', problem: '', fixed: [], severity: null, file });
+  it('a package the lock file does not hold is gone when no longer given, and an allow holds for its file', () => {
+    const first = mergePackages(undefined, checked(staleOne('package.json')));
+    expect(states(mergePackages(first, checked()))).toEqual([[pkg(1).id, 'gone']]);
+    const held = allow(first, pkg(1).id);
+    expect(states(mergePackages(held, checked(staleOne('package.json'))))).toEqual([[pkg(1).id, 'allowed']]);
+    expect(states(mergePackages(held, checked(staleOne('web/package.json'))))).toEqual([[pkg(1).id, 'open']]);
+    expect(parseScanRecord(recordText(withPackages(first)))?.packages?.found[0]?.kind).toBe('stale');
+    expect(scanFact(withPackages(first), { modes: both, covered: true })?.state).toBe('fix');
+  });
   const unreadable = (o: Partial<PackageFinding>): PackageFinding => pkg(9, { kind: 'unreadable', ecosystem: '', name: '', version: '', problem: '', ...o });
   it('a finding of a file that was read but for an include can be repaired', () => {
     const first = mergePackages(undefined, checked(pkg(1)));

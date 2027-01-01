@@ -59,7 +59,7 @@ const allow = z.strictObject({ by: z.string().max(CAP.by), at: z.string().max(40
 const packageFinding = z
   .strictObject({
     id: z.string().regex(/^pkg-[0-9a-f]{6,64}$/),
-    kind: z.enum(['problem', 'unreadable']),
+    kind: z.enum(['problem', 'unreadable', 'stale']),
     level: z.enum(['stop', 'warn']),
     ecosystem: z.string().max(CAP.ecosystem),
     name: z.string().max(CAP.name),
@@ -187,9 +187,9 @@ const capped = (f: PackageFinding): PackageFinding => ({
   fixed: f.fixed.slice(0, CAP.fixed).map((v) => v.slice(0, CAP.version)), ...(f.first ? { first: f.first } : {}),
 });
 
-/** A short id can repeat: an allow holds only for the same finding. An unreadable file is known by its path. */
+/** A short id can repeat: an allow holds only for the same finding. One of a file, not of a problem, is known by its path too. */
 const samePackage = (a: Package, b: PackageFinding): boolean =>
-  a.kind === b.kind && a.ecosystem === b.ecosystem && a.name === b.name && a.version === b.version && a.problem === b.problem && (b.kind !== 'unreadable' || a.file === b.file);
+  a.kind === b.kind && a.ecosystem === b.ecosystem && a.name === b.name && a.version === b.version && a.problem === b.problem && (b.kind === 'problem' || a.file === b.file);
 
 /** The serious and open first. */
 const packageRank = (f: Package): number => (f.level === 'stop' ? { open: 0, allowed: 1, gone: 2 }[f.state] : 3);
@@ -269,6 +269,6 @@ export function scanFact(r: ScanRecord | null, o: { modes: ScanModes; covered: b
   const leaked = keys ? openKeys(r) : [];
   const bad = packages ? openPackages(r) : [];
   if (leaked.length + bad.length === 0) return { state: 'clean', rounds };
-  const repairable = leaked.some((k) => k.inTip && !onlyZforgeWrites(k.file, o.change)) || bad.some((f) => f.kind === 'unreadable' || f.fixed.length > 0);
+  const repairable = leaked.some((k) => k.inTip && !onlyZforgeWrites(k.file, o.change)) || bad.some((f) => f.kind !== 'problem' || f.fixed.length > 0);
   return { state: repairable ? 'fix' : 'person', rounds };
 }

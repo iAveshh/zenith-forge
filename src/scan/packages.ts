@@ -14,9 +14,10 @@ import { removeQuietly } from './betterleaks.js';
 import { findingIds, hardenedGit, type Git } from './keys.js';
 import { packageName, runOsv, TOTAL_MS, type OsvProblem, type OsvRun } from './osv.js';
 import { readRequirements, type Requirements } from './requirements.js';
+import { isManifest, isStaleHelper, staleEntries, type OsvPackage } from './stale.js';
 import { OSV_VERSION, type ToolResult } from './tool.js';
 
-export interface PackageFinding { id: string; kind: 'problem' | 'unreadable'; level: 'stop' | 'warn'; ecosystem: string; name: string; version: string; file: string; problem: string; title: string; severity: number | null; fixed: string[]; first?: true; partial?: true }
+export interface PackageFinding { id: string; kind: 'problem' | 'unreadable' | 'stale'; level: 'stop' | 'warn'; ecosystem: string; name: string; version: string; file: string; problem: string; title: string; severity: number | null; fixed: string[]; first?: true; partial?: true }
 export type PackageScan =
   | { ok: true; state: 'unchanged'; of: string }
   | { ok: true; state: 'checked' | 'no-lock-file'; of: string; files: number; existing: number; findings: PackageFinding[] }
@@ -209,14 +210,15 @@ async function runOnBoth(program: string, git: Git, before: Listing, change: Lis
  * `full`: the read files that hold a package. `broken`: files that could not be read; `partial`: requirements files that
  * were read but for an include, which are in `read` too.
  */
-interface Side { paths: string[]; other: Set<string>; read: Set<string>; full: Set<string>; broken: Set<string>; partial: Set<string>; requirements: Listing['requirements']; problems: OsvProblem[] }
+interface Side { paths: string[]; other: Set<string>; read: Set<string>; full: Set<string>; broken: Set<string>; partial: Set<string>; requirements: Listing['requirements']; problems: OsvProblem[]; packages: OsvPackage[] }
 
 /** What the run says about the files below `name`, with paths of the repository. */
 function side(run: Extract<OsvRun, { ok: true }>, name: 'before' | 'change', listing: Listing, names: Map<string, string>): Side {
   const prefix = `${name}/`;
   const original = (path: string): string => names.get(path) ?? path;
   const own = (paths: string[]): string[] => paths.filter((p) => p.startsWith(prefix)).map((p) => original(p.slice(prefix.length)));
-  const problems = run.problems.filter((p) => p.file.startsWith(prefix)).map((p) => ({ ...p, file: original(p.file.slice(prefix.length)) }));
+  const ofSide = <T extends { file: string }>(found: T[]): T[] => found.filter((p) => p.file.startsWith(prefix)).map((p) => ({ ...p, file: original(p.file.slice(prefix.length)) }));
+  const problems = ofSide(run.problems);
   const empty = new Set(run.empty);
   const requirements = [...listing.requirements];
   const broken = new Set([...own(run.broken), ...requirements.filter(([, r]) => r.text === null).map(([path]) => path)]);
@@ -226,7 +228,7 @@ function side(run: Extract<OsvRun, { ok: true }>, name: 'before' | 'change', lis
   for (const file of broken) read.delete(file);
   const full = new Set(own(run.read.filter((p) => !empty.has(p))).filter((p) => read.has(p)));
   const partial = new Set(requirements.filter(([path, r]) => r.broken && read.has(path)).map(([path]) => path));
-  return { paths: listing.files.map(([path]) => path), other: listing.other, read, full, broken, partial, requirements: listing.requirements, problems };
+  return { paths: listing.files.map(([path]) => path), other: listing.other, read, full, broken, partial, requirements: listing.requirements, problems, packages: ofSide(run.packages) };
 }
 
 const folderOf = (path: string): string => path.slice(0, Math.max(path.lastIndexOf('/'), 0));
@@ -286,21 +288,46 @@ function unreadableFiles(before: Side, change: Side): Draft[] {
   ];
 }
 
+/** The texts of these files of a side. */
+async function texts(git: Git, { files }: Listing, wanted: (path: string) => boolean): Promise<Map<string, string>> {
+  const picked = files.filter(([path]) => wanted(path));
+  const out = new Map<string, string>();
+  await eachBlob(git, picked.map(([, blob]) => blob), (bytes, i) => out.set(picked[i]![0], bytes.toString('utf8')));
+  return out;
+}
+
+/** The entries that manifests gain and their lock files do not hold. */
+async function stalePackages(git: Git, before: Listing, change: Listing, side: Side): Promise<Draft[]> {
+  const old = new Map(before.files.map(([path, blob]) => [path, blob.id]));
+  const unchanged = new Set(change.files.filter(([path, blob]) => old.get(path) === blob.id).map(([path]) => path));
+  const changed = new Set(side.paths.filter((path) => isManifest(path) && !unchanged.has(path) && writable(path)));
+  if (changed.size === 0) return [];
+  const was = await texts(git, before, (path) => changed.has(path));
+  const now = await texts(git, change, isStaleHelper);
+  for (const [path, text] of await texts(git, change, (path) => changed.has(path))) now.set(path, text);
+  const found = staleEntries({ paths: side.paths, read: side.read, unchanged, packages: side.packages, before: (path) => was.get(path), text: (path) => now.get(path) });
+  return found.map((e) => ({ kind: 'stale', level: 'stop', ...e, problem: '', title: 'the lock file does not hold it', severity: null, fixed: [] }));
+}
+
 function withIds(drafts: Draft[]): PackageFinding[] {
   const order = (f: Draft): string => JSON.stringify([f.file, f.ecosystem, f.name, f.version, f.problem]);
   const sorted = [...drafts].sort((a, b) => (order(a) < order(b) ? -1 : 1));
-  const places = sorted.map((f) => (f.kind === 'unreadable' ? [f.kind, f.file] : [f.kind, f.ecosystem, f.name, f.version, f.problem]));
+  const places = sorted.map((f) => {
+    if (f.kind === 'unreadable') return [f.kind, f.file];
+    return f.kind === 'stale' ? [f.kind, f.file, f.name, f.version] : [f.kind, f.ecosystem, f.name, f.version, f.problem];
+  });
   const ids = findingIds(places, undefined, 'pkg-');
   return sorted.map((f, i) => ({ id: ids[i]!, ...f }));
 }
 
-function compare(run: Extract<OsvRun, { ok: true }>, names: Map<string, string>[], listings: { before: Listing; change: Listing }, of: string): PackageScan {
+async function compare(git: Git, run: Extract<OsvRun, { ok: true }>, names: Map<string, string>[], listings: { before: Listing; change: Listing }, of: string): Promise<PackageScan> {
   const before = side(run, 'before', listings.before, names[0]!);
   const change = side(run, 'change', listings.change, names[1]!);
   // All package files removed is a result; otherwise no file that can be read on either side is not.
   const state = change.paths.length > 0 && before.read.size === 0 && change.read.size === 0 ? 'no-lock-file' : 'checked';
   const existing = new Set(before.problems.map((p) => JSON.stringify([p.ecosystem, p.name, p.version]))).size;
-  const findings = withIds([...newProblems(before, change.problems), ...unreadableFiles(before, change)]);
+  const stale = await stalePackages(git, listings.before, listings.change, change);
+  const findings = withIds([...newProblems(before, change.problems), ...unreadableFiles(before, change), ...stale]);
   return { ok: true, state, of, files: change.read.size, existing, findings };
 }
 
@@ -331,7 +358,7 @@ export async function scanPackages(o: { program: () => Promise<ToolResult>; gitD
     if (!program.ok) throw new Failed(`the scan program was not installed (${program.why}): ${program.detail}`);
     const { run, names } = await runOnBoth(program.path, git, before, change, deadline);
     if (!run.ok) throw new Failed(run.detail);
-    return compare(run, names, { before, change }, of);
+    return await compare(git, run, names, { before, change }, of);
   } catch (e) {
     return { ok: false, of, detail: reason(e) };
   }

@@ -1524,6 +1524,7 @@ describe('AI review in the workflow', () => {
     // Re-pinned for stack environments (2026-12-21): the config step publishes ZFORGE_STACK_HOME and ZFORGE_STACK_PATH, and the builder agent's line runs with them; nothing else moved (render diff checked).
     // Re-pinned after that change's review: the agent program is found on the trusted PATH (agent_program) and BUNDLE_PATH is gone.
     // Taken after the /dismiss change and before AI reviewer round 2 (lows, reviewer model per level, second look).
+    // Re-pinned 2027-01-01 (a package the lock file does not hold, and pnpm's flag, in the scan fix note): only the prelude's sha256 (render diff checked).
     // With none of the round 2 settings used, a client with the reviewer on gets the same workflow as before round 2.
     // No task of round 2 may edit these values.
     // Re-pinned once in round 3 (2026-12-21), deliberately: review_record now gives `review record` zforge's own facts
@@ -1632,9 +1633,9 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-31 (key scan, a local change): the prelude's sha256 (render diff checked: only those lines).
     // Re-pinned 2027-01-01 (texts of the security scan, scan start-fix --config): only the prelude's sha256 (render diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '55a55e96dae6ad7bbc1c20498641119e60784e9e244e32f8100dfde0126dfeba'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '7247d92f0dde037784460d25e548f110d281220ccb76827a1488466b1719aa64'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', 'c4ad133dc5bc7009b6ea9caa90edf4ee3690086f611678aded8a2f949fc11198'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', 'ce2b65635701365bf31369e5c59a6ae2d81cafbf972e2ba6d8d31d22bbb0655b'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '4c30ac37965183eeae1ac9c01b6950e14bc5277dc456bbb3826b819ff4c39018'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', 'a8cb51fdc43137abe549c8d6f3d506799ae45887a6c93410e1e6472a0a542af9'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -1814,10 +1815,11 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2026-12-30 (numbered files before a deploy): numbers_begin in the deploy step, --config for deploy-check, the loop looks again at await-deploy-approval, and the prelude's sha256 (render diff checked: only those lines).
     // Re-pinned 2026-12-31 (key scan, a local change): the prelude's sha256 (render diff checked: only those lines).
     // Re-pinned 2027-01-01 (texts of the security scan, scan start-fix --config): only the prelude's sha256 (render diff checked).
+    // Re-pinned 2027-01-01 (a package the lock file does not hold, and pnpm's flag, in the scan fix note): only the prelude's sha256 (render diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', 'fc0cd50f413971f72910c42fc8035b6fb4cbe23dfbb6df29816845c0b5120465'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '702b170aa1d7612ce606ecf2e73bf91297b3e2d27667da32c5f979cea29b041a'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '545fac557ff69ee336159933a16fbbe6daf823f6f3eea0c3c4d74e94517e61ba'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '1b61f4a1aafe11a53d87c7e850d1e1bddf7829f9647ba73cff108d123f9f46af'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '6af6aceca833c0c0297da36c61f9aac935850e459e0cf0d62ade7969b39c80fd'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', 'd103cd95adf2b848225e70d149699c0b3eb7adaef77e8657b977b38e7fbedbdf'],
     ];
     for (const [c, h, want] of cases) {
       const a = getAdapter(h as never);
