@@ -143,3 +143,88 @@ describe('changed scripts of package.json', () => {
     expect(switchedOff('', { commands: ['npm run lint'], scripts: { before: { lint: 'a' }, after: { lint: 'a' } } }).rules).toEqual([]);
   });
 });
+
+describe('long untrusted lines', () => {
+  const quick = (diff: string): Switched => {
+    const start = performance.now();
+    const got = run(diff);
+    expect(performance.now() - start).toBeLessThan(2000);
+    return got;
+  };
+
+  it('reads long runs of spaces in linear time', () => {
+    expect(quick(added('a.ts', ...Array.from({ length: 100 }, () => `${' '.repeat(9999)}x`))).comments).toEqual([]);
+  });
+
+  it('reads quotes that never close in linear time', () => {
+    expect(quick(added('a.ts', ...Array.from({ length: 100 }, () => `'${"\\'".repeat(4999)}`))).comments).toEqual([]);
+  });
+
+  it('pairs very many hits in linear time', () => {
+    const n = 40000;
+    const body = [...Array.from({ length: n }, (_, i) => `-a${i}  # noqa: A`), ...Array.from({ length: n }, (_, i) => `+b${i}  # noqa: B`)];
+    expect(quick(patch('a.py', body)).more).toBe(n - 50);
+  });
+
+  it('reads only the first 10,000 characters of a line', () => {
+    expect(texts('a.py', `${'x'.repeat(10_000)}  # noqa`)).toEqual([]);
+  });
+});
+
+describe('any, counted by number', () => {
+  const count = (...body: string[]): number => run(patch('a.ts', body)).comments.length;
+
+  it('counts every any on a line', () => {
+    expect(texts('a.ts', 'function f(a: any, b: any): any {}')).toHaveLength(3);
+    expect(texts('a.ts', 'let m: Map<any, any>;')).toHaveLength(2);
+    expect(texts('a.ts', 'let l: any[];')).toHaveLength(1);
+  });
+
+  it('pairs removed and added ones by number on lines that are alike', () => {
+    expect(count('-const a: any = f();', '+const a: any = g(x as any, y as any);')).toBe(2);
+    expect(count('-export const a: any = 1;', '+export const a: any = 2;')).toBe(0);
+    expect(count('-return x as any;', '+return x.y as any;')).toBe(0);
+    expect(count('-const a: any = 1;', '+function g(q: any) {}')).toBe(1);
+    expect(count('-export const a: any = 1;', '+export const b: any = 1;')).toBe(1);
+  });
+
+  it('counts `= any` and `| any`, not comparisons, assignments of a value named any, or `||`', () => {
+    for (const line of ['type T = any;', 'function f<T = any>() {}', 'let a: string | any;']) expect(texts('a.ts', line), line).toHaveLength(1);
+    for (const line of ['if (x == any) {}', 'if (x >= any) {}', 'n += any;', 'const v = x || any;', 'if (a < any) {}']) expect(texts('a.ts', line), line).toEqual([]);
+  });
+});
+
+describe('ts directives in block comments', () => {
+  it('finds them in a doc comment and on the last line of a block comment', () => {
+    for (const d of ['@ts-ignore', '@ts-expect-error']) {
+      expect(texts('a.ts', `/** ${d} */`)).toEqual([d]);
+      expect(texts('a.ts', ` * ${d} */`)).toEqual([d]);
+      expect(texts('a.ts', ` * ${d} is not for this code`)).toEqual([]);
+    }
+  });
+});
+
+describe('Rust, Java and C# markers', () => {
+  it('end at the closing bracket, so that an edit after the marker is not new', () => {
+    expect(texts('a.rs', '#[allow(dead_code)] fn a() {}')).toEqual(['#[allow(dead_code)]']);
+    expect(texts('a.rs', '#[allow(dead_code, reason = "a)b")] fn a() {}')).toEqual(['#[allow(dead_code, reason = "a)b")]']);
+    expect(texts('A.java', '@SuppressWarnings({"a", "b"}) void f() {}')).toEqual(['@SuppressWarnings({"a", "b"})']);
+    expect(texts('A.cs', '#pragma warning disable CS1 // why')).toEqual(['#pragma warning disable CS1']);
+    expect(run(patch('a.rs', ['-#[allow(dead_code)] fn a() {}', '+#[allow(dead_code)] fn b() {}'])).comments).toEqual([]);
+  });
+
+  it('do not count in commented-out code', () => {
+    for (const [file, line] of [
+      ['a.rs', '// #[allow(dead_code)]'], ['A.java', '// @SuppressWarnings("x")'], ['A.java', '/* @SuppressWarnings("x") */'], ['A.java', ' * @SuppressWarnings("x")'], ['A.cs', '// #pragma warning disable CS1'],
+    ] as const) expect(texts(file, line), line).toEqual([]);
+  });
+});
+
+describe('more ways to run a script', () => {
+  it('finds the script', () => {
+    for (const command of ['yarn workspaces run lint', 'npm run "lint"', "npm run 'lint'", 'npm --loglevel error run lint', 'npm --loglevel error test && pnpm --loglevel warn lint']) {
+      const got = switchedOff('', { commands: [command], scripts: { before: { lint: 'a' }, after: { lint: 'b' } } });
+      expect(got.rules, command).toEqual(['package.json (script lint)']);
+    }
+  });
+});
