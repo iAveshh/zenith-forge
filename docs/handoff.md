@@ -159,7 +159,7 @@ The docs were redone in zforge's own style on 2027-01-02 (plan `superpowers/plan
 
 ### Later, not designed
 
-Feature flags, and deploys after the merge behind them (item 13 of the plan, after the alerts); Phase 3; the later steps of Phase 2.
+Feature flags, and deploys after the merge behind them (item 13 of the plan, after the alerts; design: `docs/superpowers/specs/2027-01-02-feature-flags-design.md`); Phase 3; the later steps of Phase 2.
 
 ## 7. Decisions already made
 
