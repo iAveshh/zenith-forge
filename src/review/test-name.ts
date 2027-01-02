@@ -733,9 +733,9 @@ const SKIP_HEADER: Record<Family, RegExp> = {
   python: /\b(?:skip|skipif|skipIf|skipUnless|xfail|expectedFailure)\b/,
   go: /(?!)/,
   rust: /#\[\s*ignore\b/,
-  // The name ends here, as in test-integrity.ts. So unlike a conditional skip elsewhere, JUnit's @DisabledIf..., @DisabledOnOs
-  // and @DisabledIn...Mode count as running: Spring puts the last on classes that every ordinary test run does run.
-  java: /@(?:Disabled|Ignore)(?![A-Za-z])|\benabled\s*=\s*false\b/,
+  // Every @Disabled... and @Ignore... skips, conditional ones too. Except exactly these two: they leave a test out of a native
+  // image or an AOT run only, and Spring puts them on classes that every ordinary test run does run.
+  java: /@(?:[\w$]+\.)*(?!(?:DisabledInNativeImage|DisabledInAotMode)(?![\w$]))(?:Disabled|Ignore)|\benabled\s*=\s*false\b/,
   csharp: /\[\s*(?:Ignore|Explicit)\b|,\s*(?:Ignore|Explicit)\b|\bSkip\s*=/,
   swift: /\.disabled\b/,
   php: /@group\s+skip/,
@@ -744,9 +744,9 @@ const SKIP_HEADER: Record<Family, RegExp> = {
   other: /(?!)/,
 };
 const SKIP_BODY = /pytest\.(?:skip|xfail)\s*\(|self\.skipTest\s*\(|raise\s+(?:unittest\.)?SkipTest|\b[tbf]\.(?:Skip|Skipf|SkipNow)\s*\(|Assert\.(?:Ignore|Skip|Inconclusive)\s*\(|XCTSkip|markTest(?:Skipped|Incomplete)|assumeTrue\s*\(\s*false(?![\w$])/;
-// `skip` or `pending` alone at the start of a line is a call that skips in Ruby and in shell tests (bats, in `other`), not
-// where it names a variable: not before an assignment, a `.`, `[`, `,` or `:`.
-const SKIP_LINE = /(?:^|\n)[ \t]*(?:skip|pending)(?![\w$?!.[,:]|[ \t]*(?::=|(?:\|\||&&|<<|>>|\*\*|[-+*/%&|^])?=(?![=~>])))/;
+// A line that starts with `skip` or `pending` skips (Ruby, bats, ScalaTest, an imported pytest.skip), unless it names a
+// variable: an assignment or field, a member of it (`pending.append`), a Go declaration, or a longer word.
+const SKIP_LINE = /(?:^|\n)[ \t]*(?:skip|pending)(?![\w$?!.]|:(?!:)|[ \t]+(?:\[\])?(?:u?int(?:8|16|32|64)?|bool|string)[ \t]*(?:=|\n|$)|[ \t]*(?:\[[^\]\n]{0,200}\][ \t]*)?(?:,[ \t]*[\w$.]{1,100}[ \t]*){0,20}(?::=|\+\+|--|<-|(?:\|\||&&|<<|>>|\*\*|[-+*/%&|^])?=(?![=~>])))/;
 
 /** The declarations of a test function or method of this name, and whether the language takes it for a test. */
 function declarations(family: Family, name: string): { at: RegExp; isTest: (head: string) => boolean } | null {
@@ -800,7 +800,7 @@ function otherHits(family: Family, text: string, code: string, bare: string, nam
   const add = (at: number, end: number, skipped: boolean): void => {
     const [a, b] = body(bare, at, end, indented);
     const inner = bare.slice(Math.max(a, end), b);
-    hits.push({ at, skipped: all || skipped || inside(off, at) || SKIP_HEADER[family].test(header(code, bare, at, end)) || SKIP_BODY.test(inner) || ((family === 'ruby' || family === 'other') && SKIP_LINE.test(inner)) });
+    hits.push({ at, skipped: all || skipped || inside(off, at) || SKIP_HEADER[family].test(header(code, bare, at, end)) || SKIP_BODY.test(inner) || SKIP_LINE.test(inner) });
   };
   // `Class.method`, `Class::method`: the function is the last part.
   const last = printed && family === 'python' && plain.includes('::') ? plain.slice(plain.lastIndexOf('::') + 2)
