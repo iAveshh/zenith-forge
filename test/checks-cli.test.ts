@@ -340,6 +340,21 @@ describe('checks run: /zforge allow', () => {
     expect(rec().fixFrom).toBeUndefined();
   });
 
+  it('--allows-only reads the comments into the record and runs no command', async () => {
+    change('src/b.txt', 'BAD new\n');
+    await run();
+    const runs = ran().length;
+    const { gh } = fake([said(11, `/zforge allow ${rec().parts.lint!.id} test data`)]);
+    const only = () => capture(() => checksRun(['--allows-only', '--record', record, '--config', config, ...PR], { gh }));
+    writeFileSync(record, checksText({ ...rec(), unfinished: true }));
+    expect(await only()).toBe('changed');
+    expect(rec()).toMatchObject({ unfinished: true, parts: { lint: { allowed: { by: 'alice' } } } });
+    expect(await only()).toBe('same');
+    expect(ran()).toHaveLength(runs);
+    rmSync(record);
+    expect(await only()).toBe('same');
+  });
+
   it('a failed post or a failed read of the comments only warns', async () => {
     change('src/b.txt', 'BAD new\n');
     await run();

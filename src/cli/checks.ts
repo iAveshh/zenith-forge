@@ -77,11 +77,14 @@ async function endRound(r: ChecksRecord, o: { commands: ChecksCommands; gitDir: 
  * record. `--git-dir` is a trusted bare copy that holds `--tip` and `--base` (the default branch's tip). `--seconds` is
  * the time this run has left. Prints `off` (no command), `same`, `changed` (commit the record) or `more` (unfinished,
  * and a new run is left for it).
+ *
+ * `--allows-only` runs no command: it reads the `/zforge allow` comments of `--pr` into the record. The workflow reads them
+ * this way, in a process of its own with the GitHub token, as the one that runs the commands holds none.
  */
 export async function checksRun(argv: string[], deps: Limits & { gh?: AllowGh } = {}): Promise<number> {
   const v = parse(argv, {
     change: { type: 'string' }, 'git-dir': { type: 'string' }, base: { type: 'string' }, tip: { type: 'string' }, code: { type: 'string' }, record: { type: 'string' },
-    seconds: { type: 'string' }, 'no-retry': { type: 'boolean' }, repo: { type: 'string' }, pr: { type: 'string' }, as: { type: 'string' }, proxy: { type: 'string' }, 'redact-fd': { type: 'string' },
+    seconds: { type: 'string' }, 'no-retry': { type: 'boolean' }, 'allows-only': { type: 'boolean' }, repo: { type: 'string' }, pr: { type: 'string' }, as: { type: 'string' }, proxy: { type: 'string' }, 'redact-fd': { type: 'string' },
   });
   const as = runAsFrom(v);
   const removed = typeof v['redact-fd'] === 'string' ? readRedactions(v['redact-fd'], 'no check was run') : [];
@@ -89,6 +92,15 @@ export async function checksRun(argv: string[], deps: Limits & { gh?: AllowGh } 
   const commands = commandsOf(cfg.stack);
   if (Object.keys(commands).length === 0) {
     process.stdout.write('off\n');
+    return 0;
+  }
+  if (v['allows-only'] === true) {
+    const at = required(v, 'record');
+    const before = readRecord(at);
+    const read = before === null ? null : await allows(deps.gh ?? ghClient(v), parsePr(required(v, 'pr')), before);
+    const moved = read !== null && !sameText(before, read);
+    if (moved) writeRecord(at, read);
+    process.stdout.write(moved ? 'changed\n' : 'same\n');
     return 0;
   }
   const [change, gitDir, baseTip, tip, codeSig, path, seconds] = ['change', 'git-dir', 'base', 'tip', 'code', 'record', 'seconds'].map((n) => required(v, n)) as [string, string, string, string, string, string, string];
