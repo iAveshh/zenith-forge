@@ -58,6 +58,9 @@ export function checksWaitText(r: ChecksRecord | null, o: { secrets: string[]; u
   if (r === null || o.unchecked === true) {
     return plain('unchecked', 'the lint and type checks have not run on the newest code', 'The change waits until they have seen it.');
   }
+  if (r.unfinished === true && r.late === true) {
+    return plain(`late ${sliceSafe(r.codeSig, 16)}`, 'the checks are done, but each run has too little time left for the verification', 'The change waits for the verification. `/zforge` starts a new run.');
+  }
   if (r.unfinished === true) {
     return plain(`unfinished ${sliceSafe(r.codeSig, 16)}`, 'the lint and type checks did not finish in the time of a run, also after new runs', 'The change waits until every check has run. `/zforge` goes on with what is left.');
   }

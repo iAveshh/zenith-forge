@@ -262,11 +262,28 @@ describe('checks run', () => {
       expect(rec().unfinished).toBeUndefined();
     }
     expect(await only('--count-restart')).toBe('limit');
-    expect(rec()).toMatchObject({ restarts: 4, unfinished: true });
+    // Every check is done and nothing is open: what did not fit into a run is what comes after.
+    expect(rec()).toMatchObject({ restarts: 4, unfinished: true, late: true });
     expect(await only('--reset-restarts')).toBe('changed');
     expect(rec()).toMatchObject({ restarts: 0, unfinished: true });
     expect(await only('--reset-restarts')).toBe('same');
     expect(ran()).toHaveLength(1);
+    // The next run finds nothing left to run, and the change is no longer held.
+    expect(await run()).toBe('changed');
+    expect(rec().unfinished).toBeUndefined();
+    expect(rec().late).toBeUndefined();
+  });
+
+  it.each<[string, () => Promise<void>]>([
+    ['a check is open', async () => { change('src/b.txt', 'BAD new\n'); await run(); }],
+    ['a check has not run', async () => { change('src/b.txt', 'x\n'); await run(); writeFileSync(record, checksText({ ...rec(), parts: {} })); }],
+    ['a run did not finish', async () => { change('src/b.txt', 'x\n'); await run(); writeFileSync(record, checksText({ ...rec(), unfinished: true })); }],
+  ])('at the limit of restarts, checks are not called done while %s', async (_, make) => {
+    await make();
+    writeFileSync(record, checksText({ ...rec(), restarts: 4 }));
+    await capture(() => checksRun(['--count-restart', '--record', record, '--config', config]));
+    expect(rec()).toMatchObject({ unfinished: true });
+    expect(rec().late).toBeUndefined();
   });
 
   it('a command cut by its own limit gives no result', async () => {

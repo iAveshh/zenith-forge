@@ -2,7 +2,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Kind } from '../checks/compare.js';
-import { CHECKS_FIX_ROUNDS, CHECKS_RESTARTS, checksFact, checksText, openProblems, parseChecksRecord, type ChecksCommands, type ChecksRecord } from '../checks/record.js';
+import { CHECKS_FIX_ROUNDS, CHECKS_RESTARTS, checksFact, checksText, isOpen, openProblems, parseChecksRecord, type ChecksCommands, type ChecksRecord } from '../checks/record.js';
 import { KINDS, runChecks, type Limits } from '../checks/run.js';
 import { secretValuesFrom } from '../evidence/secrets.js';
 import { readCheckAllows } from '../checks/allow.js';
@@ -83,7 +83,7 @@ async function endRound(r: ChecksRecord, o: { commands: ChecksCommands; gitDir: 
  *
  * Every restart for the checks is counted in the record, so that a default branch that keeps moving cannot restart without
  * end. `--count-restart` counts one that the workflow wants for itself: `more`, or `limit` when no restart is left, which
- * leaves the record unfinished. `--reset-restarts` is for a run that a person or a push started: `changed` or `same`.
+ * leaves the record unfinished (and `late` when the checks themselves are done and clean). `--reset-restarts` is for a run that a person or a push started: `changed` or `same`.
  */
 export async function checksRun(argv: string[], deps: Limits & { gh?: AllowGh } = {}): Promise<number> {
   const v = parse(argv, {
@@ -109,7 +109,12 @@ export async function checksRun(argv: string[], deps: Limits & { gh?: AllowGh } 
     }
     if (before === null) throw new UsageError('--count-restart needs the record of the checks');
     const left = before.restarts < CHECKS_RESTARTS;
-    writeRecord(at, left ? { ...before, restarts: before.restarts + 1 } : { ...before, unfinished: true });
+    // At the limit with every check done and nothing open, what has no time is what comes after: it is said so.
+    const clean = before.unfinished !== true && KINDS.every((kind) => {
+      const p = before.parts[kind];
+      return commands[kind] === undefined || (p !== undefined && p.command === commands[kind] && !isOpen(p));
+    });
+    writeRecord(at, left ? { ...before, restarts: before.restarts + 1 } : { ...before, unfinished: true, ...(clean ? { late: true } : {}) });
     process.stdout.write(left ? 'more\n' : 'limit\n');
     return 0;
   }

@@ -148,7 +148,7 @@ export async function runChecks(input: ChecksInput): Promise<{ record: ChecksRec
   const set = KINDS.filter((kind) => o.commands[kind] !== undefined);
   const pending = set.filter((kind) => !stands(o, kind));
   if (prev !== null && pending.length === 0) {
-    const { unfinished: _, ...record } = prev;
+    const { unfinished: _, late: __, ...record } = prev;
     return { record, cut: false, ran: false };
   }
 

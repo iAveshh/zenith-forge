@@ -99,6 +99,13 @@ describe('the comment of await-checks', () => {
     expect(out).toContain('comment `/zforge`');
     expect(out).not.toContain('/zforge allow');
   });
+  it('done checks in a run with no time left for the verification say so, not that they did not finish', () => {
+    const out = text(record({ unfinished: true, late: true, restarts: 4, parts: {} }));
+    expect(out).toContain('the checks are done, but each run has too little time left for the verification');
+    expect(out).not.toContain('did not finish');
+    expect(out).toContain('comment `/zforge`');
+    expect(out).not.toBe(text(record({ unfinished: true, restarts: 4, parts: {} })));
+  });
   it('code that was not checked, with or without a record, says nothing of the old list', () => {
     for (const r of [null, record()]) {
       const out = text(r, { unchecked: true });

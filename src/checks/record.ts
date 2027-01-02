@@ -48,6 +48,8 @@ export interface ChecksRecord {
   /** The newest `/zforge allow` comment that was handled. */
   readTo: number;
   unfinished?: true;
+  /** Beside `unfinished`: the checks are done and nothing is open, and no restart is left for what comes after them. */
+  late?: true;
   parts: Partial<Record<Kind, CheckPart>>;
   bases: Partial<Record<Kind, { commit: string; command: string; result: Base }>>;
   switched: Switched;
@@ -99,6 +101,7 @@ const record = z.strictObject({
   restarts: whole.max(99),
   readTo: whole,
   unfinished: z.literal(true).optional(),
+  late: z.literal(true).optional(),
   parts: kinds(part),
   bases: kinds(z.strictObject({ commit: sha, command, result: baseResult })),
   switched: z.strictObject({
