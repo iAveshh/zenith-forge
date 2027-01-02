@@ -123,8 +123,15 @@ export function parseChecksRecord(text: string): ChecksRecord | null {
 
 const json = (r: ChecksRecord): string => `${JSON.stringify(r, null, 2)}\n`;
 
+/** A text that cannot be read back would lose the rounds, the restarts and the allows: it is never saved. */
+function readable(text: string): string {
+  if (parseChecksRecord(text) === null) throw new Error('the record of the checks would not be readable');
+  return text;
+}
+
 /**
- * The record as it is saved, always one that `parseChecksRecord` reads. A base with very many problems is not stored, so
+ * The record as it is saved, always one that `parseChecksRecord` reads; it throws else. A base with very many problems
+ * is not stored, so
  * it is run again; so are all bases when the record would be too long, and then the keys of long lists go too.
  */
 export function checksText(r: ChecksRecord): string {
@@ -140,11 +147,11 @@ export function checksText(r: ChecksRecord): string {
   };
   const full = { ...r, bases, switched };
   let text = json(full);
-  if (bytes(text) <= CHECKS_RECORD_MAX) return text;
+  if (bytes(text) <= CHECKS_RECORD_MAX) return readable(text);
   text = json({ ...full, bases: {} });
-  if (bytes(text) <= CHECKS_RECORD_MAX) return text;
+  if (bytes(text) <= CHECKS_RECORD_MAX) return readable(text);
   const parts = Object.fromEntries(Object.entries(r.parts).map(([kind, { keys: _, ...p }]) => [kind, p]));
-  return json({ ...full, bases: {}, parts });
+  return readable(json({ ...full, bases: {}, parts }));
 }
 
 const keyCounts = (list: readonly Problem[]): Record<string, number> => countKeys(list.map((p) => problemKey(p)));
@@ -193,7 +200,8 @@ export function checksFact(r: ChecksRecord | null, o: { commands: ChecksCommands
 }
 
 const capped = (p: Problem): Problem => ({
-  file: sliceSafe(p.file, CAP.file), line: p.line, level: p.level,
+  // A number too large to be exact is no line; the record could not be read back with it.
+  file: sliceSafe(p.file, CAP.file), line: p.line !== null && Number.isSafeInteger(p.line) && p.line >= 0 ? p.line : null, level: p.level,
   message: sliceSafe(p.message, CAP.message), rule: p.rule === null ? null : sliceSafe(p.rule, CAP.rule),
 });
 

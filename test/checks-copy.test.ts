@@ -1,7 +1,7 @@
-import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { copyOf } from '../src/checks/copy.js';
 import { newRepo, type Repo } from './helpers/scan.js';
@@ -50,7 +50,7 @@ describe('copyOf', () => {
       expect(readdirSync(c.home)).toEqual([]);
       expect(c.home).not.toBe(c.root);
     } finally {
-      c.done();
+      await c.done();
     }
     expect(existsSync(c.root)).toBe(false);
     expect(existsSync(c.home)).toBe(false);
@@ -62,30 +62,81 @@ describe('copyOf', () => {
     mkdirSync(locked, { recursive: true });
     writeFileSync(join(locked, 'a'), 'x');
     chmodSync(locked, 0o500);
-    c.done();
+    await c.done();
     expect(existsSync(c.home)).toBe(false);
     expect(readFileSync(outside, 'utf8')).toBe('not part of the change\n');
   });
 
-  it('an account gets its own copy below its home, made and removed through sudo', async () => {
+  /** A fake sudo that runs as this user, and a fake pgrep that says what `pgrep` answers. */
+  const account = (o: { pgrep?: number; pids?: number; tar?: string } = {}): { rt: string; log: string } => {
     const bin = join(dir, 'bin');
     const rt = join(dir, 'rt');
     const log = join(dir, 'sudo.log');
     mkdirSync(bin);
     mkdirSync(join(rt, 'home-zforge-code'), { recursive: true });
-    writeFileSync(join(bin, 'sudo'), `#!/bin/sh\necho "$*" >> '${log}'\n[ "$2" = pkill ] && exit 0\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n`);
-    chmodSync(join(bin, 'sudo'), 0o755);
+    writeFileSync(join(bin, 'sudo'), `#!/bin/sh\necho "$*" >> '${log}'\ncase "$2" in pkill | crontab | atq) exit 0 ;; esac\nwhile [ "$1" != -- ]; do shift; done\nshift\n${o.tar === undefined ? '' : `[ "$1" != tar ] || ${o.tar}\n`}exec "$@"\n`);
+    writeFileSync(join(bin, 'pgrep'), `#!/bin/sh\necho "pgrep $*" >> '${log}'\n${o.pids === undefined ? '' : `echo ${o.pids}\n`}exit ${o.pgrep ?? 1}\n`);
+    for (const f of ['sudo', 'pgrep']) chmodSync(join(bin, f), 0o755);
     vi.stubEnv('PATH', `${bin}:${process.env['PATH']}`);
     vi.stubEnv('RUNNER_TEMP', rt);
-    const c = await copyOf({ gitDir: bare, commit, as: { account: 'zforge-code' } });
-    expect(c.root.startsWith(join(rt, 'home-zforge-code'))).toBe(true);
+    return { rt, log };
+  };
+  const AS = { account: 'zforge-code' };
+
+  it('an account gets a copy in a folder of its own that it cannot write, made and emptied through sudo', async () => {
+    const { rt, log } = account();
+    const c = await copyOf({ gitDir: bare, commit, as: AS });
+    const own = dirname(c.root);
+    expect(dirname(own)).toBe(rt);
+    expect(dirname(c.home)).toBe(own);
+    expect(statSync(own).mode & 0o7777).toBe(0o711);
     expect(git(c.root, 'rev-parse', 'HEAD')).toBe(commit);
     expect(existsSync(join(c.root, 'zforge-evidence'))).toBe(false);
-    c.done();
-    expect(readdirSync(join(rt, 'home-zforge-code'))).toEqual([]);
+    await c.done();
+    expect(existsSync(own)).toBe(false);
     const calls = readFileSync(log, 'utf8');
     expect(calls).toMatch(/-n -u zforge-code -- tar .*--no-same-owner/);
-    expect(calls).toContain('-n pkill -KILL -u zforge-code');
+    // Before the folder is opened for the account, none of its processes run.
+    expect(calls.indexOf('-n pkill -KILL -u zforge-code')).toBe(0);
+    expect(calls).toContain('-n pkill -KILL -U zforge-code');
+    expect(calls.indexOf('pgrep -U zforge-code')).toBeLessThan(calls.indexOf('mkdir'));
+  });
+
+  it('the same layout without an account: a folder of its own above each copy', async () => {
+    const a = await copyOf({ gitDir: bare, commit });
+    writeFileSync(join(a.root, '..', 'planted'), 'x');
+    const b = await copyOf({ gitDir: bare, commit });
+    expect(existsSync(join(b.root, '..', 'planted'))).toBe(false);
+    await a.done();
+    await b.done();
+  });
+
+  it('throws when a process of the account survives, and makes no copy', async () => {
+    const { rt, log } = account({ pgrep: 0 });
+    await expect(copyOf({ gitDir: bare, commit, as: AS })).rejects.toThrow('processes of the account zforge-code survived');
+    expect(readFileSync(log, 'utf8').match(/pkill -KILL -u/g)).toHaveLength(3);
+    expect(readFileSync(log, 'utf8')).not.toContain('mkdir');
+    expect(readdirSync(rt)).toEqual(['home-zforge-code']);
+  });
+
+  it('a process that has ended and only waits to be collected is no survivor', async () => {
+    // The shell's child ends while its parent, now `sleep`, never collects it.
+    const parent = spawn('sh', ['-c', 'sh -c "exit 0" & echo $!; exec sleep 30'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    try {
+      const pid = Number(await new Promise<string>((r) => parent.stdout.once('data', (d: Buffer) => r(d.toString()))));
+      await vi.waitFor(() => expect(readFileSync(`/proc/${pid}/stat`, 'utf8')).toContain(') Z '));
+      account({ pgrep: 0, pids: pid });
+      const c = await copyOf({ gitDir: bare, commit, as: AS });
+      await c.done();
+    } finally {
+      parent.kill();
+    }
+  });
+
+  it('unpacking has a time limit', async () => {
+    const { rt } = account({ tar: 'exec sleep 30' });
+    await expect(copyOf({ gitDir: bare, commit, as: AS, unpackMs: 300 })).rejects.toThrow('the copy for zforge-code could not be made');
+    expect(readdirSync(rt)).toEqual(['home-zforge-code']);
   });
 
   it('a commit that is not there throws and leaves nothing', async () => {

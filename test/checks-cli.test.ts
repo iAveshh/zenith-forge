@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checksRun, checksStartFix } from '../src/cli/checks.js';
 import { checksText, parseChecksRecord, type ChecksRecord } from '../src/checks/record.js';
+import { runChecks } from '../src/checks/run.js';
 import { newRepo, type Repo } from './helpers/scan.js';
 
 let dir: string;
@@ -124,7 +125,7 @@ describe('checks run', () => {
   });
 
   it('a default branch that cannot be installed does not stop the change: it could not be compared', async () => {
-    repo.write('tools/install.sh', 'test -f ready || { echo "package gone from the registry"; exit 1; }\n');
+    repo.write('tools/install.sh', `echo "install $(git rev-parse HEAD)" >> '${log}'\ntest -f ready || { echo "package gone from the registry"; exit 1; }\n`);
     base = repo.commit('install');
     repo.write('ready', '');
     change('src/b.txt', 'BAD new\n');
@@ -132,7 +133,13 @@ describe('checks run', () => {
     await run();
     expect(rec().parts.lint).toMatchObject({ state: 'uncompared', new: [] });
     expect(rec().parts.lint!.why).toMatch(/default branch could not be checked: stack\.installCommand failed \(exit code 1\)[\s\S]*package gone from the registry/);
-    expect(rec().bases.lint).toMatchObject({ result: { state: 'broken' } });
+    // Not kept: a registry may answer again, so new code runs it again.
+    expect(rec().bases).toEqual({});
+    const installs = (): number => ran().filter((l) => l === `install ${base}`).length;
+    expect(installs()).toBe(1);
+    change('src/c.txt', 'x\n');
+    await run([], { code: 'b'.repeat(64) });
+    expect(installs()).toBe(2);
   });
 
   it.each(['installCommand', 'buildCommand'])('a failed %s of the change gives no result, with the end of the output', async (name) => {
@@ -239,6 +246,82 @@ describe('checks run', () => {
     expect(rec().parts.types).toMatchObject({ command: 'sh tools/lint.sh', allowed: { by: 'p' } });
   });
 
+  it('a file the change plants above its copy is not there for the default branch', async () => {
+    repo.write('tools/plant.sh', `if [ -f new ]; then touch ../planted; else test ! -e ../planted || echo planted >> '${log}'; fi\necho "src/a.txt:1: bad"\nexit 1\n`);
+    base = repo.commit('plant');
+    change('new', '');
+    setConfig({ lintCommand: 'sh tools/plant.sh' });
+    await run();
+    expect(rec().parts.lint).toMatchObject({ state: 'compared', old: 1 });
+    expect(ran()).toEqual([]);
+  });
+
+  it('a line number that is no safe number is left out, and the record can still be read', async () => {
+    setConfig({ lintCommand: 'sh tools/line.sh' });
+    repo.write('tools/line.sh', 'test -f new || exit 0\necho "src/a.txt:99999999999999999999: boom"\nexit 1\n');
+    base = repo.commit('line');
+    change('new', '');
+    await run();
+    expect(rec().parts.lint!.new).toEqual([{ file: 'src/a.txt', line: null, level: 'error', message: 'boom', rule: null }]);
+  });
+
+  it('with too many changed files to follow renames, only unchanged moves are matched, and the record says so', async () => {
+    const text = (i: number, last: string): string => `BAD old${i}\n${`line ${i}\n`.repeat(5)}${last}\n`;
+    for (let i = 0; i < 1001; i++) repo.write(`src/f${i}.txt`, text(i, 'one'));
+    repo.write('src/moved.txt', 'BAD moved\n');
+    base = repo.commit('many');
+    for (let i = 0; i < 1001; i++) {
+      repo.remove(`src/f${i}.txt`);
+      repo.write(`src/g${i}.txt`, text(i, 'two'));
+    }
+    repo.git('mv', 'src/moved.txt', 'src/there.txt');
+    repo.commit('move');
+    await run();
+    const lint = rec().parts.lint!;
+    expect(lint.why).toBe('too many files changed to follow renames: only files that moved unchanged keep their old problems');
+    expect(lint.new.length + (lint.more ?? 0)).toBe(1001);
+    expect(lint.new.map((p) => p.file)).not.toContain('src/there.txt');
+  }, 60_000);
+
+  it('git is stopped at the deadline, and the run is unfinished', async () => {
+    const bin = join(dir, 'bin');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" diff-tree "*) exec sleep 30 ;; esac\nPATH='${process.env['PATH']}' exec git "$@"\n`);
+    chmodSync(join(bin, 'git'), 0o755);
+    change('src/b.txt', 'x\n');
+    vi.stubEnv('PATH', `${bin}:${process.env['PATH']}`);
+    const started = Date.now();
+    expect(await run([], { seconds: 2 })).toBe('more');
+    expect(Date.now() - started).toBeLessThan(15_000);
+    expect(rec()).toMatchObject({ unfinished: true, restarts: 1, parts: {} });
+    expect(ran()).toEqual([]);
+  }, 60_000);
+
+  it('a record that settle wrote, without a code, keeps its count of restarts', async () => {
+    change('src/b.txt', 'x\n');
+    await run();
+    const prev: ChecksRecord = { ...rec(), codeSig: '', restarts: 2, parts: {}, bases: {} };
+    const r = await runChecks({
+      gitDir: join(repo.dir, '.git'), tip: repo.head(), base, codeSig: SIG, commands: { lint: 'sh tools/lint.sh' }, prev, retry: true,
+      deadline: Date.now() + 60_000, secrets: [], save: () => undefined,
+    });
+    expect(r.record.restarts).toBe(2);
+  });
+
+  it('a missing result that a person allowed for this code is not run again', async () => {
+    setConfig({ lintCommand: 'sh tools/gone.sh' });
+    repo.write('tools/gone.sh', `echo ran >> '${log}'\nexit 127\n`);
+    repo.commit('gone');
+    await run();
+    const r = rec();
+    const lint = r.parts.lint!;
+    writeFileSync(record, checksText({ ...r, parts: { lint: { ...lint, allowed: { by: 'p', at: '2027-01-02', reason: 'fine', comment: 1, id: lint.id!, keys: {} } } } }));
+    expect(await run()).toBe('same');
+    expect(ran()).toHaveLength(1);
+    await run([], { code: 'b'.repeat(64) });
+    expect(ran()).toHaveLength(2);
+  });
+
   it('a fix round that changed no code was the last one', async () => {
     change('src/b.txt', 'BAD new\n');
     await run();
@@ -281,13 +364,13 @@ describe('checks run', () => {
     expect(rec().switched).toEqual({ comments: [], more: 1, rules: ['tsconfig.json'] });
   });
 
-  it('with --as the command runs as the account, in a copy below its home', async () => {
+  it('with --as the command runs as the account, in a folder of its own', async () => {
     const bin = join(dir, 'bin');
     const rt = join(dir, 'rt');
     const calls = join(dir, 'sudo.log');
     mkdirSync(bin);
     mkdirSync(join(rt, 'home-zforge-code'), { recursive: true });
-    writeFileSync(join(bin, 'sudo'), `#!/bin/sh\necho "$*" >> '${calls}'\n[ "$2" = pkill ] && exit 0\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n`);
+    writeFileSync(join(bin, 'sudo'), `#!/bin/sh\necho "$*" >> '${calls}'\ncase "$2" in pkill | crontab | atq) exit 0 ;; esac\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n`);
     chmodSync(join(bin, 'sudo'), 0o755);
     vi.stubEnv('PATH', `${bin}:${process.env['PATH']}`);
     vi.stubEnv('RUNNER_TEMP', rt);
@@ -295,7 +378,7 @@ describe('checks run', () => {
     await run(['--as', 'zforge-code', '--proxy', 'http://127.0.0.1:8899']);
     expect(rec().parts.lint).toMatchObject({ state: 'compared', new: [{ file: 'src/b.txt' }] });
     const log = readFileSync(calls, 'utf8');
-    expect(log).toMatch(/-n -u zforge-code -- env -i .*HTTPS_PROXY=http:\/\/127\.0\.0\.1:8899.* \/bin\/sh -c cd -- '.*\/home-zforge-code\/[^']+' &&/);
+    expect(log).toMatch(/-n -u zforge-code -- env -i .*HTTPS_PROXY=http:\/\/127\.0\.0\.1:8899.* \/bin\/sh -c cd -- '.*\/rt\/zforge-checks-[^']+\/tree' &&/);
     expect(readdirSync(join(rt, 'home-zforge-code'))).toEqual([]);
   });
 });

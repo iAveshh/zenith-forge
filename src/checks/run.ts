@@ -9,8 +9,8 @@ import { READ_MAX } from '../cli/pr-body.js';
 import { hardenedGit, type Git } from '../scan/keys.js';
 import { stackEnv } from '../stack/env.js';
 import { compare, readBase, CHECKS_WHY_MAX, type Base, type Kind, type Result, type SideRun } from './compare.js';
-import { copyOf, type Copy } from './copy.js';
-import { mergePart, type ChecksCommands, type ChecksRecord } from './record.js';
+import { copyOf, killAll, type Copy } from './copy.js';
+import { isOpen, mergePart, type ChecksCommands, type ChecksRecord } from './record.js';
 import { switchedOff, type Switched } from './switched-off.js';
 
 export const KINDS: readonly Kind[] = ['lint', 'types'];
@@ -18,6 +18,9 @@ export const KINDS: readonly Kind[] = ['lint', 'types'];
 const CHECK_MS = 10 * 60 * 1000;
 const OUTPUT_MAX = 4 * 1024 * 1024;
 const TAIL_LINES = 20;
+/** git follows renames of edited files among at most this many; above it only of files that moved unchanged. */
+const RENAME_MAX = 1000;
+const EXACT_ONLY = 'too many files changed to follow renames: only files that moved unchanged keep their old problems';
 /** Room that `compare` needs in front of the reason why the base could not be run. */
 const BASE_WHY_MAX = CHECKS_WHY_MAX - 50;
 
@@ -60,30 +63,35 @@ async function scriptsOf(git: Git, commit: string): Promise<Record<string, strin
 }
 
 /** New name to old name of every renamed file, and the rules the change switches off; zforge-evidence is left out. */
-async function diffFacts(git: Git, o: ChecksInput): Promise<{ renames: Map<string, string>; switched: Switched }> {
+async function diffFacts(git: Git, o: ChecksInput): Promise<{ renames: Map<string, string>; exactOnly: boolean; switched: Switched }> {
   const isOwn = (path: string): boolean => path === 'zforge-evidence' || path.startsWith('zforge-evidence/');
-  const find = ['-M', '-l32767'];
+  const find = ['-M', `-l${RENAME_MAX}`];
   const fields = (await git(['diff-tree', '-r', '-z', ...find, '--name-status', o.base, o.tip])).toString('utf8').split('\0');
   const renames = new Map<string, string>();
   const changed: string[] = [];
+  let [added, deleted] = [0, 0];
   for (let i = 0; i + 1 < fields.length; ) {
     const status = fields[i++]!;
     const old = status.startsWith('R') ? fields[i++]! : undefined;
     const file = fields[i++]!;
+    if (status === 'A') added++;
+    if (status === 'D') deleted++;
     if (isOwn(file)) continue;
     changed.push(file);
     if (old !== undefined && !isOwn(old)) renames.set(file, old);
   }
+  // git's own test: it gave up when the added and removed files left over are more than this.
+  const exactOnly = added * deleted > RENAME_MAX * RENAME_MAX;
   const rules = { commands: Object.values(o.commands).filter((c) => c !== undefined), scripts: { before: await scriptsOf(git, o.base), after: await scriptsOf(git, o.tip) } };
   // The top folders and files that differ, as literal paths: this way zforge-evidence is not read at all.
   const top = (await git(['diff-tree', '-z', '--name-only', o.base, o.tip])).toString('utf8').split('\0').filter((p) => p !== '' && !isOwn(p));
-  if (top.length === 0) return { renames, switched: switchedOff('', rules) };
+  if (top.length === 0) return { renames, exactOnly, switched: switchedOff('', rules) };
   // A patch that git cannot hand over is as too large as one over the limit.
   const patch = await git(['diff-tree', '-r', '-p', ...find, '--no-color', '--no-ext-diff', '--no-textconv', '--diff-algorithm=myers', '--src-prefix=a/', '--dst-prefix=b/', o.base, o.tip, '--', ...top]).catch(() => null);
-  if (patch !== null && patch.length < READ_MAX) return { renames, switched: switchedOff(patch.toString('utf8'), rules) };
+  if (patch !== null && patch.length < READ_MAX) return { renames, exactOnly, switched: switchedOff(patch.toString('utf8'), rules) };
   // Too large to read: the changed rule files are still named, and `more` says that comments may be missing.
   const headers = changed.map((p) => `diff --git a/${p} b/${p}`).join('\n');
-  return { renames, switched: { ...switchedOff(headers, rules), more: 1 } };
+  return { renames, exactOnly, switched: { ...switchedOff(headers, rules), more: 1 } };
 }
 
 /** Why a step failed, with the end of its output; at most `max` characters. */
@@ -105,6 +113,8 @@ async function side(o: ChecksInput, commit: string): Promise<{ copy: Copy; run: 
     if (left <= 0) return undefined;
     const env = { ...childEnv(copy.home, o.as), ...stackEnv(process.env, undefined, copy.home), ...more };
     const r = await runOne(o.as === undefined ? command : `${enter}{ ${command}\n}`, env, o.secrets, Math.min(limit, left), o.as, { cwd: o.as === undefined ? copy.root : '/', maxOutput: OUTPUT_MAX });
+    // Before the result counts: a process that survived could have had a hand in it.
+    if (o.as !== undefined) await killAll(o.as.account);
     return r.timedOut && left < limit ? undefined : r;
   };
   return { copy, run };
@@ -115,7 +125,8 @@ const sideRun = (r: Ran, root: string): SideRun => ({ exit: r.exitCode, timedOut
 /** True while `p` is the part of an earlier run of this code that still stands. */
 const stands = (o: ChecksInput, kind: Kind): boolean => {
   const p = o.prev?.parts[kind];
-  return o.prev?.codeSig === o.codeSig && p !== undefined && p.command === o.commands[kind] && !(o.retry && p.state === 'none');
+  // A missing result that a person allowed for this code is not open, and is not run again.
+  return o.prev?.codeSig === o.codeSig && p !== undefined && p.command === o.commands[kind] && !(o.retry && p.state === 'none' && isOpen(p));
 };
 
 /**
@@ -132,7 +143,6 @@ export async function runChecks(input: ChecksInput): Promise<{ record: ChecksRec
     return { record, cut: false, ran: false };
   }
 
-  const { renames, switched } = await diffFacts(hardenedGit(o.gitDir), o);
   const sameCode = prev?.codeSig === o.codeSig;
   const parts: ChecksRecord['parts'] = {};
   for (const kind of set) {
@@ -142,7 +152,9 @@ export async function runChecks(input: ChecksInput): Promise<{ record: ChecksRec
   }
   const record: ChecksRecord = {
     version: 1, codeSig: o.codeSig, tip: o.tip, base: o.base, fixRounds: prev?.fixRounds ?? 0, ...(prev?.fixFrom === undefined ? {} : { fixFrom: prev.fixFrom }),
-    restarts: sameCode ? prev.restarts : 0, readTo: prev?.readTo ?? 0, parts, bases: { ...prev?.bases }, switched,
+    // A record that settle wrote has no code: its count holds for the code of now.
+    restarts: sameCode || prev?.codeSig === '' ? prev!.restarts : 0, readTo: prev?.readTo ?? 0, parts, bases: { ...prev?.bases },
+    switched: sameCode ? prev.switched : { comments: [], more: 0, rules: [] },
   };
   const put = (kind: Kind, exit: number | null, result: Result): void => {
     record.parts[kind] = mergePart(record.parts[kind], kind, o.commands[kind]!, exit, result, o.codeSig);
@@ -154,6 +166,23 @@ export async function runChecks(input: ChecksInput): Promise<{ record: ChecksRec
   const checkMs = o.limits?.checkMs ?? CHECK_MS;
   const steps = [['installCommand', o.install], ['buildCommand', o.build]] as const;
   const done = (cut: boolean) => ({ record, cut, ran: true });
+  const late = (): boolean => Date.now() >= o.deadline - 50;
+  if (late()) return done(true);
+  let facts: Awaited<ReturnType<typeof diffFacts>>;
+  try {
+    facts = await diffFacts(hardenedGit(o.gitDir, o.deadline), o);
+  } catch (e) {
+    if (late()) return done(true);
+    throw e;
+  }
+  // A call that was stopped can also have read as an empty answer.
+  if (late()) return done(true);
+  const { renames, exactOnly } = facts;
+  record.switched = facts.switched;
+  const judge = (run: SideRun, base: Base | undefined): Result => {
+    const result = compare(run, base, renames);
+    return exactOnly && result.state === 'compared' && result.new.length > 0 ? { ...result, why: EXACT_ONLY } : result;
+  };
 
   /** The failed checks whose base has to run. */
   const waiting: { kind: Kind; run: SideRun }[] = [];
@@ -175,20 +204,22 @@ export async function runChecks(input: ChecksInput): Promise<{ record: ChecksRec
       const run = sideRun(r, change.copy.root);
       const stored = record.bases[kind];
       // Any base that cannot be read gives `uncompared` exactly when the base matters.
-      if (compare(run, { state: 'unreadable', exit: 1 }, renames).state !== 'uncompared') put(kind, run.exit, compare(run, undefined, renames));
-      else if (stored?.commit === o.base && stored.command === o.commands[kind]) put(kind, run.exit, compare(run, stored.result, renames));
+      if (compare(run, { state: 'unreadable', exit: 1 }, renames).state !== 'uncompared') put(kind, run.exit, judge(run, undefined));
+      else if (stored?.commit === o.base && stored.command === o.commands[kind]) put(kind, run.exit, judge(run, stored.result));
       else waiting.push({ kind, run });
     }
   } finally {
-    change.copy.done();
+    await change.copy.done();
   }
   if (waiting.length === 0) return done(false);
 
   const base = await side(o, o.base);
   try {
     const compared = (kind: Kind, run: SideRun, result: Base): void => {
-      record.bases[kind] = { commit: o.base, command: o.commands[kind]!, result };
-      put(kind, run.exit, compare(run, result, renames));
+      // A base that could not be run is not kept: new code tries it again.
+      if (result.state === 'broken') delete record.bases[kind];
+      else record.bases[kind] = { commit: o.base, command: o.commands[kind]!, result };
+      put(kind, run.exit, judge(run, result));
     };
     for (const [name, command] of steps) {
       if (command === undefined) continue;
@@ -205,7 +236,7 @@ export async function runChecks(input: ChecksInput): Promise<{ record: ChecksRec
       compared(kind, run, readBase(sideRun(r, base.copy.root)));
     }
   } finally {
-    base.copy.done();
+    await base.copy.done();
   }
   return done(false);
 }
