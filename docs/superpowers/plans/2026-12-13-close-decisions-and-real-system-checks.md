@@ -712,8 +712,8 @@ A gap that stops a wave is brought to the owner at once and does not wait for th
 - [x] The gap "a reply does not reach a build run" (section above).
 - [x] Version 2.4.0, changelog, status and handoff.
 - [x] One local run on Windows with the key scan, on the owner's computer (`acceptance/security-scan.md`, "On Windows").
-- [ ] All tests together on the release commit, long pipeline tests and Windows included.
-- [ ] Merge and publish, each with the owner's yes. Then the version in the install lines.
+- [x] All tests together on the release commit, long pipeline tests and Windows included.
+- [x] Merge and publish, each with the owner's yes (2.4.0 published 2027-01-02). The version in the install lines comes with the 2.4.1 pull request.
 - [ ] See on real GitHub: an answer that reaches a build, and an approved test that a conflict would have changed (ML-32).
 - [ ] Before the repository goes private (owner, 2027-01-02; design `docs/superpowers/specs/2027-01-02-private-repository-design.md`). Built for release 2.4.1: a release carries a signed proof from the public Sigstore service, `zforge update` checks it, the install goes through `gh release download`, the logo loads from the App's picture, and the weekly test run does nothing on a green commit. Not yet seen on real GitHub: all of these. Still to do: publish 2.4.1 and check it on Windows and Linux, update a trial project from 2.4.0 to 2.4.1, check the signed file with `gh attestation verify --bundle`, install 2.4.1 on the owner's computer, store a token in `zforge-bench`, then switch. A full test run costs about 350 of 3,000 Actions minutes a month on public runners, and more on private ones.
 - [ ] Small faults seen on Windows: the four points under "On Windows" in `acceptance/security-scan.md`.

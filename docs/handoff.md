@@ -2,7 +2,7 @@
 
 # Handoff: zenith-forge
 
-This page brings a new session up to speed: what the project is, where it stands, what is pending and how to work here. It describes `main` at 0fd74ee (version 2.3.0, the last published release).
+This page brings a new session up to speed: what the project is, where it stands, what is pending and how to work here. It describes `main` at f350e2cc (version 2.4.0, the last published release).
 
 Where this page and another disagree, trust the code first, then [`status.md`](status.md) and the master plan (`superpowers/plans/2026-12-13-close-decisions-and-real-system-checks.md`, called "the plan" below).
 
@@ -111,7 +111,7 @@ Most real tickets were run before the rename. What ran since then is in `accepta
 
 ### The name zenith-forge
 
-The rename is done: this repository, every part of the product, our projects and the names of the trial and bench repositories (releases 2.0.0 to 2.3.0). Every row in `acceptance/zenith-forge.md` was run; Z1 passed in part. The two tests with an API key (Z3, Z7) passed on 2026-12-31 for under 0.10 USD on Haiku 5.5. That key is stored in `iAveshh/zforge-trial-key`; the older one in the pastebin trial belongs to an account without credit. The plan `docs/superpowers/plans/2026-12-23-zenith-forge-rename.md` also lists what is left on the owner's computer. Design: `docs/superpowers/specs/2026-12-23-zenith-forge-rename-design.md`.
+The rename is done: this repository, every part of the product, our projects and the names of the trial and bench repositories (releases 2.0.0 to 2.4.0). Every row in `acceptance/zenith-forge.md` was run; Z1 passed in part. The two tests with an API key (Z3, Z7) passed on 2026-12-31 for under 0.10 USD on Haiku 5.5. That key is stored in `iAveshh/zforge-trial-key`; the older one in the pastebin trial belongs to an account without credit. The plan `docs/superpowers/plans/2026-12-23-zenith-forge-rename.md` also lists what is left on the owner's computer. Design: `docs/superpowers/specs/2026-12-23-zenith-forge-rename-design.md`.
 
 ### Docs
 
@@ -261,7 +261,7 @@ Also: [`cli.md`](cli.md) (every command), `superpowers/specs/` (designs), `accep
 - 2026-12-27: version 2.2.0 published (merge line, proof in the AI review, zforge's own name, repairs), after one real ticket on it in the pastebin trial.
 - 2026-12-28 to 30: small tickets, less waiting, changes that meet, repeated mistakes, `settle` after a killed run.
 - 2026-12-31: the trial before 2.3.0 with four tickets, its repairs, two of them seen on a fifth ticket, and version 2.3.0 published. The same day, zforge posted under its own name and logo in the pastebin trial.
-- 2027-01-01 to 02: the scans for leaked keys and vulnerable packages, a person's answer reaches the build, and version 2.4.0 prepared.
+- 2027-01-01 to 02: the scans for leaked keys and vulnerable packages, a person's answer reaches the build, and version 2.4.0 published.
 - 2027-01-02: version 2.4.1 prepared, so that zforge can be released from a private repository.
 
 Pull requests and test results for each step are in git, the plan and the files under `superpowers/`.
