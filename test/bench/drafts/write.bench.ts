@@ -6,6 +6,7 @@
 //   DRAFTS_ID      the ticket's id
 //   DRAFTS_RUNS    drafts to write
 //   BENCH_CEILING_USD  spend ceiling of this job
+//   DRAFTS_SHARE_USD  what each agent run may spend, at most 1; the same on both sides
 //   BENCH_OUT      folder for the results of this side
 //   BENCH_MODEL    the writing model
 // The credential, the proxy and the real binary (BENCH_REAL_CLAUDE, or BENCH_STUB=1) are those of run.bench.ts.
@@ -36,6 +37,7 @@ describe('draft test, write job', () => {
     const seedDir = resolve(need('DRAFTS_SEED'));
     const runs = Number(need('DRAFTS_RUNS'));
     const ceiling = Number(need('BENCH_CEILING_USD'));
+    const share = Number(need('DRAFTS_SHARE_USD'));
     const out = resolve(need('BENCH_OUT'));
     const model = need('BENCH_MODEL');
     expect(Number.isInteger(runs) && runs > 0).toBe(true);
@@ -56,6 +58,7 @@ describe('draft test, write job', () => {
     const pass = runDrafts({
       runs,
       ceilingUsd: ceiling,
+      shareUsd: share,
       runOne: (run, shareUsd) => {
         const r = runTrial({ seedDir, yaml, ticket, agentBin: agent, maxJobs: 6, approve: 'spec', env: { ...credential, ...proxy, ...(real ? { ANTHROPIC_MODEL: model } : {}), BENCH_REAL_CLAUDE: realBin, BENCH_SHARE_USD: shareUsd.toFixed(2) } });
         const draft = saveDraft(out, id, run, r, Object.values(credential));

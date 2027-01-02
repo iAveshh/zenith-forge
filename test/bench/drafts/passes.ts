@@ -3,36 +3,31 @@
 import { costUnknown, MAX_SHARE_USD, spentSoFar } from '../budget.js';
 import type { DraftEnd } from './save.js';
 
-export const MIN_SHARE_USD = 0.05;
-
-/**
- * Half of what is left, at most 1 USD, rounded down to cents; 0 below MIN_SHARE_USD. Half, because one draft has two
- * agent runs: the job's ceiling holds, and a draft that needs more than an average share is not cut.
- */
-export function draftShare(leftUsd: number): number {
-  // The small addend keeps float noise from taking a cent away (as in budget.ts).
-  const each = Math.floor(Math.min(MAX_SHARE_USD, leftUsd / 2) * 100 + 1e-9) / 100;
-  return each >= MIN_SHARE_USD ? each : 0;
-}
-
 export function runDrafts(o: {
   runs: number;
   ceilingUsd: number;
+  /**
+   * DRAFTS_SHARE_USD: what each agent run may spend, the same for every run on both sides, so that neither version gets
+   * more room to think than the other.
+   */
+  shareUsd: number;
   runOne: (run: number, shareUsd: number) => { end: DraftEnd; resultFiles: string[] };
 }): { done: { run: number; end: DraftEnd }[]; spentUsd: number; complete: boolean; why: string } {
   const done: { run: number; end: DraftEnd }[] = [];
   let spent = 0;
   let stop = '';
   let last = o.runs;
+  // Under a cent the wrapper would be given 0.00, and above the largest share it would give the run less than said.
+  if (!(o.shareUsd >= 0.01 && o.shareUsd <= MAX_SHARE_USD)) throw new Error(`drafts: DRAFTS_SHARE_USD must be from 0.01 to ${MAX_SHARE_USD}`);
   for (let run = 1; run <= last && stop === ''; run++) {
-    const share = draftShare(o.ceilingUsd - spent);
-    if (share === 0) {
+    // One draft has two agent runs. The small addend keeps float noise from stopping a run that just fits (as in budget.ts).
+    if (o.ceilingUsd - spent + 1e-9 < 2 * o.shareUsd) {
       stop = `the money left is too small for run ${run}`;
       break;
     }
-    const r = o.runOne(run, share);
+    const r = o.runOne(run, o.shareUsd);
     done.push({ run, end: r.end });
-    spent += spentSoFar(r.resultFiles, share);
+    spent += spentSoFar(r.resultFiles, o.shareUsd);
     if (r.end === 'cut') stop = `run ${run} was cut by its budget`;
     // What such a run spent is not known, so no further run starts on a guess (as in pass.ts).
     else if (r.resultFiles.some(costUnknown)) stop = `the cost of run ${run} is unknown`;

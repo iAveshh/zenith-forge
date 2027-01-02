@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { draftShare, runDrafts } from './bench/drafts/passes.js';
+import { runDrafts } from './bench/drafts/passes.js';
 import { fixedForm, labelledSmall, saveDraft, type DraftEnd } from './bench/drafts/save.js';
 import { runTrial, type TrialRun } from './bench/trial.js';
 import { CLAUDE, zforgeYaml, root, usePipelineBundle } from './helpers/workflow-exec-pipeline.js';
@@ -108,24 +108,14 @@ describe('saveDraft', () => {
   });
 });
 
-describe('draftShare', () => {
-  it('is half of what is left, at most 1 USD, in whole cents, and nothing under 0.05', () => {
-    expect(draftShare(2.4)).toBe(1);
-    expect(draftShare(1)).toBe(0.5);
-    expect(draftShare(0.11)).toBe(0.05);
-    expect(draftShare(0.09)).toBe(0);
-    expect(draftShare(-1)).toBe(0);
-  });
-});
-
 describe('runDrafts', () => {
   /** Runs with the given ends, in order; `cost` null leaves the cost out of the result file. */
-  const go = (ends: DraftEnd[], o: { runs?: number; ceilingUsd?: number; cost?: number | null } = {}) => {
+  const go = (ends: DraftEnd[], o: { runs?: number; ceilingUsd?: number; shareUsd?: number; cost?: number | null } = {}) => {
     const started: number[] = [];
     const shares: number[] = [];
     const cost = o.cost === undefined ? 0.1 : o.cost;
     const r = runDrafts({
-      runs: o.runs ?? 2, ceilingUsd: o.ceilingUsd ?? 5,
+      runs: o.runs ?? 2, ceilingUsd: o.ceilingUsd ?? 5, shareUsd: o.shareUsd ?? 0.5,
       runOne: (run, share) => {
         started.push(run);
         shares.push(share);
@@ -164,14 +154,19 @@ describe('runDrafts', () => {
     expect(r.started).toEqual([1]);
     expect(r.complete).toBe(false);
     expect(r.why).toContain('cost');
-    expect(r.spentUsd).toBe(1);
+    expect(r.spentUsd).toBe(0.5);
   });
-  it('gives each run half of what is left, and starts none under 0.05 USD', () => {
-    const r = go(['draft', 'draft', 'draft'], { runs: 3, ceilingUsd: 1, cost: 0.46 });
-    expect(r.shares).toEqual([0.5, 0.27]);
+  it('every run gets the same share, and starts only when twice the share is left', () => {
+    const r = go(['draft', 'draft', 'draft'], { runs: 3, ceilingUsd: 1.1, shareUsd: 0.25, cost: 0.31 });
+    expect(r.shares).toEqual([0.25, 0.25]);
     expect(r.started).toEqual([1, 2]);
     expect(r.complete).toBe(false);
     expect(r.why).toContain('money');
+    // Exactly twice the share left is enough (1 - 0.8 is a little under 0.2 as a float).
+    expect(go(['draft', 'draft'], { ceilingUsd: 1, shareUsd: 0.1, cost: 0.8 }).started).toEqual([1, 2]);
+  });
+  it('refuses a share that is not a sum from 0.01 to 1 USD', () => {
+    for (const shareUsd of [0, -1, 1.01, 0.005, Number.NaN]) expect(() => go([], { shareUsd }), String(shareUsd)).toThrow('DRAFTS_SHARE_USD');
   });
 });
 
