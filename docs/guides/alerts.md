@@ -25,7 +25,7 @@ You need a key of your tool that may only read events, and the short names of yo
 
 **A ticket** by `github-actions[bot]` with the label `zforge-alert`, for example `Production error: TypeError in src/cart/total.ts`. It holds the kind of error, how often it happened, up to five places in your code, the release, and a link to the full error.
 
-**One issue `zforge alerts: overview`.** It shows the last good read, what got no ticket and why, and what people silenced. It is not a ticket: the label `zforge` on it starts nothing.
+**One issue `zforge alerts: overview`.** It shows the last good read, what got no ticket and why, and what people silenced. It also counts the errors whose newest event could not be read, the alerts in a form zforge does not know, and what was left out on purpose (another environment or another kind of issue). It is not a ticket: the label `zforge` on it starts nothing.
 
 ## What to do with a ticket
 
@@ -44,7 +44,7 @@ Anyone can send an error to your tool, with any text in it, and an agent reads t
 | open | one comment with the new numbers, changed at most once a day |
 | repaired by a merged zforge pull request | a new ticket "Came back" when a release that holds the repair still has the error. Without a release, after 7 days |
 | closed as done, without such a pull request | the same, 7 days after the close |
-| closed as "not planned" or "duplicate" | nothing, until it has happened ten times as often |
+| closed as "not planned" or "duplicate", also after a repair | nothing, until it has happened ten times as often |
 | closed by a bot | as an open one, and the overview names it |
 
 ## Limits
@@ -55,7 +55,9 @@ Anyone can send an error to your tool, with any text in it, and an agent reads t
 
 ## When a read fails
 
-The run is red, and the overview counts the failed reads in a row. At the third one zforge comments there with the reason: key refused, tool not reachable, answer not understood, GitHub not readable, or the run ended early.
+The run is red, and the overview counts the failed reads in a row. At the third one zforge comments there with the reason: key refused, tool not reachable, answer not understood, GitHub not readable, the repository not readable with git, or the run ended early.
+
+One error whose event cannot be read does not make the run red. The overview counts it, and the next read tries again.
 
 ## Public repositories
 

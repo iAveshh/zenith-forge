@@ -78,11 +78,19 @@ One more issue, "zforge alerts: overview", appears with the first read. It lists
 | `alerts-fetch` | the monitoring key; `contents: read`, `issues: read`, `pull-requests: read` | checks that the repository may have tickets (section 7), reads the tool, checks every field (section 3), compares with the tickets that exist, passes the records on |
 | `alerts-write` | `issues: write`, `contents: read`, `pull-requests: read`; no monitoring key, no project code | checks the repository and the records again, then opens and updates issues |
 
-`alerts-write` runs when there is something to write, when `alerts-fetch` failed, and otherwise once a day, which renews the time of the last good read. Both use the trusted zforge tool from the default branch. No agent and no model runs.
+`alerts-write` runs when there is something to write (a ticket, a comment, or anything that changes what the overview shows), when `alerts-fetch` failed, and otherwise once a day, which renews the time of the last good read. Both use the trusted zforge tool from the default branch. No agent and no model runs.
 
-`alerts-fetch` also passes the number of records and a status. GitHub drops an output that holds a secret's value, so records that are missing or do not match the number are a failure, never "no alerts".
+`alerts-fetch` also passes the number of records and a status. GitHub drops an output that holds a secret's value, so records that are missing or do not match the number are a failure, never "no alerts". It also passes three counts of what got no record, each checked again by `alerts-write` (the ids in digits, at most 10 for each):
 
-**State.** The overview holds one hidden block: last good read, failures in a row, and the count of each silenced error at its close. Only `alerts-write` changes it, and only the oldest overview by `github-actions[bot]` counts. If it is closed it is used on; if it is gone or unreadable a new one starts, with the counts of that moment. Only the ten-times rule depends on it, and then counts from there.
+| Count | What it is |
+|---|---|
+| `unread` | the newest event could not be read: deleted, a passing fault, or not understood |
+| `dropped` | the entry or event is not in a form zforge knows, a missing environment included |
+| `leftOut` | left out on purpose: clearly another environment, another kind of issue that the tool has (such as a performance issue), or no longer unresolved |
+
+The overview shows them. None of them fails the read, with two exceptions in section 6.
+
+**State.** The overview holds one hidden block: last good read, failures in a row, the count of each silenced error at its close, and a hash of what the overview lists. Only `alerts-write` changes it, and only the oldest overview by `github-actions[bot]` counts. If it is closed it is used on; if it is gone or unreadable a new one starts, with the counts of that moment. Only the ten-times rule depends on it, and then counts from there.
 
 The key is the secret `ALERTS_TOKEN`, in the GitHub environment `zforge-alerts`, open to the default branch only and with no reviewers. Where a plan has no environments for private repositories it is a repository secret, which other workflows can read; `zforge check` says so.
 
@@ -125,7 +133,7 @@ Each ticket carries a hidden line with the source and the tool's own id. Only is
 | open | one comment with the new numbers, edited in place at most once a day. The title and description never change, since that would make an approved ticket count as changed |
 | repaired: a merged pull request from its branch `zforge/issue-<n>` exists | a new ticket "Came back", with the old number, when the error comes from a release that holds the merge commit, or, where the release is not known, later than 7 days after the merge |
 | closed as done without such a pull request | the same, 7 days after the close |
-| closed by a person as "not planned" or "duplicate" | silent, and named in the overview. A new ticket when the total count is ten times what it was at the first read after the close |
+| closed by a person as "not planned" or "duplicate", also after a merged repair when the close is later than the merge | silent, and named in the overview. A new ticket when the total count is ten times what it was at the first read after the close |
 | closed by a bot without such a pull request | treated as open: the comment goes on and the overview names it |
 
 The merged pull request decides, not who closed the ticket: after a `/zforge merge` it is zforge itself that closes it.
@@ -138,7 +146,9 @@ The merged pull request decides, not who closed the ticket: after a `/zforge mer
 
 ### 6. When it fails
 
-A failed read is never shown as "no alerts". The run goes red, and the overview counts failures in a row. At the third one zforge writes a comment there, once, with the reason (key refused, tool not reachable, answer not understood, GitHub could not be read, or the run ended early, with a link to it).
+A failed read is never shown as "no alerts". The run goes red, and the overview counts failures in a row. At the third one zforge writes a comment there, once, with the reason (key refused, tool not reachable, answer not understood, GitHub could not be read, the repository's files could not be read with git, or the run ended early, with a link to it).
+
+One event that cannot be read does not fail the read: it is counted as `unread`, and the other alerts keep their tickets and numbers. The read fails when the key is refused for an event, when every event asked for failed with a server error, a rate limit or no connection, and when the list had entries and every one was `dropped`. After a rate limit (429) zforge asks for no more events in that read. A `zforge run` on the overview's number is refused, as the label is.
 
 GitHub switches schedules off after 60 quiet days in a public repository, and a workflow that does not run cannot say so. `zforge check` therefore shows the time of the last good read and warns when it is older than two days.
 

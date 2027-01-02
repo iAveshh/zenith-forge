@@ -27,9 +27,11 @@ Run on 2027-01-02 on Linux with GlitchTip image `c25e1eb4cfda`. Real GitHub was 
 | AL5 | with `minEvents: 1` the hostile error gets a ticket without its text | Pass: "an error in `src/total.js`", in `fail` |
 | AL6 | no hostile text and no e-mail address in any issue, comment or handover | Pass |
 
+Run again on 2027-01-02 after the repairs from the independent review of part 1: AL1 to AL6 pass as above. The overview counted nothing as unread, unknown or left out, so those three lines were **not** seen with GlitchTip. Only tests show them.
+
 ## Found
 
-The first ticket names `src/total.js` line 2 twice, as "Where" and as "Called from": the error was thrown in an arrow function on the same line as its caller. Only the function name differs. Not repaired.
+The first ticket names `src/total.js` line 2 twice, as "Where" and as "Called from": the error was thrown in an arrow function on the same line as its caller. Only the function name differs. Repaired since: the second run named the line once.
 
 ## Not seen
 
