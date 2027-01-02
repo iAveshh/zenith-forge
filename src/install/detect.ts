@@ -38,7 +38,7 @@ const TEST_NAMES = ['test', 'tests', 'testing', 'dev'];
 const SAFE_NAME = /^[A-Za-z0-9._-]+$/;
 const SOLUTION = /\.slnx?$/;
 /** MSBuild counts these beside a solution: a bare `dotnet test` fails when there is more than one (MSB1011). */
-const DOTNET_PROJECT = /\.(?:cs|fs|vb)proj$/;
+const DOTNET_PROJECT = /\.[^.]+proj$/;
 /** Strings, comments, brackets, `=`, newlines and bare words; commas and blanks are skipped. */
 const TOML_TOKEN = /"""[\s\S]*?(?:"""|$)|\'\'\'[\s\S]*?(?:\'\'\'|$)|"[^"\\\n]*(?:\\.[^"\\\n]*)*"|"[^\n]*|'[^'\n]*'|#[^\n]*|[\[\]{}=\n]|[^\s"'#[\]{}=,]+/g;
 

@@ -297,6 +297,11 @@ describe('.NET solutions and project files', () => {
     expect(detectStack(project({ 'package.json': '{}', 'A.sln': '', 'B.sln': '' }))).toMatchObject({ ...named('A.sln'), also: ['package.json'] });
   });
 
+  it('counts every project file that MSBuild counts beside a solution', () => {
+    expect(detectStack(project({ 'Shop.sln': '', 'docker-compose.dcproj': '' }))).toMatchObject({ ...named('Shop.sln'), from: 'Shop.sln' });
+    expect(detectStack(project({ 'App.csproj': '', 'docker-compose.dcproj': '' }))).toMatchObject({ testCommand: TEST_COMMAND_UNSET, from: 'App.csproj' });
+  });
+
   it('several project files and no solution: no command, and a warning', () => {
     const found = detectStack(project({ 'App.csproj': '', 'App.Tests.csproj': '' }))!;
     expect(found).toMatchObject({ language: 'csharp', testCommand: TEST_COMMAND_UNSET });
