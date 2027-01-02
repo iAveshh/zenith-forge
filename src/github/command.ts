@@ -117,7 +117,7 @@ export const COMMAND_LOOKUPS = 10;
 export const HANDLED_RE = /^Zforge-Command-Handled: (revise-spec|revise-plan|fix|update|refused|with-[1-9][0-9]{0,18}) ([1-9][0-9]{0,18})$/;
 const handledMarker = (id: number): string => `<!-- zforge:command-handled ${id} -->`;
 const startedMarker = (id: number): string => `<!-- zforge:command-started ${id} -->`;
-const answeredMarker = (id: number): string => `<!-- zforge:command-answered ${id} -->`;
+export const answeredMarker = (id: number): string => `<!-- zforge:command-answered ${id} -->`;
 const localMarker = (id: number): string => `<!-- zforge:command-local ${id} -->`;
 const failedMarker = (id: number): string => `<!-- zforge:command-failed ${id} -->`;
 
@@ -140,7 +140,7 @@ export const COMMANDS_HELP = HELP.join('\n');
 const commandsHelp = (line: boolean): string => (line ? COMMANDS_HELP : HELP.filter((h) => !h.startsWith('| `/zforge merge')).join('\n'));
 
 /** A command that was not run: what was not done and why first, then what to do. */
-const notRun = (cmd: { kind: string; login: string }, why: string): string => `**\`/zforge ${cmd.kind}\` of @${cmd.login} was not run:** ${why}`;
+export const notRun = (cmd: { kind: string; login: string }, why: string): string => `**\`/zforge ${cmd.kind}\` of @${cmd.login} was not run:** ${why}`;
 
 /** The lines that give a claimed command back: a usage limit, or a fix that left points without an answer. */
 const GIVEN_RE = /^Zforge-(?:Usage-Limit|Fix-Unanswered): command ([1-9][0-9]{0,18})$/;
@@ -188,7 +188,7 @@ export interface CommandComment {
   edited: boolean;
 }
 
-type IsPerson = (login: string) => Promise<boolean>;
+export type IsPerson = (login: string) => Promise<boolean>;
 
 /** Not a bot, a login the API gave, and a permission lookup says write, maintain or admin (cached by approverCheck). */
 const personOf = (permission: (l: string) => Promise<string | null>): IsPerson => {
@@ -248,10 +248,28 @@ const LONG_WORD = /[A-Za-z0-9+_=-]{20,}/g;
 const keyLike = (w: string): boolean => /[0-9]/.test(w) && ((/[a-z]/.test(w) && /[A-Z]/.test(w)) || (w.length >= 32 && /[A-Za-z]/.test(w)));
 
 /** The reason as the record keeps it: one plain line with nothing in it that looks like a key. */
-function cleanReason(s: string, secrets: string[]): string {
+export function cleanReason(s: string, secrets: string[]): string {
   const plain = stripInvisible(s.replace(/\s+/g, ' ').replace(/\p{Cc}/gu, ''));
   return scrubSecrets(plain, secrets).replace(LONG_WORD, (w) => (keyLike(w) ? '[REDACTED]' : w)).replace(/ +/g, ' ').trim();
 }
+
+/** An id of a lint or type list: `readCheckAllows` (src/checks/allow.ts) answers it, and the scan's reader never does. */
+export const isCheckId = (id: string): boolean => /^(lint|types)-/.test(id);
+
+/** The `/zforge allow` comments newer than `readTo` that are not a bot's, in the order of their ids; `text`: id and reason. */
+export const allowComments = (comments: IssueComment[], readTo: number): (IssueComment & { id: number; text: string })[] =>
+  comments
+    .flatMap((c) => {
+      const p = parseCommand(c.body);
+      return p?.kind === 'allow' && typeof c.id === 'number' && c.id > readTo && c.bot !== true && !isBotLogin(c.login) ? [{ ...c, id: c.id, text: p.text }] : [];
+    })
+    .sort((a, b) => a.id - b.id);
+
+/** The id and what follows it. */
+export const allowParts = (text: string): { id: string; rest: string } => {
+  const [, id, rest] = /^(\S*)([\s\S]*)$/.exec(text)!;
+  return { id: id!, rest: rest! };
+};
 
 /**
  * The `/zforge allow` comments newer than `record.readTo`, in the order of their ids: the record with what they allow,
@@ -264,13 +282,7 @@ export async function readAllows(comments: IssueComment[], isPerson: IsPerson, r
     ...(record.packages === undefined ? {} : { packages: { ...record.packages, found: record.packages.found.map((f) => ({ ...f })) } }),
   };
   const answers: { comment: number; text: string }[] = [];
-  const allows = comments
-    .flatMap((c) => {
-      const p = parseCommand(c.body);
-      return p?.kind === 'allow' && typeof c.id === 'number' && c.id > record.readTo && c.bot !== true && !isBotLogin(c.login) ? [{ ...c, id: c.id, text: p.text }] : [];
-    })
-    .sort((a, b) => a.id - b.id);
-  for (const c of allows) {
+  for (const c of allowComments(comments, record.readTo).filter((c) => !isCheckId(allowParts(c.text).id))) {
     let person: boolean;
     try {
       person = await isPerson(c.login);
@@ -279,10 +291,10 @@ export async function readAllows(comments: IssueComment[], isPerson: IsPerson, r
     }
     out.readTo = c.id;
     if (!person) continue;
-    const [, id, rest] = /^(\S*)([\s\S]*)$/.exec(c.text)!;
+    const { id, rest } = allowParts(c.text);
     const pkg = out.packages?.found.find((f) => f.id === id);
     const key = out.keys.find((k) => k.id === id) ?? pkg;
-    const reason = cleanReason(rest!, secrets);
+    const reason = cleanReason(rest, secrets);
     const why = !unedited(c) ? 'the comment was edited after it was written. Write the command again as a new comment.'
       : id === '' ? 'it needs an id and a reason: `/zforge allow <id> <reason>`. Write it as a new comment.'
       : key === undefined ? 'there is no finding with this id. Copy the id from the zforge comment about the finding into a new comment.'
@@ -927,6 +939,15 @@ export async function answerClosed(gh: Pick<CommandClient, 'issueComments' | 'pe
   if (!(await gh.issueComments(c.pr)).some((x) => x.body.includes(marker))) await gh.comment(c.pr, text);
 }
 
+/** Why no run would read this `/zforge allow`; null when one does. */
+function unreadAllow(body: string, o: { scanOff?: () => boolean; checksOff?: () => boolean }): string | null {
+  const ofChecks = isCheckId(allowParts(parseCommand(body)!.text).id);
+  if (ofChecks) {
+    return o.checksOff?.() === true ? 'no lint or type check is set (`stack.lintCommand` and `stack.typeCommand` in `zforge.yaml` on the default branch), so there is nothing to allow.' : null;
+  }
+  return o.scanOff?.() === true ? 'the security scan is off (`securityScan.secrets` and `securityScan.packages` in `zforge.yaml` on the default branch), so there is nothing to allow.' : null;
+}
+
 /** The author associations the workflow's `if` accepts for a comment run. */
 const RUN_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 
@@ -1286,7 +1307,7 @@ const UNDEPLOYED = '<!-- zforge:not-deployed -->';
  */
 export async function runKind(
   gh: Pick<CommandClient, 'issueComments' | 'listReviewComments' | 'permission' | 'comment' | 'prOpen'> & { issueComment(id: number): Promise<{ id: number; login: string; body: string; bot: boolean }> },
-  o: { pr: number; event: string; comment: () => number; line: () => boolean; deploy: boolean; scanOff?: () => boolean },
+  o: { pr: number; event: string; comment: () => number; line: () => boolean; deploy: boolean; scanOff?: () => boolean; checksOff?: () => boolean },
 ): Promise<string> {
   let open = true;
   try {
@@ -1321,11 +1342,12 @@ export async function runKind(
     return 'closed';
   }
   const kind = await classifyComment(gh, c, { line: o.line() });
-  // With the scan off nothing reads the allow, so it is answered here and no run follows.
-  if (kind === 'allow' && o.scanOff?.() === true) {
+  // When nothing reads the allow it is answered here and no run follows.
+  const why = kind === 'allow' ? unreadAllow(c.body, o) : null;
+  if (why !== null) {
     const marker = answeredMarker(c.id);
     if (!(await gh.issueComments(c.pr)).some((x) => x.body.includes(marker))) {
-      await gh.comment(c.pr, `${marker}\n${notRun({ kind: 'allow', login: c.login }, 'the security scan is off (`securityScan.secrets` and `securityScan.packages` in `zforge.yaml` on the default branch), so there is nothing to allow.')}`);
+      await gh.comment(c.pr, `${marker}\n${notRun({ kind: 'allow', login: c.login }, why)}`);
     }
     return 'scan-off';
   }

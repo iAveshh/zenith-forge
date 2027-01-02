@@ -99,6 +99,9 @@ export async function factsCmd(argv: string[]): Promise<number> {
     scan: { type: 'boolean' },
     'scan-record': { type: 'string' },
     'scan-covered': { type: 'string' },
+    checks: { type: 'boolean' },
+    'checks-record': { type: 'string' },
+    'checks-code': { type: 'string' },
     'road-line': { type: 'string', multiple: true },
     'road-stop': { type: 'string' },
     'road-full-stop': { type: 'string' },
@@ -164,6 +167,12 @@ export async function factsCmd(argv: string[]): Promise<number> {
   if (covered !== undefined && covered !== 'yes' && covered !== 'no') throw new UsageError('--scan-covered must be yes or no');
   if (v['scan'] !== true && (covered !== undefined || v['scan-record'] !== undefined)) throw new UsageError('--scan-record and --scan-covered need --scan');
   const scan: FactsInput['scan'] = v['scan'] === true ? { record: typeof v['scan-record'] === 'string' ? v['scan-record'] : undefined, covered: covered === 'yes' } : undefined;
+  // --checks (workflow, trusted): a lint or type command is set; --checks-record (the record it restored) and --checks-code
+  // (the CODE SIG of the tip). Without --checks-code nothing counts as checked.
+  const checksCode = v['checks-code'];
+  if (checksCode !== undefined && (typeof checksCode !== 'string' || !/^[0-9a-f]{64}$/.test(checksCode))) throw new UsageError('--checks-code must be a CODE SIG (64 lowercase hex characters)');
+  if (v['checks'] !== true && (checksCode !== undefined || v['checks-record'] !== undefined)) throw new UsageError('--checks-record and --checks-code need --checks');
+  const checks: FactsInput['checks'] = v['checks'] === true ? { record: typeof v['checks-record'] === 'string' ? v['checks-record'] : undefined, code: checksCode ?? '' } : undefined;
   // --road-line, --road-stop, --road-full-stop, --road-diff, --road-planned, --issue (workflow, trusted): what the road of a small ticket is decided from.
   // Without any of them there is no `road` fact.
   let road: FactsInput['road'];
@@ -184,7 +193,7 @@ export async function factsCmd(argv: string[]): Promise<number> {
   const tip = v['tip'];
   if (tip !== undefined && (typeof tip !== 'string' || !/^[0-9a-f]{40}$/.test(tip))) throw new UsageError('--tip must be a full commit id');
   const branch = typeof v['git-dir'] === 'string' && typeof tip === 'string' ? { git: bareGit(v['git-dir']), tip } : undefined;
-  const facts = await deriveFacts({ folder, tier, config: cfg, codeVerified: codeVerified === 'yes', specUpdatedAt, planUpdatedAt, specWrittenAt, planWrittenAt, codeVerifiedAt, review, code, ticketChangedAt, ci, road, branch, scan });
+  const facts = await deriveFacts({ folder, tier, config: cfg, codeVerified: codeVerified === 'yes', specUpdatedAt, planUpdatedAt, specWrittenAt, planWrittenAt, codeVerifiedAt, review, code, ticketChangedAt, ci, road, branch, scan, checks });
   process.stdout.write(JSON.stringify(facts) + '\n');
   return 0;
 }

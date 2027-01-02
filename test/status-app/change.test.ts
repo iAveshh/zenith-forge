@@ -1077,3 +1077,21 @@ describe('the key scan in the status view', () => {
     expect([v.stage, v.status, v.waitingSince]).toEqual(['await-scan', 'waiting', '2026-12-31T10:00:00Z']);
   });
 });
+
+describe('the lint and type checks in the status view', () => {
+  const checked = async (cfg: ZforgeConfig, comments: unknown[] = []) => {
+    const record = { version: 1, codeSig: 'c', tip: open16.head.sha, base: 'a'.repeat(40), fixRounds: 2, restarts: 0, readTo: 0, bases: {}, switched: { comments: [], more: 0, rules: [] },
+      parts: { lint: { state: 'compared', new: [{ file: 'a.ts', line: 1, level: 'error', message: 'm', rule: null }], old: 0, command: 'npm run lint', exit: 1, id: 'lint-000000000001', repaired: 0 } } };
+    return readChange(fake({ [`/contents/zforge-evidence/issue-15/checks.json?ref=${open16.head.sha}`]: file(JSON.stringify(record)), '/issues/16/comments': comments, [RUNS16]: { workflow_runs: [] } }), REPO, open16, cfg);
+  };
+  const withLint = () => config((c) => ({ ...c, stack: { ...c.stack, lintCommand: 'npm run lint' } }));
+
+  it('a change that waits for a person on the checks shows so, and is no failed run', async () => {
+    const comment = { id: 9, body: '<!-- zforge:await-checks abc -->\n**zforge stopped: the lint check finds new problems in this change.**', user: { login: 'github-actions[bot]', type: 'Bot' }, created_at: '2027-01-02T10:00:00Z', updated_at: '2027-01-02T10:00:00Z' };
+    const v = await checked(await withLint(), [comment]);
+    expect([v.stage, v.status, v.waitingSince]).toEqual(['await-checks', 'waiting', '2027-01-02T10:00:00Z']);
+  });
+  it('reads nothing with no command set', async () => {
+    expect((await checked(await config())).stage).not.toBe('await-checks');
+  });
+});

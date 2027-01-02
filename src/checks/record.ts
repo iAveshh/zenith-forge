@@ -166,7 +166,7 @@ export function openProblems(p: CheckPart): Problem[] {
 }
 
 /** A list with unlisted problems is open unless an allow is known to cover all of it. */
-function isOpen(p: CheckPart): boolean {
+export function isOpen(p: CheckPart): boolean {
   if (openProblems(p).length > 0) return true;
   if (p.more === undefined || allowedById(p)) return false;
   const allowed = p.allowed?.keys ?? {};

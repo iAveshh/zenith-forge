@@ -56,6 +56,7 @@ step_words() {
     ai-review) echo 'reviewing the change' ;;
     ai-fix | ci-fix) echo 'fixing what the review found' ;;
     scan-fix) echo 'repairing what the security scan found' ;;
+    checks-fix) echo 'repairing what the lint and type checks found' ;;
     deploy) echo 'recording the check before the deploy' ;;
     resolve) echo 'solving the merge conflicts' ;;
     *) echo "doing the step $1" ;;

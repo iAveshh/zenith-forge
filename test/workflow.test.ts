@@ -1512,6 +1512,8 @@ describe('AI review in the workflow', () => {
   const sha = (s: string): string => execFileSync('sha256sum', { input: s, encoding: 'utf8' }).split(' ')[0]!;
 
   it('on, default: the render is the one before round 2, byte for byte', () => {
+    // Re-pinned 2027-01-02 (lint and type checks): checks.json is in RECORD_NAMES and step_words names checks-fix, so only the prelude's sha256
+    // moved (the prelude diffed: those two lines).
     // Re-pinned 2026-12-31 (key scan record): security-scan.json is in RECORD_NAMES, so only the prelude's sha256 moved (render diff checked).
     // Re-pinned 2026-12-30 (small repairs without asking): the run makes the missing proof before stage done; with the line off only one line of review_open and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-30 (W128): the settle jobs, the needs of restart and line, and the prelude's sha256 (settled_record, settle_only); render diff checked: nothing else.
@@ -1635,9 +1637,9 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2027-01-02 (the logo's address; these and the other pins of this file): with the old address and prelude sha256 put
     // back, every render of this file is byte for byte the one before.
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', 'e5f220be5ef71a1ea9972c04d4ce801afc549d3cbe8c97134f0d01066d0e90e5'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', 'bd6d5d191138b90f4279a4c35dc45359aaf29f822d648b5b81b529e89a1aa41f'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', 'e3e3acb640f06a17dddebb52f884ea1240075de129073ec14f6c1600f9ab3c0c'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '4a60ab36600a56a676b66ed2831ebfab5bb3385aca6497ac66495a5eaa80ad91'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '1ed08b6a00115fdf09546f222c76dde7feb37a8743e9ab83ca2a07573f850337'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '0943f992618431ecb6441862fe1c3576b0358cf79548db2b7b89e5ca83014e4a'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -1647,6 +1649,8 @@ describe('AI review in the workflow', () => {
   // The same day: the recorded answers (Zforge-Fix-Answer) in fix_done and in the refused trailers (render diff checked).
   // Re-pinned 2026-12-26 (a retried /zforge fix is compared with the code before its first try): earlier_fix and cmd_done.
   it('off: equals the workflow rendered before the AI reviewer, byte for byte', () => {
+    // Re-pinned 2027-01-02 (lint and type checks): checks.json is in RECORD_NAMES and step_words names checks-fix, so only the prelude's sha256
+    // moved (the prelude diffed: those two lines).
     // Re-pinned 2026-12-31 (key scan record): security-scan.json is in RECORD_NAMES, so only the prelude's sha256 moved (render diff checked).
     // Re-pinned 2026-12-30 (small repairs without asking): the run makes the missing proof before stage done; with the line off only one line of review_open and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-30 (W128): the settle jobs, the needs of restart and line, and the prelude's sha256 (settled_record, settle_only); render diff checked: nothing else.
@@ -1819,9 +1823,9 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2027-01-01 (texts of the security scan, scan start-fix --config): only the prelude's sha256 (render diff checked).
     // Re-pinned 2027-01-01 (a package the lock file does not hold, and pnpm's flag, in the scan fix note): only the prelude's sha256 (render diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '40b2be418b0aac9002bf3b49b1b8d02041a1d3e833ba9bfe2adc7b32368fda47'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '0108992806c1aedefe1c61c1abc09edb58fe0ff166dbb3083499eb24d3502322'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '1766c24317fe72b4eee0c9999282ca383cfb85c2bbb78f48ad7c745b64ce45c2'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '80fe2b7cb1c25f14861ce87185802c22312155269be2df6487ac8c45174e6d66'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '0bfd6a01e510411c6722ca8179df35410813ec7c8eee0a31ced8945a2d552148'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', 'c06aa42b133935548a2f675db71fa078c193781442f42c7d7b7bcdaaff467321'],
     ];
     for (const [c, h, want] of cases) {
       const a = getAdapter(h as never);

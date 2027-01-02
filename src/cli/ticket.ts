@@ -34,6 +34,7 @@ import { changedComment, changeSummary, deliveredStop, LOGIN_RE, recordStartedBy
 import { approverCheck } from '../github/client.js';
 import { Blocked, COMMON_OPTS, config, folderFor, identityFrom, parse, parsePr, required, requireInitialised, UsageError } from './context.js';
 import { parseScanRecord } from '../scan/record.js';
+import { parseChecksRecord } from '../checks/record.js';
 import { parseFacts } from './stage.js';
 import { lostApproval, GATE_KINDS, gateInputProblems, notCountedApproval, postGate, type GateInput, type GateKind } from '../github/gate.js';
 import { spawnRunner } from './runner.js';
@@ -416,6 +417,20 @@ export async function gateCmd(argv: string[]): Promise<number> {
     g.scanModes = config(v).securityScan;
     const facts = str('facts');
     if (facts !== undefined && parseFacts(facts).scan?.state === 'unscanned') g.unscanned = true;
+    g.secrets = secretValuesFrom();
+  }
+  if (kind === 'checks') {
+    const path = required(v, 'record');
+    const record = existsSync(path) ? parseChecksRecord(readFileSync(path, 'utf8')) : null;
+    if (record !== null) {
+      // A check that is not set any more says nothing.
+      const { lintCommand, typeCommand } = config(v).stack;
+      if (lintCommand === undefined) delete record.parts.lint;
+      if (typeCommand === undefined) delete record.parts.types;
+      g.checks = record;
+    }
+    const facts = str('facts');
+    if (facts !== undefined && parseFacts(facts).checks?.state === 'unchecked') g.unchecked = true;
     g.secrets = secretValuesFrom();
   }
   if (kind === 'ci') {

@@ -161,6 +161,10 @@ describe('how many runs gave a dollar figure', () => {
   });
 });
 
+it('a lint and type fix has its own line', () => {
+  expect(spend([run('checks-fix', 1)]).rows.map((r) => r.agent)).toEqual(['Lint and type fixes']);
+});
+
 it('a key fix has its own line', () => {
   expect(spend([run('scan-fix', 1)]).rows.map((r) => r.agent)).toEqual(['Key fixes']);
 });

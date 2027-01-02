@@ -25,6 +25,7 @@ export const MARKERS: Partial<Record<Stage, string>> = {
   // The client's CI: the comment the wait for its required checks starts at.
   'await-ci': '<!-- zforge:await-ci',
   'await-scan': '<!-- zforge:await-scan',
+  'await-checks': '<!-- zforge:await-checks',
 };
 
 export type Row = 'spec' | 'plan' | 'build' | 'verify' | 'review' | 'deploy';
@@ -66,6 +67,8 @@ export const ROW_OF_STAGE: Record<ViewStage, Row | null> = {
   build: 'build',
   'scan-fix': 'verify',
   'await-scan': 'verify',
+  'checks-fix': 'verify',
+  'await-checks': 'verify',
   verify: 'verify',
   // The view keeps its own copy of this map (src/status-app/view/timeline.tsx): keep the two in step.
   'ai-review': 'review',

@@ -52,8 +52,8 @@ function review(held: Item, left: unknown): Item {
  * started on, `left` the one in the settle commit (null: none).
  */
 export function heldAfterSettle(file: string, held: string, was: string, left: string | null): string | null {
-  // The scan record is always marked for a new scan, whatever a settle commit (anyone's) holds.
-  if (held === left && basename(file) !== 'security-scan.json') return held;
+  // The scan record is always marked for a new scan, and the checks' for new checks, whatever a settle commit (anyone's) holds.
+  if (held === left && !['security-scan.json', 'checks.json'].includes(basename(file))) return held;
   const [h, w, l] = [json(held), json(was), json(left)];
   const text = (v: unknown): string => JSON.stringify(v, null, 2);
   switch (basename(file)) {
@@ -92,6 +92,22 @@ export function heldAfterSettle(file: string, held: string, was: string, left: s
       const packages = isObject(h['packages']) ? { packages: { ...h['packages'], found: reopen(found(h, 'found')), of: '' } } : {};
       // No commit: nothing counts as scanned, so the next pass scans again.
       return `${text({ ...h, keys, ...packages, ...(reopened ? { readTo: 0 } : {}), scannedTip: '0'.repeat(40) })}\n`;
+    }
+    case 'checks.json': {
+      if (!isObject(h) || !isObject(h['parts'])) break;
+      // As for the scan: the settle commit only says which allows still stand.
+      const allows = (v: unknown): Set<string> => new Set(Object.values(isObject(v) && isObject(v['parts']) ? v['parts'] : {})
+        .flatMap((p) => (isObject(p) && p['allowed'] !== undefined ? [key(p['allowed'])] : [])));
+      const [before, after] = [allows(w), allows(l)];
+      let reopened = false;
+      const parts = Object.fromEntries(Object.entries(h['parts']).map(([kind, p]) => {
+        if (!isObject(p) || p['allowed'] === undefined || !before.has(key(p['allowed'])) || after.has(key(p['allowed']))) return [kind, p];
+        reopened = true;
+        const { allowed: _a, ...rest } = p;
+        return [kind, rest];
+      }));
+      // For no code, so the checks run again; and on the base too, whose stored result a dead job could have written.
+      return `${text({ ...h, codeSig: '', parts, bases: {}, ...(reopened ? { readTo: 0 } : {}) })}\n`;
     }
     case 'checkpoints.json':
       // A STOP only holds work back: none is taken out.
