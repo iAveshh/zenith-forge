@@ -1,7 +1,8 @@
 # zforge's own CI (not the workflow zforge installs in a client repository).
 # The main suite runs on every pull request push. The pipeline tests (test/workflow-exec-pipeline-*.test.ts, about
 # 90 CPU-minutes) run only when workflow code changes, when the pull request has the full-tests label, when started by
-# hand, and once a week, to save Actions minutes (owner's choice, 2026-12-19). "Workflow code" is everything the
+# hand, and once a week, to save Actions minutes (owner's choice, 2026-12-19). The weekly run does nothing more
+# when its commit already has a green run that was not a pull request's. "Workflow code" is everything the
 # generated workflow runs: all of src/ except the status app, the skills in core/, the bundle and the test support.
 name: ci
 
@@ -24,7 +25,11 @@ jobs:
     # Decides whether the pipeline tests and the known-bug set's runner checks run.
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
+      green: ${{ steps.green.outputs.green }}
       pipeline: ${{ steps.decide.outputs.pipeline }}
       bench: ${{ steps.decide.outputs.bench }}
       windows: ${{ steps.windows.outputs.windows }}
@@ -33,6 +38,23 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
+      # The weekly run of a commit that is already green runs nothing more: the newest completed ci run on main that was
+      # not a pull request's, as release.yml asks (ci-green). When that cannot be looked up, everything runs.
+      - id: green
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          green=false
+          if [ "$EVENT" = schedule ] && gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&per_page=100" > "$RUNNER_TEMP/ci-runs.json" && node -e '
+            const { workflow_runs: runs } = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+            const done = runs.filter((r) => r.head_branch === "main" && r.event !== "pull_request" && r.status === "completed");
+            done.sort((a, b) => b.created_at.localeCompare(a.created_at));
+            if (done[0]?.conclusion !== "success") process.exit(1);
+          ' "$RUNNER_TEMP/ci-runs.json"; then
+            green=true
+          fi
+          echo "green=$green" >> "$GITHUB_OUTPUT"
       # The Windows job: by hand, and for a pull request that changes what it packs and installs or the tests of the
       # key scan (or whose changed files cannot be read).
       - id: windows
@@ -46,6 +68,7 @@ jobs:
             echo windows=false >> "$GITHUB_OUTPUT"
           fi
       - id: decide
+        if: steps.green.outputs.green != 'true'
         env:
           EVENT: ${{ github.event_name }}
           FULL_TESTS: ${{ contains(github.event.pull_request.labels.*.name, 'full-tests') }}
@@ -75,6 +98,8 @@ jobs:
           fi
 
   checks:
+    needs: changes
+    if: "!cancelled() && needs.changes.outputs.green != 'true'"
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -185,6 +210,8 @@ jobs:
 
   test:
     # Every test file except the pipeline ones, in three shards.
+    needs: changes
+    if: "!cancelled() && needs.changes.outputs.green != 'true'"
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:

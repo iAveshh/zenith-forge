@@ -334,3 +334,77 @@ describe('the release scripts', () => {
     expect(existsSync(join(r.dir, 'signed/zenith-forge-1.2.0.tgz.sigstore.json'))).toBe(false);
   });
 });
+
+describe('the weekly run of ci', () => {
+  type CiJob = Job & { outputs?: Record<string, string> };
+  const ci = parse(readFileSync('.github/workflows/ci.yml', 'utf8')) as { permissions: unknown; jobs: Record<string, CiJob> };
+  const changes = ci.jobs['changes']!;
+
+  /** The step that looks for a green run, as the event given; `runs` is GitHub's answer, null a refused request. */
+  function look(event: string, runs: Record<string, string>[] | string | null): { green: string; asked: string | null; sha: string } {
+    const d = temp();
+    const bin = join(d, 'bin');
+    mkdirSync(bin);
+    writeFileSync(join(d, 'runs.json'), typeof runs === 'string' ? runs : JSON.stringify({ workflow_runs: runs ?? [] }));
+    writeFileSync(join(bin, 'gh'), `#!/bin/sh\necho "$@" > '${d}/args'\n${runs === null ? 'exit 1' : `cat '${d}/runs.json'`}\n`);
+    chmodSync(join(bin, 'gh'), 0o755);
+    const out = join(d, 'out');
+    writeFileSync(out, '');
+    const sha = 'a'.repeat(40);
+    const r = runStep(step(changes, 'green'), d, { PATH: `${bin}:${process.env['PATH']}`, RUNNER_TEMP: d, GITHUB_REPOSITORY: 'o/r', GITHUB_SHA: sha, GITHUB_OUTPUT: out, EVENT: event });
+    // The step never fails: then everything runs.
+    expect(r.status, r.out).toBe(0);
+    return { green: readFileSync(out, 'utf8'), asked: existsSync(join(d, 'args')) ? readFileSync(join(d, 'args'), 'utf8') : null, sha };
+  }
+
+  const run = (over: Record<string, string> = {}): Record<string, string> => ({ head_branch: 'main', event: 'workflow_dispatch', status: 'completed', conclusion: 'success', created_at: '2026-12-20T10:00:00Z', ...over });
+  const later = { created_at: '2026-12-21T10:00:00Z' };
+
+  it('asks for the runs of the commit, with a right that only reads', () => {
+    const r = look('schedule', [run()]);
+    expect(r.green).toBe('green=true\n');
+    expect(r.asked).toBe(`api repos/o/r/actions/workflows/ci.yml/runs?head_sha=${r.sha}&per_page=100\n`);
+    expect(step(changes, 'green').env).toEqual({ GH_TOKEN: '${{ github.token }}', EVENT: '${{ github.event_name }}' });
+    expect(changes.permissions).toEqual({ contents: 'read', actions: 'read' });
+    expect(ci.permissions).toEqual({ contents: 'read' });
+  });
+
+  it.each([
+    ['a newest completed run that succeeded', [run({ conclusion: 'failure' }), run(later)], 'true'],
+    ['a run still going after a green one', [run(), run({ ...later, status: 'in_progress', conclusion: '' })], 'true'],
+    ['a newest completed run that failed', [run(), run({ ...later, conclusion: 'failure' })], 'false'],
+    ['a cancelled run', [run({ conclusion: 'cancelled' })], 'false'],
+    ['a pull_request run only', [run({ event: 'pull_request' })], 'false'],
+    ['a run of another branch only', [run({ head_branch: 'topic' })], 'false'],
+    ['no run', [], 'false'],
+    ['a refused request', null, 'false'],
+    ['an answer that is no JSON', 'oops', 'false'],
+  ] as const)('%s: the answer is whether it was green', (_, runs, green) => {
+    expect(look('schedule', runs as Record<string, string>[] | string | null).green).toBe(`green=${green}\n`);
+  });
+
+  it.each(['pull_request', 'workflow_dispatch'])('%s is not changed: nothing is asked', (event) => {
+    expect(look(event, [run()])).toEqual(expect.objectContaining({ green: 'green=false\n', asked: null }));
+  });
+
+  it('follows the rule of the release', () => {
+    const rule = (s: Step): string => s.run!.slice(s.run!.indexOf('const done'), s.run!.indexOf("process.exit(1)"));
+    expect(rule(step(changes, 'green'))).toBe(rule(step(build, 'ci-green')));
+  });
+
+  it('on a green commit runs nothing but the changes job', () => {
+    // No decision is made, so the pipeline and bench jobs do not start; the Windows job never starts on the schedule.
+    expect(step(changes, 'decide').if).toBe("steps.green.outputs.green != 'true'");
+    expect(changes.steps.findIndex((s) => s.id === 'green')).toBeLessThan(changes.steps.findIndex((s) => s.id === 'decide'));
+    expect(changes.outputs!['green']).toBe('${{ steps.green.outputs.green }}');
+    for (const name of ['checks', 'test']) {
+      expect(ci.jobs[name]!.needs, name).toBe('changes');
+      // Also when the changes job failed: a skipped required check would pass a pull request.
+      expect(ci.jobs[name]!.if, name).toBe("!cancelled() && needs.changes.outputs.green != 'true'");
+    }
+    expect(Object.fromEntries(['windows', 'pipeline', 'bench'].map((n) => [n, ci.jobs[n]!.if]))).toEqual({
+      windows: "needs.changes.outputs.windows == 'true'", pipeline: "needs.changes.outputs.pipeline == 'true'", bench: "needs.changes.outputs.bench == 'true'",
+    });
+    expect(Object.keys(ci.jobs).sort()).toEqual(['bench', 'changes', 'checks', 'pipeline', 'test', 'windows']);
+  });
+});
