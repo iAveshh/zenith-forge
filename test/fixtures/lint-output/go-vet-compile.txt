@@ -1,0 +1,2 @@
+# example.com/app/util
+util/v.go:3:12: undefined: y

@@ -1,0 +1,5 @@
+util/u.go:1: : # example.com/app/util
+util/v.go:3:12: undefined: y (typecheck)
+package util
+1 issues:
+* typecheck: 1

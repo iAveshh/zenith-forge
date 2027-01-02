@@ -1,0 +1,22 @@
+main.go:14:11: Error return value of `os.Remove` is not checked (errcheck)
+	os.Remove("gone")
+	         ^
+main.go:13:14: printf: fmt.Printf format %d has arg "x" of wrong type string (govet)
+	fmt.Printf("%d\n", "x")
+	            ^
+util/u.go:7:7: copylocks: assignment copies lock value to m: sync.Mutex (govet)
+	m := mu
+	     ^
+util/u.go:8:6: copylocks: assignment copies lock value to _: sync.Mutex (govet)
+	_ = m
+	    ^
+util/u.go:10:2: assign: self-assignment of x (govet)
+	x = x
+	^
+main.go:10:6: func unused is unused (unused)
+func unused() {}
+     ^
+6 issues:
+* errcheck: 1
+* govet: 4
+* unused: 1

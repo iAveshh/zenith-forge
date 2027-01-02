@@ -1,0 +1,6 @@
+pkg/a.py:1:8: F401 [*] `os` imported but unused
+pkg/a.py:2:8: F401 [*] `sys` imported but unused
+pkg/a.py:6:5: F841 Local variable `y` is assigned to but never used
+pkg/b.py:5:7: F821 Undefined name `undefined`
+Found 4 errors.
+[*] 2 fixable with the `--fix` option (1 hidden fix can be enabled with the `--unsafe-fixes` option).

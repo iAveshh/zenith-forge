@@ -1,0 +1,4 @@
+util/u.go:10:2: self-assignment of x
+util/u.go:7:7: assignment copies lock value to m: sync.Mutex
+util/u.go:8:6: assignment copies lock value to _: sync.Mutex
+main.go:13:14: fmt.Printf format %d has arg "x" of wrong type string

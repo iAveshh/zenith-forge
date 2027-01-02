@@ -1,0 +1,9 @@
+src/a.ts(4,9): error TS2322: Type 'string' is not assignable to type 'number'.
+src/b.ts(3,14): error TS2322: Type 'number' is not assignable to type 'string'.
+src/b.ts(4,27): error TS2339: Property 'b' does not exist on type '{ a: number; }'.
+src/b.ts(5,46): error TS2322: Type 'string' is not assignable to type 'number'.
+src/b.ts(5,54): error TS2322: Type 'number' is not assignable to type 'string'.
+src/b.ts(6,47): error TS2322: Type 'string' is not assignable to type 'number'.
+src/b.ts(7,14): error TS2322: Type '(a: string) => string' is not assignable to type '(a: number) => void'.
+  Types of parameters 'a' and 'a' are incompatible.
+    Type 'number' is not assignable to type 'string'.
