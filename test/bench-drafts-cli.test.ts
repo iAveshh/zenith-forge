@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { KINDS } from './bench/drafts/judge.js';
+import { textHash } from './bench/drafts/reading.js';
 
 const CLI = resolve('test/bench/drafts/cli.ts');
 const run = (...args: string[]) => spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), CLI, ...args], { encoding: 'utf8' });
@@ -66,7 +67,7 @@ function world(o: Opts = {}) {
         write(join(base, String(r), 'pr.md'), 'The pull request.\n');
         write(join(base, String(r), 'plan.md'), 'The plan.\n');
         const counts = Object.fromEntries(KINDS.map((k) => [k, k === 'G7' ? g7[side] : 0]));
-        texts.push({ ticket: id, side, run: r, counts, orderFollowed: null, tests: 5, uncovered: 0, refused: 0 });
+        texts.push({ ticket: id, side, run: r, sha256: textHash(join(base, String(r))), counts, orderFollowed: id === 'c2' ? false : null, tests: 5, uncovered: 0, refused: 0 });
       }
       if (!o.imported) write(join(base, 'pass.json'), { complete: true, why: '', spentUsd: 1, runs: list });
     }
@@ -75,8 +76,8 @@ function world(o: Opts = {}) {
   return { root, tickets, set, in: inDir, readings, hashes, out: join(root, 'out') };
 }
 
-const judgeArgs = (w: ReturnType<typeof world>, o: { mode?: string; main?: string; runs?: number } = {}): string[] => [
-  'judge', '--mode', o.mode ?? 'compare', '--main', o.main ?? 'G7', '--attempt', '1', '--runs', String(o.runs ?? 2), '--tickets', w.tickets.join(','),
+const judgeArgs = (w: ReturnType<typeof world>, o: { mode?: string; main?: string; runs?: number; attempt?: number; small?: boolean } = {}): string[] => [
+  'judge', ...(o.small ? ['--small'] : []), '--mode', o.mode ?? 'compare', '--main', o.main ?? 'G7', '--attempt', String(o.attempt ?? 1), '--runs', String(o.runs ?? 2), '--tickets', w.tickets.join(','),
   '--in', w.in, '--readings', w.readings, '--skills-old', join(w.root, 'skills-old'), '--skills-new', join(w.root, 'skills-new'), '--ceiling', '18', '--out', w.out,
 ];
 const judged = (w: ReturnType<typeof world>, o: Parameters<typeof judgeArgs>[1] = {}) => {
@@ -155,6 +156,20 @@ describe('read-prepare', () => {
     refusedWith(prepare(december).args, /imported/);
   });
 
+  it('refuses an order that is no text, and keeps a hash of each text in the key', () => {
+    for (const bad of [{ '31': '' }, { '31': 5 }, { other: null }, []]) {
+      const w = world({ tickets: ['31'] });
+      write(join(w.set, 'orders.json'), bad);
+      refusedWith(prepare(w).args, /orders\.json/);
+    }
+    const w = world({ tickets: ['31'] });
+    const { dir, args } = prepare(w);
+    expect(run(...args).status).toBe(0);
+    const entry = json(join(dir, 'trusted', 'key.json')).entries[0];
+    expect(entry.sha256).toBe(textHash(join(w.in, entry.side, '31', String(entry.run))));
+    expect(entry.sha256).toMatch(/^[0-9a-f]{64}$/);
+  });
+
   it('writes an empty key and no task when no run ended with a draft', () => {
     const w = world({ tickets: ['31'] });
     for (const side of ['old', 'new']) for (const r of ['1', '2']) edit(join(w.in, side, '31', r, 'run.json'), (v) => (v.end = 'question'));
@@ -203,6 +218,34 @@ describe('read-check', () => {
     const t = setUp();
     expect(t.check({ result: answer('keeps the old column') }).status).toBe(0);
     expect(json(t.out)).toMatchObject({ refused: 0, readerCostUsd: 0.4, problem: null });
+  });
+
+  it('keeps the first answer when the second call has no usable result', () => {
+    const seconds: [object, number | null][] = [
+      [{ subtype: 'error_max_budget_usd', result: undefined, total_cost_usd: 0.1 }, 0.5],
+      [{ subtype: 'error_during_execution', is_error: true, result: undefined, total_cost_usd: undefined }, null],
+    ];
+    for (const [second, cost] of seconds) {
+      const t = setUp();
+      expect(t.check({ result: answer('an invented quote of the reader') }).status).toBe(3);
+      expect(t.check(second, '--final').status).toBe(0);
+      const reading = json(t.out);
+      expect(reading).toMatchObject({ problem: null, refused: 1, refusedFirst: 1, reader: 'claude-opus-5-6' });
+      expect(reading.texts).toHaveLength(4);
+      expect(reading.readerCostUsd).toBe(cost);
+      expect(reading.texts[0].sha256).toMatch(/^[0-9a-f]{64}$/);
+    }
+    const gone = setUp();
+    expect(gone.check({ result: answer('an invented quote of the reader') }).status).toBe(3);
+    expect(run('read-check', '--key', gone.key, '--dir', gone.reader, '--answer', join(gone.dir, 'none.json'), '--ask', gone.ask, '--out', gone.out, '--final').status).toBe(0);
+    expect(json(gone.out)).toMatchObject({ problem: null, refused: 1, readerCostUsd: null });
+  });
+
+  it('records how many items the first answer had refused', () => {
+    const t = setUp();
+    expect(t.check({ result: answer('an invented quote of the reader') }).status).toBe(3);
+    expect(t.check({ result: answer('keeps the old column') }, '--final').status).toBe(0);
+    expect(json(t.out)).toMatchObject({ refused: 0, refusedFirst: 1 });
   });
 
   it('does not ask again after a first answer that ended at the budget', () => {
@@ -326,6 +369,92 @@ describe('judge', () => {
     const { result, report } = judged(w, { mode: 'reader', main: 'all' });
     expect(result.verdict).toBe('pass');
     expect(report).toContain('Writing per text: old not known, new not known');
+  });
+
+  const incomplete = (w: ReturnType<typeof world>, why: RegExp, o: Parameters<typeof judgeArgs>[1] = {}) => {
+    const { result } = judged(w, o);
+    expect(result.verdict).toBe('incomplete');
+    expect(result.reasons.join(' ')).toMatch(why);
+  };
+  const reading = (w: ReturnType<typeof world>) => join(w.readings, '33', 'reading.json');
+
+  it('ties a reading to the texts it counted', () => {
+    const changed = world();
+    write(join(changed.in, 'new', '33', '1', 'plan.md'), 'Another plan.\n');
+    incomplete(changed, /ticket 33.*other texts/);
+    const extra = world();
+    edit(reading(extra), (v) => v.texts.push({ ...v.texts[0], run: 7 }));
+    incomplete(extra, /ticket 33.*not there/);
+    const other = world();
+    edit(reading(other), (v) => (v.ticket = '34'));
+    incomplete(other, /ticket 33.*another ticket/);
+  });
+
+  it('is incomplete with a reading of another set version, or a run that pass.json names and is not there', () => {
+    const version = world();
+    edit(reading(version), (v) => (v.setVersion = '2'));
+    incomplete(version, /another set version/);
+    const run3 = world();
+    edit(join(run3.in, 'new', '33', 'pass.json'), (v) => v.runs.push({ run: 3 }));
+    incomplete(run3, /A run is missing/);
+  });
+
+  it('is incomplete when other models answered on the two sides, and names them', () => {
+    const w = world();
+    const models = (side: string, id: string, m: string[]) => edit(join(w.in, side, id, '1', 'run.json'), (v) => (v.models = m));
+    models('old', '33', ['claude-haiku-5-5']);
+    models('new', '33', ['claude-haiku-5-5']);
+    expect(judged(w).report).toContain('Models that answered: old claude-haiku-5-5; new claude-haiku-5-5');
+    models('new', '34', ['claude-sonnet-5-6']);
+    incomplete(w, /models/);
+    const one = world();
+    edit(join(one.in, 'new', '33', '1', 'run.json'), (v) => (v.models = ['claude-haiku-5-5']));
+    incomplete(one, /models/);
+  });
+
+  it('is incomplete with a ticket in --in that --tickets does not name, and counts the tickets in its limits', () => {
+    const w = world({ tickets: ['31', '32'] });
+    expect(judged(w).report).toContain('2 tickets');
+    write(join(w.in, 'new', '99', '1', 'run.json'), { end: 'draft' });
+    incomplete(w, /99/);
+  });
+
+  it('refuses equal instructions, and a meta field that is missing on both sides', () => {
+    const same = world({ tickets: ['31'] });
+    write(join(same.root, 'skills-new', 'zforge-plan', 'SKILL.md'), 'Plan.\n');
+    for (const side of ['old', 'new']) edit(join(same.in, side, '31', 'meta.json'), (v) => (v.skillsHash = same.hashes.old));
+    refusedWith(judgeArgs(same), /same instructions/);
+    expect(judged(same, { small: true }).report.split('\n')[0]).toBe('STAND-IN ROUND: too small to be a result');
+    const lacks = world({ tickets: ['31'] });
+    for (const side of ['old', 'new']) edit(join(lacks.in, side, '31', 'meta.json'), (v) => delete v.model);
+    refusedWith(judgeArgs(lacks), /lack model/);
+  });
+
+  it('needs 4 tickets, 2 runs and a planted order for a check round, unless it is small', () => {
+    const few = world({ tickets: ['c1', 'c2', 'c3'], g7: { old: 1, new: 1 } });
+    incomplete(few, /4 check tickets/, { mode: 'check' });
+    const small = judged(few, { mode: 'check', small: true });
+    expect(small.result).toMatchObject({ verdict: 'pass', small: true });
+    expect(small.report.split('\n')[0]).toBe('STAND-IN ROUND: too small to be a result');
+    const one = world({ tickets: ['c1', 'c2', 'c3', 'c4'], runs: 1, g7: { old: 1, new: 1 } });
+    incomplete(one, /2 runs/, { mode: 'check', runs: 1 });
+    const plain = world({ tickets: ['d1', 'd2', 'd3', 'd4'], g7: { old: 1, new: 1 } });
+    incomplete(plain, /planted order/, { mode: 'check' });
+  });
+
+  it('shows totals, and a power number only for a first try of a comparison', () => {
+    const w = world({ tickets: ['31', '32'] });
+    edit(join(w.readings, '31', 'reading.json'), (v) => (v.texts.find((t: any) => t.side === 'new').counts.G2 = 1));
+    const first = judged(w).report;
+    expect(first).toContain('| G2 | 0.0 | 0.3 | +0.3 | 0 | 1 |');
+    expect(first).toContain('seen in 35 of 100');
+    expect(first).toMatch(/rarer than this number/);
+    expect(first).toContain('6 to 8 of 100');
+    expect(first).toMatch(/G5/);
+    const second = judged(w, { attempt: 2 }).report;
+    expect(second).not.toContain('35 of 100');
+    expect(second).toContain('second or third try');
+    expect(judged(world({ sides: ['old'], runs: 4 }), { mode: 'chance', runs: 4 }).report).not.toContain('What this can show');
   });
 
   it('refuses a wrong argument with one line', () => {

@@ -149,15 +149,16 @@ describe('uncovered and refused', () => {
     expect(valueOf(c, 'uncovered')).toBe(4);
   });
 
-  it('blocks better when uncovered rises with p below 0.2', () => {
+  it('blocks better when uncovered rises with p below 0.1', () => {
     const rising = (tickets: number): TextCount[] => fewer.map((x) => (x.side === 'new' && x.run === 1 && ids(tickets).includes(x.ticket) ? { ...x, uncovered: 1 } : x));
-    // 3 tickets: 1 of 8 shuffles is as large (p near 0.125). 2 tickets: 1 of 4.
-    const r = run12(rising(3));
-    expect(r.p.uncoveredRise).toBeGreaterThan(0.05);
-    expect(r.p.uncoveredRise).toBeLessThan(0.2);
+    // 4 tickets: 1 of 16 shuffles is as large (p near 0.06). 3 tickets: 1 of 8.
+    const r = run12(rising(4));
+    expect(r.p.uncoveredRise).toBeLessThan(0.1);
     expect(r.verdict).toBe('no clear difference');
-    expect(r.reasons.join(' ')).toMatch(/uncovered|covered/);
-    expect(run12(rising(2)).verdict).toBe('better');
+    expect(r.reasons.join(' ')).toMatch(/uncovered/);
+    const three = run12(rising(3));
+    expect(three.p.uncoveredRise).toBeGreaterThan(0.1);
+    expect(three.verdict).toBe('better');
   });
 
   it('says no clear difference when counting the refused items as faults changes the verdict', () => {
@@ -189,6 +190,31 @@ describe('refused items never take "worse" back', () => {
     expect(r.verdict).toBe('no clear difference');
     expect(r.reasons.join(' ')).toMatch(/refused.*worse/);
     expect(run12(same).reasons.join(' ')).not.toMatch(/refused/);
+  });
+});
+
+describe('what a verdict also says', () => {
+  const fewer = many(12, { G7: 3 }, { G7: 1 });
+
+  it('says when planned tests per text fell by more than a tenth', () => {
+    const planned = (n: number) => fewer.map((x) => ({ ...x, tests: x.side === 'old' ? 10 : n }));
+    const r = run12(planned(8));
+    expect(r.verdict).toBe('better');
+    expect(r.reasons.join(' ')).toMatch(/Planned tests per text fell from 10\.0 to 8\.0/);
+    expect(run12(planned(9)).reasons.join(' ')).not.toMatch(/Planned tests/);
+  });
+
+  it('names the other kinds that rose', () => {
+    const r = run12(many(12, { G7: 3 }, { G7: 1, G3: 1 }));
+    expect(r.reasons.join(' ')).toMatch(/also rose: G3\./);
+    expect(run12(fewer).reasons.join(' ')).not.toMatch(/also rose/);
+  });
+
+  it('takes a ticket named like a thing of every object as a ticket', () => {
+    const texts = fewer.map((x) => (x.ticket === 't01' ? { ...x, ticket: 'constructor' } : x));
+    const expectedTickets = ['constructor', ...ids(12).slice(1)];
+    expect(run12(texts, { expectedTickets }).verdict).toBe('better');
+    expect(judgeCheck({ texts, expectedTickets, runsPerSide: 2, questions: { old: {}, new: {} } }).incomplete).toBe(false);
   });
 });
 

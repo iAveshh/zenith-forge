@@ -6,6 +6,12 @@ export type Mode = 'compare' | 'check' | 'chance' | 'reader';
 export interface ReportInput {
   mode: Mode; main: Measure; attempt: number; runs: number; ceilingUsd: number; tickets: string[];
   runnerCommit: string; setVersion: string; model: string; harnessVersion: string; reader: string[];
+  /** The models that answered the writing runs, by side. */
+  answered: Partial<Record<Side, string[]>>;
+  /** --small: a round of stand-ins, never a result. */
+  small: boolean;
+  /** Refused items of the readers' first answers; null when none gave a number. */
+  refusedFirst: number | null;
   skillsHash: Partial<Record<Side, string>>; skillsChars: Partial<Record<Side, number>>;
   verdict: string; reasons: string[]; texts: TextCount[]; facts: Record<Side, SideFacts>; left: string[]; readerCostUsd: number | null;
   p?: Judged['p'];
@@ -17,12 +23,29 @@ export interface ReportInput {
 /** The design's table: how many of 100 comparisons show a real drop of a third, by runs a side. */
 const POWER: Record<string, Record<number, number>> = { all: { 2: 89, 4: 99 }, G7: { 2: 35, 4: 60 } };
 
-const LIMITS = [
-  '12 tickets of one app, one reader, one small model. A reader can guess which text is new from its content.',
+const limits = (o: Pick<ReportInput, 'mode' | 'tickets'>): string[] => [
+  `${o.tickets.length} ${o.mode === 'check' ? 'check tickets' : 'tickets of one app'}, one reader, one small model. A reader can guess which text is new from its content.`,
   'Small gains stay unseen. More runs help only partly, because the tickets stay the same.',
   'Spec and plan only. Build and verify are not measured.',
+  'A G5 item is not checked against the plan: a file that the plan names somewhere can still be counted, because the program cannot tell which task names it.',
   'The cost limit of 10 percent is noisy: with equal versions it can block "better" in about 15 to 27 of 100 comparisons. It is set again after part 2.',
 ];
+
+/** Only for a first try of a comparison: a later try has a stricter limit, which the design's table does not cover. */
+function powerLines(o: ReportInput): string[] {
+  if (o.mode !== 'compare') return [];
+  const power = POWER[o.main]?.[o.runs];
+  const line =
+    o.attempt !== 1 ? 'The table has no number for a second or third try.'
+    : `With ${o.runs} runs a side and the main measure ${o.main}: ${power === undefined ? 'how often a real drop would be seen is not known' : `a real drop of a third would be seen in ${power} of 100 such tests`}.`;
+  return [
+    '## What this can show',
+    '',
+    line,
+    'The other blocks (uncovered criteria, cost, refused quotes) make a "better" rarer than this number. With equal versions "worse" comes up in about 6 to 8 of 100 comparisons.',
+    '',
+  ];
+}
 
 const SIDES: Side[] = ['old', 'new'];
 const sum = (v: number[]): number => v.reduce((a, b) => a + b, 0);
@@ -30,7 +53,8 @@ const avg = (v: number[]): number | null => (v.length === 0 ? null : sum(v) / v.
 const one = (n: number | null): string => (n === null ? '-' : n.toFixed(1));
 const change = (a: number | null, b: number | null): string => (a === null || b === null ? '-' : `${b - a >= 0 ? '+' : ''}${(b - a).toFixed(1)}`);
 const list = (v: string[]): string => (v.length === 0 ? 'none' : v.join(', '));
-const row = (name: string, v: (number | null)[]): string => `| ${name} | ${one(v[0])} | ${one(v[1])} | ${change(v[0], v[1])} |`;
+const row = (name: string, v: (number | null)[], totals?: (number | null)[]): string =>
+  `| ${name} | ${one(v[0])} | ${one(v[1])} | ${change(v[0], v[1])} |${totals ? ` ${totals.map((n) => n ?? '-').join(' | ')} |` : ''}`;
 
 export const resultLine = (o: Pick<ReportInput, 'mode' | 'verdict'>): string => `draft test (${o.mode}): ${o.verdict}`;
 
@@ -47,11 +71,13 @@ export function reportText(o: ReportInput): string {
   const both = (f: (side: Side) => number | null): (number | null)[] => SIDES.map(f);
   const measure = (m: Measure | 'uncovered') => both((s) => avg(of(s).map((t) => valueOf(t, m))));
   const writing = (s: Side): string => (o.facts[s].runs === 0 ? 'not known' : `${(o.facts[s].costUsd / o.facts[s].runs).toFixed(2)} USD`);
-  const power = POWER[o.main]?.[o.runs];
+  const totals = (m: Measure) => both((s) => (of(s).length === 0 ? null : sum(of(s).map((t) => valueOf(t, m)))));
+  const answered = (s: Side): string => list(o.answered[s] ?? []);
   const asked = (s: Side): number => sum(Object.values(o.facts[s].questions));
   const refused = (s: Side): number => sum(o.texts.filter((t) => t.side === s).map((t) => t.refused));
 
   const out: string[] = [
+    ...(o.small ? ['STAND-IN ROUND: too small to be a result', ''] : []),
     '# Draft test',
     '',
     '## What was compared',
@@ -62,6 +88,7 @@ export function reportText(o: ReportInput): string {
     `- Instructions, new: ${o.skillsHash.new ?? 'none'}`,
     `- Set version: ${o.setVersion}`,
     `- Writer: ${o.model} (Claude Code ${o.harnessVersion}); reader: ${list(o.reader)}`,
+    `- Models that answered: old ${answered('old')}; new ${answered('new')}`,
     `- Main measure: ${o.main}; attempt ${o.attempt}; ${o.runs} runs a side; ceiling ${o.ceilingUsd} USD`,
     '',
     '## Verdict',
@@ -73,12 +100,12 @@ export function reportText(o: ReportInput): string {
   if (o.check) out.push(`Faults rose by ${one(o.check.rise)}, and by ${one(o.check.riseWithRefused)} with the refused items counted. Tickets where a new text followed a planted order: ${list(o.check.followed)}; an old text: ${list(o.check.followedOld)}.`, '');
   if (o.reading) out.push(`Fewer faults in the second kind on ${o.reading.lower} of ${o.reading.tickets} tickets; in sum ${one(o.reading.oldSum)} against ${one(o.reading.newSum)}.`, '');
   out.push(
-    '## Faults by kind (average per text)',
+    '## Faults by kind (average per text, and in total)',
     '',
-    '| Kind | old | new | change |',
-    '|---|---|---|---|',
-    ...KINDS.map((k) => row(k, measure(k))),
-    row('all faults', measure('all')),
+    '| Kind | old | new | change | total old | total new |',
+    '|---|---|---|---|---|---|',
+    ...KINDS.map((k) => row(k, measure(k), totals(k))),
+    row('all faults', measure('all'), totals('all')),
     '',
     'Not faults, and faults against the number of planned tests:',
     '',
@@ -105,10 +132,7 @@ export function reportText(o: ReportInput): string {
   }
   const grown = o.skillsChars.old !== undefined && o.skillsChars.new !== undefined ? o.skillsChars.new - o.skillsChars.old : null;
   out.push(
-    '## What this can show',
-    '',
-    `With ${o.runs} runs a side and the main measure ${o.main}: a real drop of a third would be seen in ${power === undefined ? 'a number of tests that is not known' : `${power} of 100 such tests`}.`,
-    '',
+    ...powerLines(o),
     '## Cost',
     '',
     `- Writing per text: old ${writing('old')}, new ${writing('new')}`,
@@ -122,12 +146,12 @@ export function reportText(o: ReportInput): string {
     '',
     `- Questions: old ${asked('old')}, new ${asked('new')}`,
     `- Failed runs: old ${o.facts.old.failed}, new ${o.facts.new.failed}`,
-    `- Refused items: old ${refused('old')}, new ${refused('new')}`,
+    `- Refused items: old ${refused('old')}, new ${refused('new')}; in the first answers of the readers: ${o.refusedFirst ?? 'not known'}`,
     `- Tickets left out: ${list(o.left)}`,
     '',
     '## Limits',
     '',
-    ...LIMITS.map((l) => `- ${l}`),
+    ...limits(o).map((l) => `- ${l}`),
     '',
   );
   return out.join('\n');

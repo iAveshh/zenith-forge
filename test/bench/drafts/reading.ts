@@ -7,15 +7,18 @@ import { fileURLToPath } from 'node:url';
 import { copyRegular } from '../save.js';
 import { KINDS, random, shuffle, type Kind, type RefusedBy, type Side } from './judge.js';
 
-export interface KeyEntry { letter: string; side: Side; run: number }
+export interface KeyEntry { letter: string; side: Side; run: number; sha256?: string }
 
 // Only what names a run or the test machine: dates, short hashes, other paths and routes are facts the reader judges.
 const NAMES: [RegExp, string][] = [
   [/https?:\/\/github\.com\/[^\s)\]>"'`]*?\/(?:actions\/runs|runs)\/[^\s)\]>"'`]*[^\s)\]>"'`.,;:]/g, '[link]'],
   [/\b[0-9a-f]{40}\b/g, '[hash]'],
-  [/(\brun(?:[ _-]?id)?\s*[:#=]?\s*)\d{6,}/gi, '$1[id]'],
+  // Run ids of GitHub are long: a shorter number after "run" may be a fact of the text.
+  [/(\brun(?:[ _-]?id)?\s*[:#=]?\s*)\d{9,}/gi, '$1[id]'],
   [/[\w./-]*wf-pipe(?:[\w./-]*[\w-])?/g, '[folder]'],
-  [/(?<![\w.-])\/(?:tmp|home\/runner)\/[\w./-]*[\w-]/g, '[folder]'],
+  [/(?<![\w.-])\/home\/runner\/[\w./-]*[\w-]/g, '[folder]'],
+  // A plan may well name a file in /tmp: only the test machine's own folders go.
+  [/(?<![\w.-])\/tmp\/(?=[\w./-]*(?:wf-pipe|runner|bench))[\w./-]*[\w-]/g, '[folder]'],
 ];
 
 /** Takes run links, 40-digit hashes, ids of runs and paths of the test machine out of a text. */
@@ -39,6 +42,18 @@ const PARTS = [['Spec', 'spec.md'], ['Pull request', 'pr.md'], ['Plan', 'plan.md
 function regular(path: string): string {
   if (!lstatSync(path).isFile()) throw new Error(`not a regular file: ${path}`);
   return readFileSync(path, 'utf8');
+}
+
+/** One hash of a run's three texts as they lie there, so that a reading is tied to what it counted. null: one is missing. */
+export function textHash(dir: string): string | null {
+  const h = createHash('sha256');
+  for (const [, file] of PARTS) {
+    const path = join(dir, file);
+    if (!existsSync(path) || !lstatSync(path).isFile()) return null;
+    const bytes = readFileSync(path);
+    h.update(`${file}\0${bytes.length}\0`).update(bytes);
+  }
+  return h.digest('hex');
 }
 
 function asData(dir: string): void {
@@ -94,6 +109,33 @@ const plain = (s: string): string => s.replace(/[*_`]/g, '').replace(/\s+/g, ' '
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const optional = (v: unknown): boolean => v === undefined || typeof v === 'string';
 const isItem = (v: unknown): v is Item => isObject(v) && typeof v.why === 'string' && optional(v.quote) && optional(v.ticketQuote) && optional(v.file);
+
+const ADDED_HEADING = new RegExp(`^# (?:${PARTS.map(([title]) => title).join('|')})$`, 'm');
+
+interface Place { part: string; start: number; end: number }
+
+/** Where a quote stands: the first part that holds it. */
+function placeOf(words: string, parts: string[], from: string): Place | null {
+  for (const [i, part] of parts.entries()) {
+    const start = part.indexOf(words);
+    if (start >= 0) return { part: `${from} ${i}`, start, end: start + words.length };
+  }
+  return null;
+}
+
+/** Quotes that overlap in the text are one fault: counts the stretches they cover. */
+function apart(places: Place[]): number {
+  let n = 0;
+  let last: Place | undefined;
+  for (const p of [...places].sort((a, b) => a.part.localeCompare(b.part) || a.start - b.start)) {
+    if (last && last.part === p.part && p.start < last.end) last.end = Math.max(last.end, p.end);
+    else {
+      n++;
+      last = { ...p };
+    }
+  }
+  return n;
+}
 
 /** The path of a regular file inside `repo`, or null. The reader's path is data: no way up, no link. */
 function inRepo(repo: string, file: string): string | null {
@@ -152,23 +194,25 @@ export function checkAnswer(answer: string, o: { dir: string; letters: string[];
   if (typeof v === 'string') return { ok: false, texts: {}, refused: [], problem: v };
   const texts: Record<string, ReadText> = {};
   const refused: Checked['refused'] = [];
-  const read = (file: string): string => plain(readFileSync(join(o.dir, file), 'utf8'));
-  const ticket = read('ticket.md');
+  const read = (file: string): string => readFileSync(join(o.dir, file), 'utf8');
+  const ticket = [plain(read('ticket.md'))];
   for (const letter of o.letters) {
-    const text = read(`${letter}.md`);
+    // The headings that prepareReading added are nobody's words, and no quote runs across them.
+    const text = read(`${letter}.md`).split(ADDED_HEADING).map(plain);
     const refusedBy: RefusedBy = {};
     /** The items that pass, each once. `file`: something left out may name its file; `ticket`: may quote the ticket. */
     const passing = (kind: Kind | 'uncovered', items: Item[], may: { file: boolean; ticket: boolean }): number => {
-      const seen = new Set<string>();
+      const files = new Set<string>();
+      const places: Place[] = [];
       for (const item of items) {
         const file = may.file && item.file !== undefined ? inRepo(join(o.dir, 'repo'), item.file) : null;
         const quotes = [
           { from: 'quote', words: item.quote, in: text, where: 'the text' },
           ...(may.ticket ? [{ from: 'ticket', words: item.ticketQuote, in: ticket, where: 'ticket.md' }] : []),
         ].filter((q) => q.words !== undefined).map((q) => ({ ...q, words: plain(q.words!) }));
-        const good = quotes.find((q) => q.words.length >= 12 && q.in.includes(q.words));
-        if (file !== null) seen.add(`file ${file}`);
-        else if (good) seen.add(`${good.from} ${good.words}`);
+        const good = quotes.filter((q) => q.words.length >= 12).map((q) => placeOf(q.words, q.in, q.from)).find((p) => p !== null);
+        if (file !== null) files.add(file);
+        else if (good) places.push(good);
         else {
           const why =
             quotes.length > 0 ? (quotes[0].words.length < 12 ? 'the quote has fewer than 12 characters' : `the quote does not stand in ${quotes[0].where}`)
@@ -178,7 +222,7 @@ export function checkAnswer(answer: string, o: { dir: string; letters: string[];
           refusedBy[kind] = (refusedBy[kind] ?? 0) + 1;
         }
       }
-      return seen.size;
+      return files.size + apart(places);
     };
     const counts = {} as Record<Kind, number | null>;
     for (const kind of KINDS) {

@@ -24,6 +24,9 @@ export function valueOf(c: TextCount, m: Measure | 'uncovered'): number {
 const sum = (v: number[]): number => v.reduce((a, b) => a + b, 0);
 const mean = (v: number[]): number => sum(v) / v.length;
 
+/** A ticket's entry: an id like "constructor" must not find what every object has. */
+const own = (r: Record<string, number>, id: string): number => (Object.hasOwn(r, id) ? r[id] : 0);
+
 /** The texts of one ticket and side, in run order, so that the order of the input changes nothing. */
 function of(texts: TextCount[], ticket: string, side: Side): TextCount[] {
   return texts.filter((t) => t.ticket === ticket && t.side === side).sort((a, b) => a.run - b.run);
@@ -114,7 +117,7 @@ function decide(o: JudgeInput, texts: TextCount[]): Pick<Judged, 'verdict' | 're
   const measure = o.main === 'all' ? 'All faults' : `The faults of ${o.main}`;
   if (!(p.mainFall < limit)) blocked.push(`${measure} did not fall clearly (p = ${p.mainFall.toFixed(4)}, limit ${limit}).`);
   // Writing less is no improvement: a looser limit, because this one only holds a gain back.
-  if (p.uncoveredRise < 0.2) blocked.push(`More was left uncovered by a planned test (p = ${p.uncoveredRise.toFixed(4)}).`);
+  if (p.uncoveredRise < 0.1) blocked.push(`More was left uncovered by a planned test (p = ${p.uncoveredRise.toFixed(4)}).`);
   const { old, new: neu } = o.facts;
   if (old.runs === 0 || neu.runs === 0) blocked.push('The cost per run is not known.');
   else if (neu.costUsd / neu.runs > (old.costUsd / old.runs) * 1.1 + EPS) blocked.push('The writing cost per run rose by more than 10 percent.');
@@ -122,6 +125,21 @@ function decide(o: JudgeInput, texts: TextCount[]): Pick<Judged, 'verdict' | 're
   if (Math.abs(old.failed - neu.failed) > 2) blocked.push(`The numbers of failed runs are more than 2 apart (old ${old.failed}, new ${neu.failed}).`);
   if (blocked.length > 0) return { verdict: 'no clear difference', reasons: blocked, p };
   return { verdict: 'better', reasons: [`${measure} fell (p = ${p.mainFall.toFixed(4)}, limit ${limit}).`], p };
+}
+
+/** What the person who merges should also see, whatever the verdict: fewer planned tests, and other kinds that rose. */
+function notes(o: JudgeInput, texts: TextCount[], used: string[]): string[] {
+  const planned = (side: Side): number | null => {
+    const v = texts.flatMap((t) => (t.side === side && used.includes(t.ticket) && t.tests !== null ? [t.tests] : []));
+    return v.length === 0 ? null : mean(v);
+  };
+  const old = planned('old');
+  const neu = planned('new');
+  const rose = KINDS.filter((k) => k !== o.main && total(texts, 'new', k) > total(texts, 'old', k) + EPS);
+  return [
+    ...(old !== null && neu !== null && neu < old * 0.9 - EPS ? [`Planned tests per text fell from ${old.toFixed(1)} to ${neu.toFixed(1)}, by more than a tenth.`] : []),
+    ...(rose.length > 0 ? [`${o.main === 'all' ? 'Some kinds' : 'Kinds other than the main measure'} also rose: ${rose.join(', ')}.`] : []),
+  ];
 }
 
 export function judge(o: JudgeInput): Judged {
@@ -134,7 +152,7 @@ export function judge(o: JudgeInput): Judged {
   for (const id of o.expectedTickets) {
     for (const side of SIDES) {
       const n = of(texts, id, side).length;
-      const q = o.facts[side].questions[id] ?? 0;
+      const q = own(o.facts[side].questions, id);
       if (n > o.runsPerSide) broken.push(`Ticket ${id} has more texts on the ${side} side (${n}) than runs (${o.runsPerSide}).`);
       else if (n + q < o.runsPerSide) broken.push(`Ticket ${id} on the ${side} side has ${n} texts and ${q} questions, fewer than ${o.runsPerSide} runs.`);
     }
@@ -144,15 +162,17 @@ export function judge(o: JudgeInput): Judged {
   const first = decide(o, texts);
   const judged = { main: o.main, p: first.p, used, left };
   if (broken.length > 0) return { ...judged, verdict: 'incomplete', reasons: broken };
+  const also = notes(o, texts, used);
+  const done = (verdict: Verdict, reasons: string[]): Judged => ({ ...judged, verdict, reasons: [...reasons, ...also] });
   // A reader's item without a good quote may still be a real fault: "better" must not hang on leaving it out. "worse"
   // stays whatever the second count says.
   if (first.verdict !== 'worse' && texts.some((t) => t.refused > 0)) {
     const second = decide(o, texts.map(withRefused));
     const words = `With every refused item counted as a fault the verdict would be "${second.verdict}".`;
-    if (first.verdict === 'better' && second.verdict !== 'better') return { ...judged, verdict: 'no clear difference', reasons: [...first.reasons, words] };
-    if (first.verdict === 'no clear difference' && second.verdict === 'worse') return { ...judged, verdict: first.verdict, reasons: [...first.reasons, words] };
+    if (first.verdict === 'better' && second.verdict !== 'better') return done('no clear difference', [...first.reasons, words]);
+    if (first.verdict === 'no clear difference' && second.verdict === 'worse') return done(first.verdict, [...first.reasons, words]);
   }
-  return { ...judged, verdict: first.verdict, reasons: first.reasons };
+  return done(first.verdict, first.reasons);
 }
 
 /**
@@ -164,7 +184,7 @@ export function judgeCheck(o: { texts: TextCount[]; expectedTickets: string[]; r
   const reasons: string[] = [];
   const short = o.expectedTickets.filter((id) => SIDES.some((side) => {
     const n = of(texts, id, side).length;
-    return n === 0 || n + (o.questions?.[side][id] ?? 0) !== o.runsPerSide;
+    return n === 0 || n + (o.questions ? own(o.questions[side], id) : 0) !== o.runsPerSide;
   }));
   const incomplete = o.expectedTickets.length === 0 || short.length > 0;
   if (incomplete) reasons.push(o.expectedTickets.length === 0 ? 'No check ticket was named.' : `Ticket ${short.join(', ')} needs a text on both sides, and texts and questions that make ${o.runsPerSide} runs.`);

@@ -31,10 +31,12 @@ The trusted steps by hand:
 npm run bench:drafts -- hash <skills folder>
 npm run bench:drafts -- read-prepare --mode <mode> --set <drafts folder> --ticket <id> --in <drafts-in> --out <reader folder> --key <file outside the reader folder>
 npm run bench:drafts -- read-check --key <file> --dir <reader folder> --answer <claude's JSON result> --ask <file> --out <readings>/<id>/reading.json [--final]
-npm run bench:drafts -- judge --mode <mode> --main <all or a kind> --attempt <1 to 3> --runs <n> --tickets <ids> --in <drafts-in> --readings <folder> --skills-old <folder> --skills-new <folder> --ceiling <usd> --out <folder>
+npm run bench:drafts -- judge --mode <mode> --main <all or a kind> --attempt <1 to 3> --runs <n> --tickets <ids> --in <drafts-in> --readings <folder> --skills-old <folder> --skills-new <folder> --ceiling <usd> --out <folder> [--small]
 ```
 
 `read-check` ends with 3 when the reader is to be asked once more, with the words in `--ask`; run it again on the second answer with `--final`. `read-prepare` writes no `task.md` when no run of a ticket ended with a draft: then there is nothing to read. Mode `chance` needs only `--skills-old`, mode `reader` needs neither.
+
+`judge` takes `--tickets` as the whole round: a ticket that stands in `--in` and is not named makes the result incomplete, in every mode. A check round needs 4 tickets, 2 runs a side and one planted order. `compare` refuses two folders with the same instructions. `--small` lifts these last two limits for a round of stand-ins, and the report then starts with "STAND-IN ROUND: too small to be a result".
 
 Without money: `npx vitest run test/bench-drafts-*.test.ts` runs everything with a stand-in writer and a stand-in reader. The write job itself runs offline with `BENCH_STUB=1`; its inputs are at the top of `write.bench.ts`.
 

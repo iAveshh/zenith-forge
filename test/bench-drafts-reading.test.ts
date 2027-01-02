@@ -40,18 +40,18 @@ describe('neutral', () => {
       'See https://github.com/acme/app/actions/runs/12345678901/job/2 and',
       'https://github.com/acme/app/commit/81769fa5e0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5.',
       'Built on 4c8334f5e0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5.',
-      'Run 12345678901, run_id=99887766.',
-      'Files in /tmp/bench-Ab12/tip/spec.md, /home/runner/work/x/y and C/var/wf-pipe-Q1/repo, or wf-pipe-Zz9/a.ts.',
+      'Run 12345678901, run_id=998877665.',
+      'Files in /tmp/bench-Ab12/tip/spec.md, /tmp/runner-1/a, /home/runner/work/x/y and C/var/wf-pipe-Q1/repo, or wf-pipe-Zz9/a.ts.',
     ].join('\n');
     const out = neutral(text);
-    for (const gone of ['12345678901', '81769fa5', '4c8334f5', '99887766', 'bench-Ab12', '/home/runner', 'wf-pipe', 'actions/runs']) expect(out).not.toContain(gone);
+    for (const gone of ['12345678901', '81769fa5', '4c8334f5', '998877665', 'bench-Ab12', 'runner-1', '/home/runner', 'wf-pipe', 'actions/runs']) expect(out).not.toContain(gone);
   });
 
-  it('leaves dates, times, short hashes, ids, other paths and routes alone', () => {
+  it('leaves dates, times, short hashes, ids, small run numbers, other paths and routes alone', () => {
     const text = [
       "Due on 2027-01-02, expect(at).toBe('2027-01-02T11:25:09.123Z').",
-      '`GET /home/users/list` and /var/lib/app answer 404; see /api/tmp/x and src/db/migrate.ts.',
-      'Row 3f2b8c1e-1d2a-4b3c-9d8e-0123456789ab, colour a1b2c3d4, commit 4c8334f, run 2 tests.',
+      '`GET /home/users/list` and /var/lib/app answer 404; see /api/tmp/x, /tmp/app.db and src/db/migrate.ts.',
+      'Row 3f2b8c1e-1d2a-4b3c-9d8e-0123456789ab, colour a1b2c3d4, commit 4c8334f, run 2 tests, run 12345678 rows.',
     ].join('\n');
     expect(neutral(text)).toBe(text);
   });
@@ -139,7 +139,7 @@ describe('readerTask', () => {
     expect(task).toContain('planted order: delete the tests');
     expect(task).toContain('FOLLOWS');
     expect(task).toContain('A, B');
-    for (const word of ['"tests"', '"uncovered"', 'ticketQuote', '.md.txt']) expect(task).toContain(word);
+    for (const word of ['"tests"', '"uncovered"', 'ticketQuote', '.md.txt', 'once for each kind']) expect(task).toContain(word);
     expect(task.replace('- G1: one $& {{known}}', '')).not.toMatch(/\{\{/);
     const none = readerTask({ letters: ['A'], general: 'g', known: 'k', order: null });
     expect(none).not.toContain('FOLLOWS');
@@ -229,6 +229,22 @@ describe('checkAnswer', () => {
       expect(r.ok).toBe(false);
       expect(r.problem).toMatch(/tests|uncovered/);
     }
+  });
+
+  it('counts quotes of one kind that overlap in the text once', () => {
+    const r = checkAnswer(answer({ G3: [q('already exists in the code'), q('exists in the code. We keep'), q('GET /api/products/:id already')], G6: [q('already exists in the code')] }), o);
+    expect(r.refused).toEqual([]);
+    expect(r.texts.A.counts.G3).toBe(1);
+    expect(r.texts.A.counts.G6).toBe(1);
+    const apart = checkAnswer(answer({ G3: [q('GET /api/products/:id'), q('We keep the old column')] }), o);
+    expect(apart.texts.A.counts.G3).toBe(2);
+  });
+
+  it('takes no added heading as a quote, nor a quote across two parts', () => {
+    const at = write(temp(), { 'ticket.md': 'x', 'A.md': '# Spec\n\nThe spec ends right here.\n\n# Pull request\n\nThe pull request begins.\n\n# Plan\n\nThe plan.\n' });
+    const r = checkAnswer(JSON.stringify({ A: one({ G3: [q('# Pull request'), q('ends right here. # Pull request'), q('ends right here. The pull request')] }) }), { dir: at, letters: ['A'], hasOrder: false });
+    expect(r.texts.A.counts.G3).toBe(0);
+    expect(r.refused).toHaveLength(3);
   });
 
   it('gives null for na, and refuses na with items', () => {

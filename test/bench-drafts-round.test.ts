@@ -72,7 +72,7 @@ function standInReader(reader: string, task: string, invent: boolean): object {
   return { type: 'result', subtype: 'success', result: JSON.stringify(answer), total_cost_usd: 0.1, modelUsage: { 'stand-in': {} } };
 }
 
-async function round(name: string, o: { mode: 'compare' | 'check'; tickets: string[]; old: Version; new: Version; orders?: Record<string, string> }) {
+async function round(name: string, o: { mode: 'compare' | 'check'; tickets: string[]; old: Version; new: Version; orders?: Record<string, string>; small?: boolean }) {
   const at = join(root, name);
   const set = join(at, 'set');
   write(join(set, 'VERSION'), '1\n');
@@ -121,7 +121,7 @@ async function round(name: string, o: { mode: 'compare' | 'check'; tickets: stri
   const out = join(at, 'out');
   const line = await ok(
     'judge', '--mode', o.mode, '--main', 'G7', '--attempt', '1', '--runs', '2', '--tickets', o.tickets.join(','), '--in', join(at, 'drafts-in'), '--readings', join(at, 'readings'),
-    '--skills-old', join(at, 'skills-old'), '--skills-new', join(at, 'skills-new'), '--ceiling', '0', '--out', out,
+    '--skills-old', join(at, 'skills-old'), '--skills-new', join(at, 'skills-new'), '--ceiling', '0', '--out', out, ...(o.small ? ['--small'] : []),
   );
   return { line, asked, result: JSON.parse(read(join(out, 'result.json'))), report: read(join(out, 'report.md')) };
 }
@@ -140,7 +140,7 @@ describe('a whole round with stand-ins', () => {
   }, 60_000);
 
   it('says no clear difference for the same version twice', async () => {
-    const r = await round('same', { mode: 'compare', tickets: twelve, old: { faults: 2 }, new: { faults: 2 } });
+    const r = await round('same', { mode: 'compare', tickets: twelve, old: { faults: 2 }, new: { faults: 2 }, small: true });
     expect(r.result).toMatchObject({ verdict: 'no clear difference', p: { mainFall: 1, allRise: 1 } });
   }, 60_000);
 

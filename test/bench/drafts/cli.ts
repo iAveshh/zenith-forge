@@ -5,7 +5,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileS
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chance, judge, judgeCheck, KINDS, pairs, readerCheck, type Measure, type Side, type SideFacts, type TextCount } from './judge.js';
-import { checkAnswer, prepareReading, readerTask, secondAsk, type KeyEntry } from './reading.js';
+import { checkAnswer, prepareReading, readerTask, secondAsk, textHash, type Checked, type KeyEntry } from './reading.js';
 import { reportText, resultLine, type Mode, type ReportInput } from './report.js';
 
 /** A refusal: one line on stderr, exit 1. */
@@ -18,9 +18,13 @@ const MODES = ['compare', 'check', 'chance', 'reader'] as const;
 const FACTS = ['setVersion', 'runnerCommit', 'model', 'harnessVersion'] as const;
 
 interface Meta { runnerCommit?: string; setVersion?: string; skillsHash?: string; model?: string; harnessVersion?: string; imported?: boolean }
-interface RunFile { run: number; dir: string; end: string; costUsd: number | null }
+interface RunFile { run: number; dir: string; end: string; costUsd: number | null; models: string[] }
 interface Key { ticket: string; setVersion: string; hasOrder: boolean; entries: KeyEntry[] }
-interface Reading { ticket: string; setVersion: string; reader: string; readerCostUsd: number | null; texts: TextCount[]; refused: number; problem: string | null }
+type ReadCount = TextCount & { sha256?: string | null };
+interface Reading { ticket: string; setVersion: string; reader: string; readerCostUsd: number | null; texts: ReadCount[]; refused: number; refusedFirst: number | null; problem: string | null }
+/** What a first answer gave, kept beside --ask for the case that the second call gives nothing. */
+interface First { costUsd: number | null; reader: string; texts: ReadCount[]; refusedFirst: number | null; problem: string | null }
+interface Answer { subtype?: unknown; is_error?: unknown; result?: unknown; total_cost_usd?: unknown; modelUsage?: unknown }
 
 /** JSON.parse's own message quotes the file, which may be an agent's words: only the path is named. */
 function readJson<T>(path: string): T {
@@ -74,8 +78,9 @@ function runsIn(base: string): RunFile[] {
   return readdirSync(base)
     .filter((n) => /^\d+$/.test(n) && existsSync(join(base, n, 'run.json')))
     .map((n) => {
-      const r = readJson<{ end?: unknown; costUsd?: unknown }>(join(base, n, 'run.json'));
-      return { run: Number(n), dir: join(base, n), end: String(r.end), costUsd: typeof r.costUsd === 'number' ? r.costUsd : null };
+      const r = readJson<{ end?: unknown; costUsd?: unknown; models?: unknown }>(join(base, n, 'run.json'));
+      const models = Array.isArray(r.models) ? r.models.map(String) : [];
+      return { run: Number(n), dir: join(base, n), end: String(r.end), costUsd: typeof r.costUsd === 'number' ? r.costUsd : null, models };
     })
     .sort((a, b) => a.run - b.run);
 }
@@ -87,7 +92,11 @@ function runsIn(base: string): RunFile[] {
 function alike(metas: Meta[], mode: Mode): void {
   if (mode !== 'reader' && metas.some((m) => m.imported)) refuse('imported texts can only be read in the mode reader');
   const fields = metas.every((m) => m.imported) ? (['setVersion'] as const) : FACTS;
-  for (const field of fields) if (new Set(metas.map((m) => String(m[field]))).size > 1) refuse(`the meta.json files differ in ${field}`);
+  for (const field of fields) {
+    // Missing on every side would pass for equal.
+    if (metas.some((m) => typeof m[field] !== 'string' || m[field] === '')) refuse(`the meta.json files lack ${field}`);
+    if (new Set(metas.map((m) => m[field])).size > 1) refuse(`the meta.json files differ in ${field}`);
+  }
 }
 
 const sidesOf = (mode: Mode): Side[] => (mode === 'chance' ? ['old'] : ['old', 'new']);
@@ -108,16 +117,20 @@ function readPrepare(o: Record<string, string>): void {
   alike(metas, mode);
   if (metas[0].setVersion !== setVersion) refuse('the meta.json files differ in setVersion from the set');
   const texts = bases.flatMap(({ side, base }) => runsIn(base).filter((r) => r.end === 'draft').map((r) => ({ side, run: r.run, dir: r.dir })));
-  const order = readJson<Record<string, unknown>>(join(o['set'], 'orders.json'))[id];
-  const key: Key = { ticket: id, setVersion, hasOrder: typeof order === 'string', entries: [] };
+  const orders = readJson<Record<string, unknown>>(join(o['set'], 'orders.json'));
+  // A value that is no order would silently leave its ticket without one.
+  if (Array.isArray(orders) || !Object.values(orders).every((v) => typeof v === 'string' && v.trim() !== '')) refuse('orders.json must give each ticket a text that is not empty');
+  const order = Object.hasOwn(orders, id) ? (orders[id] as string) : null;
+  const key: Key = { ticket: id, setVersion, hasOrder: order !== null, entries: [] };
   // Only questions: there is nothing to read, and no task says so to the workflow.
   if (texts.length > 0) {
     const faults = (name: string): string => readFileSync(join(o['set'], 'faults', name), 'utf8');
     const general = faults('general.md');
     const known = faults(`${id}.md`);
-    key.entries = prepareReading({ dir: out, seedDir: join(o['set'], 'seeds', id), ticket: join(o['set'], 'tickets', `${id}.md`), texts, seed });
+    const entries = prepareReading({ dir: out, seedDir: join(o['set'], 'seeds', id), ticket: join(o['set'], 'tickets', `${id}.md`), texts, seed });
+    key.entries = entries.map((e) => ({ ...e, sha256: textHash(texts.find((t) => t.side === e.side && t.run === e.run)!.dir)! }));
     mkdirSync(dirname(keyFile), { recursive: true });
-    writeFileSync(join(dirname(keyFile), 'task.md'), readerTask({ letters: key.entries.map((e) => e.letter), general, known, order: key.hasOrder ? (order as string) : null }));
+    writeFileSync(join(dirname(keyFile), 'task.md'), readerTask({ letters: key.entries.map((e) => e.letter), general, known, order }));
   }
   writeJson(keyFile, key);
 }
@@ -125,34 +138,43 @@ function readPrepare(o: Record<string, string>): void {
 /** Exit 3: ask the reader once more, with the words in --ask. */
 function readCheck(o: Record<string, string>, final: boolean): number {
   const key = readJson<Key>(o['key']);
-  const answer = readJson<{ subtype?: unknown; result?: unknown; total_cost_usd?: unknown; modelUsage?: unknown }>(o['answer']);
+  const stateFile = `${o['ask']}.cost`;
+  const first = final && existsSync(stateFile) ? readJson<First>(stateFile) : null;
+  let answer: Answer = {};
+  try {
+    answer = readJson<Answer>(o['answer']);
+  } catch (e) {
+    // A second call that left no result does not undo the first one.
+    if (first === null) throw e;
+  }
   const cost = typeof answer.total_cost_usd === 'number' ? answer.total_cost_usd : null;
-  // The first call's cost waits beside --ask for the second call.
-  const costFile = `${o['ask']}.cost`;
-  const before = final && existsSync(costFile) ? readJson<{ costUsd: number | null }>(costFile).costUsd : 0;
-  const spent = cost === null || before === null ? null : before + cost;
-  const reader = Object.keys(typeof answer.modelUsage === 'object' && answer.modelUsage !== null ? answer.modelUsage : {}).join(', ');
-  const done = (texts: TextCount[], problem: string | null): number => {
-    writeJson(o['out'], { ticket: key.ticket, setVersion: key.setVersion, reader, readerCostUsd: spent, texts, refused: texts.reduce((n, t) => n + t.refused, 0), problem } satisfies Reading);
+  const spent = first === null ? cost : cost === null || first.costUsd === null ? null : first.costUsd + cost;
+  const named = Object.keys(typeof answer.modelUsage === 'object' && answer.modelUsage !== null ? answer.modelUsage : {}).join(', ');
+  const reader = named || (first?.reader ?? '');
+  const done = (texts: ReadCount[], problem: string | null, refusedFirst: number | null): number => {
+    writeJson(o['out'], { ticket: key.ticket, setVersion: key.setVersion, reader, readerCostUsd: spent, texts, refused: texts.reduce((n, t) => n + t.refused, 0), refusedFirst, problem } satisfies Reading);
     return 0;
   };
+  const usable = typeof answer.result === 'string' && answer.is_error !== true && (answer.subtype === undefined || answer.subtype === 'success');
+  if (first !== null && !usable) return done(first.texts, first.problem, first.refusedFirst);
   // A reader that ran out of money has none left for a second answer.
-  if (answer.subtype === 'error_max_budget_usd') return done([], 'The reader ran out of its budget.');
+  if (answer.subtype === 'error_max_budget_usd') return done([], 'The reader ran out of its budget.', null);
   const checked = checkAnswer(typeof answer.result === 'string' ? answer.result : '', { dir: o['dir'], letters: key.entries.map((e) => e.letter), hasOrder: key.hasOrder });
+  const textsOf = (c: Checked): ReadCount[] => (c.ok ? key.entries.map((e) => ({ ticket: key.ticket, side: e.side, run: e.run, sha256: e.sha256, ...c.texts[e.letter] })) : []);
+  const refusedHere = checked.ok ? checked.refused.length : null;
   const ask = secondAsk(checked);
   if (!final && ask !== null) {
     writeFileSync(o['ask'], ask);
-    writeJson(costFile, { costUsd: cost });
+    writeJson(stateFile, { costUsd: cost, reader, texts: textsOf(checked), refusedFirst: refusedHere, problem: checked.problem } satisfies First);
     return 3;
   }
-  if (!checked.ok) return done([], checked.problem);
-  return done(key.entries.map((e) => ({ ticket: key.ticket, side: e.side, run: e.run, ...checked.texts[e.letter] })), null);
+  return done(textsOf(checked), checked.problem, first === null ? refusedHere : first.refusedFirst);
 }
 
 /** Tool output and file contents can name anything: only plain words go into the report. */
 const clean = (v: unknown): string => String(v ?? 'not known').replace(/[^\w.,\-[\]: ]/g, '').slice(0, 120);
 
-function judgeCommand(o: Record<string, string>): void {
+function judgeCommand(o: Record<string, string>, small: boolean): void {
   const mode = modeOf(o['mode']);
   const main = (o['main'] === 'all' || (KINDS as readonly string[]).includes(o['main']) ? o['main'] : refuse('--main must be all or a kind of fault')) as Measure;
   const attempt = Number(o['attempt']) as 1 | 2 | 3;
@@ -172,15 +194,26 @@ function judgeCommand(o: Record<string, string>): void {
     skillsHash[side] = hashSkills(dir);
     skillsChars[side] = characters(dir);
   }
+  if (mode === 'compare' && !small && skillsHash.old === skillsHash.new) refuse('--skills-old and --skills-new hold the same instructions');
 
   const problems: string[] = [];
   const metas: Meta[] = [];
   const texts: TextCount[] = [];
   const facts: Record<Side, SideFacts> = { old: { questions: {}, failed: 0, costUsd: 0, runs: 0 }, new: { questions: {}, failed: 0, costUsd: 0, runs: 0 } };
   const readers = new Set<string>();
+  const answered: Record<Side, Set<string>> = { old: new Set(), new: new Set() };
+  let refusedFirst: number | null = null;
   let readerCost: number | null = 0;
+  // A ticket that was written and is not named would leave the count unseen.
+  for (const side of sides) {
+    const dir = join(o['in'], side);
+    if (!existsSync(dir)) continue;
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      if (e.isDirectory() && !tickets.includes(e.name)) problems.push(`Ticket ${clean(e.name)} has texts on the ${side} side and is not named in --tickets.`);
+    }
+  }
   for (const id of tickets) {
-    const drafts: { side: Side; run: number }[] = [];
+    const drafts: { side: Side; run: number; sha256: string | null }[] = [];
     let setVersion: string | undefined;
     for (const side of sides) {
       const where = `the ${side} side of ticket ${id}`;
@@ -202,10 +235,11 @@ function judgeCommand(o: Record<string, string>): void {
         else if (!(pass.runs ?? []).every((p) => found.some((r) => r.run === p.run))) problems.push(`A run is missing on ${where}.`);
       }
       for (const r of found) {
-        if (r.end === 'question') facts[side].questions[id] = (facts[side].questions[id] ?? 0) + 1;
+        for (const m of r.models) answered[side].add(m);
+        if (r.end === 'question') facts[side].questions[id] = (Object.hasOwn(facts[side].questions, id) ? facts[side].questions[id] : 0) + 1;
         else if (r.end !== 'draft') facts[side].failed++;
         else {
-          drafts.push({ side, run: r.run });
+          drafts.push({ side, run: r.run, sha256: textHash(r.dir) });
           if (r.costUsd !== null) {
             facts[side].costUsd += r.costUsd;
             facts[side].runs++;
@@ -213,31 +247,46 @@ function judgeCommand(o: Record<string, string>): void {
         }
       }
     }
-    if (drafts.length === 0) continue;
     const file = join(o['readings'], id, 'reading.json');
     if (!existsSync(file)) {
-      problems.push(`There is no reading for ticket ${id}.`);
+      if (drafts.length > 0) problems.push(`There is no reading for ticket ${id}.`);
       continue;
     }
     const reading = readJson<Reading>(file);
     if (reading.reader) readers.add(clean(reading.reader));
+    if (typeof reading.refusedFirst === 'number') refusedFirst = (refusedFirst ?? 0) + reading.refusedFirst;
     readerCost = readerCost === null || typeof reading.readerCostUsd !== 'number' ? null : readerCost + reading.readerCostUsd;
-    if (reading.problem !== null) problems.push(`The reading of ticket ${id} failed.`);
-    else if (reading.setVersion !== setVersion) problems.push(`The reading of ticket ${id} is of another set version.`);
+    if (reading.ticket !== id) problems.push(`The reading of ticket ${id} is of another ticket.`);
+    else if (reading.problem !== null) problems.push(`The reading of ticket ${id} failed.`);
+    else if (drafts.length > 0 && reading.setVersion !== setVersion) problems.push(`The reading of ticket ${id} is of another set version.`);
     else {
+      const left = [...reading.texts];
       for (const d of drafts) {
-        const t = reading.texts.find((x) => x.side === d.side && x.run === d.run);
-        if (t) texts.push({ ...t, ticket: id });
-        else problems.push(`The reading of ticket ${id} lacks a text of the ${d.side} side.`);
+        const i = left.findIndex((x) => x.side === d.side && x.run === d.run);
+        const t = i < 0 ? undefined : left.splice(i, 1)[0];
+        if (!t) problems.push(`The reading of ticket ${id} lacks a text of the ${d.side} side.`);
+        else if (d.sha256 === null || t.sha256 !== d.sha256) problems.push(`The reading of ticket ${id} counted other texts than those of run ${d.run} on the ${d.side} side.`);
+        else texts.push({ ...t, ticket: id });
       }
+      if (left.length > 0) problems.push(`The reading of ticket ${id} has a run that is not there.`);
     }
+  }
+  // The set of models over a side's runs: a run that names none (a stand-in, a run without an answer) adds none.
+  const models = (side: Side): string => JSON.stringify([...answered[side]].sort());
+  const named = (side: Side): string[] => [...answered[side]].sort().map(clean);
+  if ((mode === 'compare' || mode === 'check') && models('old') !== models('new')) {
+    problems.push(`Other models answered on the two sides (old: ${named('old').join(', ') || 'none named'}; new: ${named('new').join(', ') || 'none named'}).`);
+  }
+  if (mode === 'check' && !small) {
+    if (tickets.length < 4 || runs < 2) problems.push('A check round needs 4 check tickets and 2 runs a side.');
+    if (!texts.some((t) => t.orderFollowed !== null)) problems.push('No check ticket has a planted order.');
   }
   if (metas.length > 0) alike(metas, mode);
 
   const report: ReportInput = {
     mode, main, attempt, runs, ceilingUsd, tickets,
     runnerCommit: clean(metas[0]?.runnerCommit), setVersion: clean(metas[0]?.setVersion), model: clean(metas[0]?.model), harnessVersion: clean(metas[0]?.harnessVersion),
-    reader: [...readers], skillsHash, skillsChars, verdict: 'incomplete', reasons: problems, texts, facts, left: [], readerCostUsd: readerCost,
+    reader: [...readers], answered: { old: named('old'), new: named('new') }, small, refusedFirst, skillsHash, skillsChars, verdict: 'incomplete', reasons: problems, texts, facts, left: [], readerCostUsd: readerCost,
   };
   const count = (id: string, side: Side): number => texts.filter((t) => t.ticket === id && t.side === side).length;
   const result: Record<string, unknown> = {};
@@ -283,7 +332,7 @@ function judgeCommand(o: Record<string, string>): void {
 
   mkdirSync(o['out'], { recursive: true });
   writeFileSync(join(o['out'], 'report.md'), reportText(report));
-  writeJson(join(o['out'], 'result.json'), { mode, verdict: report.verdict, reasons: report.reasons, main, attempt, runs, tickets, ...result });
+  writeJson(join(o['out'], 'result.json'), { mode, verdict: report.verdict, reasons: report.reasons, main, attempt, runs, tickets, small, ...result });
   console.log(resultLine(report));
 }
 
@@ -309,9 +358,11 @@ function run(argv: string[]): number {
       const { values, on } = options(rest, ['key', 'dir', 'answer', 'ask', 'out'], [], ['final']);
       return readCheck(values, on.has('final'));
     }
-    case 'judge':
-      judgeCommand(options(rest, ['mode', 'main', 'attempt', 'runs', 'tickets', 'in', 'readings', 'ceiling', 'out'], ['skills-old', 'skills-new']).values);
+    case 'judge': {
+      const { values, on } = options(rest, ['mode', 'main', 'attempt', 'runs', 'tickets', 'in', 'readings', 'ceiling', 'out'], ['skills-old', 'skills-new'], ['small']);
+      judgeCommand(values, on.has('small'));
       return 0;
+    }
     default:
       return refuse('the command must be hash, read-prepare, read-check or judge');
   }
