@@ -124,7 +124,7 @@ The setting `securityScan.packages` is `stop` (the default), `warn` (findings ar
 
 - The names and versions in lock files and requirements files, and in `go.mod`, `pom.xml` and .NET project and package files.
 - The program does not read every version. zforge reads `Directory.Packages.props`, `.csproj`, `.fsproj` and `pom.xml` itself too, wherever an entry stands (also in the profiles and plugins of Maven), and gives the program each literal version it finds. What the program finds with it is listed under the file that names the version.
-- An entry whose version is still not known is not checked: a range, a floating version such as `13.*`, a property that the file or its parent does not give, a version that a parent or BOM outside the repository sets, a requirement without a version, or a git dependency. Each text about the scan says how many packages that are, for example "2 packages not checked: no exact version in the package files". Your project's own workspace packages and Maven modules are not counted.
+- An entry whose version is still not known is not checked: a range, a floating version such as `13.*`, a property that the `pom.xml` or `Directory.Packages.props` itself does not set (in a props file: once, without a condition) and that the program does not follow, a version that a parent or BOM outside the repository sets, a requirement without a version, or a git dependency. Each text about the scan says how many packages that are, for example "2 packages not checked: no exact version in the package files". Your project's own workspace packages and Maven modules are not counted.
 - zforge compares the change with the commit of your default branch that it left from, in one run with one list. Only a problem that the change alone has counts.
 - A requirements file gives a version only where it pins one with `==`. A floor such as `>=` installs the newest version, so it is no finding.
 - Nothing about your project leaves the machine. The list of known problems is downloaded from `osv-vulnerabilities.storage.googleapis.com`, only when a package file changed.
@@ -190,7 +190,9 @@ On GitHub, a round that changed no code is the last one. Without a repaired vers
 - A first lock file only warns, whatever it lists.
 - Of `pom.xml` and .NET project files only the packages named there are checked, not those that they bring along, unless `packages.lock.json` or a Gradle lock file lists them.
 - `Directory.Build.props`, `.vbproj` and other project files than those above are not read, so packages named only there are not checked and not counted.
-- A property of a Maven parent in your repository is followed only by the program. Where it does not follow it, the package is counted as not checked.
+- The properties of a Maven parent inside your repository are not followed: a package whose version one of them sets is counted as not checked.
+- The `annotationProcessorPaths` of a Maven plugin are not read.
+- A vulnerable version that a change adds to `dependencyManagement` or as a `PackageVersion` stops the change, also when nothing uses it. A person can allow it.
 - Versions that a parent or BOM outside the repository sets are not known, so those packages are not checked, only counted.
 - A version in `Directory.Packages.props` is looked at when it is added or changed there. A change that only starts to use a package that is listed there already brings in no new finding.
 - `node_modules/` is skipped.
