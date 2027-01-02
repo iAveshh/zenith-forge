@@ -16,7 +16,8 @@ export const TRUSTED_FINDING_IDS: readonly string[] = ['e2e-none-ran', 'e2e-app-
 /**
  * The "Review facts" the reviewer's run prompt carries, computed from trusted data only (the config, whether the app
  * started this round, the previous review record). Only ids and severities of previous findings are named, never their
- * titles or text, which the reviewer (an agent) wrote. Findings a person dismissed, and lows a builder reply closed, are named by id only (at most 20 each). The one text for CI and for a local run; no quote, dollar sign,
+ * titles or text, which the reviewer (an agent) wrote. With `switched`, file and script names of the change are named too,
+ * reduced to safe characters. Findings a person dismissed, and lows a builder reply closed, are named by id only (at most 20 each). The one text for CI and for a local run; no quote, dollar sign,
  * backtick or backslash (the workflow renders prompts inside double quotes). '' when there is nothing to say.
  */
 export function reviewFactsText(o: {

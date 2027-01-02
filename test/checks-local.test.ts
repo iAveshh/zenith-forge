@@ -9,7 +9,7 @@ import { gitRunner, nextStep, pendingLocalRun, runLocal, SKILLS, WAITS_ON } from
 import { codeSig } from '../src/local/trusted-facts.js';
 import { identityOf } from '../src/github/identity.js';
 import { loadConfig } from '../src/config/load.js';
-import { freshFixture } from './helpers/fresh-fixture.js';
+import { freshFixture, withoutAiOff } from './helpers/fresh-fixture.js';
 
 const ID = 'issue-1';
 const BR = `zforge/${ID}`;
@@ -137,7 +137,7 @@ const activity = (branch: string): { actor: null; before: string; after: string;
   .map((l) => JSON.parse(l) as { ref: string; before: string; after: string; at: string }).filter((e) => e.ref === `refs/heads/${branch}`).reverse().map(({ before, after, at }) => ({ actor: null, before, after, at }));
 
 /** A GitHub without a network: pull request 7, with the spec and plan approved. */
-function fakeGh(): LocalGithubClient {
+function fakeGh(bodies: string[] = []): LocalGithubClient {
   const events: LabelEvent[] = ['spec', 'plan'].map((g) => ({ label: `zforge:${g}-approved`, actor: 'alice', action: 'labeled', createdAt: '2099-01-01T00:00:00Z' }));
   return {
     labelEvents: async () => events,
@@ -165,17 +165,17 @@ function fakeGh(): LocalGithubClient {
     reviewBodies: async () => [],
     replyToReviewComment: async () => 1,
     openPr: async () => 7,
-    editPr: async () => {},
+    editPr: async (_n, p) => void bodies.push(p.body),
     prForBranch: async () => 7,
   };
 }
 
-async function run(s: Scn): Promise<{ code: number; out: string; err: string; all: string }> {
+async function run(s: Scn, bodies: string[] = []): Promise<{ code: number; out: string; err: string; all: string }> {
   let out = '';
   let err = '';
   const code = await runLocal(
     { changeId: ID, keep: false, repo: 'o/r', cwd: s.work, selfPath: join(s.work, '.zforge/zforge.mjs'), env: s.env },
-    { gh: fakeGh(), tmpdir: () => s.tmp, out: (l) => (out += l + '\n'), err: (l) => (err += l + '\n'), installScan: async () => ({ ok: false, why: 'no-program', detail: 'none in this test' }) },
+    { gh: fakeGh(bodies), tmpdir: () => s.tmp, out: (l) => (out += l + '\n'), err: (l) => (err += l + '\n'), installScan: async () => ({ ok: false, why: 'no-program', detail: 'none in this test' }) },
   );
   return { code, out, err, all: out + err };
 }
@@ -183,9 +183,10 @@ async function run(s: Scn): Promise<{ code: number; out: string; err: string; al
 const LINT = (y: string): string => y.replace(/^stack:\n/m, 'stack:\n  lintCommand: npm run lint\n');
 
 /** A record as CI writes it, for the code `sig` of the commit `tip`, with one new lint problem. */
-const record = (sig: string, tip: string, fixRounds: number): string => JSON.stringify({
+const record = (sig: string, tip: string, fixRounds: number, over: object = {}): string => JSON.stringify({
   version: 1, codeSig: sig, tip, base: tip, fixRounds, restarts: 0, readTo: 0, bases: {}, switched: { comments: [], more: 0, rules: [] },
   parts: { lint: { state: 'compared', new: [{ file: 'code.txt', line: 1, level: 'error', message: 'a bad thing', rule: 'no-bad' }], old: 0, command: 'npm run lint', exit: 1, id: 'lint-0123456789ab', repaired: 0 } },
+  ...over,
 });
 
 /** Commits `file` of the evidence folder as CI does: by zforge, with the record subject `stage`. */
@@ -193,21 +194,27 @@ const ciCommit = (file: string, text: string, stage: string): string =>
   `echo '${text}' > ${EV}/${file} && git add ${EV}/${file} && GIT_COMMITTER_NAME=zforge-bot GIT_COMMITTER_EMAIL=zforge-bot@zforge.invalid git commit -qm "zforge: evidence for ${ID} (${stage})"`;
 
 /** A branch with a built change; `rounds`: CI's record of the checks, null for none yet. */
-async function builtBranch(s: Scn, rounds: number | null): Promise<void> {
+async function builtBranch(s: Scn, rounds: number | null, over: object = {}, verified = false): Promise<void> {
   const meta = JSON.stringify(JSON.stringify({ changeId: ID, tier: 'medium', harness: 'claude-code' }));
   sh(s.work, `git switch -q -c ${BR} && mkdir -p ${EV} && echo ${meta} > ${EV}/meta.json && cd ${EV} && echo '# Spec' > spec.md && echo '# Plan' > plan.md && echo ok > test-output.txt && echo '{"exitCode":0}' > test-result.json && cd ../..
 for c in pre-design post-plan; do node .zforge/zforge.mjs checkpoint record --change ${ID} --id $c --source advisor --summary ok > /dev/null; done
 echo code > code.txt && git add -A && git commit -qm built`, s.env);
+  if (verified) {
+    sh(s.work, `cd ${EV} && echo '# Review' > review.md && echo '# Security' > security.md && echo '{"costUsd":0.5}' > cost.json && cd ../.. && node .zforge/zforge.mjs checkpoint record --change ${ID} --id pre-done --source advisor --summary ok > /dev/null && git add -A && git commit -qm evidence`, s.env);
+    const code = await codeSig(gitRunner(s.work, s.env), 'HEAD', ID);
+    sh(s.work, `git commit -q --allow-empty -m "zforge: evidence for ${ID} (verify)" -m "Zforge-Verified-Code: ${code}"`, s.env);
+  }
   if (rounds !== null) {
     const sig = await codeSig(gitRunner(s.work, s.env), 'HEAD', ID);
-    sh(s.work, ciCommit('checks.json', record(sig, sh(s.work, 'git rev-parse HEAD'), rounds), 'checks'), s.env);
+    sh(s.work, ciCommit('checks.json', record(sig, sh(s.work, 'git rev-parse HEAD'), rounds, over), 'checks'), s.env);
   }
   sh(s.work, `git push -q origin ${BR} && git switch -q main`, s.env);
 }
 
 const saved = (s: Scn): { fixRounds: number; fixFrom?: string } => JSON.parse(s.remoteFile(BR, `${EV}/checks.json`)!) as { fixRounds: number; fixFrom?: string };
 const FIX = 'echo fixed > code.txt && git commit -qam fix';
-const CI_TURN = 'It waits for CI to run the lint and type checks on the newest code.';
+const NOTHING_HAPPENS = 'If nothing happens, open the run of the zforge workflow in the Actions tab, or comment /zforge on the pull request, then run again.';
+const CI_TURN = `It waits for CI to run the lint and type checks on the newest code. CI runs them after a push; run this command again when it has finished. ${NOTHING_HAPPENS}`;
 
 describe('zforge run: the lint and type fix round', () => {
   it('counts the round on the branch, hands the builder checks.md, pushes the fix, then waits for CI', async () => {
@@ -242,6 +249,32 @@ describe('zforge run: the lint and type fix round', () => {
     const r = await run(s);
     expect(r.all).toContain(`issue-1 is at await-checks. ${said}`);
     expect(s.ran()).toBe(false);
+  }, 60_000);
+
+  it('at await-checks with checks that did not finish it says that CI goes on, and what to do if not', async () => {
+    const s = scenario('unfinished', 'true', { yaml: LINT });
+    await builtBranch(s, 0, { unfinished: true });
+    const r = await run(s);
+    expect(r.all).toContain('issue-1 is at await-checks. It waits for the lint and type checks to finish. CI goes on in a new run; if the pull request has a zforge comment about the checks, comment /zforge. Then run this command again.');
+    expect(s.ran()).toBe(false);
+  }, 60_000);
+
+  it('the description after a local push keeps the rows of the checks', async () => {
+    const s = scenario('rows', FIX, { yaml: LINT });
+    await builtBranch(s, 0);
+    const bodies: string[] = [];
+    expect((await run(s, bodies)).code).toBe(0);
+    expect(bodies.at(-1)).toContain('| **Lint** | not checked yet for the newest code. For an earlier version: 1 new, open |');
+  }, 60_000);
+
+  it('the local AI reviewer is told of the switched-off rules', async () => {
+    const s = scenario('review', 'true', { yaml: (y) => `${LINT(withoutAiOff(y))}aiReview:\n  enabled: true\n` });
+    await builtBranch(s, 0, { parts: { lint: { state: 'passed', new: [], old: null, command: 'npm run lint', exit: 0, repaired: 0 } }, switched: { comments: [{ file: 'code.txt', line: 1, text: '@ts-ignore' }], more: 0, rules: [] } }, true);
+    const r = await run(s);
+    expect(s.ran(), r.all).toBe(true);
+    const args = readFileSync(join(s.dir, 'args'), 'utf8');
+    expect(args).toContain('Stage: ai-review.');
+    expect(args).toContain('this change switched off rules here: code.txt line 1 (@ts-ignore)');
   }, 60_000);
 
   it('a usage limit gives the round back', async () => {

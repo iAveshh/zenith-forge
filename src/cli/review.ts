@@ -653,7 +653,7 @@ export async function reviewIntegrity(argv: string[]): Promise<number> {
 }
 
 /** What the change switches off, as the checks recorded it; undefined when there is no readable record. */
-function readSwitched(root: string): Switched | undefined {
+export function readSwitched(root: string): Switched | undefined {
   try {
     return parseChecksRecord(readFileSync(join(root, 'checks.json'), 'utf8'))?.switched;
   } catch {

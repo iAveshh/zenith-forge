@@ -71,6 +71,12 @@ describe('the rows of the lint and type checks', () => {
       .toBe('could not be compared with the default branch: stack.installCommand failed (exit code 1).');
   });
 
+  it('a comparison that could not follow every rename says so', () => {
+    const why = 'too many files changed to follow renames';
+    expect(lintRow({ state: 'compared', old: 3, why })).toBe(`Nothing new. The project already had 3 (${why})`);
+    expect(lintRow({ ...merged([problem()]), why })).toBe(`1 new, open (${why})`);
+  });
+
   it('no result, open and allowed', () => {
     const p = mergePart(undefined, 'lint', 'npm run lint', 127, { state: 'none', new: [], old: null, why: 'the command was not found (exit code 127)' }, SIG);
     expect(lintRow(p)).toBe('no result: the command was not found (exit code 127)');
@@ -192,6 +198,13 @@ describe('the switched-off rules in the reviewer\'s facts', () => {
     expect(t).toContain('eslint.config.js, the script lint in package.json');
     expect(t).not.toContain('IGNORE');
     expect(t).not.toMatch(/["'`$\\]/);
+  });
+
+  it('a file or script named like a token is masked before it is cut', () => {
+    const token = `ghp_${'a1B2'.repeat(9)}`;
+    const t = switchedFact({ comments: [{ file: `${'d/'.repeat(50)}${token}.ts`, line: 1, text: '@ts-ignore' }], more: 0, rules: [`${token}.json`, `package.json (script ${token})`] }).join(' ');
+    expect(t).not.toContain('ghp_');
+    expect(t).toContain('REDACTED');
   });
 
   it('says nothing when nothing is switched off; a cut list is "and more"; at most 20 places', () => {

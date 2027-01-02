@@ -376,9 +376,16 @@ describe('parseLint, second review', () => {
     expect(problems(`${one}/work/main.go\n`).at(-1)).toEqual(file('main.go'));
   });
 
+  it('reads a bare file name with a space beside other findings', () => {
+    expect(problems(`${one}src/my file.ts\n`).map((x) => x.file)).toEqual(['src/a.ts', 'src/my file.ts']);
+    expect(problems(`${one}> eslint src/x.ts\n$ prettier -l src/x.ts\n`)).toHaveLength(1);
+  });
+
   it("takes no file header of ESLint or pyright for such a name", () => {
     expect(problems('\n/work/a.js\n  1:1  error  x  r\n')).toHaveLength(1);
     expect(problems('/work/a.py\n  /work/a.py:1:1 - error: x\n')).toHaveLength(1);
+    expect(problems('\n/work/my dir/a.js\n  1:1  error  x  r\n')).toHaveLength(1);
+    expect(problems('/work/my dir/a.py\n  /work/my dir/a.py:1:1 - error: x\n')).toHaveLength(1);
   });
 
   it("leaves npm-run-all's closing line alone", () => {

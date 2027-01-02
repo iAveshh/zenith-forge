@@ -35,8 +35,14 @@ function openCount(p: CheckPart): number {
   return Object.entries(listKeys(p)).reduce((sum, [k, n]) => sum + Math.max(0, n - (allowed[k] ?? 0)), 0);
 }
 
-/** One check's result. `rules`: the changed files that set the rules, which never leave a clean result unsaid. */
+/**
+ * One check's result, with what limits it: a comparison of a very large change cannot follow every rename. `rules`: the changed files that set the rules, which never leave a clean result unsaid. */
 function resultText(p: CheckPart, rules: string[], safe: Safe): string {
+  const text = outcomeText(p, rules, safe);
+  return p.state === 'compared' && p.why !== undefined ? `${text} (${safe.plain(p.why)})` : text;
+}
+
+function outcomeText(p: CheckPart, rules: string[], safe: Safe): string {
   const allowed = p.allowed === undefined ? '' : `allowed by ${safe.plain(p.allowed.by)}: "${safe.plain(p.allowed.reason)}"`;
   if (p.state === 'none') return isOpen(p) ? `no result: ${safe.plain(p.why ?? 'the check gave no result')}` : `no result, ${allowed}`;
   if (p.state === 'uncompared') {
@@ -117,8 +123,11 @@ const markerOf = (text: string): string => {
   return 'new any type';
 };
 
-/** A path or script name in a prompt: nothing that can end a quoted string or read as a sentence. */
-const safePath = (s: string): string => sliceSafe(s.replace(/[^A-Za-z0-9._/-]/g, '?'), 120);
+/**
+ * A path or script name in a prompt: nothing that can end a quoted string or read as a sentence, and no token, which is
+ * masked before the name is cut.
+ */
+const safePath = (s: string): string => sliceSafe(scrubSecrets(s).replace(/[^A-Za-z0-9._/-]/g, '?'), 120);
 
 const ruleName = (r: string): string => {
   const script = /^package\.json \(script (.*)\)$/.exec(r);

@@ -33,6 +33,8 @@ import { lookBeforePush, scanProgram, type InstallScan, type KeyScanProgram } fr
 import { askLine } from '../member/ask.js';
 import { COMMAND_NOTES, projectCommandsText, stagePrompt, type CommandNoteKind } from './prompt.js';
 import { checksStartFix } from '../cli/checks.js';
+import { readSwitched } from '../cli/review.js';
+import type { ChecksFact } from '../checks/record.js';
 import { scanStartFix } from '../cli/scan.js';
 import { parseScanRecord } from '../scan/record.js';
 import { scanHolds } from '../scan/text.js';
@@ -156,6 +158,8 @@ function localEnvNames(config: ZforgeConfig, dir: string): string[] {
 /** What a local AI review may never change (read-only for the reviewer run, as the workflow's guard_before). */
 const REVIEW_READ_ONLY = ['.zforge', 'zforge.yaml'];
 
+/** The way on when CI did not answer: a local run cannot start it. */
+const NUDGE = 'If nothing happens, open the run of the zforge workflow in the Actions tab, or comment /zforge on the pull request, then run again.';
 const CI_WAIT = "It waits for your own CI's required checks. CI reads them: push an empty commit or comment /zforge on the pull request when they have finished.";
 /** answerByHand for the terminal, which draws no Markdown. */
 const inFile = (spec: string): string => answerByHand(spec).replace(/`/g, '');
@@ -184,11 +188,12 @@ export const WAITS_ON: Readonly<Record<string, string>> = {
 
 /**
  * `WAITS_ON`, with the reviewers named where approvals.reviewersOnly leaves the approval to them. `kept`: a plan or code
- * exists, so a question of the spec is answered in the file, not by a redraft. `unchecked`: CI has no record of the lint and
- * type checks for the newest code, so nobody has a comment to read yet.
+ * exists, so a question of the spec is answered in the file, not by a redraft. `checks`: the state of the lint and type
+ * checks; while they have not run to the end there may be no comment to read.
  */
-export function waitsOn(stage: string, config: ZforgeConfig, kept = false, unchecked = false): string | undefined {
-  if (stage === 'await-checks' && unchecked) return 'It waits for CI to run the lint and type checks on the newest code. CI runs them after a push; run this command again when it has finished.';
+export function waitsOn(stage: string, config: ZforgeConfig, kept = false, checks?: ChecksFact['state']): string | undefined {
+  if (stage === 'await-checks' && checks === 'unchecked') return `It waits for CI to run the lint and type checks on the newest code. CI runs them after a push; run this command again when it has finished. ${NUDGE}`;
+  if (stage === 'await-checks' && checks === 'unfinished') return 'It waits for the lint and type checks to finish. CI goes on in a new run; if the pull request has a zforge comment about the checks, comment /zforge. Then run this command again.';
   if (stage === 'await-spec-answer' && kept) return `It waits for an answer to a question of the spec. A person with write access answers it in the file. ${inFile('spec.md of this change')} After that, run this command again. No label is needed.`;
   const approvers = specPlanApprovers(config);
   const doc = /^await-(spec|plan)-approval$/.exec(stage)?.[1];
@@ -355,6 +360,8 @@ async function prText(git: Git, worktree: string, baseSha: string, tip: string, 
     const t = (await git(['rev-parse', `${tip}^{commit}`]).catch(() => '')).trim();
     line = baseLine(/^[0-9a-f]{40}$/.test(t) ? await measure(more.runGit, t, baseSha, PROTECTED_PATHS).catch(() => null) : null, config.codeHost.defaultBranch);
   }
+  // The lint and type checks' record of the tip, as CI's pr-body.
+  const checks = { text: await git(['cat-file', 'blob', `${tip}:zforge-evidence/${id}/checks.json`]).catch(() => null) };
   // The commit the text is built from, and its CODE SIG: what the description may say about reviews and deploys.
   const commit = (await git(['rev-parse', `${tip}^{commit}`]).catch(() => '')).trim();
   const sig = await codeSig(git, tip, id).catch(() => undefined);
@@ -366,6 +373,7 @@ async function prText(git: Git, worktree: string, baseSha: string, tip: string, 
     ...(sig === undefined ? {} : { code: sig }), ...(deployedCode === undefined ? {} : { deployedCode }),
     ...(more.repo === undefined ? {} : { repo: more.repo }),
     road: more.road,
+    checks,
     ...(scan === undefined ? {} : { scan }),
     ...(more.stage === undefined ? {} : { state: { stage: more.stage, failed: false, tip: commit } }),
     integrity: testIntegrity(patch !== null && Buffer.byteLength(patch) < READ_MAX ? patch : null),
@@ -1184,7 +1192,7 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
       // No approval counts while a question of the spec is open: a label that is on is said not to.
       const held = stage === 'await-spec-answer' && pr !== null && approvalsFromEvents(await d.gh.labelEvents(pr)).some((a) => a.gate === 'spec')
         ? 'The label zforge:spec-approved does not count while a question needs an answer. ' : '';
-      const waits = on === undefined || since === undefined ? `${held}${waitsOn(stage, config, st.facts.planDrafted || st.facts.built, st.facts.checks?.state === 'unchecked') ?? ''}`
+      const waits = on === undefined || since === undefined ? `${held}${waitsOn(stage, config, st.facts.planDrafted || st.facts.built, st.facts.checks?.state) ?? ''}`
         : `The label zforge:${doc}-approved is on but does not count: it counts only when ${approverWords(specPlanApprovers(config))} adds it after ${doc}.md${doc === 'spec' && since === st.facts.ticketChangedAt ? ' or the ticket record' : ''} last changed (${since}). Remove it and add it again.`;
       // A change that grew has no plan document: the words of the stop, not the wait for a plan approval.
       if (stage === 'await-plan-approval' && st.facts.road?.road === 'over') {
@@ -1560,10 +1568,13 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
       if (reviewing) {
         // The reviewer's run prompt also carries the zforge-computed facts (the same text as CI's `review facts`): whether
         // the app is up, and the ids of the previous round's open findings.
+        // As CI's `review facts`: only with a lint or type command.
+        const switched = config.stack.lintCommand === undefined && config.stack.typeCommand === undefined ? undefined : readSwitched(evidence.folder.root);
         const facts = reviewFactsText({
           e2e, appStarted: startFinding === null, previous: readReviewRecord(evidence.folder.root), spec: readSpecText(evidence.folder.root),
           integrity: integrityCounts(testIntegrity(reviewPatch !== null && Buffer.byteLength(reviewPatch) < READ_MAX ? reviewPatch : null)),
           level: reviewLevel(config.aiReview, st.tier), questions: st.facts.specQuestions,
+          ...(switched === undefined ? {} : { switched }),
         });
         if (facts !== '') h = buildCommand(`${prompt} ${facts}`);
       }

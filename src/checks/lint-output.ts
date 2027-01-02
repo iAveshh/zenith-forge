@@ -44,6 +44,8 @@ const WOULD_REFORMAT = /^[Ww]ould reformat:? (\S.*)$/;
 
 /** A line of `prettier -l` or `gofmt -l`: nothing but a file name. */
 const BARE_FILE = /^(?:[A-Za-z]:)?[^\s:]*\.[A-Za-z]\w*$/;
+/** The same name with a space in it: only a folder in front tells it from a sentence. */
+const SPACED_FILE = /^(?:[A-Za-z]:)?(?=\S)[^:]*\.[A-Za-z]\w*$/;
 
 const CLIPPY_WARNINGS = /^warning: .+ generated (\d+) warnings?(?: \((\d+) duplicates?\))?/;
 const CLIPPY_ERRORS = /^error: could not compile .+ due to (\d+) previous errors?/;
@@ -355,7 +357,8 @@ function readBlock(lines: string[]): { problems: Problem[]; wrong: string | null
       // The message above a place that ruff or clippy names below it.
       if (ARROW.test(lines[i + 1] ?? '') && (RUFF_HEAD.test(l) || CLIPPY_HEAD.test(l) || NOTE_HEAD.test(l))) continue;
       const next = lines[i + 1] ?? '';
-      if (BARE_FILE.test(l) && !ESLINT.test(next) && !PYRIGHT.test(next)) add(problem(l, null, 'error', 'not formatted', null), 'other');
+      const name = BARE_FILE.test(l) || (l.includes('/') && SPACED_FILE.test(l) && !suspect(l) && !HARMLESS.some((h) => h.test(l)));
+      if (name && !ESLINT.test(next) && !PYRIGHT.test(next)) add(problem(l, null, 'error', 'not formatted', null), 'other');
       else if (ARROW.test(next) || suspect(l)) wrong = notUnderstood(l);
     }
   }
