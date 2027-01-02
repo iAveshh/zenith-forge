@@ -67,7 +67,7 @@ Commit the script to your default branch, merge the pull request of the settings
 - Exit code 0 means the read worked. Anything else is a failed read, whatever it printed.
 - It has 5 minutes and may print 10 MB. zforge reads the first 100 lines and says in the overview that there were more.
 - Nothing it prints is logged, on either stream. The log shows its exit code and how many lines were refused. To find a fault, run it on your computer.
-- Print only errors seen lately. zforge does not drop old dates.
+- zforge leaves out a line whose `lastSeen` is older than 24 hours, or twice `everyMinutes` when that is more. The overview counts it. zforge reads the first 100 lines only, so print the newest first.
 - What it starts is ended with it. A process that starts a session of its own is not reached.
 
 A ticket from your script has no link to the full error.
@@ -76,7 +76,7 @@ A ticket from your script has no link to the full error.
 
 **A ticket** by `github-actions[bot]` with the label `zforge-alert`, for example `Production error: TypeError in src/cart/total.ts`. It holds the kind of error, how often it happened, up to five places in your code, the release, and a link to the full error.
 
-**One issue `zforge alerts: overview`.** It shows the last good read, what got no ticket and why, and what people silenced. It also counts the errors whose newest event could not be read, the alerts in a form zforge does not know, and what was left out on purpose (another environment or another kind of issue). It is not a ticket: the label `zforge` on it starts nothing.
+**One issue `zforge alerts: overview`.** It shows the last good read, what got no ticket and why, and what people silenced. It also counts the errors whose newest event could not be read, the alerts in a form zforge does not know, and what was left out on purpose (another environment, another kind of issue, or not seen lately). It is not a ticket: the label `zforge` on it starts nothing.
 
 ## What to do with a ticket
 
@@ -106,7 +106,7 @@ Anyone can send an error to your tool, with any text in it, and an agent reads t
 
 ## When a read fails
 
-The run is red, and the overview counts the failed reads in a row. At the third one zforge comments there with the reason: key refused, tool not reachable, answer not understood, GitHub not readable, the repository not readable with git, or the run ended early.
+The run is red, and the overview counts the failed reads in a row. At the third one zforge comments there with the reason: key refused, tool not reachable, answer not understood, your command failed, no line of your command in a form zforge knows, GitHub not readable, the repository not readable with git, or the run ended early.
 
 One error whose event cannot be read does not make the run red. The overview counts it, and the next read tries again.
 

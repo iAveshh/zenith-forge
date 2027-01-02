@@ -206,7 +206,7 @@ In this repository, `npm run bundle` builds it as `dist/zforge.mjs`. From source
 | `alerts gate` | `--repo o/r --config f --root <checkout>` | trusted, the alerts workflow with `source: command` only: exit 0 when the repository may have tickets, so the command may run |
 | `alerts command` | `--repo o/r --config f --root <checkout> --out f` | trusted, the alerts workflow with `source: command` only (env: `alerts.secrets`): runs `alerts.command` with a clean environment and writes what it printed to `--out`. Logs the exit code only |
 | `alerts fetch` | `--repo o/r --config f --root <checkout> --out f [--command-out f]` | trusted, the alerts workflow only (env `ALERTS_TOKEN`, `GH_TOKEN`): reads the monitoring tool and writes the checked records as one JSON line. Exit 1 for a failed read and for a public repository without `alerts.publicTickets` |
-| `alerts write` | `--repo o/r --config f --root <checkout> --in <f\|-> --fetch-result <success\|failure\|...>` | trusted, the alerts workflow only (env `GH_TOKEN`, no `ALERTS_TOKEN`): checks the repository and the records again, then opens and updates the alert tickets and the overview. A missing or wrong handover is a failed read, and the third in a row is said once on the overview |
+| `alerts write` | `--repo o/r --config f --root <checkout> --in <f\|-> --fetch-result <success\|failure\|...>` | trusted, the alerts workflow only (env `GH_TOKEN`, no `ALERTS_TOKEN`): checks the repository and the records again (their words against its own checkout), then opens and updates the alert tickets and the overview. A missing or wrong handover is a failed read, and the third in a row is said once on the overview |
 
 ### AI review
 
