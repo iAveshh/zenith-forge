@@ -46,7 +46,7 @@ The first ticket names `src/total.js` line 2 twice, as "Where" and as "Called fr
 | AL9 | an issue of the alerts starts no run of the main zforge workflow | Pass: none started |
 | AL10 | run 53313434132, two minutes later: no second ticket and nothing to say | Partly: no second ticket, but each ticket got a comment "Seen 14 times in total" with the numbers it already held, and the write job ran for it. Repaired since, shown by tests only |
 | AL11 | run 53313521504, after #199 was closed as "not planned": no new ticket | Pass: none, and the overview lists it as silenced |
-| AL12 | the hourly schedule starts a read | see below |
+| AL12 | the hourly schedule starts a read | Open: the first start, due at 15:17 UTC, had not come 26 minutes later. GitHub says that scheduled runs can be late or left out. Still being watched |
 
 ## Not seen
 
