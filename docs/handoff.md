@@ -155,7 +155,7 @@ The docs were redone in zforge's own style on 2027-01-02 (plan `superpowers/plan
 
 ### Designed, not built
 
-- **Alert tickets on real GitHub and against Sentry itself** ([guide](guides/alerts.md), item 7 of the plan, [design](superpowers/specs/2027-01-02-alert-tickets-design.md)). Both parts (Sentry and GlitchTip; a project's own script) are built and not released.
+- **Alert tickets: what is not seen yet** ([guide](guides/alerts.md), item 7 of the plan, [design](superpowers/specs/2027-01-02-alert-tickets-design.md)). Both parts are built and not released. A script with made-up errors was tried on real GitHub (`acceptance/alerts.md`). Sentry itself was not, nor GlitchTip, a private repository with a key, "came back" or a change from such a ticket on real GitHub.
 
 ### Later, not designed
 

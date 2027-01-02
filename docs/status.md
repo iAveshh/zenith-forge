@@ -16,9 +16,10 @@ Production errors from Sentry, GlitchTip or a project's own script (`source: com
 
 - **Seen:** on 2027-01-02 a real GlitchTip (image `c25e1eb4cfda`) with errors sent by `@sentry/node` 11.30.0: `alerts fetch` and `write` of the built CLI, run by hand over https, with a stand-in `gh` (`acceptance/alerts.md`). Run again after `alerts write` began to check records against the repository. GlitchTip gave no number of users.
 - **The guide's example script:** run on 2027-01-02 through the rendered workflow scripts and the built CLI on Linux, against a local stand-in tool (the address replaced) and a stand-in `gh`: one ticket for one error, and a failed read with a wrong key. No real tool and not real GitHub.
-- **Only tests show:** the rest of `source: command` (hostile lines, limits, a left-behind process, the steps without a token), the rendered workflow's scripts, the whole way from an error to the ticket that the agent reads, hostile texts, the limits, the failures (an unreadable event, a rate limit, an unknown form), install, update and check.
+- **Seen on real GitHub:** on 2027-01-02 in `zforge-trial-pastebin`, which is public, with `source: command` and a script that prints five made-up errors: the workflow started by hand, both jobs, two tickets and the overview, no word of the hostile one in its ticket, no run of the main workflow, and a silenced ticket (`acceptance/alerts.md`). A second read wrote comments with the same numbers; that is repaired since.
+- **Only tests show:** the rest of `source: command` (limits, a left-behind process), the repair of the comments, the whole way from an error to the ticket that the agent reads, the limits, the failures (an unreadable event, a rate limit, an unknown form), install, update and check.
 - **From documents, not seen:** the names of the other kinds of issue that are left out on purpose (`default`, `csp`, `transaction`, `generic` and the like). An unknown name is counted as not understood.
-- **Not seen:** Sentry itself (its free plan has no API access), and real GitHub: the workflow, its schedule and environment, job outputs between the two jobs, the tickets and labels, a person's label.
+- **Not seen:** Sentry itself (its free plan has no API access). On real GitHub: GlitchTip, a private repository, the environment with a key, "came back", a person's label and a change built from such a ticket, and the hourly schedule (`acceptance/alerts.md`).
 
 ## New in 2.3.0
 
@@ -112,7 +113,7 @@ The known-bug set has planted bugs in a toy app, so it is easier than real work.
 | Windows: timeouts and Ctrl-C of a local run | unit tests with fakes only |
 | The merge line (`/zforge merge`, conflicts solved by the builder) | built, tested against stand-ins, partly seen on real GitHub between 2026-12-25 and 2026-12-31 (`acceptance/merge-line.md`) |
 | Real cloud accounts (sandbox, deploy, promotion) | put off; not built |
-| Alert tickets: Sentry itself, and the workflow on real GitHub | no Sentry plan with API access; the GitHub run has not been made |
+| Alert tickets: Sentry itself; on real GitHub GlitchTip, a private repository, a key, "came back" and a change from such a ticket | no Sentry plan with API access; the GitHub run used a script with made-up errors |
 
 ## Known gaps and open defects
 
