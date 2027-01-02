@@ -316,7 +316,7 @@ net_end() {
 # The agent gets none of these: the runner user's XDG folders are closed to its account, and the rest name another place
 # for packages than its own home (net_share_packages). Left out of --preserve-env, and taken out again by env -u: sudo on a
 # GitHub runner sets some anew from /etc/environment (pam_env).
-NET_DROP=(XDG_CONFIG_HOME XDG_RUNTIME_DIR XDG_CACHE_HOME XDG_DATA_HOME CARGO_HOME GOPATH GOMODCACHE NUGET_PACKAGES DOTNET_CLI_HOME GRADLE_USER_HOME PYTHONUSERBASE UV_CACHE_DIR POETRY_CACHE_DIR POETRY_VIRTUALENVS_PATH)
+NET_DROP=(XDG_CONFIG_HOME XDG_RUNTIME_DIR XDG_CACHE_HOME XDG_DATA_HOME CARGO_HOME GOPATH GOMODCACHE NUGET_PACKAGES DOTNET_CLI_HOME GRADLE_USER_HOME PYTHONUSERBASE UV_CACHE_DIR POETRY_CACHE_DIR POETRY_VIRTUALENVS_PATH WORKON_HOME UV_PYTHON_INSTALL_DIR)
 NET_UNSET=("\${NET_DROP[@]/#/-u}")
 # The names (never the values) of the variables the agent's step holds, for sudo --preserve-env: its model credential and
 # GH_TOKEN among them (the values reach the account through sudo, not through a command line, N10). Left out: what sudo or the

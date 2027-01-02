@@ -550,7 +550,7 @@ describe('the packages of the install go to the agent\'s account', { timeout: 60
 
   it('variables that sudo adds itself (/etc/environment) are taken out again', () => {
     const s = shared('share-pam');
-    const out = ['XDG_CONFIG_HOME', 'XDG_RUNTIME_DIR', 'CARGO_HOME', 'GOPATH', 'GOMODCACHE', 'NUGET_PACKAGES', 'DOTNET_CLI_HOME', 'GRADLE_USER_HOME', 'PYTHONUSERBASE', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'UV_CACHE_DIR', 'POETRY_CACHE_DIR', 'POETRY_VIRTUALENVS_PATH'];
+    const out = ['XDG_CONFIG_HOME', 'XDG_RUNTIME_DIR', 'CARGO_HOME', 'GOPATH', 'GOMODCACHE', 'NUGET_PACKAGES', 'DOTNET_CLI_HOME', 'GRADLE_USER_HOME', 'PYTHONUSERBASE', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'UV_CACHE_DIR', 'POETRY_CACHE_DIR', 'POETRY_VIRTUALENVS_PATH', 'WORKON_HOME', 'UV_PYTHON_INSTALL_DIR'];
     // As pam_env does: whatever --preserve-env leaves out, the command's environment holds these.
     const gh = join(s.b.dir, 'gh.env');
     // The gh call is swapped for one that notes its environment (gh itself is pinned by its sum).
@@ -570,7 +570,7 @@ describe('the packages of the install go to the agent\'s account', { timeout: 60
 
   it('the agent gets no variable that names another place for packages', () => {
     const s = shared('share-env');
-    const moved = ['CARGO_HOME', 'GOPATH', 'GOMODCACHE', 'NUGET_PACKAGES', 'PYTHONUSERBASE', 'GRADLE_USER_HOME', 'DOTNET_CLI_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'UV_CACHE_DIR', 'POETRY_CACHE_DIR', 'POETRY_VIRTUALENVS_PATH'];
+    const moved = ['CARGO_HOME', 'GOPATH', 'GOMODCACHE', 'NUGET_PACKAGES', 'PYTHONUSERBASE', 'GRADLE_USER_HOME', 'DOTNET_CLI_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'UV_CACHE_DIR', 'POETRY_CACHE_DIR', 'POETRY_VIRTUALENVS_PATH', 'WORKON_HOME', 'UV_PYTHON_INSTALL_DIR'];
     const r = s.run('net_agent_begin build\necho "NAMES=,$(net_agent_names),"\n', `export ${moved.map((n) => `${n}=/home/runner/x`).join(' ')} RUSTUP_HOME=/home/runner/.rustup`);
     expect(r.status, r.out).toBe(0);
     const names = /NAMES=(.*)/.exec(r.out)![1]!;
