@@ -132,16 +132,27 @@ describe('runDrafts', () => {
     expect(r.spentUsd).toBeCloseTo(0.2, 9);
     expect(r.done).toEqual([{ run: 1, end: 'draft' }, { run: 2, end: 'question' }]);
   });
-  it('one failed run gets one extra run', () => {
+  it('one failed run gets one further run', () => {
     const r = go(['failed', 'draft', 'draft']);
     expect(r.started).toEqual([1, 2, 3]);
     expect(r.complete).toBe(true);
   });
-  it('two failed runs start only one extra run and are not complete', () => {
-    const r = go(['failed', 'failed', 'draft']);
-    expect(r.started).toEqual([1, 2, 3]);
+  it('each failed run gets a further one, until the drafts or questions are there and no more', () => {
+    const r = go(['failed', 'failed', 'draft', 'failed', 'question']);
+    expect(r.started).toEqual([1, 2, 3, 4, 5]);
+    expect(r.complete).toBe(true);
+    expect(r.done.filter((d) => d.end === 'failed')).toHaveLength(3);
+  });
+  it('starts at most 3 further runs', () => {
+    const r = go(['failed', 'failed', 'failed', 'failed', 'draft', 'draft', 'draft']);
+    expect(r.started).toEqual([1, 2, 3, 4, 5]);
     expect(r.complete).toBe(false);
     expect(r.why).toContain('1 of 2');
+  });
+  it('a further run needs the money of any run', () => {
+    const r = go(['failed', 'failed', 'draft'], { ceilingUsd: 1.1, cost: 0.1 });
+    expect(r.started).toEqual([1, 2]);
+    expect(r.why).toContain('too small for run 3');
   });
   it('a cut run stops at once', () => {
     const r = go(['cut']);

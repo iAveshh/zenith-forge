@@ -12,6 +12,8 @@ A version is the folder `core/skills/` and nothing else. Both sides use one runn
 | Read | Opus 5.6, one job for each ticket | gets all texts of a ticket under random letters and counts faults; every count needs a quote that stands in the text (`cli.ts read-prepare` and `read-check`) |
 | Judge | no model | checks, counts, shuffles and writes `report.md` and `result.json` (`cli.ts judge`) |
 
+A write job starts a further run in place of each failed one, at most 3 further runs, as long as twice the share of a run is left of its money. Failed runs are counted and shown for each side.
+
 ## How to start it
 
 The ticket set and the workflow `drafts.yml` belong to the private repository `zforge-bench` (folder `drafts/`). A paid round is started there. Before it starts, write the main measure, the number of runs and the cost ceiling into the pull request of the change.

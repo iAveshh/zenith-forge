@@ -25,7 +25,7 @@
 
 - **Faults of omission.** "A document is not named" (G4) and "a broken test file is not named" (G5) have no quote in the text. For these two, the reader gives `file`, a path that must exist in the seed. All other kinds need a quote that stands in the text.
 - **Refused items.** An item whose quote or file fails the check is sent back once. What fails again is not counted, and the report prints how many. An answer that is no valid JSON the second time makes the comparison incomplete.
-- **Failed runs.** A write job may start one extra run in place of a failed one. Failures are listed. A side that is still short of runs makes the comparison incomplete.
+- **Failed runs.** A write job starts a further run in place of each failed one, at most 3 further runs. Failures are listed. A side that is still short of runs makes the comparison incomplete.
 - **Money inside a write job.** Each agent run may spend half of what the job has left (one draft has two agent runs), at most 1 USD. Under 0.05 USD no run starts. This keeps the job's ceiling and does not cut a draft that only needs more than an average share.
 
 ## Corrections after the independent check (these win over the tasks below)
@@ -62,7 +62,7 @@
 |---|---|
 | `test/bench/drafts/judge.ts` | types, averages, shuffle test, verdicts. Pure. |
 | `test/bench/drafts/save.ts` | takes one trial's texts and numbers out of the branch tip |
-| `test/bench/drafts/passes.ts` | the loop of one write job: runs, money, one extra run |
+| `test/bench/drafts/passes.ts` | the loop of one write job: runs, money, further runs |
 | `test/bench/drafts/write.bench.ts` | the write job's entry (vitest, because the pipeline helper needs it) |
 | `test/bench/drafts/reading.ts` | letters, cleaning, the reader's task, checking its answer. Pure except file copies. |
 | `test/bench/drafts/reader-task.md` | the words of the reader's task, with `{{...}}` places |
@@ -158,7 +158,7 @@ export function runDrafts(o: { runs: number; ceilingUsd: number; runOne: (run: n
 Rules:
 
 - `end`: `ended === 'ceiling'`, or any agent run whose result `subtype` is `error_max_budget_usd`: `cut`. Else stage `await-plan-approval` with non-empty `spec.md`, `pr.md` and `plan.md` in `zforge-evidence/issue-1/` of the tip: `draft`. Else stage `await-spec-answer` with a non-empty `spec.md`: `question`. Else `failed`.
-- `runDrafts`: runs 1 to `runs`; when at least one of them ended `failed`, one extra run (number `runs + 1`) is started, never more. It stops, `complete: false`, at a `cut`, an unknown cost, or a share of 0. `complete` is true when at least `runs` runs ended `draft` or `question`. Spend is counted like `runPass` does.
+- `runDrafts`: runs from 1 until `runs` of them ended `draft` or `question`; each failed one gets a further run, at most 3 further runs (up to number `runs + 3`). It stops, `complete: false`, at a `cut`, an unknown cost, or a share of 0. `complete` is true when at least `runs` runs ended `draft` or `question`. Spend is counted like `runPass` does.
 - `write.bench.ts` reads from the environment: `DRAFTS_TICKET` (file path of the ticket), `DRAFTS_SEED` (folder), `DRAFTS_ID`, `DRAFTS_RUNS`, `BENCH_CEILING_USD`, `BENCH_OUT`, `BENCH_MODEL`, and the names of `run.bench.ts` for the credential, the proxy and the real binary. It never reads or prints the name of the version. It refuses a seed whose `zforge.yaml` is not the fixed form: default tier `medium`, no `riskTiers` rule that gives low, `gates.medium` is spec and plan (or not set), `aiReview.enabled` not true, `advisor` off; and a ticket with the label `zforge:small` in its front matter. It calls `runTrial` with `approve: 'spec'`, `maxJobs: 6`. It writes `pass.json` (`{complete, why, spentUsd, runs: DraftRun[]}`) and fails when not complete.
   Look up the real key names of the configuration in `src/config/` before writing the check; put it in `save.ts` as `export function fixedForm(yaml: string): string[]` (the list of what is wrong).
 
@@ -166,7 +166,7 @@ Rules:
   - `approve: 'spec'`: the stub trial ends at stage `await-plan-approval`, `ended: 'wait'`, and the tip has the three files. `saveDraft` gives `end: 'draft'` and the three files.
   - `saveDraft` on a made-up `TrialRun`: empty `plan.md` gives `failed`; `await-spec-answer` gives `question` and no `plan.md`; a result file with `subtype: 'error_max_budget_usd'` gives `cut`; a `plan.md` that is a symlink gives `failed` and is not followed.
   - `draftShare`: 2.4 gives 1, 1 gives 0.5, 0.11 gives 0.05, 0.09 gives 0.
-  - `runDrafts`: one failed run gets one extra run and is complete; two failed runs are not complete and start only one extra; a cut stops at once; an unknown cost stops at once.
+  - `runDrafts`: one failed run gets one further run and is complete; at most 3 further runs are started; a cut stops at once; an unknown cost stops at once.
   - `fixedForm`: the fixed form gives `[]`; low as default, `aiReview` on, and a missing plan gate each give one line.
 - [ ] **Step 2:** Run the file, expected: fails.
 - [ ] **Step 3:** Implement. In `trial.ts` only the line of `await-plan-approval` and the type change.
