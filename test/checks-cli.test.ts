@@ -400,6 +400,16 @@ describe('checks start-fix', () => {
     expect(note).toContain('39 more are not listed');
   });
 
+  it('a round of a local run takes the commands it is given and notes no commit', async () => {
+    change('src/b.txt', 'BAD new\n');
+    await run();
+    // No --config: the caller has read the default branch's settings.
+    await capture(() => checksStartFix(['--change', 'c1', '--record', record, '--out', join(dir, 'work')], { stack: { lintCommand: 'sh tools/lint.sh' }, local: true }));
+    expect(rec().fixRounds).toBe(1);
+    expect(rec().fixFrom).toBeUndefined();
+    expect(readFileSync(join(dir, 'work', 'checks.md'), 'utf8')).toContain('"src/b.txt"');
+  });
+
   it('needs a record', async () => {
     await expect(start()).rejects.toThrow('there is no record of the checks to fix');
   });

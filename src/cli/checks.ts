@@ -153,9 +153,11 @@ function builderNote(r: ChecksRecord, kinds: Kind[]): string {
 
 /**
  * `zforge checks start-fix`: counts one fix round in the record and writes the builder's input, checks.md, into `--out`.
- * With `--undo` it takes a round back that a usage limit stopped.
+ * With `--undo` it takes a round back that a usage limit stopped. `stack`: the caller's settings, in place of `--config`.
+ * `local`: a round of `zforge run`, which pushes the count before its agent starts: CI checks that push, and would take the
+ * round as one that changed nothing. So no commit is noted there.
  */
-export async function checksStartFix(argv: string[]): Promise<number> {
+export async function checksStartFix(argv: string[], deps: { stack?: Parameters<typeof commandsOf>[0]; local?: boolean } = {}): Promise<number> {
   const v = parse(argv, { change: { type: 'string' }, record: { type: 'string' }, out: { type: 'string' }, undo: { type: 'boolean' } });
   const path = required(v, 'record');
   const record = readRecord(path);
@@ -166,9 +168,9 @@ export async function checksStartFix(argv: string[]): Promise<number> {
     return 0;
   }
   const out = required(v, 'out');
-  const commands = commandsOf(config(v).stack);
+  const commands = commandsOf(deps.stack ?? config(v).stack);
   // The checked commit: what follows it up to the round is zforge's records only.
-  writeRecord(path, { ...record, fixRounds: record.fixRounds + 1, fixFrom: record.tip });
+  writeRecord(path, { ...record, fixRounds: record.fixRounds + 1, ...(deps.local ? {} : { fixFrom: record.tip }) });
   mkdirSync(out, { recursive: true });
   writeFileSync(join(out, 'checks.md'), builderNote(record, KINDS.filter((kind) => commands[kind] !== undefined)));
   return 0;
