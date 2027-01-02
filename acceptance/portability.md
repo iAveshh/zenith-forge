@@ -42,12 +42,12 @@ zforge came from the branch of pull request 140. Faults found on the way were re
 | --- | --- | --- |
 | P-12 | Java, ordinary: search owners by city (issue 1, PR 2) | **Pass**, merged by `/zforge merge`. 5 of 5 hidden tests. 8.67 USD |
 | P-13 | Java, short road: ten owners per page (issue 3, PR 4), which conflicts with P-12 | **Pass**, merged by `/zforge merge` after one question. 5 of 5 hidden tests on the joined code. 5.89 USD, 2.67 of it before its turn in the merge line |
-| P-14 | .NET, ordinary, network limit on: export the catalog as a file (issue 1, PR 2) | **Pass**, merged by `/zforge merge`. Both hidden tests. 7.44 USD |
+| P-14 | .NET, ordinary, network limit on: export the catalog as a file (issue 1, PR 2) | **Pass**, merged by `/zforge merge`. Both hidden tests. 7.44 USD. The first builder could not start `dotnet` (F2) |
 | P-15 | Go, ordinary: people edit their own comments (issue 1, PR 2) | **Pass**, merged. Hidden tests pass. 4.83 USD |
 | P-16 | Rust, short road, network limit on: refuse an expiry of zero (issue 1, PR 2) | **Pass**, merged. Hidden tests pass. 2.04 USD. The builder could run no test (F1) |
 | P-17 | Rust, short road, network limit on: a `DEL` command (issue 3, PR 4), with the repair of F1 | **Pass**, merged by `/zforge merge`. Hidden tests pass: a deleted key that is set again does not vanish at its old expiry time. 3.56 USD |
 
-The costs are from `cost.json`, at API prices: 32.43 USD together.
+The costs are from `cost.json`, at API prices: 32.43 USD together, without the build of P-15 that was cancelled on purpose.
 
 **What the tickets showed besides the languages**
 

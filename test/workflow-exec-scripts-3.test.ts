@@ -1069,7 +1069,7 @@ exit 0
     expect(r.out).toContain('CMD=[]');
     const c = b.calls();
     expect(c).toContain(`COMMENT: ${NET_STOP_COMMENT}`);
-    expect(c.some((l) => / -u zforge-agent -- env (?:-u[A-Z_]+ )+PATH=/.test(l) && / claude /.test(l))).toBe(false);
+    expect(c.some((l) => / -u zforge-agent -- env (?:-u[A-Z_]+ )*PATH=/.test(l) && / claude /.test(l))).toBe(false);
     const owner = spawnSync('id', ['-un'], { encoding: 'utf8' }).stdout.trim();
     expect(c.findIndex((l) => new RegExp(` chown -h -- ${owner}: `).test(l))).toBeGreaterThan(c.findIndex((l) => / chown -h -- zforge-agent: /.test(l)));
   });

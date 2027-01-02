@@ -732,7 +732,7 @@ Plan of the repairs: `docs/superpowers/plans/2027-01-02-language-gaps.md`.
 - [x] The repairs: built, reviewed by another agent, its findings repaired.
 - [ ] Merge, with the owner's yes.
 - [x] Four public trial repositories, each with a copy of an open source app; the set-up, the tests and the network limit checked on GitHub's runner without an agent.
-- [x] Five tickets and a sixth small one, 32.43 of the 60 USD of use on the owner's licence; results and six repaired faults in `acceptance/portability.md`. Sonnet 5.6 builds and Opus 5.6 reviews: two in Java (with a merge conflict, ML-32), one each in .NET and Rust (network limit on) and Go (a person's reply reaches the build).
+- [x] Five tickets and a sixth small one, 32.43 of the 60 USD of use (without one cancelled build) on the owner's licence; results and six repaired faults in `acceptance/portability.md`. Sonnet 5.6 builds and Opus 5.6 reviews: two in Java (with a merge conflict, ML-32), one each in .NET and Rust (network limit on) and Go (a person's reply reaches the build).
 - [ ] Owner decides: may zforge look up the versions of public parents such as Spring Boot at Maven Central? Today it says "not checked".
 
 ## Next: clearer text on GitHub (owner, 2026-12-25)
