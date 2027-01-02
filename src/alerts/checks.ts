@@ -14,6 +14,8 @@ export interface RepoView {
   text(file: string, commit?: string): string | null;
   commitOf(ref: string): { commit: string; name: string } | null; // commit id or tag
   declaresClass(name: string): boolean;
+  /** Whether an answer above is missing because git ran out of time. */
+  late?(): boolean;
 }
 
 const words = (s: string): string[] => s.split(' ');
@@ -272,12 +274,19 @@ export function gitRepoView(root: string, defaultRef: string, budgetMs = GIT_BUD
     }
   };
   let left = budgetMs;
+  let late = false;
   /** null also once the time is used up: the field that needed git is then left out. */
   const git = (args: string[]): string | null => {
-    if (left <= 0) return null;
+    if (left <= 0) {
+      late = true;
+      return null;
+    }
     const from = Date.now();
-    const out = run(args, Math.ceil(Math.min(left, GIT_TIMEOUT_MS)));
-    left -= Date.now() - from;
+    const limit = Math.ceil(Math.min(left, GIT_TIMEOUT_MS));
+    const out = run(args, limit);
+    const took = Date.now() - from;
+    left -= took;
+    if (out === null && took >= limit) late = true;
     return out;
   };
   const listed = run(['ls-tree', '-r', '-z', '--name-only', defaultRef, '--'], GIT_TIMEOUT_MS);
@@ -291,6 +300,7 @@ export function gitRepoView(root: string, defaultRef: string, budgetMs = GIT_BUD
 
   return {
     files,
+    late: () => late,
     text(file, commit) {
       if (!tracked.has(file) || (commit !== undefined && !/^[0-9a-f]{40}$/.test(commit))) return null;
       const spec = `${commit ?? defaultRef}:${file}`;

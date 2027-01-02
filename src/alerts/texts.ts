@@ -187,6 +187,7 @@ const REASONS: Record<AlertReadError['reason'], (status: string, run?: string) =
   repository: () => "the repository's files could not be read with git.",
   command: (_, run) => `your command in \`alerts.command\` failed: it ended with an error, took longer than 5 minutes or printed more than 10 MB.${run === undefined ? '' : ` The [run](${run}) has its exit code.`}`,
   output: () => 'no line that your command in `alerts.command` printed is in a form that zforge knows.',
+  slow: () => 'the repository could not be read in time.',
   ended: (_, run) => `the run ended early.${run === undefined ? '' : ` See the [run](${run}).`}`,
 };
 

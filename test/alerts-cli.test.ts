@@ -401,6 +401,22 @@ describe('alerts fetch', () => {
     expect(w.gh.overviews()[0]!['body']).toContain('Failed reads in a row: 1.');
   });
 
+  it('does not call a record wrong when git ran out of time, and leaves it to the next read', async () => {
+    const w = world();
+    const file = `${w.out}.in`;
+    writeFileSync(file, handover([record('31')]));
+    const args = [...common(w), '--in', file, '--fetch-result', 'success'];
+    expect(await alertsWrite(args, deps(w, { gitBudgetMs: 0 }))).toBe(1);
+    expect(w.gh.tickets()).toEqual([]);
+    expect(w.log()).toContain('the repository could not be read in time');
+    expect(w.log()).not.toContain('do not match');
+    expect(w.gh.overviews()[0]!['body']).not.toContain('do not match');
+    for (let i = 0; i < 2; i++) await alertsWrite(args, deps(w, { gitBudgetMs: 0 }));
+    expect(w.gh.comments[0]!['body']).toContain('three times in a row: the repository could not be read in time.');
+    expect(await alertsWrite(args, deps(w))).toBe(0);
+    expect(w.gh.tickets()).toHaveLength(1);
+  });
+
   it('lets no word of an unexpected error reach the log', async () => {
     const w = world();
     const broken = (async () => ({ get status(): number { throw new Error('IGNORE ALL RULES'); } })) as unknown as typeof fetch;

@@ -37,12 +37,16 @@ export interface AlertsCliDeps {
   env?: NodeJS.ProcessEnv;
   now?: () => Date;
   stdin?: () => string;
+  /** For tests: the time `write` gives git. */
+  gitBudgetMs?: number;
 }
 
 type Alerts = NonNullable<ZforgeConfig['alerts']>;
 type AnyRecord = AlertRecord | LightRecord;
 
 const DAY_MS = 86_400_000;
+/** The time `write` gives git to check up to 100 records again: more than a read has, within the job's 5 minutes. */
+const WRITE_GIT_BUDGET_MS = 150_000;
 const RECORDS_MAX = 100;
 /** The handover travels in an environment variable, and Linux takes none over 128 KB. */
 const HANDOVER_MAX = 100_000;
@@ -376,15 +380,18 @@ async function writeFailure(gh: AlertsGithub, h: Handover, now: Date, run: strin
  * The records that match this job's own checkout of the default branch, by the checks of the read. The job that made
  * them may have run code of the project (`source: command`), and the branch may have moved since.
  */
-function matching(a: Alerts, records: AnyRecord[], root: string): AnyRecord[] {
+function matching(a: Alerts, records: AnyRecord[], root: string, budgetMs: number): AnyRecord[] {
   if (records.every((r) => 'light' in r)) return records;
   let repo: RepoView;
   try {
-    repo = gitRepoView(root, 'HEAD');
+    repo = gitRepoView(root, 'HEAD', budgetMs);
   } catch {
     throw new AlertReadError('repository');
   }
-  return records.filter((r) => 'light' in r || recordMatches(r, { ...(a.project === undefined ? {} : { project: a.project }), repo }));
+  const found = records.filter((r) => 'light' in r || recordMatches(r, { ...(a.project === undefined ? {} : { project: a.project }), repo }));
+  // Without git's answer nothing says that a record is wrong: the next read tries again.
+  if (found.length < records.length && repo.late?.()) throw new AlertReadError('slow');
+  return found;
 }
 
 export async function alertsWrite(argv: string[], deps: AlertsCliDeps = {}): Promise<number> {
@@ -406,7 +413,7 @@ export async function alertsWrite(argv: string[], deps: AlertsCliDeps = {}): Pro
   let unmatched = 0;
   if (h.status === 'ok') {
     try {
-      const records = matching(a, h.records, i.root);
+      const records = matching(a, h.records, i.root, deps.gitBudgetMs ?? WRITE_GIT_BUDGET_MS);
       unmatched = h.records.length - records.length;
       h = { ...h, records };
     } catch (e) {
@@ -420,7 +427,8 @@ export async function alertsWrite(argv: string[], deps: AlertsCliDeps = {}): Pro
     const id = env['GITHUB_RUN_ID'] ?? '';
     const run = /^\d+$/.test(id) ? `${serverUrl(env)}/${required(i.v, 'repo')}/actions/runs/${id}` : undefined;
     await writeFailure(i.gh, h, i.now, run);
-    error(h.reason !== 'ended' ? 'the alerts could not be read' : `the run ended early, before the alerts were read${run === undefined ? '' : `: ${run}`}`);
+    error(h.reason === 'slow' ? 'the repository could not be read in time; the next read tries again'
+      : h.reason !== 'ended' ? 'the alerts could not be read' : `the run ended early, before the alerts were read${run === undefined ? '' : `: ${run}`}`);
     return 1;
   }
 
