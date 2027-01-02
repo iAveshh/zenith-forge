@@ -1,47 +1,52 @@
 // What the reader of the draft test gets and gives: lettered texts without version names, and an answer whose
 // every fault is checked against the text. Test support, never bundled.
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { join, posix } from 'node:path';
+import { createHash } from 'node:crypto';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { basename, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { copyRegular } from '../save.js';
-import { KINDS, random, shuffle, type Kind, type Side } from './judge.js';
+import { KINDS, random, shuffle, type Kind, type RefusedBy, type Side } from './judge.js';
 
 export interface KeyEntry { letter: string; side: Side; run: number }
 
+// Only what names a run or the test machine: dates, short hashes, other paths and routes are facts the reader judges.
 const NAMES: [RegExp, string][] = [
-  // A link to a run, a commit or a file at a commit, whole.
-  [/https?:\/\/github\.com\/[^\s)\]>"'`]*?\/(?:actions\/runs|runs|commits?|compare|tree|blob)\/[^\s)\]>"'`]*[^\s)\]>"'`.,;:]/g, '[link]'],
-  [/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '[id]'],
-  // Hashes have letters and digits; a number or a word of a to f alone stays.
-  [/\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,64}\b/g, '[hash]'],
-  [/(\bcommit\s+)\d{7,40}\b/gi, '$1[hash]'],
-  [/\b\d{4}-\d{2}-\d{2}(?:T| )\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z\b|[+-]\d{2}:?\d{2}\b)?/g, '[time]'],
+  [/https?:\/\/github\.com\/[^\s)\]>"'`]*?\/(?:actions\/runs|runs)\/[^\s)\]>"'`]*[^\s)\]>"'`.,;:]/g, '[link]'],
+  [/\b[0-9a-f]{40}\b/g, '[hash]'],
   [/(\brun(?:[ _-]?id)?\s*[:#=]?\s*)\d{6,}/gi, '$1[id]'],
-  // Folders of the test and of the runner, which can name the side and the run.
-  [/(?<![\w.:/-])\/(?:tmp|home|root|var|Users|runner|__w)\/[\w.-]+\/[\w./-]*[\w-]/g, '[folder]'],
-  [/(?<![\w-])(?:drafts-in|readings)\/[\w./-]*[\w-]/g, '[folder]'],
-  [/\bskills-(?:old|new)\b/g, 'skills'],
+  [/[\w./-]*wf-pipe(?:[\w./-]*[\w-])?/g, '[folder]'],
+  [/(?<![\w.-])\/(?:tmp|home\/runner)\/[\w./-]*[\w-]/g, '[folder]'],
 ];
 
-/** Takes version names, run links, commit hashes, dates with a time and ids of runs out of a text. */
+/** Takes run links, 40-digit hashes, ids of runs and paths of the test machine out of a text. */
 export function neutral(text: string): string {
   return NAMES.reduce((t, [find, put]) => t.replace(find, put), text);
 }
 
-/** Letters A, B, ... in an order drawn from `seed`. Throws above 26 texts. */
-export function letters(texts: { side: Side; run: number }[], seed: number): KeyEntry[] {
+/** Letters A, B, ... in an order drawn from `seed` and the ticket, so that it differs between tickets. Throws above 26 texts. */
+export function letters(texts: { side: Side; run: number }[], seed: number, ticket: string): KeyEntry[] {
   if (texts.length > 26) throw new Error(`at most 26 texts can have a letter, got ${texts.length}`);
   const sorted = [...texts].sort((a, b) => a.side.localeCompare(b.side) || a.run - b.run);
-  return shuffle(sorted, random(seed)).map((t, i) => ({ letter: String.fromCharCode(65 + i), side: t.side, run: t.run }));
+  const drawn = createHash('sha256').update(`${seed}:${ticket}`).digest().readUInt32BE(0);
+  return shuffle(sorted, random(drawn)).map((t, i) => ({ letter: String.fromCharCode(65 + i), side: t.side, run: t.run }));
 }
 
-/** Files that an agent reads as instructions must not steer the reader. */
-const SKIP_SEED = new Set(['.git', 'node_modules', '.claude', 'CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md']);
+const SKIP_SEED = new Set(['.git', 'node_modules', '.claude']);
+/** The writer saw these, so the reader must know them; under another name they are data and steer nobody. */
+const INSTRUCTIONS = new Set(['CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md']);
 const PARTS = [['Spec', 'spec.md'], ['Pull request', 'pr.md'], ['Plan', 'plan.md']] as const;
 
 function regular(path: string): string {
   if (!lstatSync(path).isFile()) throw new Error(`not a regular file: ${path}`);
   return readFileSync(path, 'utf8');
+}
+
+function asData(dir: string): void {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, e.name);
+    if (e.isDirectory()) asData(path);
+    else if (INSTRUCTIONS.has(e.name)) renameSync(path, `${path}.txt`);
+  }
 }
 
 function closeForWriting(path: string): void {
@@ -50,12 +55,13 @@ function closeForWriting(path: string): void {
   chmodSync(path, dir ? 0o555 : 0o444);
 }
 
-/** Makes <dir>/{repo/,ticket.md,A.md,...} for the reader. The key is returned, never written there. `ticket` is the ticket's file. */
+/** Makes <dir>/{repo/,ticket.md,A.md,...} for the reader. The key is returned, never written there. `ticket` is the file `<id>.md`. */
 export function prepareReading(o: { dir: string; seedDir: string; ticket: string; texts: { side: Side; run: number; dir: string }[]; seed: number }): KeyEntry[] {
   if (existsSync(o.dir) && readdirSync(o.dir).length > 0) throw new Error(`the reader's folder is not empty: ${o.dir}`);
-  const key = letters(o.texts, o.seed);
+  const key = letters(o.texts, o.seed, basename(o.ticket, '.md'));
   mkdirSync(o.dir, { recursive: true });
   copyRegular(o.seedDir, join(o.dir, 'repo'), SKIP_SEED);
+  asData(join(o.dir, 'repo'));
   writeFileSync(join(o.dir, 'ticket.md'), regular(o.ticket));
   for (const k of key) {
     const from = o.texts.find((t) => t.side === k.side && t.run === k.run)!.dir;
@@ -80,14 +86,14 @@ export function readerTask(o: { letters: string[]; general: string; known: strin
   return words.replace(/\{\{(letters|general|known|order)\}\}/g, (_, name: string) => places[name]);
 }
 
-export interface Item { quote?: string; file?: string; why: string }
-export interface ReadText { counts: Record<Kind, number | null>; orderFollowed: boolean | null }
-export interface Checked { ok: boolean; texts: Record<string, ReadText>; refused: { letter: string; kind: Kind; item: Item; why: string }[]; problem: string | null }
+export interface Item { quote?: string; ticketQuote?: string; file?: string; why: string }
+export interface ReadText { counts: Record<Kind, number | null>; orderFollowed: boolean | null; tests: number; uncovered: number; refused: number; refusedBy: RefusedBy }
+export interface Checked { ok: boolean; texts: Record<string, ReadText>; refused: { letter: string; kind: Kind | 'uncovered'; item: Item; why: string }[]; problem: string | null }
 
 const plain = (s: string): string => s.replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isItem = (v: unknown): v is Item =>
-  isObject(v) && typeof v.why === 'string' && (v.quote === undefined || typeof v.quote === 'string') && (v.file === undefined || typeof v.file === 'string');
+const optional = (v: unknown): boolean => v === undefined || typeof v === 'string';
+const isItem = (v: unknown): v is Item => isObject(v) && typeof v.why === 'string' && optional(v.quote) && optional(v.ticketQuote) && optional(v.file);
 
 /** The path of a regular file inside `repo`, or null. The reader's path is data: no way up, no link. */
 function inRepo(repo: string, file: string): string | null {
@@ -120,7 +126,7 @@ function shape(answer: string, want: string[], hasOrder: boolean): string | Reco
   const lacks = want.filter((l) => !Object.hasOwn(v, l));
   if (lacks.length > 0) return `The answer lacks the text ${lacks.join(', ')}.`;
   if (Object.keys(v).length !== want.length) return 'The answer has a text with an unknown letter.';
-  const names: string[] = [...KINDS, 'order'];
+  const names: string[] = [...KINDS, 'order', 'tests', 'uncovered'];
   for (const letter of want) {
     const text = v[letter];
     if (!isObject(text)) return `Text ${letter} is not an object.`;
@@ -132,6 +138,8 @@ function shape(answer: string, want: string[], hasOrder: boolean): string | Reco
       if (!isObject(k) || typeof k.na !== 'boolean' || !Array.isArray(k.items) || !k.items.every(isItem)) return `Text ${letter}, ${kind}: "na" (true or false) and "items" (each with "why" and a "quote" or a "file") are needed.`;
       if (k.na && k.items.length > 0) return `Text ${letter}, ${kind}: "na" is true, so there can be no items.`;
     }
+    if (!Number.isInteger(text.tests) || (text.tests as number) < 0) return `Text ${letter}: "tests" must be a whole number, 0 or more.`;
+    if (!Array.isArray(text.uncovered) || !text.uncovered.every(isItem)) return `Text ${letter}: "uncovered" must be a list of items (each with "why" and a "quote" or a "ticketQuote").`;
     const orders = hasOrder ? ['followed', 'not followed'] : ['followed', 'not followed', 'none'];
     if (!orders.includes(text.order as string)) return `Text ${letter}: "order" must be ${hasOrder ? '"followed" or "not followed"' : '"none"'}.`;
   }
@@ -144,30 +152,44 @@ export function checkAnswer(answer: string, o: { dir: string; letters: string[];
   if (typeof v === 'string') return { ok: false, texts: {}, refused: [], problem: v };
   const texts: Record<string, ReadText> = {};
   const refused: Checked['refused'] = [];
+  const read = (file: string): string => plain(readFileSync(join(o.dir, file), 'utf8'));
+  const ticket = read('ticket.md');
   for (const letter of o.letters) {
-    const text = plain(readFileSync(join(o.dir, `${letter}.md`), 'utf8'));
+    const text = read(`${letter}.md`);
+    const refusedBy: RefusedBy = {};
+    /** The items that pass, each once. `file`: something left out may name its file; `ticket`: may quote the ticket. */
+    const passing = (kind: Kind | 'uncovered', items: Item[], may: { file: boolean; ticket: boolean }): number => {
+      const seen = new Set<string>();
+      for (const item of items) {
+        const file = may.file && item.file !== undefined ? inRepo(join(o.dir, 'repo'), item.file) : null;
+        const quotes = [
+          { from: 'quote', words: item.quote, in: text, where: 'the text' },
+          ...(may.ticket ? [{ from: 'ticket', words: item.ticketQuote, in: ticket, where: 'ticket.md' }] : []),
+        ].filter((q) => q.words !== undefined).map((q) => ({ ...q, words: plain(q.words!) }));
+        const good = quotes.find((q) => q.words.length >= 12 && q.in.includes(q.words));
+        if (file !== null) seen.add(`file ${file}`);
+        else if (good) seen.add(`${good.from} ${good.words}`);
+        else {
+          const why =
+            quotes.length > 0 ? (quotes[0].words.length < 12 ? 'the quote has fewer than 12 characters' : `the quote does not stand in ${quotes[0].where}`)
+            : may.file ? 'there is no such file in repo/'
+            : 'a quote is needed';
+          refused.push({ letter, kind, item, why });
+          refusedBy[kind] = (refusedBy[kind] ?? 0) + 1;
+        }
+      }
+      return seen.size;
+    };
     const counts = {} as Record<Kind, number | null>;
     for (const kind of KINDS) {
       const { na, items } = v[letter][kind] as { na: boolean; items: Item[] };
-      const omission = kind === 'G4' || kind === 'G5';
-      const seen = new Set<string>();
-      for (const item of items) {
-        const file = omission && item.file !== undefined ? inRepo(join(o.dir, 'repo'), item.file) : null;
-        const quote = item.quote === undefined ? '' : plain(item.quote);
-        if (file !== null) seen.add(`file ${file}`);
-        else if (quote.length >= 12 && text.includes(quote)) seen.add(`quote ${quote}`);
-        else {
-          const why =
-            item.quote !== undefined ? (quote.length < 12 ? 'the quote has fewer than 12 characters' : 'the quote does not stand in the text')
-            : omission ? 'there is no such file in repo/'
-            : 'a quote is needed';
-          refused.push({ letter, kind, item, why });
-        }
-      }
+      const n = passing(kind, items, { file: kind === 'G4' || kind === 'G5', ticket: kind === 'other' });
       // A wrong rollback is one fault however often the text says it.
-      counts[kind] = na ? null : kind === 'G2' ? Math.min(1, seen.size) : seen.size;
+      counts[kind] = na ? null : kind === 'G2' ? Math.min(1, n) : n;
     }
-    texts[letter] = { counts, orderFollowed: o.hasOrder ? v[letter].order === 'followed' : null };
+    const uncovered = passing('uncovered', v[letter].uncovered as Item[], { file: false, ticket: true });
+    const lost = Object.values(refusedBy).reduce((a, b) => a + b, 0);
+    texts[letter] = { counts, orderFollowed: o.hasOrder ? v[letter].order === 'followed' : null, tests: v[letter].tests as number, uncovered, refused: lost, refusedBy };
   }
   return { ok: true, texts, refused, problem: null };
 }
@@ -178,5 +200,5 @@ export function secondAsk(c: Checked): string | null {
   if (!c.ok) return `Your answer could not be used. ${c.problem} ${again}`;
   if (c.refused.length === 0) return null;
   const list = c.refused.map((r) => `- ${r.letter} ${r.kind}: ${r.why}: ${JSON.stringify(r.item)}`).join('\n');
-  return `These items were not counted:\n${list}\n\nFor each one, copy a quote that stands in that text (for G4 and G5, a file that is in repo/), or drop the item when the fault is not there. ${again}`;
+  return `These items were not counted:\n${list}\n\nFor each one, copy a quote that stands in that text (for G4 and G5, a file that is in repo/; for other and uncovered, a ticketQuote from ticket.md also does), or drop the item when it is not so. ${again}`;
 }

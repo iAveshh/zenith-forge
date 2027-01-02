@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { chance, judge, judgeCheck, KINDS, pairs, readerCheck, shuffleP, total, valueOf, type Kind, type Side, type SideFacts, type TextCount } from './bench/drafts/judge.js';
 
-function t(ticket: string, side: Side, run: number, g: Partial<Record<Kind, number | null>> = {}, orderFollowed: boolean | null = null): TextCount {
+function t(ticket: string, side: Side, run: number, g: Partial<Record<Kind, number | null>> = {}, more: Partial<TextCount> = {}): TextCount {
   const counts = Object.fromEntries(KINDS.map((k) => [k, k in g ? g[k] : 0])) as Record<Kind, number | null>;
-  return { ticket, side, run, counts, orderFollowed };
+  return { ticket, side, run, counts, orderFollowed: null, tests: 3, uncovered: 0, refused: 0, ...more };
 }
 
 const ids = (n: number): string[] => Array.from({ length: n }, (_, i) => `t${String(i + 1).padStart(2, '0')}`);
 const many = (n: number, old: Partial<Record<Kind, number>>, neu: Partial<Record<Kind, number>>): TextCount[] =>
   ids(n).flatMap((id) => [1, 2].flatMap((run) => [t(id, 'old', run, old), t(id, 'new', run, neu)]));
-const facts = (o: Partial<SideFacts> = {}): SideFacts => ({ questions: 0, failed: 0, costUsd: 24, runs: 24, ...o });
+const facts = (o: Partial<SideFacts> = {}): SideFacts => ({ questions: {}, failed: 0, costUsd: 24, runs: 24, ...o });
 const run12 = (texts: TextCount[], o: Partial<Parameters<typeof judge>[0]> = {}) =>
   judge({ texts, main: 'G7', attempt: 1, runsPerSide: 2, expectedTickets: ids(12), facts: { old: facts(), new: facts() }, ...o });
 
@@ -73,15 +73,16 @@ describe('judge', () => {
     expect(run12(fewer, { facts: { old: facts({ runs: 0, costUsd: 0 }), new: facts() } }).verdict).toBe('no clear difference');
   });
 
-  it('allows questions and failures 2 apart, and not 3', () => {
-    for (const key of ['questions', 'failed'] as const) {
-      for (const side of ['old', 'new'] as const) {
-        const f = (n: number) => ({ old: facts(), new: facts(), [side]: facts({ [key]: n }) });
-        expect(run12(fewer, { facts: f(2) }).verdict).toBe('better');
-        const r = run12(fewer, { facts: f(3) });
-        expect(r.verdict).toBe('no clear difference');
-        expect(r.reasons.join(' ')).toMatch(key === 'questions' ? /question/ : /fail/);
-      }
+  it('allows sums of questions and of failures 2 apart, and not 3', () => {
+    for (const side of ['old', 'new'] as const) {
+      const asked = (n: number) => ({ old: facts(), new: facts(), [side]: facts({ questions: { t01: 1, t02: n - 1 } }) });
+      const failed = (n: number) => ({ old: facts(), new: facts(), [side]: facts({ failed: n }) });
+      expect(run12(fewer, { facts: asked(2) }).verdict).toBe('better');
+      expect(run12(fewer, { facts: failed(2) }).verdict).toBe('better');
+      expect(run12(fewer, { facts: asked(3) }).reasons.join(' ')).toMatch(/question/);
+      expect(run12(fewer, { facts: asked(3) }).verdict).toBe('no clear difference');
+      expect(run12(fewer, { facts: failed(3) }).reasons.join(' ')).toMatch(/fail/);
+      expect(run12(fewer, { facts: failed(3) }).verdict).toBe('no clear difference');
     }
   });
 
@@ -103,29 +104,73 @@ describe('judge', () => {
     expect(run12(texts, { attempt: 3 }).verdict).toBe('no clear difference');
   });
 
-  it('is incomplete when a text is missing without a question', () => {
-    const texts = fewer.filter((x) => !(x.ticket === 't03' && x.side === 'new' && x.run === 2));
-    const r = run12(texts);
+  const without = (ticket: string, side?: Side, run?: number): TextCount[] =>
+    fewer.filter((x) => !(x.ticket === ticket && (side === undefined || x.side === side) && (run === undefined || x.run === run)));
+
+  it('is incomplete when a text is missing without a question of that ticket and side', () => {
+    const r = run12(without('t03', 'new', 2));
     expect(r.verdict).toBe('incomplete');
-    expect(r.reasons.join(' ')).toMatch(/new/);
-    expect(run12(texts, { facts: { old: facts(), new: facts({ questions: 1 }) } }).verdict).toBe('better');
+    expect(r.reasons.join(' ')).toMatch(/t03.*new/);
+    expect(run12(without('t03', 'new', 2), { facts: { old: facts(), new: facts({ questions: { t03: 1 } }) } }).verdict).toBe('better');
+    // A question of another ticket or the other side explains nothing.
+    expect(run12(without('t03', 'new', 2), { facts: { old: facts(), new: facts({ questions: { t04: 1 } }) } }).verdict).toBe('incomplete');
+    expect(run12(without('t03', 'new', 2), { facts: { old: facts({ questions: { t03: 1 } }), new: facts() } }).verdict).toBe('incomplete');
   });
 
-  it('is incomplete when an expected ticket is absent, or none is used', () => {
-    expect(run12(fewer.filter((x) => x.ticket !== 't04')).verdict).toBe('incomplete');
-    expect(run12(fewer.filter((x) => x.ticket !== 't04'), { facts: { old: facts({ questions: 2 }), new: facts({ questions: 2 }) } }).verdict).toBe('incomplete');
+  it('is incomplete with more texts than runs, with an absent ticket, and with no ticket used', () => {
+    const more = run12([...fewer, t('t02', 'old', 3)]);
+    expect(more.verdict).toBe('incomplete');
+    expect(more.reasons.join(' ')).toMatch(/more/);
+    expect(run12(without('t04')).verdict).toBe('incomplete');
     expect(run12([]).verdict).toBe('incomplete');
+    const all = Object.fromEntries(ids(12).map((id) => [id, 2]));
+    const none = run12([], { facts: { old: facts({ questions: all }), new: facts({ questions: all }) } });
+    expect(none.verdict).toBe('incomplete');
+    expect(none.left).toEqual(ids(12));
   });
 
-  it('leaves out a ticket with texts of one side only, and judges the rest', () => {
-    const texts = fewer.filter((x) => !(x.ticket === 't05' && x.side === 'new'));
-    const r = run12(texts, { facts: { old: facts(), new: facts({ questions: 2 }) } });
-    expect(r.left).toEqual(['t05']);
-    expect(r.used).toHaveLength(11);
-    expect(r.verdict).toBe('better');
-    // The gaps of all tickets together must be explained.
-    const two = texts.filter((x) => !(x.ticket === 't06' && x.side === 'new' && x.run === 1));
-    expect(run12(two, { facts: { old: facts(), new: facts({ questions: 2 }) } }).verdict).toBe('incomplete');
+  it('leaves out a ticket on which one side or both only asked questions, and judges the rest', () => {
+    const one = run12(without('t05', 'new'), { facts: { old: facts(), new: facts({ questions: { t05: 2 } }) } });
+    expect(one.left).toEqual(['t05']);
+    expect(one.used).toHaveLength(11);
+    expect(one.verdict).toBe('better');
+    const both = run12(without('t05'), { facts: { old: facts({ questions: { t05: 2 } }), new: facts({ questions: { t05: 2 } }) } });
+    expect(both.left).toEqual(['t05']);
+    expect(both.verdict).toBe('better');
+  });
+});
+
+describe('uncovered and refused', () => {
+  const fewer = many(12, { G7: 3 }, { G7: 1 });
+
+  it('counts neither tests nor uncovered as faults', () => {
+    const c = t('a', 'old', 1, { G1: 1 }, { tests: 9, uncovered: 4, refused: 2 });
+    expect(valueOf(c, 'all')).toBe(1);
+    expect(valueOf(c, 'uncovered')).toBe(4);
+  });
+
+  it('blocks better when uncovered rises with p below 0.2', () => {
+    const rising = (tickets: number): TextCount[] => fewer.map((x) => (x.side === 'new' && x.run === 1 && ids(tickets).includes(x.ticket) ? { ...x, uncovered: 1 } : x));
+    // 3 tickets: 1 of 8 shuffles is as large (p near 0.125). 2 tickets: 1 of 4.
+    const r = run12(rising(3));
+    expect(r.p.uncoveredRise).toBeGreaterThan(0.05);
+    expect(r.p.uncoveredRise).toBeLessThan(0.2);
+    expect(r.verdict).toBe('no clear difference');
+    expect(r.reasons.join(' ')).toMatch(/uncovered|covered/);
+    expect(run12(rising(2)).verdict).toBe('better');
+  });
+
+  it('says no clear difference when counting the refused items as faults changes the verdict', () => {
+    const refused = (side: Side, n: number, by: TextCount['refusedBy']) => fewer.map((x) => (x.side === side ? { ...x, refused: n, refusedBy: by } : x));
+    const r = run12(refused('new', 2, { G7: 2 }));
+    expect(r.verdict).toBe('no clear difference');
+    expect(r.reasons.join(' ')).toMatch(/refused/);
+    // Without a kind they count as other faults: all faults are then equal, and G7 still fell.
+    expect(run12(refused('new', 2, undefined), { main: 'all' }).verdict).toBe('no clear difference');
+    expect(run12(refused('new', 2, undefined)).verdict).toBe('better');
+    expect(run12(refused('new', 1, { uncovered: 1 })).verdict).toBe('no clear difference');
+    // The same verdict both ways stays.
+    expect(run12(refused('old', 2, { G7: 2 })).verdict).toBe('better');
   });
 });
 

@@ -4,14 +4,20 @@ export const KINDS = ['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7', 'G8', 'G9', 'oth
 export type Kind = (typeof KINDS)[number];
 export type Side = 'old' | 'new';
 export type Measure = 'all' | Kind;
-/** The counts of one text. null: the kind cannot occur in this design (counted as 0). */
-export interface TextCount { ticket: string; side: Side; run: number; counts: Record<Kind, number | null>; orderFollowed: boolean | null }
-export interface SideFacts { questions: number; failed: number; costUsd: number; runs: number } // costUsd: sum over `runs` counted drafts
+/** Refused items of one text by where they stood; `uncovered` ones are no faults. */
+export type RefusedBy = Partial<Record<Kind | 'uncovered', number>>;
+/**
+ * The counts of one text. null: the kind cannot occur in this design (counted as 0). `tests` (new tests the plan asks for)
+ * and `uncovered` (criteria or asks that no planned test covers) are no faults: they show writing less.
+ */
+export interface TextCount { ticket: string; side: Side; run: number; counts: Record<Kind, number | null>; orderFollowed: boolean | null; tests: number | null; uncovered: number; refused: number; refusedBy?: RefusedBy }
+export interface SideFacts { questions: Record<string, number>; failed: number; costUsd: number; runs: number } // questions: per ticket. costUsd: sum over `runs` counted drafts
 
 /** Sums of means are fractions: equal ones must stay equal. */
 const EPS = 1e-9;
 
-export function valueOf(c: TextCount, m: Measure): number {
+export function valueOf(c: TextCount, m: Measure | 'uncovered'): number {
+  if (m === 'uncovered') return c.uncovered;
   return m === 'all' ? KINDS.reduce((sum, k) => sum + (c.counts[k] ?? 0), 0) : c.counts[m] ?? 0;
 }
 
@@ -31,7 +37,7 @@ export function pairs(texts: TextCount[]): { used: string[]; left: string[] } {
 }
 
 /** Mean per ticket and side, summed over the used tickets. */
-export function total(texts: TextCount[], side: Side, m: Measure): number {
+export function total(texts: TextCount[], side: Side, m: Measure | 'uncovered'): number {
   return sum(pairs(texts).used.map((id) => mean(of(texts, id, side).map((t) => valueOf(t, m)))));
 }
 
@@ -56,7 +62,7 @@ export function shuffle<T>(v: T[], next: () => number): T[] {
 }
 
 /** One-sided: how often a shuffle inside each ticket gives a change at least as large in that direction. (hits + 1) / (shuffles + 1). */
-export function shuffleP(texts: TextCount[], m: Measure, direction: 'fall' | 'rise', shuffles = 10_000, seed = 20270102): number {
+export function shuffleP(texts: TextCount[], m: Measure | 'uncovered', direction: 'fall' | 'rise', shuffles = 10_000, seed = 20270102): number {
   const tickets = pairs(texts).used.map((id) => {
     const old = of(texts, id, 'old').map((t) => valueOf(t, m));
     return { n: old.length, pool: [...old, ...of(texts, id, 'new').map((t) => valueOf(t, m))] };
@@ -73,44 +79,77 @@ export function shuffleP(texts: TextCount[], m: Measure, direction: 'fall' | 'ri
 }
 
 export type Verdict = 'better' | 'worse' | 'no clear difference' | 'incomplete';
-export interface Judged { verdict: Verdict; reasons: string[]; main: Measure; p: { mainFall: number; allRise: number; g2Rise: number }; used: string[]; left: string[] }
+export interface Judged { verdict: Verdict; reasons: string[]; main: Measure; p: { mainFall: number; allRise: number; g2Rise: number; uncoveredRise: number }; used: string[]; left: string[] }
 
 const SIDES: Side[] = ['old', 'new'];
 
-export function judge(o: { texts: TextCount[]; main: Measure; attempt: 1 | 2 | 3; runsPerSide: number; expectedTickets: string[]; facts: Record<Side, SideFacts> }): Judged {
-  const texts = o.texts.filter((t) => o.expectedTickets.includes(t.ticket));
-  const { used, left } = pairs(texts);
-  const p = { mainFall: shuffleP(texts, o.main, 'fall'), allRise: shuffleP(texts, 'all', 'rise'), g2Rise: shuffleP(texts, 'G2', 'rise') };
-  const done = (verdict: Verdict, reasons: string[]): Judged => ({ verdict, reasons, main: o.main, p, used, left });
-
-  const broken: string[] = [];
-  const absent = o.expectedTickets.filter((id) => !used.includes(id) && !left.includes(id));
-  if (absent.length > 0) broken.push(`There is no text at all for ticket ${absent.join(', ')}.`);
-  for (const side of SIDES) {
-    // A question is a run without a plan: it explains one missing text, wherever it happened.
-    const gap = sum(o.expectedTickets.map((id) => Math.max(0, o.runsPerSide - of(texts, id, side).length)));
-    if (gap > o.facts[side].questions) broken.push(`The ${side} side misses ${gap} texts and only ${o.facts[side].questions} of them are explained by questions.`);
+/** The text with every refused item counted as what it claimed to be. One without a known kind is an other fault. */
+function withRefused(t: TextCount): TextCount {
+  const by = t.refusedBy ?? {};
+  const counts = { ...t.counts };
+  const rest = t.refused - sum(Object.values(by));
+  for (const k of KINDS) {
+    const n = (by[k] ?? 0) + (k === 'other' ? rest : 0);
+    if (n > 0) counts[k] = k === 'G2' ? 1 : (counts[k] ?? 0) + n;
   }
-  if (used.length === 0) broken.push('No ticket has texts on both sides.');
-  if (broken.length > 0) return done('incomplete', broken);
+  return { ...t, counts, uncovered: t.uncovered + (by.uncovered ?? 0) };
+}
+
+type JudgeInput = { texts: TextCount[]; main: Measure; attempt: 1 | 2 | 3; runsPerSide: number; expectedTickets: string[]; facts: Record<Side, SideFacts> };
+
+const asked = (f: SideFacts): number => sum(Object.values(f.questions));
+
+/** Worse, better or neither, for a complete set of texts. */
+function decide(o: JudgeInput, texts: TextCount[]): Pick<Judged, 'verdict' | 'reasons' | 'p'> {
+  const p = { mainFall: shuffleP(texts, o.main, 'fall'), allRise: shuffleP(texts, 'all', 'rise'), g2Rise: shuffleP(texts, 'G2', 'rise'), uncoveredRise: shuffleP(texts, 'uncovered', 'rise') };
 
   const worse: string[] = [];
   if (p.allRise < 0.05) worse.push(`All faults rose (p = ${p.allRise.toFixed(4)}).`);
   if (p.g2Rise < 0.05) worse.push(`Wrong rollbacks (G2) rose (p = ${p.g2Rise.toFixed(4)}).`);
-  if (worse.length > 0) return done('worse', worse);
+  if (worse.length > 0) return { verdict: 'worse', reasons: worse, p };
 
   // Trying often enough finds a gain by chance: later tries have the stricter limit.
   const limit = o.attempt === 1 ? 0.05 : 0.017;
   const blocked: string[] = [];
   const measure = o.main === 'all' ? 'All faults' : `The faults of ${o.main}`;
   if (!(p.mainFall < limit)) blocked.push(`${measure} did not fall clearly (p = ${p.mainFall.toFixed(4)}, limit ${limit}).`);
+  // Writing less is no improvement: a looser limit, because this one only holds a gain back.
+  if (p.uncoveredRise < 0.2) blocked.push(`More was left uncovered by a planned test (p = ${p.uncoveredRise.toFixed(4)}).`);
   const { old, new: neu } = o.facts;
   if (old.runs === 0 || neu.runs === 0) blocked.push('The cost per run is not known.');
   else if (neu.costUsd / neu.runs > (old.costUsd / old.runs) * 1.1 + EPS) blocked.push('The writing cost per run rose by more than 10 percent.');
-  if (Math.abs(old.questions - neu.questions) > 2) blocked.push(`The numbers of questions are more than 2 apart (old ${old.questions}, new ${neu.questions}).`);
+  if (Math.abs(asked(old) - asked(neu)) > 2) blocked.push(`The numbers of questions are more than 2 apart (old ${asked(old)}, new ${asked(neu)}).`);
   if (Math.abs(old.failed - neu.failed) > 2) blocked.push(`The numbers of failed runs are more than 2 apart (old ${old.failed}, new ${neu.failed}).`);
-  if (blocked.length > 0) return done('no clear difference', blocked);
-  return done('better', [`${measure} fell (p = ${p.mainFall.toFixed(4)}, limit ${limit}).`]);
+  if (blocked.length > 0) return { verdict: 'no clear difference', reasons: blocked, p };
+  return { verdict: 'better', reasons: [`${measure} fell (p = ${p.mainFall.toFixed(4)}, limit ${limit}).`], p };
+}
+
+export function judge(o: JudgeInput): Judged {
+  const texts = o.texts.filter((t) => o.expectedTickets.includes(t.ticket));
+  const { used } = pairs(texts);
+  // A ticket that only has questions has no text at all, and is left out too.
+  const left = o.expectedTickets.filter((id) => !used.includes(id)).sort();
+
+  const broken: string[] = [];
+  for (const id of o.expectedTickets) {
+    for (const side of SIDES) {
+      const n = of(texts, id, side).length;
+      const q = o.facts[side].questions[id] ?? 0;
+      if (n > o.runsPerSide) broken.push(`Ticket ${id} has more texts on the ${side} side (${n}) than runs (${o.runsPerSide}).`);
+      else if (n + q < o.runsPerSide) broken.push(`Ticket ${id} on the ${side} side has ${n} texts and ${q} questions, fewer than ${o.runsPerSide} runs.`);
+    }
+  }
+  if (used.length === 0) broken.push('No ticket has texts on both sides.');
+
+  const first = decide(o, texts);
+  const judged = { main: o.main, p: first.p, used, left };
+  if (broken.length > 0) return { ...judged, verdict: 'incomplete', reasons: broken };
+  // A reader's item without a good quote may still be a real fault: the verdict must not hang on leaving it out.
+  if (texts.some((t) => t.refused > 0)) {
+    const second = decide(o, texts.map(withRefused));
+    if (second.verdict !== first.verdict) return { ...judged, verdict: 'no clear difference', reasons: [`With every refused item counted as a fault the verdict is "${second.verdict}" and without them "${first.verdict}".`] };
+  }
+  return { ...judged, verdict: first.verdict, reasons: first.reasons };
 }
 
 /** The check tickets: no p value. */
