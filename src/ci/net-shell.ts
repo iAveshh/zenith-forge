@@ -324,6 +324,8 @@ net_agent_names() {
     case "$n" in
       PATH | HOME | USER | LOGNAME | SHELL | MAIL | PWD | OLDPWD | SHLVL | _ | TMPDIR | IFS | BASHOPTS | SHELLOPTS | GH_CONFIG_DIR | XDG_CONFIG_HOME | XDG_RUNTIME_DIR) continue ;;
       GITHUB_ENV | GITHUB_PATH | GITHUB_OUTPUT | GITHUB_STATE | GITHUB_STEP_SUMMARY | BASH_ENV | ENV | LD_* | BASH_FUNC_* | ACTIONS_*) continue ;;
+      # Each names another place for packages: the agent uses those under its own home (net_share_packages).
+      CARGO_HOME | GOPATH | GOMODCACHE | NUGET_PACKAGES | DOTNET_CLI_HOME | GRADLE_USER_HOME | PYTHONUSERBASE | XDG_CACHE_HOME | XDG_DATA_HOME | UV_CACHE_DIR | POETRY_CACHE_DIR | POETRY_VIRTUALENVS_PATH) continue ;;
     esac
     out="$out\${out:+,}$n"
   done < <(compgen -e)
@@ -346,7 +348,29 @@ net_agent_begin() {
     ${NET_STOP}
     return 1
   fi
+  net_share_packages
   AGENT_CMD=(sudo -n --preserve-env="$names" -u zforge-agent -- env PATH="$PATH" HOME="$ah" GH_CONFIG_DIR="$ah/.config/gh" HTTPS_PROXY="$px" HTTP_PROXY="$px" https_proxy="$px" http_proxy="$px" NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1)
+}
+# Where a package manager keeps what it downloaded, under an account's home. No programs, no settings, no logins.
+NET_PACKAGES=(.cargo/registry .cargo/git .nuget/packages go/pkg/mod .m2/repository .m2/wrapper .gradle/caches .gradle/wrapper .local/lib .local/share/virtualenvs .local/share/uv .cache/pypoetry .cache/uv)
+# What the install step downloaded as zforge-code, copied to the agent's account, which can reach no package host. One way
+# only: nothing the agent wrote reaches the account the tests run as. Read as the one account and written as the other, so
+# a link in either gains nothing; a listed folder that is a link, or has one on the way, is left out. The agent's older
+# copy of a folder goes first (Go keeps its folders read-only). A failure only warns.
+net_share_packages() {
+  local from="$RUNNER_TEMP/home-zforge-code" to="$RUNNER_TEMP/home-zforge-agent" t0=$SECONDS list dirs=()
+  local warn="::warning::the downloaded packages could not be copied to the agent's account, so it may not build or test offline"
+  # No process of the account is left that could swap a folder during the copy.
+  net_kill zforge-code &&
+    list="$(sudo -n -u zforge-code -- sh -c 'cd -- "$1" 2> /dev/null || exit 0; shift; for d; do p= ok=1; IFS=/; for c in $d; do p="$p\${p:+/}$c"; [ -d "$p" ] && [ ! -L "$p" ] || ok=; done; unset IFS; [ -z "$ok" ] || echo "$d"; done' sh "$from" "\${NET_PACKAGES[@]}")" ||
+    { echo "$warn"; return 0; }
+  [ -n "$list" ] || return 0
+  mapfile -t dirs <<< "$list"
+  if ! { sudo -n -u zforge-agent -- sh -c 'cd -- "$1" || exit 1; shift; for d; do [ ! -d "$d" ] || [ -L "$d" ] || find -P "$d" -type d ! -perm -u+w -exec chmod u+w -- {} + ; rm -rf -- "$d" || exit 1; done' sh "$to" "\${dirs[@]}" &&
+    ( set -o pipefail; sudo -n -u zforge-code -- tar -C "$from" -cf - -- "\${dirs[@]}" | sudo -n -u zforge-agent -- tar -C "$to" --no-same-owner --delay-directory-restore -xf - ); }; then
+    echo "$warn"
+  fi
+  echo "network limit, seconds: packages to the agent's account $((SECONDS - t0))"
 }
 # net_agent_end: after the agent: its processes are killed and the tree is the runner's user's again. 1 when that failed.
 net_agent_end() {

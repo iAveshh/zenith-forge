@@ -426,3 +426,13 @@ The owner approved the design on 2026-12-27; these points were left open and Cla
 6. **Versions and dates in parts** are not supported, and `zforge setup` does not propose the setting for them.
 7. **A yes to renaming a deployed file** counts while its comment is there and unedited.
 8. **What setup proposes:** nothing in test, example, vendor or docs folders, nothing for Markdown files, and nothing where a journal, snapshot, checksum or `.py` file is beside the migrations. A numbered `.sql` file with such a word in its name is a migration. Cost if wrong: you add or remove the setting by hand.
+
+## 2027-01-02: packages for the agent's account
+
+The agent can reach no package host, and the install step fills the home of another account. zforge copies a fixed list of package folders from that home to the agent's, one way only, before each builder run.
+
+1. **Copied, not shared.** A shared folder would let the agent change what the tests run. Cost: the packages take the disk space and the time twice.
+2. **A fixed list of folders,** with no programs, settings or logins. Cost if wrong: a tool that keeps its downloads elsewhere still cannot build offline for the agent, and a folder must be added.
+3. **A Python environment made outside the work tree** is copied, but its commands still point to the other account's home. Cost if wrong: the agent must call `python -m` or cannot run that project's tests.
+4. **A failed copy only warns.** Cost: the run goes on, and the agent may be unable to test.
+

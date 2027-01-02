@@ -88,6 +88,7 @@ The full record is `zforge-evidence/<id>/network.json`. A refused telemetry call
 
 - Your install, test, build and format commands: only the listed hosts, plus this machine.
 - The agent: its model provider and GitHub.
+- So that the agent can build and test with no package host, what the install step downloaded is copied to the agent's account before it starts. A project with no install command (Maven, by default) needs `stack.installCommand`, or the agent has no packages.
 - The app under AI review and `aiReview.e2e.command`: this machine only in `enforce`. They run in a copy of the code with no `.git`.
 
 ## What is not limited
