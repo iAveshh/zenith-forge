@@ -439,7 +439,7 @@ describe('alerts write', () => {
     await writeStep(w, handover([record('31')]));
     expect(w.gh.calls.filter((c) => /GET repos\/o\/r\/issues\/\d+$/.test(c))).toEqual([`GET repos/o/r/issues/${named['number']}`]);
     expect(w.gh.tickets()).toHaveLength(2);
-    expect(readState(w.gh.overviews()[0]!['body'])!.silenced).toEqual({ 'sentry 31 1': 50 });
+    expect(readState(w.gh.overviews()[0]!['body'])!.silenced).toMatchObject({ 'sentry 31': { count: 50 } });
   });
 
   it('never opens a second ticket because a label could not be set', async () => {

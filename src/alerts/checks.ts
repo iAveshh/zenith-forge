@@ -40,30 +40,74 @@ const LANGUAGES: readonly { files: RegExp; errors: readonly string[] }[] = [
   { files: /\.rs$/i, errors: words('Error IoError ParseIntError ParseFloatError Utf8Error FromUtf8Error TryFromIntError BorrowError BorrowMutError') },
 ];
 
-const errorsOf = (files: readonly string[]): Set<string> =>
-  new Set(LANGUAGES.filter((l) => files.some((f) => l.files.test(f))).flatMap((l) => l.errors));
+/** What is worked out from a list of files, once per list: a large repository has tens of thousands. */
+function once<K extends object, V>(make: (key: K) => V): (key: K) => V {
+  const made = new WeakMap<K, V>();
+  return (key) => {
+    if (!made.has(key)) made.set(key, make(key));
+    return made.get(key)!;
+  };
+}
 
-/** Folders of other people's code: a file there is never one of the repository's, whatever its name. */
-const FOREIGN = new Set(['node_modules', 'site-packages', 'dist-packages']);
+const errorsOf = once((files: readonly string[]) => new Set(LANGUAGES.filter((l) => files.some((f) => l.files.test(f))).flatMap((l) => l.errors)));
+
+const indexOf = once((files: readonly string[]) => {
+  const byName = new Map<string, string[]>();
+  const byTwo = new Map<string, string[]>();
+  const add = (map: Map<string, string[]>, key: string, file: string): void => void (map.get(key)?.push(file) ?? map.set(key, [file]));
+  for (const file of files) {
+    const parts = file.split('/');
+    add(byName, parts.at(-1)!, file);
+    if (parts.length > 1) add(byTwo, parts.slice(-2).join('/'), file);
+  }
+  return { byName, byTwo, tracked: new Set(files) };
+});
+
+/** Places of other people's code: a file there is never one of the repository's, whatever its name. */
+const FOREIGN_RE = /\/(?:node_modules|site-packages|dist-packages|gems|pkg\/mod|usr\/local\/go|usr\/lib(?:64)?|lib(?:64)?\/python3(?:\.\d+)?|\.cargo\/registry)\//;
+/** Where a deployed program's top folder usually is: a file right under one is a file at the top of the repository. */
+const DEPLOY = new Set(['app', 'srv/app', 'workspace', 'var/task', 'usr/src/app']);
+
+/** The path of a running program: of a URL only its path, and the schemes of packed code count from the project. */
+function pathOf(value: string): string {
+  const s = value.replace(/\\/g, '/');
+  const url = /^([A-Za-z][A-Za-z0-9+.-]+):\/\/[^/]*(.*)$/.exec(s);
+  if (url === null) return s;
+  const own = url[2]!.replace(/[?#].*$/, '');
+  return /^(?:app|webpack)$/i.test(url[1]!) ? own.replace(/^\/+/, '') : own;
+}
 
 /** The one tracked file that a path of the running program means, matched from the end. */
 function fileOf(value: unknown, files: readonly string[]): string | null {
   if (typeof value !== 'string' || value === '' || value.length > FILE_MAX || !NO_CONTROL_RE.test(value)) return null;
   if (value.startsWith('node:')) return null;
-  const parts = value.replace(/\\/g, '/').replace(/^[A-Za-z][A-Za-z0-9+.-]+:\/\//, '').split('/').filter((p) => p !== '' && p !== '.');
-  if (parts.includes('..') || parts.some((p) => FOREIGN.has(p))) return null;
+  const where = pathOf(value);
+  const parts = where.split('/').filter((p) => p !== '' && p !== '.');
+  if (parts.length === 0 || parts.includes('..') || FOREIGN_RE.test(`/${parts.join('/')}/`)) return null;
+  const { byName, byTwo, tracked } = indexOf(files);
+  const name = parts.at(-1)!;
+  const vendor = parts.lastIndexOf('vendor');
+  /** Below a vendor folder, only a path that is tracked with that folder. */
+  const vendored = (same: number): boolean => vendor < 0 || same >= parts.length - vendor;
+
   let best = 0;
   let found: string[] = [];
-  for (const file of files) {
+  for (const file of parts.length > 1 ? (byTwo.get(parts.slice(-2).join('/')) ?? []) : []) {
     const own = file.split('/');
-    let same = 0;
+    let same = 2;
     while (same < own.length && same < parts.length && own[own.length - 1 - same] === parts[parts.length - 1 - same]) same++;
-    // A file name alone counts only when one of the two is nothing more: else `x/util.ts` would mean `y/util.ts`.
-    if (same === 0 || (same < 2 && same < own.length && same < parts.length)) continue;
     if (same > best) [best, found] = [same, [file]];
     else if (same === best) found.push(file);
   }
-  return found.length === 1 ? found[0]! : null;
+  if (best > 0) return found.length === 1 && vendored(best) ? found[0]! : null;
+
+  // A file name alone says little: only a bare name, or a file at the top of a deployed program.
+  if (!vendored(1)) return null;
+  if (parts.length === 1) {
+    const all = byName.get(name);
+    return !where.startsWith('/') && all?.length === 1 ? all[0]! : null;
+  }
+  return where.startsWith('/') && DEPLOY.has(parts.slice(0, -1).join('/')) && tracked.has(name) ? name : null;
 }
 
 const escaped = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -77,13 +121,22 @@ function lastName(value: unknown): string | null {
   return parts.every((p) => identifier(p) !== null) ? parts.at(-1)! : null;
 }
 
+const lineCounts = once((_: RepoView) => new Map<string, number>());
+
+function linesOf(repo: RepoView, file: string, commit: string | undefined, text: string): number {
+  const counts = lineCounts(repo);
+  const key = `${commit ?? ''}:${file}`;
+  if (!counts.has(key)) counts.set(key, text.split('\n').length - (text.endsWith('\n') ? 1 : 0));
+  return counts.get(key)!;
+}
+
 function placeOf(frame: RawAlert['frames'][number], repo: RepoView, commit: string | undefined): Place | null {
   const file = fileOf(frame.file, repo.files);
   if (file === null) return null;
   const text = repo.text(file, commit);
   const place: Place = { file };
   if (text === null) return place;
-  const lines = text.split('\n').length - (text.endsWith('\n') ? 1 : 0);
+  const lines = linesOf(repo, file, commit, text);
   if (typeof frame.line === 'number' && Number.isInteger(frame.line) && frame.line >= 1 && frame.line <= lines) {
     place.line = frame.line;
     if (commit === undefined) place.moved = true;
@@ -176,22 +229,39 @@ export function checkAlert(raw: RawAlert, o: { source: AlertRecord['source']; en
 
 const GIT_TIMEOUT_MS = 20_000;
 const GIT_MAX_BYTES = 20 * 1024 * 1024;
+/** All git work of one view together, the listing of the files aside. */
+const GIT_BUDGET_MS = 60_000;
+
+/** Where a class can be declared: prose and data files name classes without declaring them. */
+const CODE_FILES = 'ts tsx mts cts js jsx mjs cjs vue svelte py java kt kts cs go rs rb php swift scala c cc cpp cxx h hpp dart groovy'
+  .split(' ').map((ext) => `:(icase)*.${ext}`);
+const MODIFIERS = 'export|default|declare|public|private|protected|internal|abstract|final|sealed|non-sealed|data|pub(?:\\([^)]*\\))?|static|partial|open|inner|value|readonly|ref|const|record|unsafe|new|strictfp|case|enum';
 
 /** The repository as its default branch has it. zforge's own folder is no code of the project. */
-export function gitRepoView(root: string, defaultRef: string): RepoView {
-  const git = (args: string[]): string | null => {
+export function gitRepoView(root: string, defaultRef: string, budgetMs = GIT_BUDGET_MS): RepoView {
+  const run = (args: string[], timeout: number): string | null => {
     try {
-      return execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', timeout: GIT_TIMEOUT_MS, maxBuffer: GIT_MAX_BYTES, stdio: ['ignore', 'pipe', 'ignore'] });
+      return execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', timeout, maxBuffer: GIT_MAX_BYTES, stdio: ['ignore', 'pipe', 'ignore'] });
     } catch {
       return null;
     }
   };
-  const listed = git(['ls-tree', '-r', '-z', '--name-only', defaultRef, '--']);
+  let left = budgetMs;
+  /** null also once the time is used up: the field that needed git is then left out. */
+  const git = (args: string[]): string | null => {
+    if (left <= 0) return null;
+    const from = Date.now();
+    const out = run(args, Math.ceil(Math.min(left, GIT_TIMEOUT_MS)));
+    left -= Date.now() - from;
+    return out;
+  };
+  const listed = run(['ls-tree', '-r', '-z', '--name-only', defaultRef, '--'], GIT_TIMEOUT_MS);
   if (listed === null) throw new Error(`cannot list the files of ${defaultRef}`);
   const files = listed.split('\0').filter((f) => f !== '' && !f.startsWith('.zforge/') && f.length <= FILE_MAX && NO_CONTROL_RE.test(f));
   const tracked = new Set(files);
   let tags: Set<string> | undefined;
   const texts = new Map<string, string | null>();
+  const classes = new Map<string, boolean>();
   const resolve = (ref: string): string | null => git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`])?.trim() ?? null;
 
   return {
@@ -216,9 +286,13 @@ export function gitRepoView(root: string, defaultRef: string): RepoView {
     },
     declaresClass(name) {
       if (identifier(name) === null) return false;
-      const found = git(['grep', '-h', '-I', '-w', '-F', '-e', name, defaultRef, '--', '.', ':(exclude).zforge']);
-      const declaration = new RegExp(`(?<![\\p{L}\\p{N}_$])(?:class|struct|interface|enum|type)\\s+${escaped(name)}(?![\\p{L}\\p{N}_$])`, 'u');
-      return found !== null && found.split('\n').some((line) => declaration.test(line));
+      if (!classes.has(name)) {
+        const found = git(['grep', '-h', '-I', '-w', '-F', '-e', name, defaultRef, '--', ...CODE_FILES, ':(exclude).zforge']);
+        const declaration = new RegExp(
+          `^\\s*(?:@[\\w.]+(?:\\([^)]*\\))?\\s+)*(?:(?:${MODIFIERS})\\s+)*(?:class|struct|interface|enum|type)\\s+${escaped(name)}(?![\\p{L}\\p{N}_$])`, 'u');
+        classes.set(name, found !== null && found.split('\n').some((line) => declaration.test(line)));
+      }
+      return classes.get(name)!;
     },
   };
 }

@@ -11,7 +11,9 @@ export interface KnownTicket {
   repair: { mergedAt: string; commit: string } | null; // merged pull request from zforge/issue-<n>
   numbers: { comment: number; count: number; at: string } | null; // zforge's numbers comment
 }
-export interface OverviewState { v: 1; lastGood: string | null; failures: number; told: boolean; silenced: Record<string, number> }
+/** The count of a silenced error, and the close it was silenced by: a later close starts a new count. */
+export interface Silenced { count: number; closedAt: string }
+export interface OverviewState { v: 1; lastGood: string | null; failures: number; told: boolean; silenced: Record<string, Silenced> }
 export type Action =
   | { do: 'open'; record: AlertRecord; round: number; before?: number }
   | { do: 'numbers'; ticket: number; comment: number | null; record: AlertRecord | LightRecord };
@@ -30,6 +32,8 @@ export const EMPTY_STATE: OverviewState = { v: 1, lastGood: null, failures: 0, t
 const DAY_MS = 86_400_000;
 const WAIT_MS = 7 * DAY_MS;
 const FAILURES_TOLD = 3;
+/** More would not fit the overview's description. Those already there are kept. */
+export const SILENCED_MAX = 300;
 
 export const markerOf = (source: string, id: string, round: number): string => `<!-- zforge:alert ${source} ${id} ${round} -->`;
 
@@ -59,11 +63,10 @@ export function decide(o: {
   const now = o.now.getTime();
   const byKey = deciding(o.tickets);
   const silenced = { ...o.state.silenced };
-  // A count belongs to one ticket: once a later one decides, it is done with.
-  for (const entry of Object.keys(silenced)) {
-    const cut = entry.lastIndexOf(' ');
-    const t = byKey.get(entry.slice(0, cut));
-    if (t !== undefined && String(t.round) !== entry.slice(cut + 1)) delete silenced[entry];
+  // A count belongs to one close: a reopened ticket, or a later close, starts anew.
+  for (const [key, entry] of Object.entries(silenced)) {
+    const t = byKey.get(key);
+    if (t !== undefined && (t.state === 'open' || t.closedAt !== entry.closedAt)) delete silenced[key];
   }
 
   const d: Decision = {
@@ -99,7 +102,8 @@ export function decide(o: {
       numbers(t, r);
       d.botClosed.push(t.number);
     } else if (t.stateReason === 'not_planned' || t.stateReason === 'duplicate') {
-      const at = (silenced[`${key} ${t.round}`] ??= r.count);
+      const at = silenced[key]?.count ?? r.count;
+      if (silenced[key] === undefined && Object.keys(silenced).length < SILENCED_MAX) silenced[key] = { count: r.count, closedAt: t.closedAt! };
       if (r.count >= 10 * Math.max(at, 1)) candidate(r, t.round + 1, t.number);
       else d.silent.push({ ticket: t.number, record: r });
     } else if (seenLongAfter(r, t.closedAt!)) candidate(r, t.round + 1, t.number);

@@ -92,6 +92,20 @@ describe('the list', () => {
     expect([alerts.length, full]).toEqual([100, true]);
   });
 
+  it('takes 100 of a longer list', async () => {
+    answer = json(JSON.stringify(Array.from({ length: 150 }, (_, i) => ({ id: String(i + 1), type: 'error', status: 'unresolved', count: '1' }))));
+    const { alerts, full } = await source().list();
+    expect([alerts.length, full]).toEqual([100, true]);
+  });
+
+  it('skips an id, and drops a field, that is no plain value', async () => {
+    const deep = `${'['.repeat(100_000)}${']'.repeat(100_000)}`;
+    const entry = (id: string, count = '"1"') => `{"id":${id},"type":"error","status":"unresolved","count":${count}}`;
+    answer = json(`[${entry(deep)},${entry('{"toString":1}')},${entry('"7"', deep)}]`);
+    const { alerts } = await source().list();
+    expect(alerts.map((a) => [a.id, a.raw.count])).toEqual([['7', undefined]]);
+  });
+
   it('leaves out an entry whose id is no number, since it goes into an address', async () => {
     answer = json(JSON.stringify([{ id: '../../x', type: 'error', status: 'unresolved' }, null, 7]));
     expect((await source().list()).alerts).toEqual([]);
@@ -128,6 +142,15 @@ describe('the newest event', () => {
     expect(raw.frames.slice(0, 2).map((f) => [f.file, f.line])).toEqual([['/tmp/r/sdk/send.js', 6], ['/tmp/r/sdk/send.js', 9]]);
   });
 
+  it('survives values nested without end, and takes 100 frames at most', async () => {
+    const deep = `${'['.repeat(100_000)}${']'.repeat(100_000)}`;
+    const event = (frames: string) => `{"entries":[{"type":"exception","data":{"values":[{"type":"TypeError","stacktrace":{"frames":[${frames}]}}]}}]}`;
+    answer = json(event(`{"filename":"a.ts","function":${deep},"lineNo":${deep}}`));
+    expect((await source().detail(listed)).frames).toEqual([{ file: 'a.ts', line: undefined, fn: undefined }]);
+    answer = json(event(Array.from({ length: 150 }, (_, i) => `{"filename":"a.ts","lineNo":${i + 1}}`).join(',')));
+    expect((await source().detail(listed)).frames).toHaveLength(100);
+  });
+
   it('gives no frames for an event without an exception', async () => {
     answer = json('{"tags": [{"key": "environment", "value": "production"}], "entries": []}');
     const raw = await source().detail(listed);
@@ -160,6 +183,8 @@ describe('a read that fails', () => {
       answer = status(code);
       expect(await failed()).toMatchObject({ reason: 'refused', status: code });
     }
+    answer = status(429);
+    expect(await failed()).toMatchObject({ reason: 'unreachable', status: 429 });
     answer = status(500);
     expect(await failed()).toMatchObject({ reason: 'unreachable', status: 500 });
     answer = (req) => req.socket.destroy();

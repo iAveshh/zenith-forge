@@ -14,6 +14,8 @@ type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === 'object' && !Array.isArray(v);
 const obj = (v: unknown): Obj => (isObj(v) ? v : {});
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+/** Only a plain value is taken: turning a deeply nested one into text throws an error of its own. */
+const plain = (v: unknown): string | number | undefined => (typeof v === 'string' || typeof v === 'number' ? v : undefined);
 
 const base = (url: string): string => url.replace(/\/+$/, '');
 
@@ -32,7 +34,7 @@ function framesOf(values: unknown[]): RawAlert['frames'] {
     .map((f) => {
       const full = f['absPath'];
       // Some SDKs give only a bare name as absPath; the file name then says as much.
-      return { file: typeof full === 'string' && /[/\\]/.test(full) ? full : f['filename'], line: f['lineNo'], fn: f['function'] };
+      return { file: typeof full === 'string' && /[/\\]/.test(full) ? full : plain(f['filename']), line: plain(f['lineNo']), fn: plain(f['function']) };
     })
     .filter((f) => {
       const key = JSON.stringify(f);
@@ -97,15 +99,15 @@ export function sentrySource(o: {
       if (!Array.isArray(answer)) throw new AlertReadError('not-understood');
       const alerts: ListedAlert[] = [];
       for (const entry of answer.slice(0, LIMIT).filter(isObj)) {
-        const id = String(entry['id']);
+        const id = String(plain(entry['id']));
         if (entry['type'] !== 'error' || entry['status'] !== 'unresolved' || !ID_RE.test(id)) continue;
         // Sentry's top numbers count the time asked for; `lifetime` counts since the error was first seen.
         const total = { ...entry, ...obj(entry['lifetime']) };
         alerts.push({
           id,
           raw: {
-            id, kind: obj(entry['metadata'])['type'], count: total['count'], users: total['userCount'],
-            firstSeen: total['firstSeen'], lastSeen: total['lastSeen'], shortName: entry['shortId'], frames: [],
+            id, kind: plain(obj(entry['metadata'])['type']), count: plain(total['count']), users: plain(total['userCount']),
+            firstSeen: plain(total['firstSeen']), lastSeen: plain(total['lastSeen']), shortName: plain(entry['shortId']), frames: [],
           },
         });
       }
@@ -119,9 +121,9 @@ export function sentrySource(o: {
       const values = list(obj(obj(list(event['entries']).find((e) => obj(e)['type'] === 'exception'))['data'])['values']);
       return {
         ...a.raw,
-        kind: obj(values.at(-1))['type'],
-        environment: tag('environment') ?? event['environment'],
-        release: tag('release') ?? obj(event['release'])['version'],
+        kind: plain(obj(values.at(-1))['type']),
+        environment: plain(tag('environment') ?? event['environment']),
+        release: plain(tag('release') ?? obj(event['release'])['version']),
         frames: framesOf(values),
       };
     },

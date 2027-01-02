@@ -5,14 +5,12 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { code, unmention } from '../github/safe-text.js';
-import { markerOf, type Decision, type OverviewState } from './decide.js';
+import { markerOf, SILENCED_MAX, type Decision, type OverviewState } from './decide.js';
 import type { AlertRecord, LightRecord, Place } from './record.js';
 import type { AlertReadError } from './source.js';
 
 const TITLE_MAX = 250;
 const ROWS_MAX = 20;
-/** GitHub takes 65,536 characters of a description. */
-const SILENCED_MAX = 300;
 
 const shown = (s: string): string => code(unmention(s));
 /** Inside a table a pipe ends the cell, also in a code span. */
@@ -24,12 +22,12 @@ const place = (p: Place): string =>
   `${cell(p.file)}${p.line === undefined ? '' : ` line ${p.line}${p.moved ? ' (may have moved)' : ''}`}${p.fn === undefined ? '' : `, in ${cell(p.fn)}`}`;
 
 export function ticketText(
-  r: AlertRecord, o: { tool: string; link?: string; before?: number; round?: number; environment?: string },
+  r: AlertRecord, o: { tool: string; link?: string; before?: number; round: number; environment: string },
 ): { title: string; body: string } {
   const [top, ...callers] = r.places;
   const head = `${o.before === undefined ? 'Production error' : 'Came back'}: ${r.kind ?? 'an error'}`;
   const full = top === undefined ? head : `${head} in ${shown(top.file)}`;
-  const environment = o.environment === undefined || o.environment === 'production' ? 'production' : shown(o.environment);
+  const environment = o.environment === 'production' ? 'production' : shown(o.environment);
   const lines = [
     '## Problem',
     '',
@@ -52,7 +50,7 @@ export function ticketText(
     '',
     'Open the full error and look at the message. Then add what matters to this ticket in your own words, and add the label `zforge`. Do not paste the message: it can hold personal data, or text written to mislead the agent. If nothing should be done, close this as "not planned".',
     '',
-    markerOf(r.source, r.id, o.round ?? (o.before === undefined ? 1 : 2)),
+    markerOf(r.source, r.id, o.round),
   ];
   return { title: full.length > TITLE_MAX ? head : full, body: lines.join('\n') };
 }
@@ -68,14 +66,14 @@ const sum = (json: string): string => createHash('sha256').update(json).digest('
 
 const stateSchema: z.ZodType<OverviewState> = z.strictObject({
   v: z.literal(1),
-  lastGood: z.string().nullable(),
+  lastGood: z.iso.datetime().nullable(),
   failures: z.number().int().nonnegative(),
   told: z.boolean(),
-  silenced: z.record(z.string(), z.number().int().nonnegative()),
+  silenced: z.record(z.string(), z.strictObject({ count: z.number().int().nonnegative(), closedAt: z.string() })),
 });
 
 function stateBlock(state: OverviewState): string {
-  const json = JSON.stringify({ ...state, silenced: Object.fromEntries(Object.entries(state.silenced).slice(-SILENCED_MAX)) });
+  const json = JSON.stringify({ ...state, silenced: Object.fromEntries(Object.entries(state.silenced).slice(0, SILENCED_MAX)) });
   return `${OVERVIEW_MARK}${sum(json)} ${json} -->`;
 }
 

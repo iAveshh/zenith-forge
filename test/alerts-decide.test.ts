@@ -1,6 +1,6 @@
 // What to do with each alert (spec sections 4 to 6). Pure functions: the only clock is `now`.
 import { describe, expect, it } from 'vitest';
-import { decide, failedRead, markerOf, readMarker, type KnownTicket, type OverviewState } from '../src/alerts/decide.js';
+import { decide, failedRead, markerOf, readMarker, SILENCED_MAX, type KnownTicket, type OverviewState } from '../src/alerts/decide.js';
 import type { AlertRecord, LightRecord } from '../src/alerts/record.js';
 
 const NOW = new Date('2027-02-01T12:00:00Z');
@@ -117,7 +117,7 @@ describe('a ticket a person closed as not planned', () => {
   it('is silent, and remembers the count of the first read after the close', () => {
     for (const stateReason of ['not_planned', 'duplicate'] as const) {
       const d = run([rec({ count: 40 })], [closed({ stateReason })]);
-      expect(d).toMatchObject({ actions: [], silent: [{ ticket: 7, record: rec({ count: 40 }) }], state: { silenced: { 'sentry 31 1': 40 } } });
+      expect(d).toMatchObject({ actions: [], silent: [{ ticket: 7, record: rec({ count: 40 }) }], state: { silenced: { 'sentry 31': { count: 40, closedAt: closed().closedAt } } } });
     }
   });
 
@@ -125,16 +125,39 @@ describe('a ticket a person closed as not planned', () => {
     const t = closed({ stateReason: 'not_planned' });
     const state = run([rec({ count: 40 })], [t]).state;
     expect(run([rec({ count: 399 })], [t], { state })).toMatchObject({ actions: [], silent: [{ ticket: 7 }] });
-    expect(run([rec({ count: 400 })], [t], { state })).toMatchObject({ actions: [{ do: 'open', round: 2, before: 7 }], silent: [], state: { silenced: { 'sentry 31 1': 40 } } });
+    expect(run([rec({ count: 400 })], [t], { state })).toMatchObject({ actions: [{ do: 'open', round: 2, before: 7 }], silent: [], state: { silenced: { 'sentry 31': { count: 40 } } } });
     expect(run([light({ count: 400 })], [t], { state }).needsDetail).toEqual(['31']);
     // With the state lost, the count starts again at the present one.
     expect(run([rec({ count: 400 })], [t]).actions).toEqual([]);
   });
 
-  it('forgets the count once a later ticket decides', () => {
-    const state = { ...STATE, silenced: { 'sentry 31 1': 40, 'sentry 99 1': 3 } };
-    const d = run([rec({ count: 400 })], [closed({ stateReason: 'not_planned' }), ticket({ number: 9, round: 2 })], { state });
-    expect(d.state.silenced).toEqual({ 'sentry 99 1': 3 });
+  const t = closed({ stateReason: 'not_planned' });
+  const kept = { count: 40, closedAt: t.closedAt! };
+  const other = { count: 3, closedAt: ago(DAY) };
+  const state = { ...STATE, silenced: { 'sentry 31': kept, 'sentry 99': other } };
+
+  it('forgets the count once the deciding ticket is open', () => {
+    expect(run([rec({ count: 400 })], [t, ticket({ number: 9, round: 2 })], { state }).state.silenced).toEqual({ 'sentry 99': other });
+    expect(run([], [ticket()], { state }).state.silenced).toEqual({ 'sentry 99': other });
+  });
+
+  it('starts the count again after a reopen and a second close', () => {
+    const again = closed({ stateReason: 'not_planned', closedAt: ago(DAY) });
+    const d = run([rec({ count: 500 })], [again], { state });
+    expect(d).toMatchObject({ actions: [], silent: [{ ticket: 7 }] });
+    expect(d.state.silenced['sentry 31']).toEqual({ count: 500, closedAt: again.closedAt });
+  });
+
+  it('takes a count of 0 as 1', () => {
+    const d = run([rec({ count: 5 })], [t], { state: { ...STATE, silenced: { 'sentry 31': { count: 0, closedAt: t.closedAt! } } } });
+    expect(d.silent).toHaveLength(1);
+  });
+
+  it('keeps the counts it has when there is no room for more', () => {
+    const silenced = Object.fromEntries(Array.from({ length: SILENCED_MAX }, (_, i) => [`sentry ${1000 + i}`, other]));
+    const d = run([rec({ count: 40 })], [t], { state: { ...STATE, silenced } });
+    expect(d.state.silenced).toEqual(silenced);
+    expect(d.silent).toHaveLength(1);
   });
 });
 
@@ -169,6 +192,24 @@ describe('limits', () => {
   });
 });
 
+describe('within one read', () => {
+  it('stops when the open slots run out', () => {
+    const open = Array.from({ length: 9 }, (_, i) => ticket({ number: i + 1, key: `sentry ${900 + i}` }));
+    const d = run([rec({ id: '1' }), rec({ id: '2' }), rec({ id: '3' })], open);
+    expect(opens(d)).toHaveLength(1);
+    expect(d.held.map((h) => h.why)).toEqual(['open', 'open']);
+  });
+
+  it('takes a repeated record once', () => {
+    expect(run([rec(), rec()]).actions).toHaveLength(1);
+  });
+
+  it('decides between tickets of the same time by the issue number', () => {
+    const twins = [ticket({ number: 12 }), ticket({ number: 9 })];
+    for (const tickets of [twins, [...twins].reverse()]) expect(run([rec()], tickets).actions).toMatchObject([{ ticket: 9 }]);
+  });
+});
+
 describe('the reads', () => {
   it('tells of the third failure in a row only', () => {
     let state = STATE;
@@ -190,5 +231,6 @@ describe('the hidden line of a ticket', () => {
     expect(readMarker(`text\n\n${markerOf('sentry', '31', 2)}`)).toEqual({ key: 'sentry 31', round: 2 });
     expect(readMarker('text <!-- zforge:alert other 31 2 -->')).toBeNull();
     expect(readMarker('none')).toBeNull();
+    expect(readMarker(`${markerOf('sentry', '1', 1)}\n${markerOf('sentry', '31', 2)}`)).toEqual({ key: 'sentry 31', round: 2 });
   });
 });

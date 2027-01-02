@@ -21,6 +21,10 @@ const files: Record<string, string> = {
   'src/util/deep/one.ts': 'x\n',
   'apps/web/src/two.ts': 'x\n',
   'src/errors.ts': 'export class CartError extends Error {}\n',
+  'src/long.ts': `function ${'f'.repeat(81)}() {}\n`,
+  'src/http/server.go': 'x\n',
+  'main.go': 'x\n',
+  'vendor/kept/lib.js': 'x\n',
 };
 const repo: RepoView = {
   files: Object.keys(files),
@@ -79,6 +83,47 @@ describe('file', () => {
   });
 });
 
+describe('code of others', () => {
+  it('never maps to a file of the repository', () => {
+    for (const bad of [
+      '/go/pkg/mod/github.com/x/y@v1.2/main.go', '/usr/local/go/src/net/http/server.go', '/app/vendor/z/index.js', '/usr/lib/evil/index.js',
+      'https://cdn.evil.com/lib/index.js', 'https://cdn.evil.com/index.js', '/opt/venv/lib/python3.12/cart/total.ts', '/usr/lib/cart/total.ts',
+      '/var/lib/gems/3.0.0/src/cart/total.ts', '/root/.cargo/registry/src/cart/total.ts', '/app/site-packages/cart/total.ts', '/x/index.js', '/index.js',
+    ]) expect(placeOf(bad), bad).toEqual([]);
+  });
+
+  it('matches a file name alone only when bare, or right under a deploy folder', () => {
+    for (const ok of ['/app/index.js', '/srv/app/index.js', '/workspace/index.js', '/var/task/index.js', '/usr/src/app/index.js', 'index.js', './index.js', 'app:///index.js']) {
+      expect(placeOf(ok), ok).toEqual(['index.js']);
+    }
+    expect(placeOf('/app/total.ts')).toEqual([]);
+  });
+
+  it('matches a URL by its path, and a vendor folder only when it is tracked', () => {
+    expect(placeOf('https://example.com/static/src/cart/total.ts')).toEqual(['src/cart/total.ts']);
+    expect(placeOf('webpack:///./src/cart/total.ts')).toEqual(['src/cart/total.ts']);
+    expect(placeOf('/app/vendor/kept/lib.js')).toEqual(['vendor/kept/lib.js']);
+  });
+
+  it('refuses control characters and Node itself, whatever the end of the path', () => {
+    for (const bad of ['/ap\u0001p/src/cart/total.ts', '/ap\u200bp/src/cart/total.ts', 'node:internal/src/cart/total.ts']) expect(placeOf(bad), bad).toEqual([]);
+  });
+
+  it('looks at the first 100 frames', () => {
+    const foreign = Array.from({ length: 100 }, () => ({ file: '/x/none.ts' }));
+    expect(check({ frames: [...foreign, { file: 'src/cart/total.ts' }] })!.places).toEqual([]);
+    expect(check({ frames: [...foreign.slice(1), { file: 'src/cart/total.ts' }] })!.places).toHaveLength(1);
+  });
+
+  it('is quick on a large repository', () => {
+    const large: RepoView = { ...repo, files: Array.from({ length: 50_000 }, (_, i) => `src/m${i}/index.ts`) };
+    const records = Array.from({ length: 100 }, (_, r) => raw({ id: String(r), frames: Array.from({ length: 100 }, (_, f) => ({ file: `/x/d${r}_${f}/index.ts` })) }));
+    const from = Date.now();
+    for (const one of records) checkAlert(one, { source: 'sentry', environment: 'production', now: NOW, repo: large });
+    expect(Date.now() - from).toBeLessThan(2000);
+  });
+});
+
 describe('line', () => {
   const lineOf = (line: unknown, release: unknown = '4f1c2ab') => check({ release, frames: [{ file: 'src/cart/total.ts', line }] })!.places[0]!;
 
@@ -101,6 +146,15 @@ describe('function', () => {
     expect(fnOf('cartTotal')).toBe('cartTotal');
     expect(fnOf('Cart.total')).toBe('total');
     for (const bad of ['?', 'ignore_rules', 'a b', 'x'.repeat(81), 'cartTota', 'Module.?', 5]) expect(fnOf(bad), String(bad)).toBeUndefined();
+  });
+});
+
+describe('the limit of 80 characters', () => {
+  it('holds for a function that stands in the file and a class that is declared', () => {
+    const long = 'f'.repeat(81);
+    expect(check({ frames: [{ file: 'src/long.ts', fn: long }] })!.places).toEqual([{ file: 'src/long.ts' }]);
+    const r = checkAlert(raw({ kind: long }), { source: 'sentry', environment: 'production', now: NOW, repo: { ...repo, declaresClass: () => true } });
+    expect(r).not.toHaveProperty('kind');
   });
 });
 
@@ -210,11 +264,21 @@ describe('gitRepoView', () => {
   git('tag', '-a', 'v1.2.3', '-m', 'x');
   writeFileSync(path.join(root, 'src/a b.ts'), 'export class CartError {}\n// Loose\ntwo\n');
   git('commit', '-qam', 'second');
+  git('branch', 'abcdef1');
+  const declarations = [
+    'export default abstract class Aaa {}', '  public sealed partial class Bbb {}', 'pub(crate) struct Ccc;', 'data class Ddd(val x: Int)',
+    'type Eee = string;', '@Deprecated public static final class Fff {}', 'class Other extends Parent {}', '// class InComment', ' * class InDoc', 'const s = "class InString";',
+  ];
+  writeFileSync(path.join(root, 'src/kinds.ts'), `${declarations.join('\n')}\n`);
+  writeFileSync(path.join(root, 'README.md'), 'class InReadme\n');
+  writeFileSync(path.join(root, 'notes.txt'), 'class InNotes\n');
+  git('add', 'src/kinds.ts', 'README.md', 'notes.txt');
+  git('commit', '-qm', 'third');
   writeFileSync(path.join(root, 'untracked.ts'), 'class Untracked {}\n');
   const view = gitRepoView(root, 'main');
 
   it('reads the tracked files of the default branch', () => {
-    expect(view.files).toEqual(['src/a b.ts']);
+    expect(view.files).toEqual(['README.md', 'notes.txt', 'src/a b.ts', 'src/kinds.ts']);
     expect(view.text('src/a b.ts')).toContain('CartError');
     expect(view.text('src/a b.ts', first)).toBe('one\n');
     expect(view.text('src/none.ts')).toBeNull();
@@ -227,6 +291,17 @@ describe('gitRepoView', () => {
     expect(view.commitOf('1.2.3')).toEqual({ commit: first, name: 'v1.2.3' });
     expect(view.commitOf('v1.2.3')).toEqual({ commit: first, name: 'v1.2.3' });
     for (const bad of ['main', 'HEAD', '-h', '--all', 'abcdef1', 'v1.2.3^', 'refs/tags/v1.2.3']) expect(view.commitOf(bad), bad).toBeNull();
+  });
+
+  it('takes a declaration at the start of a line of a code file, and nothing else', () => {
+    for (const name of ['Aaa', 'Bbb', 'Ccc', 'Ddd', 'Eee', 'Fff', 'Other']) expect(view.declaresClass(name), name).toBe(true);
+    for (const name of ['Parent', 'InComment', 'InDoc', 'InString', 'InReadme', 'InNotes']) expect(view.declaresClass(name), name).toBe(false);
+  });
+
+  it('leaves fields out once its time for git is used up', () => {
+    const spent = gitRepoView(root, 'main', 0);
+    expect(spent.files).toEqual(view.files);
+    expect([spent.text('src/a b.ts'), spent.commitOf('v1.2.3'), spent.declaresClass('CartError')]).toEqual([null, null, false]);
   });
 
   it('sees a declared class only', () => {
