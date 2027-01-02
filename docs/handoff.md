@@ -30,7 +30,7 @@ The main constraint: **nothing passes through the consultant's systems.** zforge
 |---|---|---|
 | 1 | The pipeline on GitHub with Claude Code, one deploy adapter, evidence, installer | built, proven on trial repositories |
 | 1b | Other agents: Copilot and Cursor | Copilot built but tested only against stand-ins; Cursor deferred. OpenCode was added later, then removed |
-| 2 | The "lab": a fixed set of test tasks, an evaluation runner, an improvement agent, a release gate | only the test sets and runners exist |
+| 2 | The "lab": a fixed set of test tasks, an evaluation runner, an improvement agent, a release gate | only the test sets and runners exist; the first step, a test that compares two versions, is designed (`superpowers/specs/2027-01-02-self-improvement-design.md`) |
 | 3 | More code hosts and deploy adapters, opt-in metrics, reporting across clients | not started |
 
 ## 3. How a change moves through zforge
@@ -107,7 +107,7 @@ Most real tickets were run before the rename. What ran since then is in `accepta
 1. **A Copilot licence**, needed for every Copilot test (`acceptance/phase1b.md`).
 2. **The rest of `zforge setup`:** small rests of FS3 and FS4 are in `acceptance/front-door.md`. FS1 and FS5 passed on the owner's computer on 2026-12-27, FS2 on 2026-12-31.
 3. **Real cloud accounts:** put off. It needs a first cloud and a monthly spending limit.
-4. **Two real developer accounts, and enough API credit,** for the second round of the team trial (`acceptance/team-trial.md`, "Not covered").
+4. **Two real developers, and an API key with credit,** for round 2 of the team trial. The owner chose the full week on 2027-01-02; the preparation is under way (`superpowers/plans/2027-01-02-team-trial-round-2.md`).
 
 ### The name zenith-forge
 
@@ -130,10 +130,12 @@ The docs were redone in zforge's own style on 2027-01-02 (plan `superpowers/plan
 - Changes that meet (`superpowers/specs/2026-12-27-changes-that-meet-design.md`, approved by the owner on 2026-12-27): all three pull requests are on `main` since 2026-12-30 (PRs 114, 116, 117) and are in 2.3.0. A trial with six small tickets on real GitHub ran the same day (`acceptance/merge-line.md`, ML-25 to ML-31 and CM1 to CM7). New numbers, the question about a deployed number and the comment after a merge by hand worked; the faults it found are repaired in PR 119. A small repair at a turn asked a person in three of three cases (CM5): repaired by `superpowers/specs/2026-12-30-repairs-without-asking-design.md` (plan `superpowers/plans/2026-12-30-repairs-without-asking.md`), seen on real GitHub on 2026-12-31 (ML-25, CM5).
 - Repeated mistakes (questions asked again after an approval, checks before a person reads, project notes; `superpowers/specs/2026-12-27-repeated-mistakes-design.md`, approved by the owner on 2026-12-27). Part 1, approving a spec answers its questions, is in main with PR 120; parts 2 and 3, the checks and the project notes, with PR 122. All were seen on real GitHub on 2026-12-31 (`acceptance/release-2.3.0-trial.md`); the trial of spec and plan is in `acceptance/repeated-mistakes.md`. `lessons` stays parked.
 - From the trial before 2.3.0 (`acceptance/release-2.3.0-trial.md`): the step that solves conflicts could change the test of an approved criterion (RT6), zforge said "Your turn" just before a held change landed by itself (RT5), and an advisor without a verdict was asked several times (RT7). All three are repaired after 2.3.0 (`superpowers/specs/2026-12-31-approved-tests-in-conflicts-design.md`), shown by tests only. Open: see it on real GitHub (ML-32 to ML-34 of `acceptance/merge-line.md`). RT7 is only an instruction to the agent.
+- Lint, type and frontend checks: the owner chose the rules on 2027-01-02. Designs `superpowers/specs/2027-01-02-lint-and-type-checks-design.md` and `superpowers/specs/2027-01-02-frontend-checks-design.md` wait for their yes. Nothing is built.
 - The open points T1 to T13 of the team trial (`acceptance/team-trial.md`). T1 (a clear message at the usage limit), T8 (missed questions) and T9 (a second deploy request) are in 2.2.0; T8 and T9 were seen working on real GitHub on 2026-12-24. T2 and T3 are built too (the merge line) and were seen on real GitHub in wave 3 of the stress test (`acceptance/merge-line.md`).
 - A local run posts no "spec ready" notice on a Jira ticket.
 - `zforge setup`: what a new user stumbled over is repaired in 2.3.0 (`acceptance/zenith-forge.md`, "What a new user stumbles over"). The owner ran it in a Windows terminal on 2026-12-27; three more faults came up and are repaired (seen in a dry run on real GitHub, the secret prompt offline only). Test repositories: `zforge-trial-key` (made-up key) and `zforge-trial-licence`, both private.
 - A second user account for untrusted code would close the last gap of the trusted copy: a process that outlives its run could swap a file between the check and its use.
+- zforge improves itself (`superpowers/specs/2027-01-02-self-improvement-design.md`; the owner chose the guided loop with the test first on 2027-01-02). Step one compares the specs and plans of two versions by counting faults, and tries one repair. Nothing is built yet.
 - Known-bug set: fix four case faults, and decide how a pull request line that names a wrong test is rated (`acceptance/review-bench-results.md`, "Next").
 - When you change `src/ci/script.ts`, watch the workflow size. GitHub refuses a file over 500 KB and the renderer refuses to make one. Our tests stop at 460,000 bytes. Do not raise that limit.
 
@@ -157,7 +159,7 @@ The docs were redone in zforge's own style on 2027-01-02 (plan `superpowers/plan
 
 ### Later, not designed
 
-Feature flags, and deploys after the merge behind them (item 13 of the plan, after the alerts); Phases 2 and 3.
+Feature flags, and deploys after the merge behind them (item 13 of the plan, after the alerts); Phase 3; the later steps of Phase 2.
 
 ## 7. Decisions already made
 

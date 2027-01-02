@@ -159,9 +159,9 @@ In the trial of the key scan (zforge-trial-pastebin PR 185) the agent was stuck 
 
 - [x] A build, a verification and the AI review read what people with write access answer on the pull request, and agents name the way that works at each stage. Design: `../specs/2027-01-01-answers-reach-the-build-design.md`. In 2.4.0; shown by tests, not seen on real GitHub yet.
 
-## To do later: lint and type checks (owner, 2026-12-30: "Not now")
+## Lint and type checks (started 2027-01-02)
 
-Nothing is built, and nothing waits for it.
+The owner put this off on 2026-12-30 and took it up on 2027-01-02. They chose: only new problems stop a change. Design: `../specs/2027-01-02-lint-and-type-checks-design.md`, waiting for their yes. Nothing is built.
 
 **Today (read from the code on 2026-12-30):**
 
@@ -170,19 +170,15 @@ Nothing is built, and nothing waits for it.
 - In a mixed repository setup writes the commands of one language. It names the others it found and asks for one command that runs everything.
 - Setup accepts `true` as the test command. Every change then counts as tested, and setup and its pull request say so.
 
-**Idea:** a lint command of its own that blocks a change when it fails, proposed by setup.
+## Frontend checks (started 2027-01-02, after lint)
 
-## To do later: frontend checks (owner, 2026-12-30: "Not now")
-
-Nothing is built, and nothing waits for it.
+The owner chose browser tests that decide, page checks and an AI reviewer that clicks, in three steps. Design: `../specs/2027-01-02-frontend-checks-design.md`, waiting for their yes. Nothing is built.
 
 **Today (read from the code and the acceptance records on 2026-12-30):**
 
 - There is no record of a project's own click-through browser tests running in zforge. zforge runs whatever the test command says.
 - The AI reviewer's browser opens a page and takes a screenshot of it, at the browser's default width. It cannot click, fill in a form or sign in (team trial T13). The reviewer can also send plain requests to the app.
 - zforge has no built-in check for phone width, visual changes, accessibility, page speed, or the fit between a frontend and a backend in two repositories.
-
-**Idea:** a small browser test suite in the orders trial that blocks a change when it fails, and one ticket about the user interface run through it.
 
 ## Any project by configuration alone (2026-12-22)
 
@@ -683,7 +679,7 @@ The waves:
 - [x] Wave 4 (16 tickets: unclear ones, planted bugs, faults on purpose): learnings W68 to W89 recorded.
 - [x] Wave 5 (11 tickets: a second real account, a real laptop, an update of zforge under open changes): learnings W90 to W121 recorded.
 - [ ] After the last wave, with the owner: go through the learnings that are still open and decide on the new features among them.
-- [ ] In the same talk: should zforge learn from its own runs? That is Phase 2 and the parked branch `lessons` (one lesson per change, read by later agents). It was parked because ticket text could influence later agents, and because no need was shown.
+- [x] In the same talk: should zforge learn from its own runs? That is Phase 2 and the parked branch `lessons` (one lesson per change, read by later agents). It was parked because ticket text could influence later agents, and because no need was shown. **Decided by the owner on 2027-01-02:** a guided loop, test first. Agents propose, a test compares old with new, a person merges; `lessons` stays parked. Design: `docs/superpowers/specs/2027-01-02-self-improvement-design.md`.
 
 Changed on 2026-12-25: the owner wants the serious bugs repaired at once ("fix these"); pull requests 76 to 79 and 81 to 83 are merged (2026-12-26). They ran in wave 4 on real GitHub; the State column says which of them were seen working. From wave 4 on Sonnet 5.6 builds and Opus 5.6 reviews; the ceiling of the whole test is 300 USD at API prices, on the owner's licence.
 
@@ -744,6 +740,14 @@ The owner asked for the docs to be redone in zforge's logo and colors, with a te
 - [x] Pictures, technical overview, best practices, docs front page, README, `daily-use.md` split into guides, every page checked against the code.
 - [x] Independent check and its repairs.
 - [x] Merge, with the owner's yes (PR 131, 2027-01-02).
+
+## Team trial, round 2, with two real developers (owner, 2027-01-02: "Full week, API key")
+
+One week, two developers who have never seen zforge, 9 zforge tickets, four of them also built the usual way. It tests first use, the limits between people and the time a person needs, and it is the rehearsal for a pilot. Plan of the preparation: `docs/superpowers/plans/2027-01-02-team-trial-round-2.md`.
+
+- [ ] Prepare the app, the kit and the practice run.
+- [ ] The owner finds two developers, stores an API key and sets the GitHub rule.
+- [ ] Run the week, and write `acceptance/team-trial-round-2.md`.
 
 ## Not in this plan
 
