@@ -27,7 +27,7 @@ const limits = (o: Pick<ReportInput, 'mode' | 'tickets'>): string[] => [
   `${o.tickets.length} ${o.mode === 'check' ? 'check tickets' : 'tickets of one app'}, one reader, one small model. A reader can guess which text is new from its content.`,
   'Small gains stay unseen. More runs help only partly, because the tickets stay the same.',
   'Spec and plan only. Build and verify are not measured.',
-  'A G5 item is not checked against the plan: a file that the plan names somewhere can still be counted, because the program cannot tell which task names it.',
+  'A G4 item is refused when the text names its file anywhere. A G5 item is not checked like that: a test file that the plan names somewhere can still be counted, because the program cannot tell which task names it.',
   'The cost limit of 10 percent is noisy: with equal versions it can block "better" in about 15 to 27 of 100 comparisons. It is set again after part 2.',
 ];
 

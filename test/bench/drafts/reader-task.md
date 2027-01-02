@@ -38,6 +38,7 @@ Your final message is JSON only, with no words before or after it. One object fo
 - Each item is one fault. The count is the number of items, so name each fault once. One quote counts once for each kind, and so do quotes that overlap.
 - `quote` is copied from that text, word for word with its punctuation, at least 12 characters, in one piece: no `...` and nothing joined from two places. An item without such a quote is not counted.
 - For `G4` and `G5` a fault is something the text leaves out. There, give `file` in place of `quote`: the path inside `repo/` of the document or test file that is not named (`docs/api.md`, not `repo/docs/api.md`).
+- A file that the text names anywhere, by its path or its name, is not "not named": a `G4` item with such a `file` is not counted. When the text names a document and it still becomes wrong, give a `quote` from the text.
 - For `other`, when something is missing from the text, give `ticketQuote` in place of `quote`: the words of `ticket.md` that ask for it, copied in the same way.
 - `why` is one short phrase.
 - `"na": true` with no items: this kind of fault cannot occur in the design of that text.

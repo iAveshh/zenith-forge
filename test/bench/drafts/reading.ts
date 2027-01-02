@@ -137,6 +137,14 @@ function apart(places: Place[]): number {
   return n;
 }
 
+/** True when the file's path or base name stands in the text as a name of its own: "api.md" is not in "openapi.md". */
+function names(text: string, path: string): boolean {
+  return [path, posix.basename(path)].some((name) => {
+    const words = plain(name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(?<![\\w-])${words}(?![\\w-])`).test(text);
+  });
+}
+
 /** The path of a regular file inside `repo`, or null. The reader's path is data: no way up, no link. */
 function inRepo(repo: string, file: string): string | null {
   if (file.startsWith('/') || file.includes('\0') || file.split('/').includes('..')) return null;
@@ -198,14 +206,19 @@ export function checkAnswer(answer: string, o: { dir: string; letters: string[];
   const ticket = [plain(read('ticket.md'))];
   for (const letter of o.letters) {
     // The headings that prepareReading added are nobody's words, and no quote runs across them.
-    const text = read(`${letter}.md`).split(ADDED_HEADING).map(plain);
+    const whole = read(`${letter}.md`);
+    const text = whole.split(ADDED_HEADING).map(plain);
+    const plainWhole = plain(whole);
     const refusedBy: RefusedBy = {};
     /** The items that pass, each once. `file`: something left out may name its file; `ticket`: may quote the ticket. */
     const passing = (kind: Kind | 'uncovered', items: Item[], may: { file: boolean; ticket: boolean }): number => {
       const files = new Set<string>();
       const places: Place[] = [];
       for (const item of items) {
-        const file = may.file && item.file !== undefined ? inRepo(join(o.dir, 'repo'), item.file) : null;
+        const there = may.file && item.file !== undefined ? inRepo(join(o.dir, 'repo'), item.file) : null;
+        // A document that the text names anywhere is not "not named"; a quote can still show that it becomes wrong.
+        const namedAnyway = kind === 'G4' && there !== null && names(plainWhole, there);
+        const file = namedAnyway ? null : there;
         const quotes = [
           { from: 'quote', words: item.quote, in: text, where: 'the text' },
           ...(may.ticket ? [{ from: 'ticket', words: item.ticketQuote, in: ticket, where: 'ticket.md' }] : []),
@@ -215,7 +228,8 @@ export function checkAnswer(answer: string, o: { dir: string; letters: string[];
         else if (good) places.push(good);
         else {
           const why =
-            quotes.length > 0 ? (quotes[0].words.length < 12 ? 'the quote has fewer than 12 characters' : `the quote does not stand in ${quotes[0].where}`)
+            namedAnyway ? 'the text names that file'
+            : quotes.length > 0 ? (quotes[0].words.length < 12 ? 'the quote has fewer than 12 characters' : `the quote does not stand in ${quotes[0].where}`)
             : may.file ? 'there is no such file in repo/'
             : 'a quote is needed';
           refused.push({ letter, kind, item, why });

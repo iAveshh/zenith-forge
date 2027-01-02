@@ -160,6 +160,8 @@ function readCheck(o: Record<string, string>, final: boolean): number {
   // A reader that ran out of money has none left for a second answer.
   if (answer.subtype === 'error_max_budget_usd') return done([], 'The reader ran out of its budget.', null);
   const checked = checkAnswer(typeof answer.result === 'string' ? answer.result : '', { dir: o['dir'], letters: key.entries.map((e) => e.letter), hasOrder: key.hasOrder });
+  // A second answer of the wrong form does not undo a first one that could be used.
+  if (first !== null && !checked.ok && first.problem === null) return done(first.texts, null, first.refusedFirst);
   const textsOf = (c: Checked): ReadCount[] => (c.ok ? key.entries.map((e) => ({ ticket: key.ticket, side: e.side, run: e.run, sha256: e.sha256, ...c.texts[e.letter] })) : []);
   const refusedHere = checked.ok ? checked.refused.length : null;
   const ask = secondAsk(checked);
@@ -202,6 +204,8 @@ function judgeCommand(o: Record<string, string>, small: boolean): void {
   const facts: Record<Side, SideFacts> = { old: { questions: {}, failed: 0, costUsd: 0, runs: 0 }, new: { questions: {}, failed: 0, costUsd: 0, runs: 0 } };
   const readers = new Set<string>();
   const answered: Record<Side, Set<string>> = { old: new Set(), new: new Set() };
+  /** How many counted runs of a side were answered by each set of models. */
+  const counted: Record<Side, Map<string, number>> = { old: new Map(), new: new Map() };
   let refusedFirst: number | null = null;
   let readerCost: number | null = 0;
   // A ticket that was written and is not named would leave the count unseen.
@@ -240,6 +244,8 @@ function judgeCommand(o: Record<string, string>, small: boolean): void {
         else if (r.end !== 'draft') facts[side].failed++;
         else {
           drafts.push({ side, run: r.run, sha256: textHash(r.dir) });
+          const set = [...new Set(r.models)].sort().map(clean).join(' with ') || 'none named';
+          counted[side].set(set, (counted[side].get(set) ?? 0) + 1);
           if (r.costUsd !== null) {
             facts[side].costUsd += r.costUsd;
             facts[side].runs++;
@@ -271,11 +277,11 @@ function judgeCommand(o: Record<string, string>, small: boolean): void {
       if (left.length > 0) problems.push(`The reading of ticket ${id} has a run that is not there.`);
     }
   }
-  // The set of models over a side's runs: a run that names none (a stand-in, a run without an answer) adds none.
-  const models = (side: Side): string => JSON.stringify([...answered[side]].sort());
   const named = (side: Side): string[] => [...answered[side]].sort().map(clean);
-  if ((mode === 'compare' || mode === 'check') && models('old') !== models('new')) {
-    problems.push(`Other models answered on the two sides (old: ${named('old').join(', ') || 'none named'}; new: ${named('new').join(', ') || 'none named'}).`);
+  // Every counted run, not each side as a whole: two sides that only mix the same models differently are not alike.
+  if ((mode === 'compare' || mode === 'check') && new Set([...counted.old.keys(), ...counted.new.keys()]).size > 1) {
+    const runsBy = (side: Side): string => [...counted[side]].sort(([a], [b]) => a.localeCompare(b)).map(([set, n]) => `${n}x ${set}`).join(', ') || 'no run';
+    problems.push(`The counted runs were not all answered by the same models (old: ${runsBy('old')}; new: ${runsBy('new')}).`);
   }
   if (mode === 'check' && !small) {
     if (tickets.length < 4 || runs < 2) problems.push('A check round needs 4 check tickets and 2 runs a side.');

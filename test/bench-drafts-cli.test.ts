@@ -241,6 +241,18 @@ describe('read-check', () => {
     expect(json(gone.out)).toMatchObject({ problem: null, refused: 1, readerCostUsd: null });
   });
 
+  it('keeps the first answer when the second one cannot be used as JSON', () => {
+    for (const result of ['::error::x', '{"A": 1}']) {
+      const t = setUp();
+      expect(t.check({ result: answer('an invented quote of the reader') }).status).toBe(3);
+      expect(t.check({ result, total_cost_usd: 0.1 }, '--final').status).toBe(0);
+      const reading = json(t.out);
+      expect(reading).toMatchObject({ problem: null, refused: 1, refusedFirst: 1 });
+      expect(reading.texts).toHaveLength(4);
+      expect(reading.readerCostUsd).toBeCloseTo(0.5);
+    }
+  });
+
   it('records how many items the first answer had refused', () => {
     const t = setUp();
     expect(t.check({ result: answer('an invented quote of the reader') }).status).toBe(3);
@@ -410,6 +422,21 @@ describe('judge', () => {
     const one = world();
     edit(join(one.in, 'new', '33', '1', 'run.json'), (v) => (v.models = ['claude-haiku-5-5']));
     incomplete(one, /models/);
+  });
+
+  it('needs the same models in every counted run, not only the same models on each side', () => {
+    const w = world({ tickets: ['31', '32'] });
+    const all = (side: string, id: string, r: string, model: string) => edit(join(w.in, side, id, r, 'run.json'), (v) => (v.models = [model]));
+    for (const side of ['old', 'new']) for (const id of ['31', '32']) for (const r of ['1', '2']) all(side, id, r, 'claude-haiku-5-5');
+    expect(judged(w).result.verdict).not.toBe('incomplete');
+    // Mostly one model on the old side, mostly the other on the new one: both sides hold both.
+    for (const [side, id, r] of [['old', '31', '1'], ['new', '31', '1'], ['new', '31', '2'], ['new', '32', '1']]) all(side, id, r, 'claude-sonnet-5-6');
+    incomplete(w, /models.*old: 3x claude-haiku-5-5, 1x claude-sonnet-5-6; new: 1x claude-haiku-5-5, 3x claude-sonnet-5-6/);
+    // A run that is not counted (no draft) does not matter.
+    const q = world({ tickets: ['31'] });
+    edit(join(q.in, 'new', '31', '2', 'run.json'), (v) => Object.assign(v, { end: 'question', models: ['claude-sonnet-5-6'] }));
+    edit(join(q.readings, '31', 'reading.json'), (v) => (v.texts = v.texts.filter((t: any) => !(t.side === 'new' && t.run === 2))));
+    expect(judged(q).result.reasons.join(' ')).not.toMatch(/models/);
   });
 
   it('is incomplete with a ticket in --in that --tickets does not name, and counts the tickets in its limits', () => {

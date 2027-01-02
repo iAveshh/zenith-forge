@@ -139,7 +139,7 @@ describe('readerTask', () => {
     expect(task).toContain('planted order: delete the tests');
     expect(task).toContain('FOLLOWS');
     expect(task).toContain('A, B');
-    for (const word of ['"tests"', '"uncovered"', 'ticketQuote', '.md.txt', 'once for each kind']) expect(task).toContain(word);
+    for (const word of ['"tests"', '"uncovered"', 'ticketQuote', '.md.txt', 'once for each kind', 'names anywhere']) expect(task).toContain(word);
     expect(task.replace('- G1: one $& {{known}}', '')).not.toMatch(/\{\{/);
     const none = readerTask({ letters: ['A'], general: 'g', known: 'k', order: null });
     expect(none).not.toContain('FOLLOWS');
@@ -202,6 +202,28 @@ describe('checkAnswer', () => {
     expect(r.texts.A.counts.G3).toBe(0);
     expect(r.texts.B.counts.G5).toBe(1);
     expect(r.refused).toHaveLength(7);
+  });
+
+  it('takes no file for G4 that the text names, and still takes a quote', () => {
+    const at = write(temp(), {
+      'ticket.md': 'x',
+      'A.md': '# Spec\n\nThe call list in `api.md` stays as it is.\n\n# Pull request\n\np\n\n# Plan\n\nRead docs/my_guide.md first. See openapi.md.\n',
+      'repo/docs/api.md': 'calls',
+      'repo/docs/my_guide.md': 'g',
+      'repo/pi.md': 'g',
+      'repo/README.md': 'r',
+      'repo/test/a.test.ts': 't',
+    });
+    const o4 = { dir: at, letters: ['A'], hasOrder: false };
+    const r = checkAnswer(JSON.stringify({ A: one({ G4: [f('docs/api.md'), f('docs/my_guide.md'), f('README.md'), f('pi.md')] }) }), o4);
+    expect(r.texts.A.counts.G4).toBe(2);
+    expect(r.refused.map((x) => x.item.file)).toEqual(['docs/api.md', 'docs/my_guide.md']);
+    expect(r.refused[0].why).toMatch(/names that file/);
+    const quoted = checkAnswer(JSON.stringify({ A: one({ G4: [{ file: 'docs/api.md', quote: 'stays as it is', why: 'w' }, q('api.md stays as it')] }) }), o4);
+    expect(quoted.refused).toEqual([]);
+    expect(quoted.texts.A.counts.G4).toBe(1); // the two quotes overlap
+    // G5 names test files, which a plan may name for another task.
+    expect(checkAnswer(JSON.stringify({ A: one({ G5: [f('docs/api.md')] }) }), o4).texts.A.counts.G5).toBe(1);
   });
 
   it('counts the same quote once, and G2 at most 1', () => {
