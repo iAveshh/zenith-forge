@@ -8,7 +8,7 @@ import { validateFindings } from '../src/review/findings.js';
 import { nextRecord, readReviewRecord, REVIEW_RECORD } from '../src/review/records.js';
 import { dispatchArgs, shouldRestart } from '../src/review/restart.js';
 
-const base = { stage: 'ai-fix', jobOutcome: 'success', aiReviewEnabled: true, iterationsUsed: 6, maxIterations: 6 } as const;
+const base = { stage: 'ai-fix', jobOutcome: 'success', aiReviewEnabled: true, iterationsUsed: 6, maxIterations: 6, checksMore: false } as const;
 
 describe('shouldRestart', () => {
   it('restarts an ai-review or ai-fix job that succeeded and ran out of iterations', () => {
@@ -32,6 +32,13 @@ describe('shouldRestart', () => {
   it('never when the AI reviewer is off', () => {
     expect(shouldRestart({ ...base, aiReviewEnabled: false })).toBe(false);
     expect(shouldRestart({ ...base, aiReviewEnabled: false, outOfTime: true })).toBe(false);
+  });
+  it('restarts for what the lint and type checks left, without the reviewer, at any stage', () => {
+    for (const stage of ['await-checks', 'checks-fix', 'verify'] as const) {
+      expect(shouldRestart({ ...base, stage, aiReviewEnabled: false, iterationsUsed: 0, checksMore: true }), stage).toBe(true);
+    }
+    expect(shouldRestart({ ...base, jobOutcome: 'failure', checksMore: true })).toBe(false);
+    expect(shouldRestart({ ...base, jobOutcome: 'cancelled', checksMore: true })).toBe(false);
   });
   it('dispatches zforge.yml on the change branch with the change input', () => {
     expect(dispatchArgs('issue-7', 'main')).toEqual(['workflow', 'run', 'zforge.yml', '-f', 'change=issue-7', '--ref', 'main']);
@@ -80,6 +87,22 @@ describe('zforge review restart', () => {
     writeFileSync(cfg, yaml(false));
     expect(await reviewRestart(args(), run)).toBe(0);
     expect(calls).toEqual([]);
+  });
+
+  it('with --checks-more yes needs no review loop, and with no or nothing the rules of the reviewer stand', async () => {
+    const calls: string[][] = [];
+    const run = async (a: string[]) => { calls.push(a); return { stdout: '', exitCode: 0 }; };
+    writeFileSync(cfg, yaml(false));
+    const more = (v: string): string[] => ['--change', ID, '--outcome', 'success', '--config', cfg, '--checks-more', v];
+    expect(await reviewRestart(more('yes'), run)).toBe(0);
+    expect(calls).toEqual([['workflow', 'run', 'zforge.yml', '-f', `change=${ID}`, '--ref', 'main']]);
+    calls.length = 0;
+    expect(await reviewRestart(args({ 'checks-more': 'no' }), run)).toBe(0);
+    expect(calls).toEqual([]);
+    writeFileSync(cfg, yaml(true));
+    expect(await reviewRestart(args({ 'checks-more': '' }), run)).toBe(0);
+    expect(calls).toHaveLength(1);
+    expect(await main(['review', 'restart', ...args({ 'checks-more': 'maybe' })])).toBe(2);
   });
 
   it('hands a turn of the merge line to the next run and says that it started one', async () => {

@@ -2,7 +2,7 @@ import net from 'node:net';
 import { z } from 'zod';
 import { isHostName } from './hosts.js';
 
-export const NETWORK_KINDS = ['deps', 'tests', 'build', 'format', 'baseline', 'review', 'deploy', 'agent'] as const;
+export const NETWORK_KINDS = ['deps', 'tests', 'build', 'format', 'baseline', 'checks', 'review', 'deploy', 'agent'] as const;
 export type NetworkKind = (typeof NETWORK_KINDS)[number];
 
 export const STAGE_RE = /^[a-z][a-z0-9-]{0,39}$/;

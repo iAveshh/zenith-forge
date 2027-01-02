@@ -766,7 +766,7 @@ const intFlag = (v: Record<string, unknown>, name: string): number => {
 
 /**
  * `zforge review restart`: the self-restart of the review loop.
- * - `--change id --stage s --outcome success|failure|cancelled --iterations-used n --max-iterations m [--out-of-time yes|no] [--ref branch] [--turn token] [--verified sig[+green|+accepted:n,...]] [--output file]`
+ * - `--change id --stage s --outcome success|failure|cancelled --iterations-used n --max-iterations m [--out-of-time yes|no] [--checks-more yes|no] [--ref branch] [--turn token] [--verified sig[+green|+accepted:n,...]] [--output file]`
  *   (the restart job, which alone has `actions: write`): when `shouldRestart` says so, starts the next run with
  *   `gh workflow run zforge.yml -f change=<id> --ref <default branch>` (`--ref`, else codeHost.defaultBranch). Prints what it decided.
  * - `--change id --count` (the run job of a dispatched run): adds one to `restarts` in ai-review.json, when there is one.
@@ -776,7 +776,7 @@ export async function reviewRestart(argv: string[], run: (args: string[]) => Ret
   const v = parse(argv, {
     ...COMMON_OPTS, count: { type: 'boolean' }, stage: { type: 'string' }, outcome: { type: 'string' },
     'iterations-used': { type: 'string' }, 'max-iterations': { type: 'string' }, 'out-of-time': { type: 'string' }, ref: { type: 'string' },
-    turn: { type: 'string' }, verified: { type: 'string' }, output: { type: 'string' },
+    turn: { type: 'string' }, verified: { type: 'string' }, output: { type: 'string' }, 'checks-more': { type: 'string' },
   });
   const folder = folderFor(v);
   if (v['count'] === true) {
@@ -791,11 +791,16 @@ export async function reviewRestart(argv: string[], run: (args: string[]) => Ret
     process.stdout.write(`restart ${next.restarts} counted\n`);
     return 0;
   }
-  const stage = required(v, 'stage');
+  // '' is the output of a run that did not set it.
+  const more = v['checks-more'] ?? '';
+  if (more !== 'yes' && more !== 'no' && more !== '') throw new UsageError('--checks-more must be yes or no');
+  const checksMore = more === 'yes';
+  // With the checks' work left over the next run starts whatever the review loop did.
+  const stage = checksMore ? 'await-checks' : required(v, 'stage');
   if (!(STAGES as readonly string[]).includes(stage)) throw new UsageError(`--stage ${JSON.stringify(stage)} is not a stage`);
   const outcome = required(v, 'outcome');
   if (outcome !== 'success' && outcome !== 'failure' && outcome !== 'cancelled') throw new UsageError('--outcome must be success, failure or cancelled');
-  const ot = v['out-of-time'] ?? 'no';
+  const ot = checksMore ? 'no' : v['out-of-time'] ?? 'no';
   if (ot !== 'yes' && ot !== 'no') throw new UsageError('--out-of-time must be yes or no');
   const cfg = config(v);
   // The default branch the workflow runs from: --ref (the event's default branch), else codeHost.defaultBranch.
@@ -803,7 +808,7 @@ export async function reviewRestart(argv: string[], run: (args: string[]) => Ret
   if (!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(ref) || ref.includes('..')) throw new UsageError('--ref must be a branch name');
   const restart = shouldRestart({
     stage: stage as Stage, jobOutcome: outcome as JobOutcome, aiReviewEnabled: cfg.aiReview.enabled,
-    iterationsUsed: intFlag(v, 'iterations-used'), maxIterations: intFlag(v, 'max-iterations'), outOfTime: ot === 'yes',
+    iterationsUsed: checksMore ? 0 : intFlag(v, 'iterations-used'), maxIterations: checksMore ? 0 : intFlag(v, 'max-iterations'), outOfTime: ot === 'yes', checksMore,
   });
   if (!restart) {
     process.stdout.write('no restart\n');
