@@ -359,19 +359,31 @@ NET_PACKAGES=(.cargo/registry .cargo/git .nuget/packages go/pkg/mod .m2/reposito
 # What the install step downloaded as zforge-code, copied to the agent's account, which can reach no package host. One way
 # only: nothing the agent wrote reaches the account the tests run as. Read as the one account and written as the other, so
 # a link in either gains nothing; a listed folder that is a link, or has one on the way, is left out. The agent's older
-# copy of a folder goes first (Go keeps its folders read-only). A failure only warns.
+# copy of a folder goes first (Go keeps its folders read-only). Nothing is copied that would leave less than 2 GB free (by
+# apparent size, as a sparse file costs the copy), and each command has a time limit. A failure only warns, and leaves no
+# half copy.
 net_share_packages() {
-  local from="$RUNNER_TEMP/home-zforge-code" to="$RUNNER_TEMP/home-zforge-agent" t0=$SECONDS list dirs=()
+  local from="$RUNNER_TEMP/home-zforge-code" to="$RUNNER_TEMP/home-zforge-agent" t0=$SECONDS list dirs=() size free
   local warn="::warning::the downloaded packages could not be copied to the agent's account, so it may not build or test offline"
+  local code=(sudo -n -u zforge-code -- timeout -k 10 300) agent=(sudo -n -u zforge-agent -- timeout -k 10 300)
+  local drop='cd -- "$1" || exit 1; shift; for d; do [ ! -d "$d" ] || [ -L "$d" ] || find -P "$d" -type d ! -perm -u+w -exec chmod u+w -- {} + ; rm -rf -- "$d" || exit 1; done'
   # No process of the account is left that could swap a folder during the copy.
   net_kill zforge-code &&
-    list="$(sudo -n -u zforge-code -- sh -c 'cd -- "$1" 2> /dev/null || exit 0; shift; for d; do p= ok=1; IFS=/; for c in $d; do p="$p\${p:+/}$c"; [ -d "$p" ] && [ ! -L "$p" ] || ok=; done; unset IFS; [ -z "$ok" ] || echo "$d"; done' sh "$from" "\${NET_PACKAGES[@]}")" ||
+    list="$("\${code[@]}" sh -c 'cd -- "$1" 2> /dev/null || exit 0; shift; for d; do p= ok=1; IFS=/; for c in $d; do p="$p\${p:+/}$c"; [ -d "$p" ] && [ ! -L "$p" ] || ok=; done; unset IFS; [ -z "$ok" ] || echo "$d"; done' sh "$from" "\${NET_PACKAGES[@]}")" ||
     { echo "$warn"; return 0; }
   [ -n "$list" ] || return 0
   mapfile -t dirs <<< "$list"
-  if ! { sudo -n -u zforge-agent -- sh -c 'cd -- "$1" || exit 1; shift; for d; do [ ! -d "$d" ] || [ -L "$d" ] || find -P "$d" -type d ! -perm -u+w -exec chmod u+w -- {} + ; rm -rf -- "$d" || exit 1; done' sh "$to" "\${dirs[@]}" &&
-    ( set -o pipefail; sudo -n -u zforge-code -- tar -C "$from" -cf - -- "\${dirs[@]}" | sudo -n -u zforge-agent -- tar -C "$to" --no-same-owner --delay-directory-restore -xf - ); }; then
+  "\${agent[@]}" sh -c "$drop" sh "$to" "\${dirs[@]}" || { echo "$warn"; return 0; }
+  # In KB: the last line of du is the total.
+  size="$("\${code[@]}" sh -c 'cd -- "$1" && shift && du -sck --apparent-size -- "$@"' sh "$from" "\${dirs[@]}" | tail -n 1)" && size="\${size%%[!0-9]*}" &&
+    free="$(df -Pk -- "$to" | awk 'NR == 2 { print $4 }')" && [[ "$size" =~ ^[0-9]+$ && "$free" =~ ^[0-9]+$ ]] || { echo "$warn"; return 0; }
+  if [ "$size" -gt $((free - 2097152)) ]; then
+    echo "::warning::the downloaded packages ($((size / 1024)) MB) were not copied to the agent's account: $((free / 1024)) MB are free, and 2048 MB stay free for the run; it may not build or test offline"
+    return 0
+  fi
+  if ! ( set -o pipefail; "\${code[@]}" tar -C "$from" -cf - -- "\${dirs[@]}" | "\${agent[@]}" tar -C "$to" --no-same-owner --delay-directory-restore -xf - ); then
     echo "$warn"
+    "\${agent[@]}" sh -c "$drop" sh "$to" "\${dirs[@]}" || true
   fi
   echo "network limit, seconds: packages to the agent's account $((SECONDS - t0))"
 }

@@ -395,7 +395,7 @@ all="$*" u=root
 while :; do case "$1" in -n | --preserve-env=*) shift ;; -u) u="$2"; shift 2 ;; --) shift; break ;; *) break ;; esac; done
 echo "$u \${all//$'\\n'/ }" >> "$SUDO_LOG"
 case "$*" in *FXDONE*) echo FXDONE; exit 0 ;; esac
-case "$1" in env | sh | tar) exec "$@" ;; esac
+case "$1" in env | sh | tar | timeout) exec "$@" ;; esac
 exit 0
 `;
 
@@ -444,8 +444,8 @@ describe('the packages of the install go to the agent\'s account', { timeout: 60
     // What the agent's account holds where nothing was installed stays.
     expect(existsSync(join(s.agent, '.m2/repository/planted'))).toBe(true);
     const lines = s.log().split('\n');
-    const reads = lines.filter((l) => / -- tar .* -cf /.test(l));
-    const writes = lines.filter((l) => / -- tar .* -xf /.test(l));
+    const reads = lines.filter((l) => / -- timeout -k 10 300 tar .* -cf /.test(l));
+    const writes = lines.filter((l) => / -- timeout -k 10 300 tar .* -xf /.test(l));
     expect(reads.length).toBe(2);
     expect(writes.length).toBe(2);
     for (const l of reads) expect(l).toMatch(new RegExp(`^zforge-code .* -C ${s.code} `));
@@ -488,11 +488,56 @@ describe('the packages of the install go to the agent\'s account', { timeout: 60
   it('a copy that fails only warns, and the agent starts', () => {
     const s = shared('share-fail');
     s.put(s.code, '.cargo/registry/a');
-    writeFileSync(join(s.bin, 'sudo'), RUNS.replace('case "$1" in env', () => 'case "$u $*" in "zforge-agent tar "*) cat > /dev/null; exit 2 ;; esac\ncase "$1" in env'));
+    writeFileSync(join(s.bin, 'sudo'), RUNS.replace('case "$1" in env', () => 'case "$u $*" in "zforge-agent "*" tar "*) cat > /dev/null; exit 2 ;; esac\ncase "$1" in env'));
     const r = s.run('net_agent_begin build\necho "CMD=${#AGENT_CMD[@]}"\n');
     expect(r.status, r.out).toBe(0);
     expect(r.out).toContain('::warning::the downloaded packages could not be copied');
     expect(r.out).toMatch(/CMD=[1-9]/);
+  });
+
+  it('a copy that fails half way is removed again', () => {
+    const s = shared('share-half');
+    s.put(s.code, '.cargo/registry/a');
+    // The files arrive, then the writing side fails.
+    writeFileSync(join(s.bin, 'sudo'), RUNS.replace('case "$1" in env', () => 'case "$u $*" in "zforge-agent "*" tar "*) "$@"; ls "${RUNNER_TEMP}/home-zforge-agent/.cargo/registry"; exit 2 ;; esac\ncase "$1" in env'));
+    const r = s.run('net_agent_begin build\n');
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain('::warning::the downloaded packages could not be copied');
+    expect(r.out).toMatch(/^a$/m);
+    expect(existsSync(join(s.agent, '.cargo/registry'))).toBe(false);
+  });
+
+  it('packages larger than the free space less 2 GB are not copied', () => {
+    const s = shared('share-big');
+    s.put(s.code, '.cargo/registry/a');
+    // A sparse file: nearly no disk space, but an apparent size that no disk holds.
+    sh(s.code, 'mkdir -p .nuget/packages && truncate -s 1T .nuget/packages/huge');
+    const r = s.run('net_agent_begin build\necho "CMD=${#AGENT_CMD[@]}"\n');
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toMatch(/::warning::the downloaded packages \(\d+ MB\) were not copied .* \d+ MB are free/);
+    expect(r.out).toMatch(/CMD=[1-9]/);
+    expect(existsSync(join(s.agent, '.cargo'))).toBe(false);
+    expect(s.log()).not.toMatch(/ tar /);
+  });
+
+  it('keeps 2 GB free, and nothing it starts runs for ever', () => {
+    const s = shared('share-reserve');
+    s.put(s.code, '.cargo/registry/a');
+    s.put(s.agent, '.cargo/registry/old');
+    const df = (kb: number): void => { writeFileSync(join(s.bin, 'df'), `#!/bin/sh\necho head\necho "fs 9999999 1 ${kb} 1% /"\n`); chmodSync(join(s.bin, 'df'), 0o755); };
+    df(2 * 1024 * 1024);
+    const full = s.run('net_agent_begin build\n');
+    expect(full.out).toContain('::warning::the downloaded packages');
+    // The older copy is gone either way: it is stale.
+    expect(existsSync(join(s.agent, '.cargo/registry'))).toBe(false);
+    df(3 * 1024 * 1024);
+    writeFileSync(join(s.b.dir, 'sudo.log'), '');
+    const r = s.run('net_agent_begin build\n');
+    expect(r.out).not.toContain('::warning::the downloaded packages');
+    expect(existsSync(join(s.agent, '.cargo/registry/a'))).toBe(true);
+    const asAccount = s.log().split('\n').filter((l) => /^zforge-(code|agent) .* -- (sh|du|tar|timeout) /.test(l));
+    expect(asAccount.length).toBeGreaterThanOrEqual(5);
+    for (const l of asAccount) expect(l).toContain('-- timeout -k 10 300 ');
   });
 
   it('the reviewer\'s run copies nothing', () => {

@@ -1636,10 +1636,11 @@ describe('AI review in the workflow', () => {
     // back, every render of this file is byte for byte the one before.
     // Re-pinned 2027-01-02 (the installed packages go to the agent's account): only the prelude's sha256 (the old pins pass with it put back).
     // Re-pinned the same day (env -u in the agent's command): only the prelude's sha256.
+    // Re-pinned the same day (the packages' copy is measured and timed; two more variables dropped): only the prelude's sha256.
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', 'e8ac765f9516973824f4852ea56d869c7e05c3f0ea15c0d516d21e7ccd47c8c5'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '8587321f25d5fc2755b9defadd73372abd89511ba34188972adab3b20116c6c0'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '51ec8ef12ffc40181ebe95192f9f3084df6de7b69cf40f9692d836e54db447f8'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '247427b9fb969053dce59a4ca5365a4f36ebc1a81de9cdf87f42bd9a2b6e1219'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', 'eb63dd199656989d43fbe09d2e8fc60788ead026371e36e94bad373d9e534845'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '6691461c96abc01f880996351cd7f34150369b3516ac06b794a8bd26ff52a30c'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -1822,10 +1823,11 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2027-01-01 (a package the lock file does not hold, and pnpm's flag, in the scan fix note): only the prelude's sha256 (render diff checked).
     // Re-pinned 2027-01-02 (the installed packages go to the agent's account): only the prelude's sha256 (the old pins pass with it put back).
     // Re-pinned the same day (env -u in the agent's command): only the prelude's sha256.
+    // Re-pinned the same day (the packages' copy is measured and timed; two more variables dropped): only the prelude's sha256.
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', 'feda4918f49b76d996e64e9449c6eab4113e316a72bd80651d09ea3a0952779f'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', 'dae220ddd72f2ddfbdf110bc8c76aa68b2f60e32686ff324ed2812fcc6f222f1'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', 'dd8570f917e61c2f21ab3edd89757418b765c0fd0b54ed58f62822aa9b0ce6b8'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', 'c7061383e1a116f968a24a362763fe9a4f19f070623189a0017953f8700c791f'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '4df120d3e07ec9a2385b0b52cd57c69f286320722f3db078aa9587543f1f95c3'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '714ff9d6741e9b17091ee6676a89d8ff4c9e1ce508768b3c40ada06d72ea63e9'],
     ];
     for (const [c, h, want] of cases) {
       const a = getAdapter(h as never);
