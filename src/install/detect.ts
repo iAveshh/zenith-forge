@@ -39,6 +39,11 @@ const SAFE_NAME = /^[A-Za-z0-9._-]+$/;
 const SOLUTION = /\.slnx?$/;
 /** MSBuild counts these beside a solution: a bare `dotnet test` fails when there is more than one (MSB1011). */
 const DOTNET_PROJECT = /\.[^.]+proj$/;
+/**
+ * The test runner of .NET in global.json, which may hold comments, so it is not read as JSON. With it `dotnet test`
+ * takes a solution after `--solution` and a project after `--project` only.
+ */
+const TESTING_PLATFORM = /"runner"\s*:\s*"Microsoft\.Testing\.Platform"/;
 /** Strings, comments, brackets, `=`, newlines and bare words; commas and blanks are skipped. */
 const TOML_TOKEN = /"""[\s\S]*?(?:"""|$)|\'\'\'[\s\S]*?(?:\'\'\'|$)|"[^"\\\n]*(?:\\.[^"\\\n]*)*"|"[^\n]*|'[^'\n]*'|#[^\n]*|[\[\]{}=\n]|[^\s"'#[\]{}=,]+/g;
 
@@ -196,14 +201,19 @@ export function detectStack(root: string): DetectedStack | null {
     const solutions = names.filter((n) => SOLUTION.test(n) && has(n));
     const projects = names.filter((n) => DOTNET_PROJECT.test(n) && has(n));
     const count = solutions.length + projects.length;
+    const platform = TESTING_PLATFORM.test(text('global.json') ?? '');
+    const safe = (name: string): boolean => SAFE_NAME.test(name) && !name.startsWith('-');
+    // `from` is the solution or project; `target`: the commands name it.
     const of = (from: string, target?: string, warning?: string): Commands => {
       const to = target === undefined ? '' : ` ${target}`;
-      return { language: 'csharp', testCommand: `dotnet test${to}`, installCommand: `dotnet restore${to}`, from, ...(warning !== undefined && { warning }) };
+      // A name that cannot go into a command is left out: a bare dotnet test finds the one there is.
+      const tested = platform && (target !== undefined || safe(from)) ? ` ${SOLUTION.test(from) ? '--solution' : '--project'} ${from}` : to;
+      return { language: 'csharp', testCommand: `dotnet test${tested}`, installCommand: `dotnet restore${to}`, from, ...(warning !== undefined && { warning }) };
     };
     const none = (from: string, warning: string): Commands => ({ language: 'csharp', testCommand: TEST_COMMAND_UNSET, from, warning });
     // A command names `folder` + `name`; a name that starts with `-` would be read as an option.
     const named = (folder: string, name: string, warning?: string): Commands =>
-      SAFE_NAME.test(name) && !name.startsWith('-')
+      safe(name)
         ? of(`${folder}${name}`, `${folder}${name}`, warning)
         : none(`${folder}${name}`, `the name of ${folder}${name} cannot go into a command as it is: rename it, or give the command that runs your tests`);
 

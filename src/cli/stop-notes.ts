@@ -56,6 +56,7 @@ const SHAPES: RegExp[][] = [
     /^(\S+ > .+) FAILED$/, // Gradle
     /^Failed (.+?) \[(?:< )?\d+ ?(?:ms|s|m|h)\b[^[\]]{0,20}\]$/, // dotnet test
     /^\[xUnit\.net [\d:.]+\] (.+) \[FAIL\]$/, // xunit under dotnet test
+    /^failed (.+) \((?:\d+[dhms] )*\d+ms\)$/, // dotnet test with Microsoft.Testing.Platform
   ],
   [/^● (?!Console$)(.+)$/, /^[✗✘×✖] (.+)$/, /^not ok \d+ - (.+)$/],
   [/^FAIL (\S+)$/],

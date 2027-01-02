@@ -257,6 +257,35 @@ describe('.NET solutions and project files', () => {
   const named = (target: string): object => ({ language: 'csharp', testCommand: `dotnet test ${target}`, installCommand: `dotnet restore ${target}` });
   const accepted = (found: DetectedStack): void => { expect(() => stackCommandPrefixes({ stack: found } as unknown as ZforgeConfig)).not.toThrow(); };
 
+  // global.json may hold comments.
+  const MTP = '// c\n{"sdk":{}, /* x */ "test":{"runner": "Microsoft.Testing.Platform"}}\n';
+
+  it('with the Microsoft.Testing.Platform runner the solution or project is named with its switch', () => {
+    const rows: [Record<string, string>, string, string][] = [
+      [{ 'App.slnx': '' }, 'dotnet test --solution App.slnx', 'dotnet restore'],
+      [{ 'App.csproj': '' }, 'dotnet test --project App.csproj', 'dotnet restore'],
+      [{ 'src/App.slnx': '' }, 'dotnet test --solution src/App.slnx', 'dotnet restore src/App.slnx'],
+      [{ 'Shop.sln': '', 'Shop.csproj': '' }, 'dotnet test --solution Shop.sln', 'dotnet restore Shop.sln'],
+      // A name that cannot go into a command: a bare dotnet test finds the one there is.
+      [{ 'My App.sln': '' }, 'dotnet test', 'dotnet restore'],
+    ];
+    for (const [files, testCommand, installCommand] of rows) {
+      const found = detectStack(project({ ...files, 'global.json': MTP }))!;
+      expect(found, testCommand).toMatchObject({ testCommand, installCommand });
+      accepted(found);
+    }
+  });
+
+  it('without that runner the commands are as they were, also with a broken or linked global.json', () => {
+    for (const json of ['{"sdk":{"version":"10.0.100"}}', '{"test":{"runner":"VSTest"}}', '{ broken', '']) {
+      expect(detectStack(project({ 'src/App.slnx': '', 'global.json': json })), json).toMatchObject({ testCommand: 'dotnet test src/App.slnx' });
+      expect(detectStack(project({ 'App.slnx': '', 'global.json': json })), json).toMatchObject({ testCommand: 'dotnet test' });
+    }
+    const linked = project({ 'App.slnx': '', 'real.json': MTP });
+    symlinkSync(join(linked, 'real.json'), join(linked, 'global.json'));
+    expect(detectStack(linked)).toMatchObject({ testCommand: 'dotnet test' });
+  });
+
   it('the one solution in src/ is named when the root has none', () => {
     const found = detectStack(project({ 'README.md': '', 'src/Shop.sln': '', 'src/Web/Web.csproj': '' }))!;
     expect(found).toEqual({ ...named('src/Shop.sln'), from: 'src/Shop.sln', also: [] });
