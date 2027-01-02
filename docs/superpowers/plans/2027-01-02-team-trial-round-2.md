@@ -6,7 +6,7 @@
 
 **Spec:** the trial plan that the owner chose on 2027-01-02, "Full week, API key". Its rows and pass marks are copied into `acceptance/team-trial-round-2.md` before the first day.
 
-**Architecture:** the trial runs in [zforge-trial-leave](https://github.com/iAveshh/zforge-trial-leave) on zforge 2.4.1. A second, private copy without zforge takes the tickets that are built the usual way. The requests, hidden tests, review checklist and clock stay outside both repositories until the trial ends, because both developers and the agents could read them there.
+**Architecture:** the trial runs in [zforge-trial-leave](https://github.com/iAveshh/zforge-trial-leave) on zforge 2.4.1. A second, private copy without zforge takes the tickets that are built the usual way. The requests, hidden tests and review checklist stay outside both repositories until the trial ends, because both developers and the agents could read them there. The developers get the clock directly.
 
 ## Global constraints
 
@@ -25,7 +25,7 @@
 | Code owner | only zforge's own files | the owner, for every file: a bot opens zforge's pull requests, so without this a developer could approve their own ticket |
 | Required check `test` | on | off: GitHub does not start it for commits that zforge pushes, and zforge runs the same tests itself |
 | Deploy approver | not readable from a cloud session | the owner only, and administrators cannot skip it |
-| Open changes | none | none |
+| Open changes | none before PR 109 | none |
 
 ## Review focus
 
@@ -45,7 +45,7 @@ Files in zforge-trial-leave: everything `zforge install` writes, `zforge.yaml`, 
 - [x] Make the owner code owner of every file, outside zforge's block.
 - [x] `validate-config` says ok, and `npm run typecheck`, `npm test` and `npm run build` pass.
 - [ ] Open the pull request ([PR 109](https://github.com/iAveshh/zforge-trial-leave/pull/109)), have it reviewed, and merge it after the owner's yes and before the new branch rule.
-- [ ] Create the label `zforge:small`.
+- [x] Create the label `zforge:small`.
 
 ### Task 2: the trial kit (not in a public repository)
 
