@@ -116,13 +116,13 @@ describe('the list', () => {
     answer = json(JSON.stringify([
       entry('1'),
       // Other kinds of issue and other states that the tool has.
-      ...['default', 'csp', 'transaction', 'generic'].map((type, i) => entry(String(10 + i), { type })),
+      ...['default', 'csp', 'transaction', 'generic', 'feedback', 'userreportv2'].map((type, i) => entry(String(10 + i), { type })),
       entry('20', { status: 'resolved' }), entry('21', { status: 'ignored' }),
       entry('30', { type: 'zzz' }), entry('31', { type: undefined }), entry('32', { status: 'zzz' }),
     ]));
     const r = await source().list();
     expect(r.alerts.map((a) => a.id)).toEqual(['1']);
-    expect([r.leftOut, r.dropped]).toEqual([6, ['30', '31', '32']]);
+    expect([r.leftOut, r.dropped]).toEqual([8, ['30', '31', '32']]);
   });
 });
 

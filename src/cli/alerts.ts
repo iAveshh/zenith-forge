@@ -186,7 +186,9 @@ async function readAlerts(a: Alerts, i: { gh: AlertsGithub; root: string; now: D
     });
     return out.filter((r) => r !== null);
   });
-  if (read === 0 && failed.length > 0 && failed.every((e) => e.reason === 'unreachable')) throw failed.at(-1)!;
+  // A single event that answers with a server error may be that event's own fault: the list was read.
+  const oneEvent = failed.length === 1 && failed[0]!.status !== undefined && failed[0]!.status !== 429;
+  if (read === 0 && !oneEvent && failed.length > 0 && failed.every((e) => e.reason === 'unreachable')) throw failed.at(-1)!;
   const entries = listed.alerts.length + listed.dropped.length + listed.leftOut;
   if (entries > 0 && dropped.length === entries) throw new AlertReadError('not-understood');
 
@@ -197,17 +199,20 @@ async function readAlerts(a: Alerts, i: { gh: AlertsGithub; root: string; now: D
   };
   if (notShown.dropped > 0) process.stderr.write(`::warning::${notShown.dropped} alert(s) are not in a form that zforge knows\n`);
 
-  const d = judge(a, records, tickets, before ?? EMPTY_STATE, i.now, i.root);
-  const write = needsWrite(d, before, i.now, shownHash(d, { full: listed.full, notShown }));
-  return handover('ok', { count: records.length, full: listed.full, records, write, ...notShown });
+  // Cut first: `write` sees these records only, and decides and hashes from them.
+  const cut = fit(handover('ok', { full: listed.full, records, ...notShown }));
+  const d = judge(a, cut.records, tickets, before ?? EMPTY_STATE, i.now, i.root);
+  return { ...cut, write: needsWrite(d, before, i.now, shownHash(d, { full: cut.full, notShown })) };
 }
 
-/** One line of at most HANDOVER_MAX bytes: records are left out from the end, and `full` says there were more. */
-function line(h: Handover): string {
+const line = (h: Handover): string => `${JSON.stringify(h)}\n`;
+
+/** The handover cut to one line of at most HANDOVER_MAX bytes: records are left out from the end, and `full` says so. */
+function fit(h: Handover): Handover {
   let { records, full } = h;
   for (;;) {
-    const s = `${JSON.stringify({ ...h, full, count: records.length, records })}\n`;
-    if (Buffer.byteLength(s) <= HANDOVER_MAX || records.length === 0) return s;
+    const cut = { ...h, full, count: records.length, records };
+    if (Buffer.byteLength(line(cut)) <= HANDOVER_MAX || records.length === 0) return cut;
     records = records.slice(0, -1);
     full = true;
   }

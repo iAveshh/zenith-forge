@@ -311,6 +311,21 @@ describe('alerts fetch', () => {
       expect([f.h['status'], f.h['reason'], f.h['code']]).toEqual(['failed', reason, code]);
     });
 
+  it.each([500, 503])('stays ok when the only event asked for answers %s: the list was read', async (status) => {
+    const w = world();
+    w.tool.add('31');
+    w.tool.add('32', { count: '3' }, null);
+    w.tool.eventStatus.set('31', status);
+    expect(await fetchStep(w)).toMatchObject({ rc: 0, h: { status: 'ok', unread: 1, unreadIds: ['31'] } });
+  });
+
+  it.each([429, 0])('fails when the only event asked for fails with %s', async (status) => {
+    const w = world();
+    w.tool.add('31');
+    w.tool.eventStatus.set('31', status);
+    expect(await fetchStep(w)).toMatchObject({ rc: 1, h: { status: 'failed', reason: 'unreachable' } });
+  });
+
   it('fails at once for a key that may not read an event', async () => {
     const w = world();
     w.tool.add('31');
@@ -445,6 +460,22 @@ describe('alerts fetch', () => {
     expect(await shows()).toBe(false);
   });
 
+  it('asks for no write when only counts of what the overview lists grow, and renews them once a day', async () => {
+    const w = world();
+    ticket(w.gh, '40', { state: 'closed', state_reason: 'not_planned', closed_at: ago(HOUR), closed_by: { type: 'User' } });
+    for (let i = 41; i < 51; i++) ticket(w.gh, String(i));
+    w.tool.add('31');
+    w.tool.add('32', { count: '200' });
+    w.tool.add('40');
+    await read(w);
+    // Held and silenced errors go on, and the two held ones change places.
+    Object.assign(w.tool.issues[0]!, { count: '300', userCount: 1, lastSeen: '2027-02-01T11:59:00Z' });
+    Object.assign(w.tool.issues[1]!, { count: '900', userCount: 99 });
+    Object.assign(w.tool.issues[2]!, { count: '500' });
+    expect((await fetchStep(w)).h['write']).toBe(false);
+    expect((await fetchStep(w, { now: () => new Date(NOW.getTime() + 24 * HOUR) })).h['write']).toBe(true);
+  });
+
   it('writes when only a silenced count is dropped', async () => {
     const w = world();
     const t = ticket(w.gh, '31', { state: 'closed', state_reason: 'not_planned', closed_at: ago(HOUR), closed_by: { type: 'User' } });
@@ -491,6 +522,10 @@ describe('alerts fetch', () => {
       expect(f.h['count']).toBeGreaterThan(30);
       expect(f.h['count']).toBeLessThan(100);
       expect(f.h['records'][0].id).toBe('1');
+      // Every one of them is held back: the next read has no reason to write, though the list was cut.
+      for (let i = 900; i < 910; i++) ticket(w.gh, String(i));
+      await writeStep(w, (await fetchStep(w)).text);
+      expect((await fetchStep(w)).h['write']).toBe(false);
     } finally {
       execFileSync('git', ['-C', repo, 'reset', '-q', '--hard', commit]);
     }

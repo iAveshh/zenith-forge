@@ -126,7 +126,7 @@ function notRead(n: NotShown): string[] {
 
 type OverviewOptions = { full: boolean; notShown?: NotShown; link?(r: AlertRecord): string };
 
-/** What the overview lists, without its times. */
+/** What the overview lists. */
 function lists(d: Decision, o: OverviewOptions): string[] {
   const link = (r: AlertRecord, text: string): string => (o.link === undefined ? text : `[${text}](${o.link(r)})`);
   return [
@@ -148,8 +148,21 @@ function lists(d: Decision, o: OverviewOptions): string[] {
   ];
 }
 
-/** Changes when the overview would show something else. */
-export const shownHash = (d: Decision, o: Omit<OverviewOptions, 'link'>): string => sum(lists(d, o).join('\n'));
+/**
+ * Changes when the overview would list something else: which errors and tickets, under which limit, and what got no
+ * record. Times, users and "seen N times" do not count, or a live error would start a write at every read.
+ */
+export function shownHash(d: Decision, o: Omit<OverviewOptions, 'link'>): string {
+  const n = o.notShown;
+  return sum(JSON.stringify([
+    o.full,
+    d.held.map((h) => `${h.record.id} ${h.why}`).sort(),
+    d.noPlace.map((r) => r.id).sort(),
+    d.silent.map((s) => `${s.ticket} ${s.record.id}`).sort(),
+    [...d.botClosed].sort((a, b) => a - b),
+    n === undefined ? null : [n.unread, n.unreadIds, n.dropped, n.droppedIds, n.leftOut],
+  ]));
+}
 
 export function overviewText(d: Decision, o: OverviewOptions & { now: Date }): string {
   const { state } = d;

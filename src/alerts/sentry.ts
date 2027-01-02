@@ -9,8 +9,13 @@ const LIMIT = 100;
 const MAX_BYTES = 10 * 1024 * 1024;
 const TIMEOUT_MS = 30_000;
 const FRAMES_MAX = 100;
-/** What the tool can list beside an unresolved error. These are left out on purpose. */
-const OTHER_TYPES = new Set<unknown>(['default', 'csp', 'hpkp', 'expectct', 'expectstaple', 'nel', 'transaction', 'generic']);
+/**
+ * What the tool can list beside an unresolved error. These are left out on purpose. Relay's event schema has
+ * `userreportv2` for user feedback; `feedback` is what Sentry is believed to store (not seen on a real Sentry).
+ */
+const OTHER_TYPES = new Set<unknown>([
+  'default', 'csp', 'hpkp', 'expectct', 'expectstaple', 'nel', 'transaction', 'generic', 'feedback', 'userreportv2',
+]);
 const OTHER_STATES = new Set<unknown>(['resolved', 'ignored', 'muted']);
 
 type Obj = Record<string, unknown>;

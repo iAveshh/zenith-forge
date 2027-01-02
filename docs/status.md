@@ -15,7 +15,8 @@ The agents are Claude Code and Copilot. Cursor stays deferred. OpenCode support 
 Production errors from Sentry or GlitchTip become GitHub issues ([guide](guides/alerts.md)). A project's own script as a source is not built.
 
 - **Seen:** on 2027-01-02 a real GlitchTip (image `c25e1eb4cfda`) with errors sent by `@sentry/node` 11.30.0: `alerts fetch` and `write` of the built CLI, run by hand over https, with a stand-in `gh` (`acceptance/alerts.md`). GlitchTip gave no number of users.
-- **Only tests show:** the rendered workflow's scripts, the whole way from an error to the ticket that the agent reads, hostile texts, the limits, the failures (an unreadable event, a rate limit, an unknown form), install, update and check.\n- **From documents, not seen:** the names of the other kinds of issue that are left out on purpose (`default`, `csp`, `transaction`, `generic` and the like). An unknown name is counted as not understood.
+- **Only tests show:** the rendered workflow's scripts, the whole way from an error to the ticket that the agent reads, hostile texts, the limits, the failures (an unreadable event, a rate limit, an unknown form), install, update and check.
+- **From documents, not seen:** the names of the other kinds of issue that are left out on purpose (`default`, `csp`, `transaction`, `generic` and the like). An unknown name is counted as not understood.
 - **Not seen:** Sentry itself (its free plan has no API access), and real GitHub: the workflow, its schedule and environment, job outputs between the two jobs, the tickets and labels, a person's label.
 
 ## New in 2.3.0
