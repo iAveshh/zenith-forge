@@ -72,7 +72,7 @@ const PAGES = ['README.md', ...markdownIn('docs'), ...markdownIn('docs/guides')]
 const SOURCES = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts')).map((f) => join('src', f));
 
 /** The release the install lines of the documents name. */
-const PUBLISHED = '2.4.0';
+const PUBLISHED = '2.4.1';
 /** The lines of the checked way for a release. Releases from 2.4.1 on carry their signed proof, which `--bundle` takes. */
 function checkedWay(version: string): string[] {
   const file = `./zforge-${version}/zenith-forge-${version}.tgz`;
