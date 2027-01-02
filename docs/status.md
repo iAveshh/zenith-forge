@@ -18,6 +18,12 @@ The changelog lists what is new. The trial before the release ran five tickets o
 - **Only tests show:** the repairs of the faults that these trials found (SR1 to SR4, RT1 and RT2), a plain `git rm` by an agent, the setting for the thinking effort, "Answered" lines in a spec. RT2 and SR4 change only the agents' instructions; no test shows that an agent follows them.
 - **Left open in `settle`:** a workflow that is force-cancelled (no further job runs), a settle job that fails (it says so on the pull request), a run of the same change that reads the branch before the settle job has pushed, and a run that started on a killed job's records whose agent force-pushes the settle commit away and ends with success. With `network.mode: off` an agent runs as the same user as the job's own scripts and can make the job end with success without its later checks, so `settle` does not run then; with the limit on, the agent has its own account. `deploy.json` is not yet one of the run job's trusted records: a successful run job keeps one its agent pushed.
 
+## On main, after 2.4.1
+
+- **The package scan names what it could not check.** In 2.4.0 and 2.4.1 it said "nothing open" for a package whose version stands in another file, as with Spring Boot and .NET central versions. Now .NET central versions are checked, and every package without an exact version is counted and named as not checked. Shown by tests and by the real OSV-Scanner on copies of two real projects, not on real GitHub.
+- **.NET:** test folders such as `Shop.UnitTests`, a solution in `src/`, and the names of failing tests. Shown by tests only, without a .NET SDK.
+- **Two project types at the root:** the set-up says which tests its command does not run. Shown by tests only.
+
 ## New in 2.4.1
 
 For a private zenith-forge repository (`superpowers/specs/2027-01-02-private-repository-design.md`). Published and checked on 2027-01-02 while the repository was public.

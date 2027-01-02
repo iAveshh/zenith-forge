@@ -724,6 +724,17 @@ Design: `docs/superpowers/specs/2026-12-31-approved-tests-in-conflicts-design.md
 - [x] Merge, with the owner's yes (PR 127, 2026-12-31).
 - [ ] Seen on real GitHub: ML-32 to ML-34, with the next real conflict. No trial of its own.
 
+## More languages: Java, .NET, Go and Rust (owner, 2027-01-02: "Repairs, then five tickets")
+
+Plan of the repairs: `docs/superpowers/plans/2027-01-02-language-gaps.md`.
+
+- [x] Free checks without an agent: five gaps found in 2.4.1. The serious one: the package scan said "nothing open" for a package whose version stands in another file (Spring Boot, .NET central versions).
+- [x] The repairs: built, reviewed by another agent, its findings repaired.
+- [ ] Merge, with the owner's yes.
+- [ ] Four public trial repositories, each with a copy of an open source app; the set-up, the tests and the network limit checked on GitHub's runner without an agent.
+- [ ] Five tickets, up to 60 USD of use on the owner's licence, Sonnet 5.6 builds and Opus 5.6 reviews: two in Java (with a merge conflict, ML-32), one each in .NET and Rust (network limit on) and Go (a person's reply reaches the build).
+- [ ] Owner decides: may zforge look up the versions of public parents such as Spring Boot at Maven Central? Today it says "not checked".
+
 ## Next: clearer text on GitHub (owner, 2026-12-25)
 
 Design: `docs/superpowers/specs/2026-12-25-github-text-design.md`; plan: `docs/superpowers/plans/2026-12-25-github-text.md`. The owner chose layout A ("A. box is good") on 2026-12-25.
