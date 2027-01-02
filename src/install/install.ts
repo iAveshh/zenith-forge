@@ -625,12 +625,13 @@ const checkWarnings = (found: DetectedStack | null): string[] => (found?.checksN
 /** For a project that has no lint or type check yet: what the two settings would be. Said, never written. */
 function checkSuggestion(found: DetectedStack | null, config: ZforgeConfig): Suggestion[] {
   const { lintCommand, typeCommand } = config.stack;
-  if (found === null || lintCommand !== undefined || typeCommand !== undefined) return [];
-  const lines = (['lintCommand', 'typeCommand'] as const).flatMap((k) => (found[k] === undefined ? [] : [`  ${k}: ${found[k]}\n`]));
-  if (lines.length === 0 && found.checksNote === undefined) return [];
+  if (lintCommand !== undefined || typeCommand !== undefined) return [];
+  const lines = (['lintCommand', 'typeCommand'] as const).flatMap((k) => (found?.[k] === undefined ? [] : [`  ${k}: ${found[k]}\n`]));
+  const how = lines.length > 0 ? '' : ' To set them, add them under stack in zforge.yaml, each with the command that runs the check, and run the install again.';
+  const note = found?.checksNote === undefined ? '' : ` Note: ${oneLine(found.checksNote)}.`;
   return [{
     setting: 'stack.lintCommand, stack.typeCommand',
-    why: `zforge can run your linter and type checker on every change: a new problem stops it, and old ones are only counted.${found.checksNote === undefined ? '' : ` Note: ${oneLine(found.checksNote)}.`}`,
+    why: `zforge can run your linter and type checker on every change: a new problem stops it, and old ones are only counted.${how}${note}`,
     ...(lines.length > 0 && { yaml: `stack:\n${lines.join('')}` }),
   }];
 }

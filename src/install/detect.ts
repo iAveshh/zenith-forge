@@ -43,12 +43,12 @@ const SAFE_NAME = /^[A-Za-z0-9._-]+$/;
 const TOML_TOKEN = /"""[\s\S]*?(?:"""|$)|\'\'\'[\s\S]*?(?:\'\'\'|$)|"[^"\\\n]*(?:\\.[^"\\\n]*)*"|"[^\n]*|'[^'\n]*'|#[^\n]*|[\[\]{}=\n]|[^\s"'#[\]{}=,]+/g;
 
 /**
- * The strings of every array in a TOML text, by dotted key (`project.dependencies`); every other key and every table
- * header is listed with no strings. Not a TOML parser: enough to read lists of requirements and to see what is set.
+ * The strings of every array in a TOML text, by dotted key (`project.dependencies`), with the value as written (without
+ * blanks and commas); every other key and every table header is listed with no strings. Not a TOML parser: enough to read lists of requirements and to see what is set.
  * Strings inside an inline table (`{include-group = "x"}`) are not items of the array.
  */
-function tomlArrays(text: string): [string, string[]][] {
-  const out: [string, string[]][] = [];
+function tomlArrays(text: string): [key: string, items: string[], value: string][] {
+  const out: [string, string[], string][] = [];
   const unquote = (token: string): string => token.replace(/^(["'])(.*)\1$/, '$2');
   let table = '';
   let line: string[] = [];
@@ -58,7 +58,7 @@ function tomlArrays(text: string): [string, string[]][] {
     if (eq < 0) {
       if (line[0] === '[') {
         table = line.filter((t) => t !== '[' && t !== ']').map(unquote).join('');
-        out.push([table, []]);
+        out.push([table, [], '']);
       }
     } else {
       const key = [table, line.slice(0, eq).map(unquote).join('')].filter(Boolean).join('.');
@@ -69,7 +69,7 @@ function tomlArrays(text: string): [string, string[]][] {
         else if (t === ']' || t === '}') nest.pop();
         else if (nest.join('') === '[' && /^["']/.test(t)) items.push(unquote(t));
       }
-      out.push([key, items]);
+      out.push([key, items, line.slice(eq + 1).join('')]);
     }
     line = [];
   };
@@ -90,6 +90,12 @@ function tomlArrays(text: string): [string, string[]][] {
 
 /** The package a requirement names, as PyPI compares names; empty for a line that names none. */
 const packageName = (requirement: string): string => (/^\s*([A-Za-z0-9._-]+)/.exec(requirement)?.[1] ?? '').toLowerCase().replace(/[-_.]+/g, '-');
+
+/** The package a requirement installs everywhere: none when an environment marker limits it to some. */
+const installedName = (requirement: string): string => {
+  const own = requirement.replace(/(^|\s)#.*$/, '');
+  return own.includes(';') ? '' : packageName(own);
+};
 
 const bringsPytest = (requirements: string[]): boolean => requirements.some((r) => BRINGS_PYTEST.has(packageName(r)));
 
@@ -122,7 +128,11 @@ const checks = (lintCommand: string | undefined, typeCommand: string | undefined
 const NO_LINTER = checks(undefined, undefined, ['zforge found no linter for this kind of project: to have one checked, set stack.lintCommand to the command of yours']);
 
 /** An option by which a lint script rewrites files: such a script would change the code it is meant to judge. */
-const REWRITES = /(?:^|\s)(--(?:fix|write))(?=[\s=;&|]|$)/;
+const REWRITES = [/(?:^|\s)(--(?:fix|write|apply|apply-unsafe))(?=[\s=;&|]|$)/, /\bprettier\b[^;&|]*?\s(-w)(?=[\s;&|]|$)/];
+/** `tsc` that watches: it never ends. */
+const WATCHES = [/\btsc\b[^;&|]*?\s(--watch|-w)(?=[\s=;&|]|$)/];
+/** Another script that a script runs: `npm run x`, `pnpm x`, `yarn x`. */
+const RUNS_SCRIPT = /\b(?:npm|pnpm|yarn)\s+(?:run\s+)?([\w:.-]+)/g;
 
 /** The checks of a package.json: its own scripts, else `tsc` when TypeScript is installed and set up. */
 function nodeChecks(pkg: unknown, script: (name: string) => string, tsc: string, tsconfig: boolean): Checks {
@@ -132,9 +142,15 @@ function nodeChecks(pkg: unknown, script: (name: string) => string, tsc: string,
   const text = (name: string): string | undefined => (Object.hasOwn(scripts, name) && typeof scripts[name] === 'string' && scripts[name].trim() !== '' ? scripts[name] : undefined);
   const command = (name: string | undefined, check: string, key: string): string | undefined => {
     if (name === undefined) return undefined;
-    const option = REWRITES.exec(text(name)!)?.[1];
-    if (option === undefined) return script(name);
-    notes.push(`the ${name} script of package.json changes files (${option}), so it was not set as the ${check} check: set ${key} to a command that only reports`);
+    const own = text(name)!;
+    // The script and those it runs, one level deep, without quotes so that `"--fix"` counts.
+    const all = [own, ...[...own.matchAll(RUNS_SCRIPT)].map((m) => text(m[1]!) ?? '')].map((s) => s.replace(/["']/g, ''));
+    const option = (patterns: RegExp[]): string | undefined => all.flatMap((s) => patterns.flatMap((p) => p.exec(s)?.[1] ?? []))[0];
+    const rewrites = option(REWRITES);
+    const watches = option(WATCHES);
+    if (rewrites === undefined && watches === undefined) return script(name);
+    const why = rewrites !== undefined ? `changes files (${rewrites})` : `runs tsc with ${watches}, which never ends`;
+    notes.push(`the ${name} script of package.json ${why}, so it was not set as the ${check} check: set ${key} to a command that only reports`);
     return undefined;
   };
   const lint = command(text('lint') === undefined ? undefined : 'lint', 'lint', 'stack.lintCommand');
@@ -233,7 +249,8 @@ export function detectStack(root: string): DetectedStack | null {
     };
     const lint = pick('stack.lintCommand', 'lint', [
       ['ruff', 'ruff check', has('ruff.toml') || has('.ruff.toml') || inToml('ruff')],
-      ['flake8', 'flake8', has('.flake8') || section('setup.cfg', 'flake8') || section('tox.ini', 'flake8') || inToml('flake8')],
+      // uv puts its .venv into the project folder, and flake8 reads it unless told not to.
+      ['flake8', prefix?.includes(' uv ') === true ? 'flake8 --extend-exclude .venv' : 'flake8', has('.flake8') || section('setup.cfg', 'flake8') || section('tox.ini', 'flake8') || inToml('flake8')],
     ]);
     const types = pick('stack.typeCommand', 'type', [
       ['mypy', 'mypy .', has('mypy.ini') || has('.mypy.ini') || section('setup.cfg', 'mypy') || inToml('mypy')],
@@ -244,27 +261,41 @@ export function detectStack(root: string): DetectedStack | null {
 
   /** The packages in the arrays of pyproject.toml whose key `wanted` takes. */
   const listed = (wanted: (key: string) => boolean): Set<string> =>
-    new Set(tomlArrays(text('pyproject.toml') ?? '').flatMap(([key, items]) => (wanted(key) ? items.map(packageName) : [])));
+    new Set(tomlArrays(text('pyproject.toml') ?? '').flatMap(([key, items]) => (wanted(key) ? items.map(installedName) : [])));
 
-  /** What `poetry install` brings: the main dependencies and every group that is not marked optional. */
+  /** What `poetry install` brings: the main dependencies and every group, without what is marked optional or has a marker. */
   const poetryPackages = (): Set<string> => {
     const toml = tomlArrays(text('pyproject.toml') ?? '');
-    const optional = new Set(toml.flatMap(([key]) => /^tool\.poetry\.group\.([^.]+)\.optional$/.exec(key)?.[1] ?? []));
+    const groups = new Set(toml.flatMap(([key, , value]) => (value === 'false' ? [] : /^tool\.poetry\.group\.([^.]+)\.optional$/.exec(key)?.[1] ?? [])));
     const names = listed((k) => k === 'project.dependencies');
-    for (const [key] of toml) {
-      const m = /^tool\.poetry\.(?:dependencies|dev-dependencies|group\.([^.]+)\.dependencies)\.([^.]+)/.exec(key);
-      if (m !== null && !optional.has(m[1] ?? '')) names.add(packageName(m[2]!));
+    // A dependency is one line (a string, an inline table) or a table of its own: each of its keys is looked at.
+    const left = new Set<string>();
+    const found = new Set<string>();
+    for (const [key, , value] of toml) {
+      const m = /^tool\.poetry\.(?:dependencies|dev-dependencies|group\.([^.]+)\.dependencies)\.([^.]+)(?:\.([^.]+))?$/.exec(key);
+      if (m === null || groups.has(m[1] ?? '')) continue;
+      const name = packageName(m[2]!);
+      found.add(name);
+      const limited = m[3] === undefined ? /(?:optional=(?!false)|(?:markers|platform|python)=)/.test(value) : (m[3] === 'optional' && value !== 'false') || ['markers', 'platform', 'python'].includes(m[3]);
+      if (limited) left.add(name);
     }
-    return names;
+    return new Set([...names, ...[...found].filter((n) => !left.has(n))]);
   };
 
-  /** What `uv sync` brings: the project's dependencies and its development group, no extra. */
-  const uvPackages = (): Set<string> => listed((k) => ['project.dependencies', 'dependency-groups.dev', 'tool.uv.dev-dependencies'].includes(k));
+  /** What `uv sync` brings: the project's dependencies and the default groups (only `dev` unless the project says). */
+  const uvPackages = (): Set<string> => {
+    const set = tomlArrays(text('pyproject.toml') ?? '').find(([key]) => key === 'tool.uv.default-groups');
+    const all = set !== undefined && /^["']all["']$/.test(set[2]);
+    const groups = set === undefined ? ['dev'] : set[1];
+    return listed((k) => k === 'project.dependencies'
+      || (k.startsWith('dependency-groups.') && (all || groups.includes(k.slice('dependency-groups.'.length))))
+      || (k === 'tool.uv.dev-dependencies' && (all || groups.includes('dev'))));
+  };
 
   const requirements = (): Commands | undefined => {
     if (!has('requirements.txt')) return undefined;
     const files = ['requirements.txt', ...DEV_REQUIREMENTS.filter(has)];
-    const installed = new Set(files.flatMap((f) => (text(f) ?? '').split('\n').map(packageName)));
+    const installed = new Set(files.flatMap((f) => (text(f) ?? '').split('\n').map(installedName)));
     return { ...simple(files.join(' and '), 'python', 'python3 -m pytest', `python3 -m pip install ${files.map((f) => `-r ${f}`).join(' ')}`)!, ...pythonChecks(installed) };
   };
 
@@ -297,6 +328,18 @@ export function detectStack(root: string): DetectedStack | null {
     : checks(undefined, undefined, [`${golangci} is there but nothing installs golangci-lint, so no lint check was set: install it in stack.installCommand and set stack.lintCommand to golangci-lint run, or set it to go vet ./...`]);
   const go = simple(first('go.mod'), 'go', 'go test ./...', 'go mod download', 'go build ./...');
   const rust = simple(first('Cargo.toml'), 'rust', 'cargo test', 'cargo fetch', 'cargo build');
+  /** A pinned toolchain comes without clippy unless it asks for it: every change would stop. */
+  const rustChecks = (): Checks => {
+    const file = first('rust-toolchain', 'rust-toolchain.toml');
+    const toml = file === undefined ? '' : text(file) ?? '';
+    const comes = file === undefined
+      || toml.trim() === 'stable'
+      || /^\s*channel\s*=\s*["']stable["']/m.test(toml)
+      || /^\s*profile\s*=\s*["'](?:default|complete)["']/m.test(toml)
+      || tomlArrays(toml).some(([key, items]) => key === 'toolchain.components' && items.includes('clippy'));
+    return comes ? checks('cargo clippy -- -D warnings', undefined)
+      : checks(undefined, undefined, [`${file} pins a toolchain that may come without clippy, so no lint check was set: add components = ["clippy"] to it, then set stack.lintCommand to cargo clippy -- -D warnings`]);
+  };
   const found = [
     node(),
     // The runner has pipx, not uv or poetry.
@@ -305,7 +348,7 @@ export function detectStack(root: string): DetectedStack | null {
       ?? requirements()
       ?? editable(),
     go === undefined ? undefined : { ...go, ...goChecks },
-    rust === undefined ? undefined : { ...rust, ...checks('cargo clippy -- -D warnings', undefined) },
+    rust === undefined ? undefined : { ...rust, ...rustChecks() },
     other(simple(first('mvnw'), 'java', 'sh mvnw -B test') ?? simple(first('pom.xml'), 'java', 'mvn -B test')),
     other(simple(first('gradlew'), 'java', 'sh gradlew test') ?? simple(first('build.gradle', 'build.gradle.kts'), 'java', 'gradle test')),
     other(simple(names.find((n) => /\.(sln|slnx|csproj)$/.test(n) && has(n)), 'csharp', 'dotnet test', 'dotnet restore')),

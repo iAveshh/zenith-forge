@@ -282,7 +282,7 @@ describe('detectStack: the lint and type check commands', () => {
     ['go', { 'go.mod': '' }, { lintCommand: 'go vet ./...' }],
     ['rust', { 'Cargo.toml': '' }, { lintCommand: 'cargo clippy -- -D warnings' }],
     ['uv: ruff and mypy', { 'uv.lock': '', 'pyproject.toml': dev('ruff>=0.8', 'mypy', 'pytest') + '[tool.ruff]\nline-length = 100\n[tool.mypy]\n' }, { lintCommand: `${UV} ruff check`, typeCommand: `${UV} mypy .` }],
-    ['uv: flake8 and pyright in their own files', { 'uv.lock': '', 'pyproject.toml': dev('flake8', 'pyright'), '.flake8': '', 'pyrightconfig.json': '{}' }, { lintCommand: `${UV} flake8`, typeCommand: `${UV} pyright` }],
+    ['uv: flake8 and pyright in their own files', { 'uv.lock': '', 'pyproject.toml': dev('flake8', 'pyright'), '.flake8': '', 'pyrightconfig.json': '{}' }, { lintCommand: `${UV} flake8 --extend-exclude .venv`, typeCommand: `${UV} pyright` }],
     ['poetry: tools of a group', { 'poetry.lock': '', 'pyproject.toml': '[tool.poetry.group.dev.dependencies]\nruff = "^0.8"\nmypy = { version = "^1" }\n[tool.ruff]\n[tool.mypy]\n' }, { lintCommand: `${POETRY} ruff check`, typeCommand: `${POETRY} mypy .` }],
     ['pip: requirements', { 'requirements.txt': 'flask\n', 'requirements-dev.txt': 'ruff==0.8\nmypy[faster-cache]>=1\n', 'ruff.toml': '', 'mypy.ini': '' }, { lintCommand: 'python3 -m ruff check', typeCommand: 'python3 -m mypy .' }],
     ['pip: flake8 set in setup.cfg, pyright in pyproject', { 'requirements.txt': 'flake8\npyright\n', 'setup.cfg': '[flake8]\nmax-line-length = 100\n', 'pyproject.toml': '[tool.pyright]\n' }, { lintCommand: 'python3 -m flake8', typeCommand: 'pyright' }],
@@ -323,5 +323,97 @@ describe('detectStack: the lint and type check commands', () => {
     for (const files of [{ 'pom.xml': '' }, { 'build.gradle': '' }, { 'App.sln': '' }, { 'composer.json': '{}' }, { Gemfile: '' }] as Record<string, string>[]) {
       expect(checks(files), JSON.stringify(files)).toEqual({ checksNote: expect.stringContaining('set stack.lintCommand') });
     }
+  });
+});
+
+describe('detectStack: checks that could not run, or would change files', () => {
+  const found = (files: Record<string, string>): DetectedStack => detectStack(project(files))!;
+  const pkg = (scripts: Record<string, string>): string => JSON.stringify({ scripts: { test: 'x', ...scripts }, devDependencies: { typescript: '5' } });
+  const CLIPPY = 'cargo clippy -- -D warnings';
+
+  it('Rust with a pinned toolchain: clippy only when the toolchain comes with it', () => {
+    const rust = (name: string, text: string): DetectedStack => found({ 'Cargo.toml': '', [name]: text });
+    for (const [name, text] of [
+      ['rust-toolchain.toml', '[toolchain]\nchannel = "1.80.0"\ncomponents = ["rustfmt", "clippy"]\n'],
+      ['rust-toolchain.toml', '[toolchain]\nchannel = "1.80.0"\nprofile = "default"\n'],
+      ['rust-toolchain.toml', '[toolchain]\nchannel = "nightly"\nprofile = "complete"\n'],
+      ['rust-toolchain.toml', '[toolchain]\nchannel = "stable" # always\n'],
+      ['rust-toolchain', 'stable\n'],
+    ] as const) expect(rust(name, text).lintCommand, text).toBe(CLIPPY);
+    for (const [name, text] of [
+      ['rust-toolchain.toml', '[toolchain]\nchannel = "1.80.0"\ncomponents = ["rustfmt"]\n'],
+      ['rust-toolchain.toml', '[toolchain]\nchannel = "stable-2024-01-01"\nprofile = "minimal"\n'],
+      ['rust-toolchain', '1.80.0\n'],
+    ] as const) {
+      const f = rust(name, text);
+      expect(f.lintCommand, text).toBeUndefined();
+      expect(f.checksNote).toContain('components = ["clippy"]');
+    }
+  });
+
+  it('poetry: an optional dependency is not installed', () => {
+    for (const toml of [
+      '[tool.poetry.dependencies]\nruff = { version = "*", optional = true }\n[tool.ruff]\n',
+      '[tool.poetry.dependencies.ruff]\nversion = "*"\noptional = true\n[tool.ruff]\n',
+    ]) {
+      const f = found({ 'poetry.lock': '', 'pyproject.toml': toml });
+      expect(f.lintCommand, toml).toBeUndefined();
+      expect(f.checksNote).toContain('ruff');
+    }
+    const kept = found({ 'poetry.lock': '', 'pyproject.toml': '[tool.poetry.group.dev]\noptional = false\n[tool.poetry.group.dev.dependencies]\nruff = { version = "*", optional = false }\n[tool.ruff]\n' });
+    expect(kept.lintCommand).toBe('pipx run poetry run ruff check');
+  });
+
+  it('uv: default-groups decides which groups are installed', () => {
+    const uv = (groups: string | null): string | undefined => found({
+      'uv.lock': '',
+      'pyproject.toml': `[dependency-groups]\nlint = ["ruff"]\n[tool.ruff]\n${groups === null ? '' : `[tool.uv]\ndefault-groups = ${groups}\n`}`,
+    }).lintCommand;
+    expect([uv(null), uv('["dev"]'), uv('[]')]).toEqual([undefined, undefined, undefined]);
+    expect([uv('["dev", "lint"]'), uv('"all"')]).toEqual(['pipx run uv run ruff check', 'pipx run uv run ruff check']);
+    const dev = { 'uv.lock': '', 'pyproject.toml': '[dependency-groups]\ndev = ["ruff"]\n[tool.ruff]\n[tool.uv]\ndefault-groups = ["lint"]\n' };
+    expect(found(dev).lintCommand).toBeUndefined();
+  });
+
+  it.each<[string, Record<string, string>]>([
+    ['a script it runs with npm run', { lint: 'npm run lint:fix', 'lint:fix': 'eslint . --fix' }],
+    ['a script it runs with pnpm', { lint: 'tsc && pnpm run lint:fix', 'lint:fix': 'eslint --fix .' }],
+    ['a script it runs with yarn', { lint: 'yarn lint:fix', 'lint:fix': 'eslint --fix .' }],
+    ['--apply', { lint: 'biome check --apply .' }],
+    ['--apply-unsafe', { lint: 'biome check --apply-unsafe .' }],
+    ['prettier -w', { lint: 'prettier -w src && eslint .' }],
+    ['a quoted --fix', { lint: 'eslint . "--fix"' }],
+  ])('a lint script that changes files through %s is not proposed', (_name, scripts) => {
+    const f = found({ 'package.json': pkg(scripts) });
+    expect(f.lintCommand).toBeUndefined();
+    expect(f.checksNote).toContain('changes files');
+  });
+
+  it('-w of another tool changes nothing', () => {
+    expect(found({ 'package.json': pkg({ lint: 'eslint . && wc -w README.md' }) }).lintCommand).toBe('npm run lint');
+  });
+
+  it.each(['tsc --noEmit --watch', 'tsc -w'])('a type script that watches (%s) never ends: not proposed', (script) => {
+    const f = found({ 'package.json': pkg({ typecheck: script }), 'tsconfig.json': '{}' });
+    expect(f.typeCommand).toBeUndefined();
+    expect(f.checksNote).toContain('never ends');
+  });
+
+  it('a Python requirement with an environment marker does not count as installed', () => {
+    for (const files of [
+      { 'requirements.txt': 'ruff ; sys_platform == "win32"\n', 'ruff.toml': '' },
+      { 'uv.lock': '', 'pyproject.toml': '[project]\ndependencies = ["ruff; python_version < \'3\'"]\n[tool.ruff]\n' },
+      { 'poetry.lock': '', 'pyproject.toml': '[tool.poetry.dependencies]\nruff = { version = "*", markers = "sys_platform == \'win32\'" }\n[tool.ruff]\n' },
+    ] as Record<string, string>[]) {
+      const f = found(files);
+      expect(f.lintCommand, JSON.stringify(files)).toBeUndefined();
+      expect(f.checksNote).toContain('ruff');
+    }
+    expect(found({ 'requirements.txt': 'ruff  # lint; format\n', 'ruff.toml': '' }).lintCommand).toBe('python3 -m ruff check');
+  });
+
+  it('flake8 in a uv project leaves the .venv folder out', () => {
+    const f = found({ 'uv.lock': '', 'pyproject.toml': '[dependency-groups]\ndev = ["flake8"]\n', '.flake8': '' });
+    expect(f.lintCommand).toBe('pipx run uv run flake8 --extend-exclude .venv');
   });
 });

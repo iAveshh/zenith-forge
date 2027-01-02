@@ -276,6 +276,10 @@ describe('zforge update, in the version of this program', () => {
       `- \`${CLI}\``,
       `- \`${MANIFEST}\``,
       '',
+      '## Settings your project suggests',
+      '',
+      '- `stack.lintCommand, stack.typeCommand`: zforge can run your linter and type checker on every change: a new problem stops it, and old ones are only counted. To set them, add them under stack in zforge.yaml, each with the command that runs the check, and run the install again.',
+      '',
       '## After the merge',
       '',
       '- Run `zforge check`: it lists anything that is still missing.',
@@ -463,7 +467,7 @@ describe('zforge update, in the version of this program', () => {
     expect(r.code, r.err).toBe(0);
     expect(r.out).toContain('## Files in this pull request');
     expect(r.out).toContain('--dry-run: nothing was pushed, and no pull request was opened\n');
-    expect(r.out).not.toContain('Settings your project suggests');
+    expect(r.out).toContain('## Settings your project suggests\n\n- `stack.lintCommand, stack.typeCommand`: ');
     expect(s.branches()).toEqual(['main']);
   });
 
@@ -491,6 +495,15 @@ describe('zforge update, in the version of this program', () => {
     expect(s.posted().body.match(/`stack\.lintCommand, stack\.typeCommand`/g)).toHaveLength(1);
     expect(s.posted().body).toContain('lintCommand: go vet ./...');
     expect(changed(s)).not.toContain('zforge.yaml');
+  });
+
+  it('with nothing found, still says once that the two settings exist', async () => {
+    const s = scene(older('1.1.0'));
+    const r = await update(s);
+    expect(r.code, r.err).toBe(0);
+    expect(s.posted().body.match(/`stack\.lintCommand, stack\.typeCommand`/g)).toHaveLength(1);
+    expect(s.posted().body).toContain('add them under stack in zforge.yaml');
+    expect(s.posted().body).not.toContain('```yaml');
   });
 
   it('a suggestion alone makes no pull request', async () => {
