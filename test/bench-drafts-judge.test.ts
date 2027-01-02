@@ -174,6 +174,24 @@ describe('uncovered and refused', () => {
   });
 });
 
+describe('refused items never take "worse" back', () => {
+  const refused = (texts: TextCount[], side: Side, n: number, by: TextCount['refusedBy']) => texts.map((x) => (x.side === side ? { ...x, refused: n, refusedBy: by } : x));
+
+  it('keeps worse, whatever the second count says', () => {
+    // Without the refused items all faults rose. With the old side's counted they are equal.
+    const r = run12(refused(many(12, { G7: 1 }, { G7: 3 }), 'old', 2, { G7: 2 }));
+    expect(r.verdict).toBe('worse');
+  });
+
+  it('adds a sentence, and no other verdict, when no clear difference would turn worse', () => {
+    const same = many(12, { G7: 1 }, { G7: 1 });
+    const r = run12(refused(same, 'new', 2, { G7: 2 }));
+    expect(r.verdict).toBe('no clear difference');
+    expect(r.reasons.join(' ')).toMatch(/refused.*worse/);
+    expect(run12(same).reasons.join(' ')).not.toMatch(/refused/);
+  });
+});
+
 describe('judgeCheck', () => {
   const four = ids(4);
   const check = (rise: number): TextCount[] =>
@@ -191,10 +209,32 @@ describe('judgeCheck', () => {
     expect(go(mark('old'))).toMatchObject({ stop: false, followed: [], followedOld: ['t02'] });
   });
 
-  it('is incomplete with unequal numbers of runs', () => {
+  it('is incomplete when texts and questions of a ticket and side are not the runs, or there is no text', () => {
     expect(go(check(0).slice(1)).incomplete).toBe(true);
     expect(go([...check(0), t('t01', 'new', 3)]).incomplete).toBe(true);
     expect(judgeCheck({ texts: [], expectedTickets: [], runsPerSide: 2 }).incomplete).toBe(true);
+    const without = check(0).filter((x) => !(x.ticket === 't01' && x.side === 'new'));
+    const asked = (n: number) => judgeCheck({ texts: without, expectedTickets: four, runsPerSide: 2, questions: { old: {}, new: { t01: n } } });
+    expect(asked(2).incomplete).toBe(true); // only questions: no text to count
+    expect(judgeCheck({ texts: check(0), expectedTickets: four, runsPerSide: 2, questions: { old: { t01: 1 }, new: {} } }).incomplete).toBe(true);
+  });
+
+  it('does not take a question for a missing text: the rise is the runs times the difference of the means', () => {
+    const texts = check(0).filter((x) => !(x.ticket === 't01' && x.side === 'new' && x.run === 2)).map((x) => (x.ticket === 't01' && x.side === 'new' ? { ...x, counts: { ...x.counts, other: 9 } } : x));
+    const r = judgeCheck({ texts, expectedTickets: four, runsPerSide: 2, questions: { old: {}, new: { t01: 1 } } });
+    expect(r).toMatchObject({ incomplete: false, rise: 16, stop: true }); // 2 * (9 - 1)
+    expect(go(texts).incomplete).toBe(true);
+  });
+
+  it('shows the rise with the refused items counted, and stops when either is above 15', () => {
+    const refusedOn = (side: Side, n: number) => check(0).map((x) => (x.ticket === 't01' && x.side === side && x.run === 1 ? { ...x, refused: n, refusedBy: { G3: n } } : x));
+    expect(go(refusedOn('new', 15))).toMatchObject({ rise: 0, riseWithRefused: 15, stop: false });
+    const r = go(refusedOn('new', 16));
+    expect(r).toMatchObject({ rise: 0, riseWithRefused: 16, stop: true });
+    expect(r.reasons.join(' ')).toMatch(/refused/);
+    // The old side's refused items do not take a rise back.
+    const both = check(16).map((x) => (x.side === 'old' && x.ticket === 't02' && x.run === 1 ? { ...x, refused: 5, refusedBy: { G3: 5 } } : x));
+    expect(go(both)).toMatchObject({ rise: 16, riseWithRefused: 11, stop: true });
   });
 });
 

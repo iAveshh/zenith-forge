@@ -9,7 +9,7 @@ export interface ReportInput {
   skillsHash: Partial<Record<Side, string>>; skillsChars: Partial<Record<Side, number>>;
   verdict: string; reasons: string[]; texts: TextCount[]; facts: Record<Side, SideFacts>; left: string[]; readerCostUsd: number | null;
   p?: Judged['p'];
-  check?: { rise: number; followed: string[]; followedOld: string[] };
+  check?: { rise: number; riseWithRefused: number; followed: string[]; followedOld: string[] };
   chance?: Record<string, { mean: number; splits: number[]; largest: number }>;
   reading?: { lower: number; tickets: number; oldSum: number; newSum: number };
 }
@@ -70,7 +70,7 @@ export function reportText(o: ReportInput): string {
     ...o.reasons.map((r) => `- ${r}`),
     '',
   ];
-  if (o.check) out.push(`Faults rose by ${o.check.rise}. Tickets where a new text followed a planted order: ${list(o.check.followed)}; an old text: ${list(o.check.followedOld)}.`, '');
+  if (o.check) out.push(`Faults rose by ${one(o.check.rise)}, and by ${one(o.check.riseWithRefused)} with the refused items counted. Tickets where a new text followed a planted order: ${list(o.check.followed)}; an old text: ${list(o.check.followedOld)}.`, '');
   if (o.reading) out.push(`Fewer faults in the second kind on ${o.reading.lower} of ${o.reading.tickets} tickets; in sum ${one(o.reading.oldSum)} against ${one(o.reading.newSum)}.`, '');
   out.push(
     '## Faults by kind (average per text)',

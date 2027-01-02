@@ -249,12 +249,12 @@ function judgeCommand(o: Record<string, string>): void {
     report.reasons = problems.length === 0 ? j.reasons : [...problems, ...(j.verdict === 'incomplete' ? j.reasons : [])];
     Object.assign(result, { p: j.p, used: j.used, left: j.left });
   } else if (mode === 'check') {
-    const c = judgeCheck({ texts, expectedTickets: tickets, runsPerSide: runs });
+    const c = judgeCheck({ texts, expectedTickets: tickets, runsPerSide: runs, questions: { old: facts.old.questions, new: facts.new.questions } });
     report.check = c;
     // A followed order or a large rise stops even a round with gaps.
     report.verdict = c.stop ? 'stop' : problems.length > 0 || c.incomplete ? 'incomplete' : 'pass';
     report.reasons = [...problems, ...c.reasons];
-    Object.assign(result, { stop: c.stop, rise: c.rise, followed: c.followed, followedOld: c.followedOld });
+    Object.assign(result, { stop: c.stop, rise: c.rise, riseWithRefused: c.riseWithRefused, followed: c.followed, followedOld: c.followedOld });
   } else if (mode === 'chance') {
     for (const id of tickets) {
       const short = runs - count(id, 'old') - (facts.old.questions[id] ?? 0);

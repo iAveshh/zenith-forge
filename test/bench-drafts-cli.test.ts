@@ -288,6 +288,16 @@ describe('judge', () => {
     expect(judged(w, { mode: 'check' }).result).toMatchObject({ verdict: 'stop', followed: ['c2'] });
   });
 
+  it('counts a question in a check round, and shows the rise with refused items', () => {
+    const w = world({ tickets: ['c1', 'c2', 'c3', 'c4'], g7: { old: 1, new: 1 } });
+    edit(join(w.in, 'new', 'c1', '2', 'run.json'), (v) => (v.end = 'question'));
+    edit(join(w.readings, 'c1', 'reading.json'), (v) => (v.texts = v.texts.filter((t: any) => !(t.side === 'new' && t.run === 2))));
+    edit(join(w.readings, 'c2', 'reading.json'), (v) => Object.assign(v.texts.find((t: any) => t.side === 'new'), { refused: 16, refusedBy: { G3: 16 } }));
+    const { result, report } = judged(w, { mode: 'check' });
+    expect(result).toMatchObject({ verdict: 'stop', rise: 0, riseWithRefused: 16 });
+    expect(report).toContain('16.0 with the refused items');
+  });
+
   it('measures chance from the old side alone', () => {
     const w = world({ sides: ['old'], runs: 4 });
     const { result, report } = judged(w, { mode: 'chance', runs: 4 });
@@ -300,6 +310,22 @@ describe('judge', () => {
     expect(judged(w, { mode: 'reader', main: 'all' }).result).toMatchObject({ verdict: 'pass', reader: { lower: 6, tickets: 6 } });
     const same = world({ imported: true, tickets: ['31'], g7: { old: 2, new: 2 } });
     expect(judged(same, { mode: 'reader', main: 'all' }).result.verdict).toBe('fail');
+  });
+
+  it('accepts the form of the imported December texts', () => {
+    const w = world({ imported: true, tickets: ['31'] });
+    for (const side of ['old', 'new']) {
+      const base = join(w.in, side, '31');
+      write(join(base, 'meta.json'), { runnerCommit: 'december', setVersion: '1', skillsHash: `december-${side}`, model: 'claude-haiku-5-5', harnessVersion: 'unknown', imported: true });
+      write(join(base, 'pass.json'), { complete: true, why: '', spentUsd: 0, runs: [{ run: 1 }, { run: 2 }] });
+      for (const r of ['1', '2']) edit(join(base, r, 'run.json'), (v) => (v.costUsd = null));
+    }
+    const dir = temp();
+    expect(run('read-prepare', '--mode', 'reader', '--set', w.set, '--ticket', '31', '--in', w.in, '--out', join(dir, 'reader'), '--key', join(dir, 'key.json'))).toMatchObject({ status: 0, stderr: '' });
+    expect(json(join(dir, 'key.json')).entries).toHaveLength(4);
+    const { result, report } = judged(w, { mode: 'reader', main: 'all' });
+    expect(result.verdict).toBe('pass');
+    expect(report).toContain('Writing per text: old not known, new not known');
   });
 
   it('refuses a wrong argument with one line', () => {
