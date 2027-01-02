@@ -11,7 +11,7 @@ import { constants } from 'node:os';
 import { join } from 'node:path';
 import { compareVersions } from '../harness/index.js';
 import { ZFORGE_VERSION } from '../version.js';
-import { RELEASES } from './check.js';
+import { installLine } from './check.js';
 import { api, ProjectError, type Runner } from './project.js';
 import { tempFolder } from './temp.js';
 import { unpack } from './unpack.js';
@@ -170,7 +170,7 @@ export const start = (file: string, args: string[], cwd: string, env: Record<str
 export async function runRelease(version: string, argv: string[], cwd: string, run: Runner): Promise<number> {
   // A program that was started for another version never starts one itself, so this cannot go round.
   if (process.env['ZFORGE_HANDED_OVER'] === '1') {
-    throw new ProjectError(`this is zforge ${ZFORGE_VERSION}, and ZFORGE_HANDED_OVER=1 says it was already started to do this for zforge ${version}, which it is not: npm install -g ${RELEASES}/v${version}/zenith-forge-${version}.tgz, then run this again (if you set ZFORGE_HANDED_OVER yourself, unset it)`);
+    throw new ProjectError(`this is zforge ${ZFORGE_VERSION}, and ZFORGE_HANDED_OVER=1 says it was already started to do this for zforge ${version}, which it is not: install it with \`${installLine(version)}\`, then run this again (if you set ZFORGE_HANDED_OVER yourself, unset it)`);
   }
   process.stderr.write(`getting zforge ${version}: it is checked, then it runs this command\n`);
   const release = await fetched(version, run);

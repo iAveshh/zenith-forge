@@ -224,7 +224,7 @@ describe('runRelease', () => {
     const s = scene();
     process.env['ZFORGE_HANDED_OVER'] = '1';
     const w = watched();
-    await expect(runRelease(NEWER, [], s.dir, w.run)).rejects.toThrow(new RegExp(`^this is zforge ${ZFORGE_VERSION}, and ZFORGE_HANDED_OVER=1 says it was already started to do this for zforge ${NEWER_RE}, which it is not: npm install -g \\S+/v${NEWER_RE}/zenith-forge-${NEWER_RE}\\.tgz, then run this again \\(if you set ZFORGE_HANDED_OVER yourself, unset it\\)$`));
+    await expect(runRelease(NEWER, [], s.dir, w.run)).rejects.toThrow(new RegExp(`^this is zforge ${ZFORGE_VERSION}, and ZFORGE_HANDED_OVER=1 says it was already started to do this for zforge ${NEWER_RE}, which it is not: install it with \`gh release download v${NEWER_RE} --repo iAveshh/zenith-forge --pattern zenith-forge-${NEWER_RE}\\.tgz --clobber ; npm install -g \\./zenith-forge-${NEWER_RE}\\.tgz\`, then run this again \\(if you set ZFORGE_HANDED_OVER yourself, unset it\\)$`));
     expect(w.calls).toEqual([]);
   });
 });
@@ -553,7 +553,7 @@ describe('zforge settings set in a project of a newer version', () => {
     expect(r.code).toBe(1);
     expect(r.err.split('\n')).toEqual([
       `getting zforge ${NEWER}: it is checked, then it runs this command`,
-      expect.stringMatching(new RegExp(`^this is zforge ${ZFORGE_VERSION}, and ZFORGE_HANDED_OVER=1 says it was already started to do this for zforge ${NEWER_RE}, which it is not: npm install -g `)),
+      expect.stringMatching(new RegExp(`^this is zforge ${ZFORGE_VERSION}, and ZFORGE_HANDED_OVER=1 says it was already started to do this for zforge ${NEWER_RE}, which it is not: install it with \`gh release download `)),
       '',
     ]);
     expect(s.calls().filter((c) => c[0] === 'release')).toHaveLength(1);

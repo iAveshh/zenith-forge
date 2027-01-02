@@ -3,6 +3,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { installLine } from '../src/member/check.js';
 import { SETUP_USAGE } from '../src/member/setup.js';
 
 const read = (path: string): string => readFileSync(path, 'utf8');
@@ -69,6 +70,11 @@ const markdownIn = (dir: string): string[] => readdirSync(dir).filter((f) => f.e
 const PAGES = ['README.md', ...markdownIn('docs'), ...markdownIn('docs/guides')];
 const SOURCES = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts')).map((f) => join('src', f));
 
+/** The release the install lines of the documents name. */
+const PUBLISHED = '2.4.0';
+/** The line `check` and `update` print, as the two lines of a code block. */
+const installOf = (version: string): [string, string] => installLine(version).split(' ; ') as [string, string];
+
 describe('zforge setup: the documents', () => {
   it('docs/cli.md lists every flag of setup', () => {
     const section = /^## `zforge setup`[^\n]*\n([\s\S]*?)^## /m.exec(read('docs/cli.md'))?.[1] ?? '';
@@ -118,14 +124,32 @@ describe('zforge setup: the documents', () => {
   it('newcomer 3, 12 and 13: the way that works today comes first and whole, and the words are explained', () => {
     const first = read('README.md').split(/^## Status$/m)[0]!;
     const at = (part: string): number => first.indexOf(part);
-    // One line installs a release that exists: change this version when a new one is published, not before.
-    const PUBLISHED = '2.3.0';
-    const install = /^npm install -g https:\/\/github\.com\/iAveshh\/zenith-forge\/releases\/download\/v(\d+\.\d+\.\d+)\/zenith-forge-(\d+\.\d+\.\d+)\.tgz$/m.exec(first);
-    expect(install).not.toBeNull();
-    expect([install![1], install![2]]).toEqual([PUBLISHED, PUBLISHED]);
-    expect(at(install![0])).toBeLessThan(at('npm run bundle'));
-    expect(at(install![0])).toBeLessThan(at('\nzforge setup\n'));
+    // Two commands install a release that exists: change this version when a new one is published, not before.
+    const [download, install] = installOf(PUBLISHED);
+    const at2 = first.indexOf(`\n${download}\n${install}\n`);
+    expect(at2).toBeGreaterThan(-1);
+    expect(at2).toBeLessThan(at('npm run bundle'));
+    expect(at2).toBeLessThan(at('\nzforge setup\n'));
     expect(first).not.toContain('asks once');
     expect(first).toContain('the spec (what will be built), the plan (how)');
+  });
+
+  it.each(['README.md', 'docs/get-started.md', 'docs/guides/set-up-by-hand.md'])('%s installs the published release with gh and then npm, which also works for a private repository', (page) => {
+    const text = read(page);
+    const [download, install] = installOf(PUBLISHED);
+    expect(text.replace(/^ +/gm, '')).toContain(`\n${download}\n${install}\n`);
+    expect(text).not.toMatch(/npm install -g https:/);
+    for (const v of text.match(/zenith-forge-\d+\.\d+\.\d+\.tgz/g)!) expect(v).toBe(`zenith-forge-${PUBLISHED}.tgz`);
+  });
+
+  it('the checked way takes the signed file when the release has one', () => {
+    const text = read('docs/guides/set-up-by-hand.md');
+    expect(text).toContain(`--pattern "zenith-forge-${PUBLISHED}.tgz*"`);
+    expect(text).toContain(`--bundle zenith-forge-<version>.tgz.sigstore.json`);
+    expect(text).toContain('2.4.0 and older');
+  });
+
+  it('says once in Get started that gh must be signed in with access to the repository', () => {
+    expect(read('docs/get-started.md').match(/can read `iAveshh\/zenith-forge`/g)).toHaveLength(1);
   });
 });

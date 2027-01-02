@@ -30,7 +30,11 @@ const GROUPS: CheckLine['group'][] = ['Files', 'Settings', 'Sign-in', 'GitHub', 
 export const MANIFEST = '.zforge/MANIFEST.json';
 export const CLI_PATH = '.zforge/zforge.mjs';
 export const WORKFLOW = '.github/workflows/zforge.yml';
-export const RELEASES = 'https://github.com/iAveshh/zenith-forge/releases/download';
+/** The one line that installs a release. `gh` sends the login, which a private repository needs; no `&&`, which Windows PowerShell 5.1 does not know. */
+export const installLine = (version: string): string => {
+  const file = `zenith-forge-${version}.tgz`;
+  return `gh release download v${version} --repo iAveshh/zenith-forge --pattern ${file} --clobber ; npm install -g ./${file}`;
+};
 /** The first release of this line: `update` goes to none below it. */
 export const OLDEST = '2.0.0';
 /** The branch of the pull request of `zforge setup`. */
@@ -146,7 +150,7 @@ function versionLine(version: string, zforge: Command, replace: string | undefin
   const newer = compareVersions(version, ZFORGE_VERSION);
   if (newer === 0) return { group: 'Files', mark: 'ok', what: `version ${version}` };
   if (newer < 0) return { group: 'Files', mark: 'warning', what: `the project has zforge ${version}, older than yours (${ZFORGE_VERSION})`, fix: replace === undefined ? zforge('update') : `choose one: ${zforge('update')}, or, to also replace every edited zforge file: ${replace}` };
-  return { group: 'Files', mark: 'warning', what: `the project has zforge ${version}, newer than yours (${ZFORGE_VERSION}), which may not know a new setting`, fix: `npm install -g ${RELEASES}/v${version}/zenith-forge-${version}.tgz` };
+  return { group: 'Files', mark: 'warning', what: `the project has zforge ${version}, newer than yours (${ZFORGE_VERSION}), which may not know a new setting`, fix: installLine(version) };
 }
 
 function fileLines(p: Project, i: Installed, cfg: ZforgeConfig | undefined, own: string | null, zforge: Command): CheckLine[] {

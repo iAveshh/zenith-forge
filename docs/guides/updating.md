@@ -30,6 +30,17 @@ It works for projects set up with 2.0.0 or later. You need the `workflow` permis
 
 `zforge update` is not the same as the comment `/zforge update`. The comment only merges the default branch into one change.
 
+## Update the command on your computer
+
+`zforge update` moves your project. The `zforge` command on your computer stays as it is. To move it, run these two commands with the new version. Your `gh` login must be able to read `iAveshh/zenith-forge`.
+
+```bash
+gh release download v<version> --repo iAveshh/zenith-forge --pattern zenith-forge-<version>.tgz --clobber
+npm install -g ./zenith-forge-<version>.tgz
+```
+
+zforge 2.4.0 and older ask GitHub for the proof of origin, which a private repository does not have. Install 2.4.1 or newer on such a computer while the zenith-forge repository is public.
+
 ## What `--open-changes` does
 
 A change is a `zforge/*` pull request. The command finds those whose workflow or zforge files are behind the default branch. It asks once, then has GitHub merge the default branch into each with your login.
