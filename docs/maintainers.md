@@ -134,12 +134,24 @@ For a maintainer of zforge.
 
 1. In one pull request, set the new version in `package.json`, `package-lock.json` and `src/version.ts`. Add `## <version> (<date>)` to `CHANGELOG.md` with a "### Needs your attention" part. Every `reviewedAt` in `third-party.json` and `core/action-pins.json` must be at most 90 days old. `node scripts/release-check.mjs v<version>` lists what is missing.
 2. After the merge, start the `ci` workflow by hand on `main` (it then runs all tests) and wait until it is green.
-3. Tag that commit `v<version>`. Push the tag from an admin's own computer; a cloud session is refused. The `release` workflow checks the same things, tests, packs, attests the file and publishes the release. It never overwrites a release.
-4. When the release is there, put its version into the install lines of the README, `docs/get-started.md` and `docs/guides/set-up-by-hand.md`, and into `PUBLISHED` in `test/doc-setup.test.ts`.
+3. Tag that commit `v<version>`. Push the tag from an admin's own computer; a cloud session is refused. The `release` workflow checks the same things, tests and packs. A job of its own signs the package with the public Sigstore service and writes the signed file `zenith-forge-<version>.tgz.sigstore.json`. The publish job checks that file with `gh attestation verify --bundle`, as `zforge update` does, and publishes the release with three files: the package, its sha256 and the signed file. While the repository is public it also stores the proof at GitHub, where zforge 2.4.0 and older ask. It never overwrites a release. Each signing leaves a permanent entry in a public log: repository name, workflow, tag, commit id and the link of the run. No code and no package.
+4. When the release is there, check on a trial project that `zforge update` moves to it. Then put its version into the install lines of the README, `docs/get-started.md` and `docs/guides/set-up-by-hand.md`, and into `PUBLISHED` in `test/doc-setup.test.ts`.
 
 A tag runs the release workflow of its own commit, so only the repository's settings stop a person who may push tags. So a tag rule for `v*` (only repository admins create, move or delete) and immutable releases are on since 2026-12-23. Do not tag while one of them is off.
 
 When a release run fails: if only the green `ci` run on `main` was missing, get it green, then re-run the failed release run. Otherwise, correct the cause on `main` and release under a new version.
+
+## When the repository is private
+
+Built in 2.4.1 for this, and not yet tried on a private repository.
+
+- **Releases.** The signing is the same. GitHub's own proof is not stored, because a private repository needs Enterprise Cloud for it. The first release shows whether signing works from a private repository. If it does not, nothing is published.
+- **Users.** Their `gh` login must be able to read this repository: to install, to update and to open the documentation links in comments. zforge 2.4.0 and older cannot update from it. The logo in comments that those versions wrote is gone.
+- **Logo.** zforge's comments load the picture of the owner's GitHub App. Do not delete that App or change its picture.
+- **Actions minutes.** A full test run takes about 350 minutes on the public runners. The runners for private repositories have half the cores, so expect more. GitHub Pro includes 3,000 a month. The weekly run does nothing on a commit that already has a green run.
+- **The bench repository** (`zforge-bench`) needs a token that can read this repository. Only the owner can store it.
+- **Settings.** Check that the `v*` tag rule and immutable releases are still on.
+- **Going back.** Make the repository public again. Releases made while it was private have no proof stored at GitHub: 2.4.1 and later check their signed file, 2.4.0 and older cannot update to them.
 
 ## See also
 

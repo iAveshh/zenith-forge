@@ -18,6 +18,16 @@ The changelog lists what is new. The trial before the release ran five tickets o
 - **Only tests show:** the repairs of the faults that these trials found (SR1 to SR4, RT1 and RT2), a plain `git rm` by an agent, the setting for the thinking effort, "Answered" lines in a spec. RT2 and SR4 change only the agents' instructions; no test shows that an agent follows them.
 - **Left open in `settle`:** a workflow that is force-cancelled (no further job runs), a settle job that fails (it says so on the pull request), a run of the same change that reads the branch before the settle job has pushed, and a run that started on a killed job's records whose agent force-pushes the settle commit away and ends with success. With `network.mode: off` an agent runs as the same user as the job's own scripts and can make the job end with success without its later checks, so `settle` does not run then; with the limit on, the agent has its own account. `deploy.json` is not yet one of the run job's trusted records: a successful run job keeps one its agent pushed.
 
+## New in 2.4.1
+
+For a private zenith-forge repository (`superpowers/specs/2027-01-02-private-repository-design.md`). All of it is shown by tests only.
+
+- **A release carries its signed proof** and `zforge update` checks against it. Not seen yet: the `sign` job on GitHub, a real signed file, `gh attestation verify --bundle` on it, an update from 2.4.0 to 2.4.1.
+- **Install with `gh release download`,** then `npm install -g` of the file. Not tried on Windows.
+- **The logo loads from the App's picture.** Not seen in a comment on real GitHub.
+- **The weekly test run** does nothing on a commit with a green run. Not seen yet.
+- **Nothing was tried on a private repository.**
+
 ## New in 2.4.0
 
 - **Your answer on a pull request reaches the agent that asked** ([daily use](daily-use.md#if-you-approve)): shown by tests, with the whole pipeline against stand-ins. Not seen on real GitHub yet.

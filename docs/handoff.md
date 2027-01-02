@@ -119,6 +119,7 @@ The docs were redone in zforge's own style on 2027-01-02 (plan `superpowers/plan
 
 ### Still to build or fix
 
+- Before this repository goes private (owner, 2027-01-02; design `superpowers/specs/2027-01-02-private-repository-design.md`): release 2.4.1 is built for it (a signed proof in the release, an install through `gh`, a new logo address, a cheaper weekly test run), shown by tests only. Open: publish it and check it on Windows and Linux, update a trial project from 2.4.0 to 2.4.1, check the signed file with `gh attestation verify --bundle`, install 2.4.1 on the owner's computer, and store a token in `zforge-bench`. Then the switch ([maintainers](maintainers.md#when-the-repository-is-private)).
 - Security scans (`superpowers/specs/2026-12-31-security-scans-design.md`): part 1, leaked keys, is built (PR 129), tried on real GitHub on 2027-01-01 (`acceptance/security-scan.md`) and merged. Part 2, vulnerable packages, is built and merged with PR 130 (`superpowers/plans/2027-01-01-security-scan-packages.md`) and was tried on real GitHub on 2027-01-01 with npm packages. Both are in 2.4.0. The gap that both tries showed, a plain reply that did not reach a build run, is repaired there too (`superpowers/specs/2027-01-01-answers-reach-the-build-design.md`), shown by tests only.
 - zforge's own name and logo on GitHub, in place of `github-actions[bot]`: built (`superpowers/specs/2026-12-24-github-identity-design.md`, [guide](guides/identity.md)), seen on real GitHub on 2026-12-31 in the pastebin trial, on two tickets with the App `zforge-iaveshh`. The rows that are still open are in `acceptance/github-identity.md`; the wrong key, the rename and the second repository need the owner.
 - Clearer text on GitHub (design `superpowers/specs/2026-12-25-github-text-design.md`): one layout for everything zforge writes, chosen by the owner on 2026-12-25. In 2.2.0 and seen on one real pull request on 2026-12-27; the owner found the look good. Open: the other rows of `acceptance/github-text.md`. The small fault of 2.2.0 there (a doubled backslash in a table cell, GT3) is repaired in 2.3.0 and was seen right in a second real run. A status app must be built again to know the new texts.
@@ -261,5 +262,6 @@ Also: [`cli.md`](cli.md) (every command), `superpowers/specs/` (designs), `accep
 - 2026-12-28 to 30: small tickets, less waiting, changes that meet, repeated mistakes, `settle` after a killed run.
 - 2026-12-31: the trial before 2.3.0 with four tickets, its repairs, two of them seen on a fifth ticket, and version 2.3.0 published. The same day, zforge posted under its own name and logo in the pastebin trial.
 - 2027-01-01 to 02: the scans for leaked keys and vulnerable packages, a person's answer reaches the build, and version 2.4.0 prepared.
+- 2027-01-02: version 2.4.1 prepared, so that zforge can be released from a private repository.
 
 Pull requests and test results for each step are in git, the plan and the files under `superpowers/`.

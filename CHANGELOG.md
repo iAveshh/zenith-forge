@@ -2,6 +2,24 @@
 
 Each release has a section here. Read "Needs your attention" before you update a project.
 
+## 2.4.1 (2027-01-02)
+
+This release makes zforge ready for a private zenith-forge repository: a release carries its own proof of origin, the install commands send your GitHub login, and the logo loads without one. Read "Needs your attention" before the repository goes private.
+
+### Changed
+
+- **A release carries its proof of origin.** It holds `zenith-forge-<v>.tgz.sigstore.json`, signed with the public Sigstore service, and `zforge update` checks the download against it. A release without that file (2.4.0 and older) is checked through GitHub, as before. Nothing is run without a valid proof.
+- **Installing needs your GitHub login.** `check`, `update` and the documents name `gh release download` and then `npm install -g` of the file.
+- **The logo in zforge's comments has a new address**, which GitHub serves to everyone. Comments with the old address are still known as zforge's own.
+
+### Needs your attention
+
+- **Update zforge to 2.4.1 on every computer with 2.4.0 or older before the repository goes private.** Older versions ask GitHub for the proof of origin, and a private repository has none, so they can no longer update. While the repository is public, run `gh release download v2.4.1 --repo iAveshh/zenith-forge --pattern zenith-forge-2.4.1.tgz --clobber` and then `npm install -g ./zenith-forge-2.4.1.tgz`.
+- Update each project with `zforge update` and merge its pull request. Until then its workflow writes the old logo address.
+- Comments written before keep the old address. Their logo is gone when the repository is private.
+- Your `gh` login must then be able to read `iAveshh/zenith-forge`.
+- Signing and updating from a private repository were not tried on real GitHub yet.
+
 ## 2.4.0 (2027-01-02)
 
 This release looks for leaked keys and for packages with known problems in every change, and your answer on a pull request now reaches the agent that asked. It also keeps your approved tests as they are when zforge solves a merge conflict. Read "Needs your attention" before you update.
