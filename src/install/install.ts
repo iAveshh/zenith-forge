@@ -104,7 +104,7 @@ export interface InstallOptions {
   /** What a person answered, for a first zforge.yaml; refused when zforge.yaml exists. */
   answers?: {
     /** Instead of the detected commands. */
-    stack?: { testCommand: string; installCommand?: string; buildCommand?: string };
+    stack?: { testCommand: string; installCommand?: string; buildCommand?: string; lintCommand?: string; typeCommand?: string };
     /** Who runs the agents, and with what sign-in; `local` is the members' own computers, with no CI agent. */
     runs: 'key' | 'licence' | 'local';
     /** null: zforge does not deploy. */
@@ -619,6 +619,22 @@ function stackWarnings(found: DetectedStack | null): string[] {
   return [`zforge.yaml: stack commands were guessed from ${oneLine(found.from)}${also}; check them`, ...(warning === undefined ? [] : [`zforge.yaml: ${warning}`])];
 }
 
+/** Why a new zforge.yaml has no check that the project looks meant to have. */
+const checkWarnings = (found: DetectedStack | null): string[] => (found?.checksNote === undefined ? [] : [`zforge.yaml: ${oneLine(found.checksNote)}`]);
+
+/** For a project that has no lint or type check yet: what the two settings would be. Said, never written. */
+function checkSuggestion(found: DetectedStack | null, config: ZforgeConfig): Suggestion[] {
+  const { lintCommand, typeCommand } = config.stack;
+  if (found === null || lintCommand !== undefined || typeCommand !== undefined) return [];
+  const lines = (['lintCommand', 'typeCommand'] as const).flatMap((k) => (found[k] === undefined ? [] : [`  ${k}: ${found[k]}\n`]));
+  if (lines.length === 0 && found.checksNote === undefined) return [];
+  return [{
+    setting: 'stack.lintCommand, stack.typeCommand',
+    why: `zforge can run your linter and type checker on every change: a new problem stops it, and old ones are only counted.${found.checksNote === undefined ? '' : ` Note: ${oneLine(found.checksNote)}.`}`,
+    ...(lines.length > 0 && { yaml: `stack:\n${lines.join('')}` }),
+  }];
+}
+
 /** git's own answer about one path; false also when it cannot answer (not a repository, no git). */
 function gitIgnores(root: string, path: string): boolean {
   try {
@@ -666,6 +682,7 @@ function checkAnswers(answers: Answers): void {
   const { stack, deploy, reviewers, highRisk, numberedFiles = [] } = answers;
   const values: [string, string | undefined][] = [
     ['stack.testCommand', stack?.testCommand], ['stack.installCommand', stack?.installCommand], ['stack.buildCommand', stack?.buildCommand],
+    ['stack.lintCommand', stack?.lintCommand], ['stack.typeCommand', stack?.typeCommand],
     ['deploy.command', deploy?.command], ['deploy.environment', deploy?.environment],
     ...(deploy?.secrets ?? []).map((v): [string, string] => ['deploy.secrets', v]),
     ...reviewers.map((v): [string, string] => ['reviewers', v]),
@@ -690,11 +707,13 @@ function stackBlock(found: DetectedStack | null, answered?: Answers['stack']): s
   const value = (v: string): string => (answered === undefined ? v : q(v));
   const optional = (key: string, v: string | undefined): string => (v === undefined ? '' : `  ${key}: ${value(v)}${note}\n`);
   const tools = Object.entries(found?.tools ?? {}).map(([k, v]) => `    ${k}: ${JSON.stringify(v)}\n`).join('');
+  const check = (key: 'lintCommand' | 'typeCommand', what: string): string =>
+    (commands?.[key] === undefined ? `  # ${key}: <your command>   # optional: ${what}; new problems stop a change\n` : optional(key, commands[key]));
   return `stack:
   language: ${found?.language ?? 'other'}   # the project's primary language
   testCommand: ${unset ? `${TEST_COMMAND_UNSET}  # TODO: the command that runs the full test suite` : `${value(commands.testCommand)}${note}`}
   # formatCommand: <your command>   # optional: zforge formats the agent's changes with it
-${commands?.buildCommand === undefined ? `  # buildCommand: <your command>   # ${answered === undefined ? 'TODO: ' : ''}optional build command\n` : optional('buildCommand', commands.buildCommand)}  # Dependency install, run by the workflow's trusted deps step with NO secrets (install scripts run repo code).
+${commands?.buildCommand === undefined ? `  # buildCommand: <your command>   # ${answered === undefined ? 'TODO: ' : ''}optional build command\n` : optional('buildCommand', commands.buildCommand)}${check('lintCommand', 'zforge runs your linter on every change')}${check('typeCommand', 'zforge runs your type checker on every change')}  # Dependency install, run by the workflow's trusted deps step with NO secrets (install scripts run repo code).
 ${optional('installCommand', commands?.installCommand)}${tools === '' ? '' : `  tools:\n${tools}`}`;
 }
 
@@ -993,7 +1012,7 @@ export function installZforge(opts: InstallOptions): InstallResult {
     const stack = detectStack(root);
     const text = scaffold(client, harness, auth, opts.model, branch, shipped, stack, answers);
     // Answered commands are not guesses: only what the install command leaves behind still matters.
-    result.warnings.push(...(answers?.stack === undefined ? stackWarnings(stack) : []), ...installLeftovers(root, (answers?.stack ?? stack)?.installCommand));
+    result.warnings.push(...(answers?.stack === undefined ? [...stackWarnings(stack), ...checkWarnings(stack)] : []), ...installLeftovers(root, (answers?.stack ?? stack)?.installCommand));
     if (answers !== undefined && answers.highRisk.length > 0 && answers.reviewers.length === 0) {
       result.warnings.push('zforge.yaml: no high-risk rule was written, only a comment: a high-risk change needs a reviewer');
     }
@@ -1096,6 +1115,8 @@ export function installZforge(opts: InstallOptions): InstallResult {
   const github = readGithubFiles(root);
   result.warnings.push(...githubWarnings(github, config));
   result.suggestions = githubSuggestions(github, config, trackedFiles(root));
+  // A new zforge.yaml already has them, or the lines to write them in.
+  if (cfgExisting !== undefined) result.suggestions.push(...checkSuggestion(detectStack(root), config));
 
   // 3. adapter files: for every harness in agents and localHarnesses (the --harness one first). A path two harnesses
   // share (AGENTS.md) is written once, from the first.

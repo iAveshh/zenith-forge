@@ -8,6 +8,11 @@ export interface DetectedStack {
   testCommand: string;
   installCommand?: string;
   buildCommand?: string;
+  /** The project's linter and type checker; absent: none was found that would run. */
+  lintCommand?: string;
+  typeCommand?: string;
+  /** Why a check was not set that the project looks meant to have, or how to set one. */
+  checksNote?: string;
   tools?: { node?: string; python?: string };
   /** The marker files the commands come from. */
   from: string;
@@ -38,8 +43,9 @@ const SAFE_NAME = /^[A-Za-z0-9._-]+$/;
 const TOML_TOKEN = /"""[\s\S]*?(?:"""|$)|\'\'\'[\s\S]*?(?:\'\'\'|$)|"[^"\\\n]*(?:\\.[^"\\\n]*)*"|"[^\n]*|'[^'\n]*'|#[^\n]*|[\[\]{}=\n]|[^\s"'#[\]{}=,]+/g;
 
 /**
- * The strings of every array in a TOML text, by dotted key (`project.dependencies`). Not a TOML parser: enough to read
- * lists of requirements. Strings inside an inline table (`{include-group = "x"}`) are not items of the array.
+ * The strings of every array in a TOML text, by dotted key (`project.dependencies`); every other key and every table
+ * header is listed with no strings. Not a TOML parser: enough to read lists of requirements and to see what is set.
+ * Strings inside an inline table (`{include-group = "x"}`) are not items of the array.
  */
 function tomlArrays(text: string): [string, string[]][] {
   const out: [string, string[]][] = [];
@@ -50,7 +56,10 @@ function tomlArrays(text: string): [string, string[]][] {
   const end = (): void => {
     const eq = line.indexOf('=');
     if (eq < 0) {
-      if (line[0] === '[') table = line.filter((t) => t !== '[' && t !== ']').map(unquote).join('');
+      if (line[0] === '[') {
+        table = line.filter((t) => t !== '[' && t !== ']').map(unquote).join('');
+        out.push([table, []]);
+      }
     } else {
       const key = [table, line.slice(0, eq).map(unquote).join('')].filter(Boolean).join('.');
       const items: string[] = [];
@@ -79,8 +88,10 @@ function tomlArrays(text: string): [string, string[]][] {
   return out;
 }
 
-const bringsPytest = (requirements: string[]): boolean =>
-  requirements.some((r) => BRINGS_PYTEST.has((/^\s*([A-Za-z0-9._-]+)/.exec(r)?.[1] ?? '').toLowerCase().replace(/[-_.]+/g, '-')));
+/** The package a requirement names, as PyPI compares names; empty for a line that names none. */
+const packageName = (requirement: string): string => (/^\s*([A-Za-z0-9._-]+)/.exec(requirement)?.[1] ?? '').toLowerCase().replace(/[-_.]+/g, '-');
+
+const bringsPytest = (requirements: string[]): boolean => requirements.some((r) => BRINGS_PYTEST.has(packageName(r)));
 
 /** Where pyproject.toml lists pytest: the project's own dependencies, an extra, or a dependency group. */
 function pytestIn(toml: string): { project: boolean; extra?: string; group?: string } {
@@ -102,6 +113,40 @@ function pytestIn(toml: string): { project: boolean; extra?: string; group?: str
 }
 
 type Commands = Omit<DetectedStack, 'tools' | 'also'>;
+type Checks = Pick<DetectedStack, 'lintCommand' | 'typeCommand' | 'checksNote'>;
+
+const checks = (lintCommand: string | undefined, typeCommand: string | undefined, notes: string[] = []): Checks =>
+  ({ ...(lintCommand !== undefined && { lintCommand }), ...(typeCommand !== undefined && { typeCommand }), ...(notes.length > 0 && { checksNote: notes.join('; ') }) });
+
+/** Java, .NET and the rest have no one linter; their build checks the types. */
+const NO_LINTER = checks(undefined, undefined, ['zforge found no linter for this kind of project: to have one checked, set stack.lintCommand to the command of yours']);
+
+/** An option by which a lint script rewrites files: such a script would change the code it is meant to judge. */
+const REWRITES = /(?:^|\s)(--(?:fix|write))(?=[\s=;&|]|$)/;
+
+/** The checks of a package.json: its own scripts, else `tsc` when TypeScript is installed and set up. */
+function nodeChecks(pkg: unknown, script: (name: string) => string, tsc: string, tsconfig: boolean): Checks {
+  if (!isObject(pkg)) return {};
+  const scripts = isObject(pkg['scripts']) ? pkg['scripts'] : {};
+  const notes: string[] = [];
+  const text = (name: string): string | undefined => (Object.hasOwn(scripts, name) && typeof scripts[name] === 'string' && scripts[name].trim() !== '' ? scripts[name] : undefined);
+  const command = (name: string | undefined, check: string, key: string): string | undefined => {
+    if (name === undefined) return undefined;
+    const option = REWRITES.exec(text(name)!)?.[1];
+    if (option === undefined) return script(name);
+    notes.push(`the ${name} script of package.json changes files (${option}), so it was not set as the ${check} check: set ${key} to a command that only reports`);
+    return undefined;
+  };
+  const lint = command(text('lint') === undefined ? undefined : 'lint', 'lint', 'stack.lintCommand');
+  const typed = ['typecheck', 'type-check', 'tsc'].find((n) => text(n) !== undefined);
+  let types = command(typed, 'type', 'stack.typeCommand');
+  if (typed === undefined && tsconfig) {
+    const installed = ['dependencies', 'devDependencies'].some((k) => isObject(pkg[k]) && Object.hasOwn(pkg[k], 'typescript'));
+    if (installed) types = tsc;
+    else notes.push('tsconfig.json is there but typescript is not among the dependencies of package.json, so no type check was set');
+  }
+  return checks(lint, types, notes);
+}
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -142,34 +187,85 @@ export function detectStack(root: string): DetectedStack | null {
     let script = false;
     let berry = false;
     let untested = false;
+    let parsed: unknown;
     try {
       const pkg = JSON.parse(text('package.json') ?? '') as { scripts?: { build?: unknown }; packageManager?: unknown } | null;
       script = typeof pkg?.scripts?.build === 'string';
       berry = Number(/^yarn@(\d+)/.exec(String(pkg?.packageManager))?.[1] ?? 0) >= 2;
       untested = lacksTest(pkg);
+      parsed = pkg;
     } catch {
       /* present, without details */
     }
     const language = has('tsconfig.json') ? 'typescript' : 'javascript';
-    const of = (lock: string | undefined, run: string, install: string, build: string): Commands => ({
+    const of = (lock: string | undefined, run: string, install: string, build: string, scriptCommand: (name: string) => string, tsc: string): Commands => ({
+      ...nodeChecks(parsed, scriptCommand, `${tsc} --noEmit`, has('tsconfig.json')),
       language, testCommand: untested ? TEST_COMMAND_UNSET : `${run} test`, installCommand: install, ...(script && { buildCommand: build }),
       ...(untested && { warning: NO_TEST_WARNING }),
       from: lock === undefined ? 'package.json' : `package.json and ${lock}`,
     });
-    if (has('pnpm-lock.yaml')) return of('pnpm-lock.yaml', PNPM, `${PNPM} install --frozen-lockfile`, `${PNPM} run build`);
+    if (has('pnpm-lock.yaml')) return of('pnpm-lock.yaml', PNPM, `${PNPM} install --frozen-lockfile`, `${PNPM} run build`, (n) => `${PNPM} run ${n}`, `${PNPM} exec tsc`);
     if (has('yarn.lock')) {
       return berry
-        ? of('yarn.lock', COREPACK_YARN, `${COREPACK_YARN} install --immutable`, `${COREPACK_YARN} run build`)
-        : of('yarn.lock', 'yarn', 'yarn install --frozen-lockfile', 'yarn build');
+        ? of('yarn.lock', COREPACK_YARN, `${COREPACK_YARN} install --immutable`, `${COREPACK_YARN} run build`, (n) => `${COREPACK_YARN} run ${n}`, `${COREPACK_YARN} exec tsc`)
+        : of('yarn.lock', 'yarn', 'yarn install --frozen-lockfile', 'yarn build', (n) => `yarn ${n}`, 'yarn tsc');
     }
     const lock = first('package-lock.json');
-    return of(lock, 'npm', lock === undefined ? 'npm install' : 'npm ci', 'npm run build');
+    return of(lock, 'npm', lock === undefined ? 'npm install' : 'npm ci', 'npm run build', (n) => `npm run ${n}`, 'npx tsc');
   };
+
+  /**
+   * The Python checks that are set up in the project's files. A tool is proposed only when the install command brings
+   * it (`installed`): a command that is not found would stop every change. `prefix` runs a tool as the tests run.
+   */
+  const pythonChecks = (installed: Set<string>, prefix?: string): Checks => {
+    const tables = tomlArrays(text('pyproject.toml') ?? '').map(([key]) => key);
+    const inToml = (tool: string): boolean => tables.some((k) => k === `tool.${tool}` || k.startsWith(`tool.${tool}.`));
+    const section = (file: string, name: string): boolean => new RegExp(`^\\[${name}\\]`, 'm').test(text(file) ?? '');
+    const run = (tool: string, args: string): string => (prefix !== undefined ? `${prefix} ${args}` : tool === 'pyright' ? args : `python3 -m ${args}`);
+    const notes: string[] = [];
+    const pick = (key: string, check: string, tools: [tool: string, args: string, set: boolean][]): string | undefined => {
+      const set = tools.filter(([, , isSet]) => isSet);
+      const found = set.find(([tool]) => installed.has(tool));
+      if (found !== undefined) return run(found[0], found[1]);
+      for (const [tool, args] of set) notes.push(`${tool} is set up in this project but its install command does not bring it, so no ${check} check was set: add ${tool} to the dependencies, then set ${key} to ${run(tool, args)}`);
+      return undefined;
+    };
+    const lint = pick('stack.lintCommand', 'lint', [
+      ['ruff', 'ruff check', has('ruff.toml') || has('.ruff.toml') || inToml('ruff')],
+      ['flake8', 'flake8', has('.flake8') || section('setup.cfg', 'flake8') || section('tox.ini', 'flake8') || inToml('flake8')],
+    ]);
+    const types = pick('stack.typeCommand', 'type', [
+      ['mypy', 'mypy .', has('mypy.ini') || has('.mypy.ini') || section('setup.cfg', 'mypy') || inToml('mypy')],
+      ['pyright', 'pyright', has('pyrightconfig.json') || inToml('pyright')],
+    ]);
+    return checks(lint, types, notes);
+  };
+
+  /** The packages in the arrays of pyproject.toml whose key `wanted` takes. */
+  const listed = (wanted: (key: string) => boolean): Set<string> =>
+    new Set(tomlArrays(text('pyproject.toml') ?? '').flatMap(([key, items]) => (wanted(key) ? items.map(packageName) : [])));
+
+  /** What `poetry install` brings: the main dependencies and every group that is not marked optional. */
+  const poetryPackages = (): Set<string> => {
+    const toml = tomlArrays(text('pyproject.toml') ?? '');
+    const optional = new Set(toml.flatMap(([key]) => /^tool\.poetry\.group\.([^.]+)\.optional$/.exec(key)?.[1] ?? []));
+    const names = listed((k) => k === 'project.dependencies');
+    for (const [key] of toml) {
+      const m = /^tool\.poetry\.(?:dependencies|dev-dependencies|group\.([^.]+)\.dependencies)\.([^.]+)/.exec(key);
+      if (m !== null && !optional.has(m[1] ?? '')) names.add(packageName(m[2]!));
+    }
+    return names;
+  };
+
+  /** What `uv sync` brings: the project's dependencies and its development group, no extra. */
+  const uvPackages = (): Set<string> => listed((k) => ['project.dependencies', 'dependency-groups.dev', 'tool.uv.dev-dependencies'].includes(k));
 
   const requirements = (): Commands | undefined => {
     if (!has('requirements.txt')) return undefined;
     const files = ['requirements.txt', ...DEV_REQUIREMENTS.filter(has)];
-    return simple(files.join(' and '), 'python', 'python3 -m pytest', `python3 -m pip install ${files.map((f) => `-r ${f}`).join(' ')}`);
+    const installed = new Set(files.flatMap((f) => (text(f) ?? '').split('\n').map(packageName)));
+    return { ...simple(files.join(' and '), 'python', 'python3 -m pytest', `python3 -m pip install ${files.map((f) => `-r ${f}`).join(' ')}`)!, ...pythonChecks(installed) };
   };
 
   // Editable: a plain `pip install .` copies the package, so the tests would still run the code from before the change.
@@ -177,31 +273,44 @@ export function detectStack(root: string): DetectedStack | null {
     const c = simple(first('pyproject.toml', 'setup.py'), 'python', 'python3 -m pytest', 'python3 -m pip install -e .');
     if (c === undefined) return c;
     const { project, extra, group } = pytestIn(text('pyproject.toml') ?? '');
-    if (project) return c;
-    if (extra !== undefined) return { ...c, installCommand: `python3 -m pip install -e ".[${extra}]"` };
-    if (text('setup.py')?.includes('pytest')) return c;
+    // With the extra that brings pytest, if that is how it is installed.
+    const own = !project && extra !== undefined ? `project.optional-dependencies.${extra}` : undefined;
+    const withChecks = { ...c, ...pythonChecks(listed((k) => k === 'project.dependencies' || k === own)) };
+    if (project) return withChecks;
+    if (extra !== undefined) return { ...withChecks, installCommand: `python3 -m pip install -e ".[${extra}]"` };
+    if (text('setup.py')?.includes('pytest')) return withChecks;
     // `pip install --group` needs pip 25.1; the python3 of GitHub's ubuntu-latest has 24.0.
     const why = group === undefined
       ? `${c.from} lists pytest neither in the project dependencies nor in an extra that could be read`
       : `${c.from} has pytest in the dependency group ${group}, which needs pip 25.1 or later (GitHub's ubuntu-latest has 24.0)`;
-    return { ...c, warning: `${why}: add pytest (and dev extras) to stack.installCommand` };
+    return { ...withChecks, warning: `${why}: add pytest (and dev extras) to stack.installCommand` };
   };
 
   // One entry per project type, in the order that decides which one wins.
+  const other = (c: Commands | undefined): Commands | undefined => (c === undefined ? undefined : { ...c, ...NO_LINTER });
+  const locked = (lock: string, run: string, install: string, installed: () => Set<string>): Commands | undefined => {
+    const c = simple(first(lock), 'python', `${run} pytest`, install);
+    return c === undefined ? undefined : { ...c, ...pythonChecks(installed(), run) };
+  };
+  const golangci = ['.golangci.yml', '.golangci.yaml', '.golangci.toml', '.golangci.json'].find(has);
+  const goChecks = golangci === undefined ? checks('go vet ./...', undefined)
+    : checks(undefined, undefined, [`${golangci} is there but nothing installs golangci-lint, so no lint check was set: install it in stack.installCommand and set stack.lintCommand to golangci-lint run, or set it to go vet ./...`]);
+  const go = simple(first('go.mod'), 'go', 'go test ./...', 'go mod download', 'go build ./...');
+  const rust = simple(first('Cargo.toml'), 'rust', 'cargo test', 'cargo fetch', 'cargo build');
   const found = [
     node(),
     // The runner has pipx, not uv or poetry.
-    simple(first('poetry.lock'), 'python', 'pipx run poetry run pytest', 'pipx run poetry install')
-      ?? simple(first('uv.lock'), 'python', 'pipx run uv run pytest', 'pipx run uv sync')
+    locked('poetry.lock', 'pipx run poetry run', 'pipx run poetry install', poetryPackages)
+      ?? locked('uv.lock', 'pipx run uv run', 'pipx run uv sync', uvPackages)
       ?? requirements()
       ?? editable(),
-    simple(first('go.mod'), 'go', 'go test ./...', 'go mod download', 'go build ./...'),
-    simple(first('Cargo.toml'), 'rust', 'cargo test', 'cargo fetch', 'cargo build'),
-    simple(first('mvnw'), 'java', 'sh mvnw -B test') ?? simple(first('pom.xml'), 'java', 'mvn -B test'),
-    simple(first('gradlew'), 'java', 'sh gradlew test') ?? simple(first('build.gradle', 'build.gradle.kts'), 'java', 'gradle test'),
-    simple(names.find((n) => /\.(sln|slnx|csproj)$/.test(n) && has(n)), 'csharp', 'dotnet test', 'dotnet restore'),
-    has('Gemfile') ? { language: 'ruby', testCommand: TEST_COMMAND_UNSET, from: 'Gemfile', warning: RUBY_WARNING } : undefined,
-    simple(first('composer.json'), 'php', 'composer test', 'composer install --no-interaction'),
+    go === undefined ? undefined : { ...go, ...goChecks },
+    rust === undefined ? undefined : { ...rust, ...checks('cargo clippy -- -D warnings', undefined) },
+    other(simple(first('mvnw'), 'java', 'sh mvnw -B test') ?? simple(first('pom.xml'), 'java', 'mvn -B test')),
+    other(simple(first('gradlew'), 'java', 'sh gradlew test') ?? simple(first('build.gradle', 'build.gradle.kts'), 'java', 'gradle test')),
+    other(simple(names.find((n) => /\.(sln|slnx|csproj)$/.test(n) && has(n)), 'csharp', 'dotnet test', 'dotnet restore')),
+    other(has('Gemfile') ? { language: 'ruby', testCommand: TEST_COMMAND_UNSET, from: 'Gemfile', warning: RUBY_WARNING } : undefined),
+    other(simple(first('composer.json'), 'php', 'composer test', 'composer install --no-interaction')),
   ].filter((c): c is Commands => c !== undefined);
   // A package.json without a test script, beside a type with a test command, is likely there for tooling only.
   // A type with a warning of its own is no better: its command would not work as it is.

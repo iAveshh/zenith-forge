@@ -484,6 +484,15 @@ describe('zforge update, in the version of this program', () => {
     expect(s.posted().body).toContain('\n  ```yaml\n  numberedFiles:\n    - files:\n');
   });
 
+  it('names the lint and type check settings to a project that has none, and changes nothing in zforge.yaml', async () => {
+    const s = scene(older('1.1.0'), (d) => writeFileSync(join(d, 'go.mod'), 'module x\n'), (d) => rmSync(join(d, 'package.json'), { force: true }));
+    const r = await update(s);
+    expect(r.code, r.err).toBe(0);
+    expect(s.posted().body.match(/`stack\.lintCommand, stack\.typeCommand`/g)).toHaveLength(1);
+    expect(s.posted().body).toContain('lintCommand: go vet ./...');
+    expect(changed(s)).not.toContain('zforge.yaml');
+  });
+
   it('a suggestion alone makes no pull request', async () => {
     const s = scene(migration);
     const r = await update(s);

@@ -28,10 +28,12 @@ export function signInFingerprint(config: ZforgeConfig, pin: string = CLAUDE_COD
  * ones, so the config step compares this first.
  */
 export function commandsFingerprint(config: ZforgeConfig): string {
-  const { testCommand, buildCommand, installCommand, formatCommand } = config.stack;
+  const { testCommand, buildCommand, installCommand, formatCommand, lintCommand, typeCommand } = config.stack;
   // formatCommand only when set: the workflow renders the format step (and its prompt note) for it, and an install
   // without it keeps the fingerprint it had before the field existed.
   const parts: unknown[] = [testCommand, buildCommand ?? null, installCommand ?? null, ...(formatCommand === undefined ? [] : [formatCommand])];
+  // The checks join the agent's commands and the workflow's steps; neither set adds nothing, as above.
+  if (lintCommand !== undefined || typeCommand !== undefined) parts.push({ checks: [lintCommand ?? null, typeCommand ?? null] });
   // Declared tools are rendered as setup steps. Absent adds nothing.
   const tools = config.stack.tools;
   if (tools !== undefined) parts.push({ tools: [tools.node ?? null, tools.python ?? null, tools.java ?? null, tools.go ?? null, tools.dotnet ?? null] });

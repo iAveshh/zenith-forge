@@ -1959,6 +1959,42 @@ describe('installZforge: stack commands come from the project', () => {
     expect(text).not.toContain('npm run');
   });
 
+  it('writes the found lint and type check commands', () => {
+    const d = repo('detect-checks');
+    writeFileSync(join(d, 'package.json'), JSON.stringify({ scripts: { test: 'x', lint: 'eslint .', typecheck: 'tsc --noEmit' } }));
+    installZforge(base(d));
+    const text = read(d, 'zforge.yaml');
+    expect(text).toContain('  lintCommand: npm run lint  # found from package.json; check it\n');
+    expect(text).toContain('  typeCommand: npm run typecheck  # found from package.json; check it\n');
+    expect(text).not.toContain('# lintCommand');
+    expect(loadConfig(join(d, 'zforge.yaml')).stack).toMatchObject({ lintCommand: 'npm run lint', typeCommand: 'npm run typecheck' });
+  });
+
+  it('with none found, writes the two commented lines; what is missing is a warning', () => {
+    const d = repo('detect-no-checks');
+    writeFileSync(join(d, 'go.mod'), 'module x\n');
+    writeFileSync(join(d, '.golangci.yml'), '');
+    const r = installZforge(base(d));
+    const text = read(d, 'zforge.yaml');
+    expect(text).toContain('  # lintCommand: <your command>   # optional: ');
+    expect(text).toContain('  # typeCommand: <your command>   # optional: ');
+    expect(loadConfig(join(d, 'zforge.yaml')).stack.lintCommand).toBeUndefined();
+    expect(r.warnings.filter((w) => w.includes('golangci-lint'))).toHaveLength(1);
+  });
+
+  it('a project that is set up without them is told once what they would be, and nothing is changed', () => {
+    const d = repo('detect-checks-later');
+    writeFileSync(join(d, 'go.mod'), 'module x\n');
+    expect(installZforge(base(d)).suggestions.map((s) => s.setting)).toEqual([]);
+    const without = read(d, 'zforge.yaml').replace(/  lintCommand: .*\n/, '');
+    writeFileSync(join(d, 'zforge.yaml'), without);
+    const r = installZforge(base(d));
+    expect(r.suggestions).toEqual([{ setting: 'stack.lintCommand, stack.typeCommand', why: expect.any(String), yaml: 'stack:\n  lintCommand: go vet ./...\n' }]);
+    expect(read(d, 'zforge.yaml')).toBe(without);
+    writeFileSync(join(d, 'zforge.yaml'), without.replace('  language: go', '  typeCommand: go vet ./...\n  language: go'));
+    expect(installZforge(base(d)).suggestions).toEqual([]);
+  });
+
   it('a Ruby project gets the placeholder, no install command, and is told why', () => {
     const d = repo('detect-ruby');
     writeFileSync(join(d, 'Gemfile'), '');

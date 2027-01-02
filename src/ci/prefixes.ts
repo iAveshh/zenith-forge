@@ -4,7 +4,7 @@ import type { ZforgeConfig } from '../config/schema.js';
 const SHELL_META = /[;|&$`<>()*,\n\r]/;
 
 /**
- * The stack commands (test, build, install) the agent may run to iterate, as allow-list prefixes. Each must be a
+ * The stack commands (test, build, install, lint, types) the agent may run to iterate, as allow-list prefixes. Each must be a
  * plain command line: shell metacharacters are refused with a clear error, because an allow rule built from them
  * could admit arbitrary commands.
  */
@@ -13,6 +13,8 @@ export function stackCommandPrefixes(config: ZforgeConfig): string[] {
     ['stack.testCommand', config.stack.testCommand],
     ['stack.buildCommand', config.stack.buildCommand],
     ['stack.installCommand', config.stack.installCommand],
+    ['stack.lintCommand', config.stack.lintCommand],
+    ['stack.typeCommand', config.stack.typeCommand],
   ];
   const out: string[] = [];
   for (const [name, cmd] of named) {
