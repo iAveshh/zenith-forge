@@ -27,11 +27,14 @@ gh auth login
 gh auth refresh -s workflow
 ```
 
-2. Install zforge. `zforge --version` then prints a version.
+2. Install zforge. `gh` must be signed in with a login that can read `iAveshh/zenith-forge`. `zforge --version` then prints a version. You can delete the downloaded folder afterwards.
 
 ```bash
-npm install -g https://github.com/iAveshh/zenith-forge/releases/download/v2.3.0/zenith-forge-2.3.0.tgz
+gh release download v2.4.0 --repo iAveshh/zenith-forge --pattern zenith-forge-2.4.0.tgz --dir zforge-2.4.0
+npm install -g ./zforge-2.4.0/zenith-forge-2.4.0.tgz
 ```
+
+Run the second only when the first worked. The download goes into a new folder in the one you are in.
 
 3. In a clone of your project, start the setup. Your checkout is not changed.
 

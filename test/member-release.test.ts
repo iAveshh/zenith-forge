@@ -59,9 +59,11 @@ const hang = () => { fs.writeFileSync(path.join(dir, 'hanging'), 'x'); setInterv
 if (args[0] === 'attestation') {
   if (args[2] === '--help') {
     if (mode.noAttestation) { process.stderr.write('unknown command "attestation" for "gh"'); return (process.exitCode = 1); }
-    return process.stdout.write('FLAGS\\n  -R, --repo string\\n      --signer-workflow string\\n      --source-ref string\\n' + (mode.oldFlags ? '' : '      --deny-self-hosted-runners\\n'));
+    return process.stdout.write('FLAGS\\n  -R, --repo string\\n      --signer-workflow string\\n      --source-ref string\\n' + (mode.noBundle ? '' : '  -b, --bundle string\\n') + (mode.oldFlags ? '' : '      --deny-self-hosted-runners\\n'));
   }
   fs.writeFileSync(path.join(dir, 'verified'), crypto.createHash('sha256').update(fs.readFileSync(args[2])).digest('hex'));
+  const at = args.indexOf('--bundle');
+  if (at > 0) fs.writeFileSync(path.join(dir, 'bundle'), JSON.stringify({ path: args[at + 1], text: fs.readFileSync(args[at + 1], 'utf8') }));
   // Something changes the file after it was checked.
   if (mode.swap) fs.copyFileSync(mode.swap, args[2]);
   return (process.exitCode = mode.badAttestation ? 1 : 0);
@@ -98,7 +100,7 @@ if (url === 'repos/${'iAveshh/zenith-forge'}') return mode.noAccess ? missing() 
 if (mode.noAccess) return missing();
 if (url.includes('/releases?')) { const page = Number(/&page=(\\d+)/.exec(url)?.[1] ?? 1); return answer((mode.list ?? []).slice((page - 1) * 100, page * 100)); }
 const m = /releases\\/tags\\/(.+)$/.exec(url);
-return m && releases.includes(m[1]) ? answer({ tag_name: m[1] }) : missing();
+return m && releases.includes(m[1]) ? answer({ tag_name: m[1], assets: fs.readdirSync(path.join(dir, 'releases', m[1])).concat(mode.listed ?? []).map((name) => ({ name })) }) : missing();
 })();
 `;
 
@@ -112,6 +114,8 @@ interface Scene {
   hosts: () => string[];
   /** The files of release v<version> from the package file given; `sum` replaces the sha256 file. */
   release: (version: string, tarball: Buffer, sum?: string | null) => void;
+  /** Adds the signed file of release v<version>, as releases from 2.4.1 on have it. */
+  signed: (version: string, text?: string) => void;
 }
 
 function scene(): Scene {
@@ -136,6 +140,7 @@ function scene(): Scene {
       writeFileSync(join(at, name), tarball);
       if (sum !== null) writeFileSync(join(at, `${name}.sha256`), sum ?? `${createHash('sha256').update(tarball).digest('hex')}  ${name}\n`);
     },
+    signed: (version, text = '{"mediaType":"m"}\n') => writeFileSync(join(dir, 'releases', `v${version}`, `zenith-forge-${version}.tgz.sigstore.json`), text),
   };
 }
 
@@ -219,7 +224,7 @@ describe('runRelease', () => {
     const s = scene();
     process.env['ZFORGE_HANDED_OVER'] = '1';
     const w = watched();
-    await expect(runRelease(NEWER, [], s.dir, w.run)).rejects.toThrow(new RegExp(`^this is zforge ${ZFORGE_VERSION}, and ZFORGE_HANDED_OVER=1 says it was already started to do this for zforge ${NEWER_RE}, which it is not: npm install -g \\S+/v${NEWER_RE}/zenith-forge-${NEWER_RE}\\.tgz, then run this again \\(if you set ZFORGE_HANDED_OVER yourself, unset it\\)$`));
+    await expect(runRelease(NEWER, [], s.dir, w.run)).rejects.toThrow(new RegExp(`^this is zforge ${ZFORGE_VERSION}, and ZFORGE_HANDED_OVER=1 says it was already started to do this for zforge ${NEWER_RE}, which it is not: run \`gh release download v${NEWER_RE} --repo iAveshh/zenith-forge --pattern zenith-forge-${NEWER_RE}\\.tgz --dir zforge-${NEWER_RE}\`; when that worked, run \`npm install -g \\./zforge-${NEWER_RE}/zenith-forge-${NEWER_RE}\\.tgz\`, then run this again \\(if you set ZFORGE_HANDED_OVER yourself, unset it\\)$`));
     expect(w.calls).toEqual([]);
   });
 });
@@ -263,7 +268,7 @@ describe('fetchRelease', () => {
     ['the sha256 file has a second line', (s: Scene) => { const t = good(); const hash = createHash('sha256').update(t).digest('hex'); s.release(NEWER, t, sum(hash) + sum('0'.repeat(64))); }, /does not have the sha256/],
     ['the sha256 file is missing', (s: Scene) => s.release(NEWER, good(), null), new RegExp(`^release v${NEWER_RE} has no file zenith-forge-${NEWER_RE}\\.tgz\\.sha256, so nothing of it was run$`)],
     ['the package file is missing', (s: Scene) => { s.release(NEWER, good()); rmSync(join(s.dir, `releases/v${NEWER}/zenith-forge-${NEWER}.tgz`)); }, new RegExp(`^release v${NEWER_RE} has no file zenith-forge-${NEWER_RE}\\.tgz, so`)],
-    ['the attestation fails', (s: Scene) => { s.release(NEWER, good()); s.mode({ badAttestation: true }); }, new RegExp(`^gh could not confirm that the release workflow of iAveshh/zenith-forge built zenith-forge-${NEWER_RE}\\.tgz, so nothing of it was run$`)],
+    ['the attestation fails', (s: Scene) => { s.release(NEWER, good()); s.mode({ badAttestation: true }); }, new RegExp(`^gh could not confirm that the release workflow of iAveshh/zenith-forge built zenith-forge-${NEWER_RE}\\.tgz, so nothing of it was run\\. Releases up to 2\\.4\\.0 have their proof only at GitHub, which a private repository may not serve: update to 2\\.4\\.1 or later$`)],
     ['this gh has no attestation command', (s: Scene) => { s.release(NEWER, good()); s.mode({ noAttestation: true }); }, /^your gh cannot check where a release comes from, so nothing was downloaded: update gh: https:\/\/cli\.github\.com$/],
     ['this gh has not the flags', (s: Scene) => { s.release(NEWER, good()); s.mode({ oldFlags: true }); }, /update gh: https:\/\/cli\.github\.com$/],
     ['the release does not exist', (s: Scene) => s.release('1.2.0', good()), new RegExp(`^there is no release v${NEWER_RE} of iAveshh/zenith-forge$`)],
@@ -412,6 +417,58 @@ describe('fetchRelease', () => {
   });
 });
 
+describe('a release that carries its signed file', () => {
+  const name = `zenith-forge-${NEWER}.tgz.sigstore.json`;
+  const verifies = (s: Scene): string[][] => s.calls().filter((c) => c[0] === 'attestation' && c[2] !== '--help');
+
+  it('is downloaded with it, and gh checks it against that file, as a copy of its own', async () => {
+    const s = scene();
+    s.release(NEWER, pack(NEWER));
+    s.signed(NEWER);
+    (await fetchRelease(NEWER, spawnRunner)).remove();
+    const download = s.calls().find((c) => c[0] === 'release')!;
+    expect(download.filter((_, i) => download[i - 1] === '--pattern')).toEqual([`zenith-forge-${NEWER}.tgz`, `zenith-forge-${NEWER}.tgz.sha256`, name]);
+    const [verify] = verifies(s);
+    const checked = verify![2]!;
+    expect(verify!.slice(3)).toEqual([
+      '--bundle', join(dirname(checked), name),
+      '--repo', ZFORGE_REPO,
+      '--signer-workflow', `${ZFORGE_REPO}/.github/workflows/release.yml`,
+      '--source-ref', `refs/tags/v${NEWER}`,
+      '--deny-self-hosted-runners',
+    ]);
+    // Next to the package that was hashed, not in the folder gh downloaded into.
+    expect(dirname(checked)).not.toMatch(/download$/);
+    expect(JSON.parse(readFileSync(join(s.dir, 'bundle'), 'utf8'))).toEqual({ path: join(dirname(checked), name), text: '{"mediaType":"m"}\n' });
+  });
+
+  it('is refused when gh does not accept that file, and GitHub is not asked for another proof', async () => {
+    const s = scene();
+    s.release(NEWER, pack(NEWER));
+    s.signed(NEWER, 'not a proof');
+    s.mode({ badAttestation: true });
+    await refused(s, NEWER, new RegExp(`^gh could not confirm that the release workflow of iAveshh/zenith-forge built zenith-forge-${NEWER_RE}\\.tgz, so nothing of it was run$`));
+    expect(verifies(s)).toHaveLength(1);
+    expect(verifies(s)[0]).toContain('--bundle');
+  });
+
+  it('is refused when the release lists that file and the download does not bring it', async () => {
+    const s = scene();
+    s.release(NEWER, pack(NEWER));
+    s.mode({ listed: [name] });
+    await refused(s, NEWER, new RegExp(`^release v${NEWER_RE} has no file zenith-forge-${NEWER_RE}\\.tgz\\.sigstore\\.json, so nothing of it was run$`));
+    expect(verifies(s)).toEqual([]);
+  });
+
+  it('needs a gh that can read it', async () => {
+    const s = scene();
+    s.release(NEWER, pack(NEWER));
+    s.signed(NEWER);
+    s.mode({ noBundle: true });
+    await refused(s, NEWER, /^your gh cannot check where a release comes from, so nothing was downloaded: update gh: https:\/\/cli\.github\.com$/);
+  });
+});
+
 describe('the package of this repository', () => {
   it('passes every check and starts', async () => {
     const s = scene();
@@ -496,7 +553,7 @@ describe('zforge settings set in a project of a newer version', () => {
     expect(r.code).toBe(1);
     expect(r.err.split('\n')).toEqual([
       `getting zforge ${NEWER}: it is checked, then it runs this command`,
-      expect.stringMatching(new RegExp(`^this is zforge ${ZFORGE_VERSION}, and ZFORGE_HANDED_OVER=1 says it was already started to do this for zforge ${NEWER_RE}, which it is not: npm install -g `)),
+      expect.stringMatching(new RegExp(`^this is zforge ${ZFORGE_VERSION}, and ZFORGE_HANDED_OVER=1 says it was already started to do this for zforge ${NEWER_RE}, which it is not: run \`gh release download `)),
       '',
     ]);
     expect(s.calls().filter((c) => c[0] === 'release')).toHaveLength(1);

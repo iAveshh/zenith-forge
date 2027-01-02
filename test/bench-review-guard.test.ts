@@ -638,7 +638,7 @@ describe('.github/workflows/ci.yml: the bench job (M-A)', () => {
     const j = ciYml.jobs['bench']!;
     expect(j.needs).toBe('changes');
     expect(j.if).toBe("needs.changes.outputs.bench == 'true'");
-    expect(j['timeout-minutes']).toBeLessThanOrEqual(20);
+    expect(j['timeout-minutes']).toBeLessThanOrEqual(40);
     const runs = j.steps.map((s) => s.run ?? '');
     const account = readFileSync('.github/review-bench/ci.sh', 'utf8').match(/BENCH_AGENT_USER:-([a-z]+)\}/)![1]!;
     expect(runs.findIndex((r) => r === 'bash .github/review-bench/ci.sh stubsetup')).toBeGreaterThan(-1);

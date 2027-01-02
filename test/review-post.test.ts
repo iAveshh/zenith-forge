@@ -745,7 +745,7 @@ describe('decisions without a line', () => {
     await expect(post(gh, 7, lost, {})).rejects.toThrow('HTTP 502');
     gh.createFileComment = create;
     // Also when the earlier run was a 2.x, which wrote the zforge line last.
-    gh.comments[0]!.body = `${unsigned(gh.comments[0]!.body)}\n\n${SIGNATURE.replace(/\/v[^/]+\//, '/v2.0.0/')}`;
+    gh.comments[0]!.body = `${unsigned(gh.comments[0]!.body)}\n\n${'<img width=16 alt=logo src=https://raw.githubusercontent.com/iAveshh/zenith-forge/v2.0.0/docs/images/zforge-logo.png> **zforge**'}`;
     await post(gh, 7, lost, {});
     expect(gh.fileComments).toHaveLength(1);
     expect(gh.log.isComment(gh.comments[0]!)).toBe(true);

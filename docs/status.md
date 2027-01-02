@@ -4,7 +4,7 @@
 
 Up to 1.4.0 the product was called adaptive-software-factory and its command `factory`; this page uses the new name throughout.
 
-This page says what was seen on real GitHub, what is untested and why, and what is proven only offline. It describes `main` at 0fd74ee (version 2.3.0, the last published release). **New to this project?** Start with [`handoff.md`](handoff.md).
+This page says what was seen on real GitHub, what is untested and why, and what is proven only offline. It describes `main` at f350e2cc (version 2.4.0, the last published release). **New to this project?** Start with [`handoff.md`](handoff.md).
 
 **Read this first:** most runs below were made before the rename. For version 2 the releases, the move of our three repositories to 2.0.0, `zforge check`, a `zforge update` from 2.0.0 to 2.0.1, two tickets from start to merge, one from Jira, and on 2.1.0 the setup of a new repository with its first ticket, on 2.2.0 one ticket from start to merge, and on the code of 2.3.0 one more, are seen; the team trial reports more (`acceptance/zenith-forge.md`). The details of each run are in the files under `acceptance/`.
 
@@ -17,6 +17,16 @@ The changelog lists what is new. The trial before the release ran five tickets o
 - **Seen on real GitHub:** approving a spec answers its questions; the checks before a person reads and project notes; `settle` after a cancelled run and after runs stopped at the time limit (W128); small repairs that land without a second `/zforge merge`, and the cases that must still ask; the cheaper round after an answer (W112); numbered files (`acceptance/merge-line.md`); the repairs RT3 and RT4 of the trial, once each; the short road for small tickets, about 40 percent cheaper than one similar ticket on the normal road (`acceptance/small-tickets.md`); the faster network set-up.
 - **Only tests show:** the repairs of the faults that these trials found (SR1 to SR4, RT1 and RT2), a plain `git rm` by an agent, the setting for the thinking effort, "Answered" lines in a spec. RT2 and SR4 change only the agents' instructions; no test shows that an agent follows them.
 - **Left open in `settle`:** a workflow that is force-cancelled (no further job runs), a settle job that fails (it says so on the pull request), a run of the same change that reads the branch before the settle job has pushed, and a run that started on a killed job's records whose agent force-pushes the settle commit away and ends with success. With `network.mode: off` an agent runs as the same user as the job's own scripts and can make the job end with success without its later checks, so `settle` does not run then; with the limit on, the agent has its own account. `deploy.json` is not yet one of the run job's trusted records: a successful run job keeps one its agent pushed.
+
+## New in 2.4.1
+
+For a private zenith-forge repository (`superpowers/specs/2027-01-02-private-repository-design.md`). All of it is shown by tests only.
+
+- **A release carries its signed proof** and `zforge update` checks against it. Not seen yet: the `sign` job on GitHub, a real signed file, an update from 2.4.0 to 2.4.1. `gh attestation verify --bundle` with the same flags passed on Windows on 2027-01-02 with the proof of 2.4.0, saved from GitHub to a file.
+- **Install with `gh release download`,** then `npm install -g` of the file. Both commands worked in Windows PowerShell 5.1 with release 2.4.0 on 2027-01-02.
+- **The logo loads from the App's picture.** Not seen in a comment on real GitHub.
+- **The weekly test run** does nothing on a commit with a green run. Not seen yet.
+- **Nothing was tried on a private repository.**
 
 ## New in 2.4.0
 
@@ -46,7 +56,7 @@ The changelog lists what is new. The trial before the release ran five tickets o
 | Trusted format | `stack.formatCommand` formatted a change's files |
 | Jira | tickets started by dispatch and reported on, with a CI agent and in a local run (`acceptance/jira.md`) |
 | Status app | cards in the Claude Code tab of the desktop app (`acceptance/status-app.md`) |
-| Releases | 1.3.0, 1.4.0, 2.0.0, 2.0.1, 2.1.0, 2.2.0 and 2.3.0 published and checked, also on Windows |
+| Releases | 1.3.0, 1.4.0, 2.0.0, 2.0.1, 2.1.0, 2.2.0, 2.3.0 and 2.4.0 published and checked, also on Windows |
 | `zforge` commands | `settings set` and part of `update` on the trial repository (FU1 to FU4), `check` on Windows (FC4), `setup` on a new private repository and its first ticket, without a terminal (`acceptance/zenith-forge.md`, Z5) |
 | Assistant | rows FA2 to FA6 passed with a real model and the licence, on Linux and Windows (`acceptance/assistant.md`) |
 | Scheduled health job | GitHub started it once, late, and it passed |

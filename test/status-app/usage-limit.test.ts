@@ -71,7 +71,7 @@ describe('the words of 2.x and of now', () => {
   });
   it('finds the words with the zforge line at the top, at the end (2.x) and without it', () => {
     const bare = unsigned(limitComment(base));
-    const older = SIGNATURE.replace(/\/v[^/]+\//, '/v2.0.0/');
+    const older = '<img width=16 alt=logo src=https://raw.githubusercontent.com/iAveshh/zenith-forge/v2.0.0/docs/images/zforge-logo.png> **zforge**';
     for (const body of [signed(bare), `${bare}\n\n${older}`, bare]) expect(read(body)).toEqual({ name: '5-hour', resets: '3:20am (UTC)' });
     const at = (min: number) => new Date(Date.parse('2026-12-14T11:00:00Z') + min * 60_000).toISOString();
     for (const stop of [signed('Zforge run failed; see workflow logs.'), signed('<!-- zforge:stopped -->\nZforge stopped: x.'), `Zforge stopped: x.\n\n${older}`]) {

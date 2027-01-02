@@ -16,13 +16,14 @@ You need:
 - [Node 22](https://nodejs.org) or later, git, and the [GitHub CLI](https://cli.github.com), signed in with `gh auth login`, then `gh auth refresh -s workflow`.
 - a Claude Code sign-in to pay for the agent: an Anthropic API key or a Claude subscription.
 
-1. Install zforge on your computer, once. You get the `zforge` command.
+1. Install zforge on your computer, once. You get the `zforge` command. Sign in first with `gh auth login`.
 
 ```bash
-npm install -g https://github.com/iAveshh/zenith-forge/releases/download/v2.3.0/zenith-forge-2.3.0.tgz
+gh release download v2.4.0 --repo iAveshh/zenith-forge --pattern zenith-forge-2.4.0.tgz --dir zforge-2.4.0
+npm install -g ./zforge-2.4.0/zenith-forge-2.4.0.tgz
 ```
 
-To check the download first, see [set up by hand](docs/guides/set-up-by-hand.md).
+Run the second only when the first worked. To check the download first, see [set up by hand](docs/guides/set-up-by-hand.md).
 
 2. Go into a clone of your project and run:
 

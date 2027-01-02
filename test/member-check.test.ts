@@ -199,7 +199,7 @@ describe('zforge check: files', () => {
     const lines = await check(hub(manifestWith((m) => (m.zforgeVersion = '99.0.0'))));
     expect(notOk(lines)).toEqual([{
       group: 'Files', mark: 'warning', what: `the project has zforge 99.0.0, newer than yours (${ZFORGE_VERSION}), which may not know a new setting`,
-      fix: 'npm install -g https://github.com/iAveshh/zenith-forge/releases/download/v99.0.0/zenith-forge-99.0.0.tgz',
+      fix: 'run `gh release download v99.0.0 --repo iAveshh/zenith-forge --pattern zenith-forge-99.0.0.tgz --dir zforge-99.0.0`; when that worked, run `npm install -g ./zforge-99.0.0/zenith-forge-99.0.0.tgz`',
     }]);
   });
 

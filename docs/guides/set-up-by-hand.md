@@ -29,16 +29,23 @@ Check these first. On a private repository on a free GitHub plan, GitHub may not
 ## Install the `zforge` command
 
 ```bash
-npm install -g https://github.com/iAveshh/zenith-forge/releases/download/v2.3.0/zenith-forge-2.3.0.tgz
+gh release download v2.4.0 --repo iAveshh/zenith-forge --pattern zenith-forge-2.4.0.tgz --dir zforge-2.4.0
+npm install -g ./zforge-2.4.0/zenith-forge-2.4.0.tgz
 ```
 
-To check first that this repository's release workflow built the file:
+Run the second only when the first worked. A file that is already there stops the first: delete the folder `zforge-2.4.0` and run it again.
+
+To check first that this repository's release workflow built the file, run these in place of the two above:
 
 ```bash
-gh release download v2.3.0 --repo iAveshh/zenith-forge --pattern 'zenith-forge-2.3.0.tgz'
-gh attestation verify zenith-forge-2.3.0.tgz --repo iAveshh/zenith-forge --signer-workflow iAveshh/zenith-forge/.github/workflows/release.yml --source-ref refs/tags/v2.3.0
-npm install -g ./zenith-forge-2.3.0.tgz
+gh release download v2.4.0 --repo iAveshh/zenith-forge --pattern "zenith-forge-2.4.0.tgz*" --dir zforge-2.4.0
+gh attestation verify ./zforge-2.4.0/zenith-forge-2.4.0.tgz --repo iAveshh/zenith-forge --signer-workflow iAveshh/zenith-forge/.github/workflows/release.yml --source-ref refs/tags/v2.4.0 --deny-self-hosted-runners
+npm install -g ./zforge-2.4.0/zenith-forge-2.4.0.tgz
 ```
+
+Run each command only when the one before it worked.
+
+A release from 2.4.1 on also holds the signed proof, `zenith-forge-<version>.tgz.sigstore.json`, which the first command downloads too. For such a release, add `--bundle ./zforge-<version>/zenith-forge-<version>.tgz.sigstore.json` to the second command. Releases 2.4.0 and older have no such file: leave `--bundle` out, and `gh` asks GitHub for the proof.
 
 If you cannot install globally, clone the zenith-forge repository and run `npm ci` and `npm run bundle` in it. Then write `node <zforge folder>/dist/zforge-member.mjs` wherever this page says `zforge`.
 

@@ -3,6 +3,8 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { compareVersions } from '../src/harness/index.js';
+import { installCommands } from '../src/member/check.js';
 import { SETUP_USAGE } from '../src/member/setup.js';
 
 const read = (path: string): string => readFileSync(path, 'utf8');
@@ -69,6 +71,19 @@ const markdownIn = (dir: string): string[] => readdirSync(dir).filter((f) => f.e
 const PAGES = ['README.md', ...markdownIn('docs'), ...markdownIn('docs/guides')];
 const SOURCES = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts')).map((f) => join('src', f));
 
+/** The release the install lines of the documents name. */
+const PUBLISHED = '2.4.0';
+/** The lines of the checked way for a release. Releases from 2.4.1 on carry their signed proof, which `--bundle` takes. */
+function checkedWay(version: string): string[] {
+  const file = `./zforge-${version}/zenith-forge-${version}.tgz`;
+  const bundle = compareVersions(version, '2.4.1') >= 0 ? `--bundle ${file}.sigstore.json ` : '';
+  return [
+    `gh release download v${version} --repo iAveshh/zenith-forge --pattern "zenith-forge-${version}.tgz*" --dir zforge-${version}`,
+    `gh attestation verify ${file} ${bundle}--repo iAveshh/zenith-forge --signer-workflow iAveshh/zenith-forge/.github/workflows/release.yml --source-ref refs/tags/v${version} --deny-self-hosted-runners`,
+    `npm install -g ${file}`,
+  ];
+}
+
 describe('zforge setup: the documents', () => {
   it('docs/cli.md lists every flag of setup', () => {
     const section = /^## `zforge setup`[^\n]*\n([\s\S]*?)^## /m.exec(read('docs/cli.md'))?.[1] ?? '';
@@ -118,14 +133,58 @@ describe('zforge setup: the documents', () => {
   it('newcomer 3, 12 and 13: the way that works today comes first and whole, and the words are explained', () => {
     const first = read('README.md').split(/^## Status$/m)[0]!;
     const at = (part: string): number => first.indexOf(part);
-    // One line installs a release that exists: change this version when a new one is published, not before.
-    const PUBLISHED = '2.3.0';
-    const install = /^npm install -g https:\/\/github\.com\/iAveshh\/zenith-forge\/releases\/download\/v(\d+\.\d+\.\d+)\/zenith-forge-(\d+\.\d+\.\d+)\.tgz$/m.exec(first);
-    expect(install).not.toBeNull();
-    expect([install![1], install![2]]).toEqual([PUBLISHED, PUBLISHED]);
-    expect(at(install![0])).toBeLessThan(at('npm run bundle'));
-    expect(at(install![0])).toBeLessThan(at('\nzforge setup\n'));
+    // Two commands install a release that exists: change this version when a new one is published, not before.
+    const [download, install] = installCommands(PUBLISHED);
+    const at2 = first.indexOf(`\n${download}\n${install}\n`);
+    expect(at2).toBeGreaterThan(-1);
+    expect(at2).toBeLessThan(at('npm run bundle'));
+    expect(at2).toBeLessThan(at('\nzforge setup\n'));
     expect(first).not.toContain('asks once');
     expect(first).toContain('the spec (what will be built), the plan (how)');
+  });
+
+  it.each(['README.md', 'docs/get-started.md', 'docs/guides/set-up-by-hand.md'])('%s installs the published release with gh and then npm, which also works for a private repository', (page) => {
+    const text = read(page);
+    const [download, install] = installCommands(PUBLISHED);
+    expect(text.replace(/^ +/gm, '')).toContain(`\n${download}\n${install}\n`);
+    expect(text).not.toMatch(/npm install -g https:/);
+    for (const v of text.match(/zenith-forge-\d+\.\d+\.\d+\.tgz/g)!) expect(v).toBe(`zenith-forge-${PUBLISHED}.tgz`);
+  });
+
+  const times = (text: string, part: string): number => text.split(part).length - 1;
+  const ONLY_THEN = 'Run the second only when the first worked';
+
+  it.each(['README.md', 'docs/get-started.md', 'docs/guides/set-up-by-hand.md'])('%s says once to run the second command only when the first worked', (page) => {
+    expect(times(read(page), ONLY_THEN)).toBe(1);
+  });
+
+  it.each([
+    ['docs/guides/updating.md', (text: string) => text, '<version>'],
+    ['docs/cli.md', (text: string) => text, '<version>'],
+    ['CHANGELOG.md', (text: string) => text.split(/^## 2\.4\.1 .*$/m)[1]!.split(/^## /m)[0]!, '2.4.1'],
+  ])('%s gives the two commands of the messages, once with that condition', (page, part, version) => {
+    const text = part(read(page));
+    for (const command of installCommands(version)) expect(text, command).toContain(command);
+    expect(times(text, ONLY_THEN)).toBe(1);
+  });
+
+  it('the checked way is the one for the published release, with --bundle from 2.4.1 on', () => {
+    const text = read('docs/guides/set-up-by-hand.md');
+    const block = [...text.matchAll(/^```bash\n([\s\S]*?)^```$/gm)].map((m) => m[1]!).filter((b) => b.includes('gh attestation verify'));
+    expect(block).toHaveLength(1);
+    expect(block[0]!.trimEnd().split('\n')).toEqual(checkedWay(PUBLISHED));
+    expect(checkedWay('2.4.0')[1]).not.toContain('--bundle');
+    expect(checkedWay('2.4.1')[1]).toContain('--bundle ./zforge-2.4.1/zenith-forge-2.4.1.tgz.sigstore.json ');
+    expect(text).toContain('--bundle ./zforge-<version>/zenith-forge-<version>.tgz.sigstore.json');
+    expect(text).toContain('2.4.0 and older');
+  });
+
+  it('the release steps say to add --bundle to the checked way', () => {
+    const step4 = read('docs/maintainers.md').split('\n').find((l) => l.startsWith('4. When the release is there'))!;
+    expect(step4).toContain('--bundle ./zforge-<version>/zenith-forge-<version>.tgz.sigstore.json');
+  });
+
+  it('says once in Get started that gh must be signed in with access to the repository', () => {
+    expect(read('docs/get-started.md').match(/can read `iAveshh\/zenith-forge`/g)).toHaveLength(1);
   });
 });
