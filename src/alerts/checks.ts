@@ -130,20 +130,23 @@ function linesOf(repo: RepoView, file: string, commit: string | undefined, text:
   return counts.get(key)!;
 }
 
-function placeOf(frame: RawAlert['frames'][number], repo: RepoView, commit: string | undefined): Place | null {
-  const file = fileOf(frame.file, repo.files);
-  if (file === null) return null;
+/** What of a line and a function name stands in this tracked file. */
+function placeIn(file: string, line: unknown, fn: string | null, repo: RepoView, commit: string | undefined): Place {
   const text = repo.text(file, commit);
   const place: Place = { file };
   if (text === null) return place;
   const lines = linesOf(repo, file, commit, text);
-  if (typeof frame.line === 'number' && Number.isInteger(frame.line) && frame.line >= 1 && frame.line <= lines) {
-    place.line = frame.line;
+  if (typeof line === 'number' && Number.isInteger(line) && line >= 1 && line <= lines) {
+    place.line = line;
     if (commit === undefined) place.moved = true;
   }
-  const fn = lastName(frame.fn);
   if (fn !== null && new RegExp(`(?<![\\p{L}\\p{N}_$])${escaped(fn)}(?![\\p{L}\\p{N}_$])`, 'u').test(text)) place.fn = fn;
   return place;
+}
+
+function placeOf(frame: RawAlert['frames'][number], repo: RepoView, commit: string | undefined): Place | null {
+  const file = fileOf(frame.file, repo.files);
+  return file === null ? null : placeIn(file, frame.line, lastName(frame.fn), repo, commit);
 }
 
 function kindOf(value: unknown, repo: RepoView): string | null {
@@ -151,6 +154,10 @@ function kindOf(value: unknown, repo: RepoView): string | null {
   if (name === null) return null;
   return errorsOf(repo.files).has(name) || repo.declaresClass(name) ? name : null;
 }
+
+/** The name a link shows: the project of the settings, a hyphen and a short number. */
+const isShortName = (name: unknown, project: string | undefined): name is string =>
+  project !== undefined && typeof name === 'string' && new RegExp(`^${escaped(project.toUpperCase())}-[A-Z0-9]{1,8}$`).test(name);
 
 /** `shop@1.2.3` names the release `1.2.3`. */
 function releaseOf(value: unknown, repo: RepoView): { release: string; releaseCommit: string } | null {
@@ -216,15 +223,33 @@ export function checkAlert(raw: RawAlert, o: { source: AlertRecord['source']; en
     if (place !== null && !seen.has(key)) places.push(place);
     seen.add(key);
   }
-  const project = o.project === undefined ? null : escaped(o.project.toUpperCase());
-  const short = project !== null && typeof raw.shortName === 'string' && new RegExp(`^${project}-[A-Z0-9]{1,8}$`).test(raw.shortName);
   return {
     ...counts,
     ...(kind === null ? {} : { kind }),
     ...release,
     places,
-    ...(short ? { shortName: raw.shortName as string } : {}),
+    ...(isShortName(raw.shortName, o.project) ? { shortName: raw.shortName } : {}),
   };
+}
+
+/**
+ * Whether every word of a record stands in this repository or the settings, by the checks of the read. `alerts write`
+ * asks it again: code of the project may have run on the machine that made the record.
+ */
+export function recordMatches(record: AlertRecord, o: { project?: string; repo: RepoView }): boolean {
+  const { kind, release, releaseCommit, places, shortName } = record;
+  if (kind !== undefined && kindOf(kind, o.repo) !== kind) return false;
+  if (release !== undefined || releaseCommit !== undefined) {
+    const found = releaseOf(release, o.repo);
+    if (found === null || found.release !== release || found.releaseCommit !== releaseCommit) return false;
+  }
+  if (shortName !== undefined && !isShortName(shortName, o.project)) return false;
+  const { tracked } = indexOf(o.repo.files);
+  return places.every((p) => {
+    if (!tracked.has(p.file)) return false;
+    const found = placeIn(p.file, p.line, p.fn ?? null, o.repo, releaseCommit);
+    return found.line === p.line && found.fn === p.fn;
+  });
 }
 
 const GIT_TIMEOUT_MS = 20_000;

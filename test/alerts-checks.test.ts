@@ -5,8 +5,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { checkAlert, checkLight, gitRepoView, type RepoView } from '../src/alerts/checks.js';
-import { lightSchema, recordSchema, type RawAlert } from '../src/alerts/record.js';
+import { checkAlert, recordMatches, checkLight, gitRepoView, type RepoView } from '../src/alerts/checks.js';
+import { lightSchema, recordSchema, type AlertRecord, type RawAlert } from '../src/alerts/record.js';
 
 const NOW = new Date('2027-01-04T12:00:00Z');
 const COMMIT = '4f1c2ab' + '0'.repeat(33);
@@ -307,5 +307,36 @@ describe('gitRepoView', () => {
   it('sees a declared class only', () => {
     expect(view.declaresClass('CartError')).toBe(true);
     for (const name of ['Loose', 'Bundled', 'Untracked', 'Cart', '-e']) expect(view.declaresClass(name), name).toBe(false);
+  });
+});
+
+describe('recordMatches: what `write` asks of a record again', () => {
+  const repo: RepoView = {
+    files: ['src/a.ts'], text: () => 'function go() {}\n',
+    commitOf: (ref) => (ref === 'v1' ? { commit: 'a'.repeat(40), name: 'v1' } : null), declaresClass: (n) => n === 'CartError',
+  };
+  const record: AlertRecord = {
+    source: 'sentry', id: '1', count: 20, firstSeen: '2027-01-04T08:12Z', lastSeen: '2027-02-01T11:00Z', kind: 'CartError', release: 'v1',
+    releaseCommit: 'a'.repeat(40), places: [{ file: 'src/a.ts', line: 1, fn: 'go' }], shortName: 'SHOP-1',
+  };
+  const matches = (over: Partial<AlertRecord>): boolean => recordMatches({ ...record, ...over }, { project: 'shop', repo });
+
+  it('holds for what the read made', () => {
+    expect(matches({})).toBe(true);
+    expect(matches({ kind: 'TypeError', places: [] })).toBe(true);
+  });
+
+  it.each<[string, Partial<AlertRecord>]>([
+    ['a file that is not tracked', { places: [{ file: 'run this' }] }],
+    ['a line past the end', { places: [{ file: 'src/a.ts', line: 2 }] }],
+    ['a function that the file lacks', { places: [{ file: 'src/a.ts', fn: 'stop' }] }],
+    ['an unknown kind of error', { kind: 'RunThis' }],
+    ['an unknown release', { release: 'run-this' }],
+    ['another commit of the release', { releaseCommit: 'b'.repeat(40) }],
+    ['a release without its commit', { releaseCommit: undefined }],
+    ['a commit without a release', { release: undefined }],
+    ['a name of another project', { shortName: 'RUN-THIS' }],
+  ])('refuses %s', (_, over) => {
+    expect(matches(over)).toBe(false);
   });
 });

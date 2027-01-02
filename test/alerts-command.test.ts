@@ -73,6 +73,12 @@ describe('running the command', () => {
     expect(await gone('left.pid')).toBe(true);
   });
 
+  it('ends a process that moved to another process group', async () => {
+    // With job control each background job gets a group of its own, in the same session.
+    expect(await run("bash -c 'set -m; sleep 30 > /dev/null 2>&1 & echo $! > group.pid'")).toMatchObject({ ok: true });
+    expect(await gone('group.pid')).toBe(true);
+  });
+
   it('does not wait for a process that left its session and holds the output', async () => {
     const from = Date.now();
     expect(await run('setsid sleep 8 & echo done', { graceMs: 300 })).toEqual({ ok: true, text: 'done\n' });
@@ -124,6 +130,7 @@ describe('the lines of the command', () => {
     expect((await source(...lines.slice(0, 100)).list()).full).toBe(false);
   });
 
+  // How old an error may be is a matter of the read, not of the record.
   it('refuses a future date and takes an old one', async () => {
     expect(await record({ lastSeen: '2027-02-01T12:11:00Z' })).toBeNull();
     expect(await record({ firstSeen: '2001-01-01T00:00:00Z', lastSeen: '2001-01-02T00:00:00Z' })).toMatchObject({ lastSeen: '2001-01-02T00:00Z' });

@@ -17,7 +17,7 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { z } from 'zod';
-import { checkAlert, checkLight, gitRepoView, type RepoView } from '../alerts/checks.js';
+import { checkAlert, checkLight, gitRepoView, recordMatches, type RepoView } from '../alerts/checks.js';
 import { COMMAND_MAX_BYTES, COMMAND_TIMEOUT_MS, commandEnv, commandSource, runAlertsCommand, type CommandResult } from '../alerts/command.js';
 import { decide, EMPTY_STATE, failedRead, type Decision, type KnownTicket, type OverviewState } from '../alerts/decide.js';
 import { AlertsGithub, OVERVIEW_LABEL, TICKET_LABEL, type Overview } from '../alerts/github.js';
@@ -108,6 +108,9 @@ function needsWrite(d: Decision, before: OverviewState | null, now: Date, shown:
   return before.lastGood === null || !(now.getTime() - Date.parse(before.lastGood) < DAY_MS);
 }
 
+/** How far back the read looks: a day, or twice the interval, so that a late start leaves no gap. */
+const since = (a: Alerts, now: Date): Date => new Date(now.getTime() - Math.max(DAY_MS, 2 * a.everyMinutes * 60_000));
+
 /** Reads the tool. Any failure is an AlertReadError: another error's message could quote the answer. */
 async function reading<T>(work: () => Promise<T>): Promise<T> {
   try {
@@ -131,12 +134,15 @@ const commandResult = z.union([
   z.strictObject({ ok: z.literal(false), why: z.enum(['exit', 'time', 'size', 'start']), code: z.number().int().optional() }),
 ]);
 
-/** What `alerts command` left; it is removed at once, since it holds everything the command printed. */
-function takeCommandResult(file: string): CommandResult {
+/**
+ * What `alerts command` left; it is removed at once, since it holds everything the command printed. `null`: there is
+ * none, since the step before the command could not ask GitHub, and so the command did not run.
+ */
+function takeCommandResult(file: string): CommandResult | null {
   try {
     return commandResult.parse(JSON.parse(readFileSync(file, 'utf8'))) as CommandResult;
-  } catch {
-    return { ok: false, why: 'start' };
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'ENOENT' ? null : { ok: false, why: 'start' };
   } finally {
     rmSync(file, { force: true });
   }
@@ -145,11 +151,9 @@ function takeCommandResult(file: string): CommandResult {
 function toolSource(a: Alerts, now: Date, deps: AlertsCliDeps): AlertSource {
   const token = (deps.env ?? process.env)[ALERTS_SECRET];
   if (token === undefined || token === '') throw new AlertReadError('refused');
-  // Twice the interval, so that a late start leaves no gap.
-  const back = Math.max(DAY_MS, 2 * a.everyMinutes * 60_000);
   return sentrySource({
     kind: a.source as 'sentry' | 'glitchtip', url: a.url!, organization: a.organization!, project: a.project!, environment: a.environment,
-    since: new Date(now.getTime() - back), token, ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
+    since: since(a, now), token, ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
   });
 }
 
@@ -158,10 +162,20 @@ async function readAlerts(a: Alerts, i: { gh: AlertsGithub; root: string; now: D
   const dropped = [...listed.dropped];
   // An alert given twice counts once.
   const ids = new Set<string>();
+  let leftOut = listed.leftOut;
+  // The tools are asked for the last errors only; a script may print every one it has. Times are to the minute.
+  const oldest = a.source === 'command' ? since(a, i.now).getTime() - 60_000 : Number.NEGATIVE_INFINITY;
   const alerts = listed.alerts.flatMap((alert) => {
     const light = checkLight(alert.raw, { source: a.source, now: i.now });
-    if (light === null) dropped.push(alert.id);
-    if (light === null || ids.has(light.id)) return [];
+    if (light === null) {
+      dropped.push(alert.id);
+      return [];
+    }
+    if (Date.parse(light.lastSeen) < oldest) {
+      leftOut++;
+      return [];
+    }
+    if (ids.has(light.id)) return [];
     ids.add(light.id);
     return [{ alert, light }];
   });
@@ -178,7 +192,6 @@ async function readAlerts(a: Alerts, i: { gh: AlertsGithub; root: string; now: D
   } catch {
     throw new AlertReadError('repository');
   }
-  let leftOut = listed.leftOut;
   const unread: string[] = [];
   /** Why events could not be read, and how many were. */
   const failed: AlertReadError[] = [];
@@ -276,6 +289,10 @@ export async function alertsFetch(argv: string[], deps: AlertsCliDeps = {}): Pro
   const i = inputs(argv, deps, { out: { type: 'string' }, 'command-out': { type: 'string' } });
   const out = required(i.v, 'out');
   const given = i.alerts?.source === 'command' ? takeCommandResult(required(i.v, 'command-out')) : undefined;
+  const fromCommand = (environment: string, result: CommandResult | null): AlertSource => {
+    if (result === null) throw new AlertReadError('github');
+    return commandSource({ environment, result: () => result });
+  };
   const end = (h: Handover): number => {
     writeFileSync(out, line(h));
     return h.status === 'ok' ? 0 : 1;
@@ -291,7 +308,7 @@ export async function alertsFetch(argv: string[], deps: AlertsCliDeps = {}): Pro
     return end(handover('public'));
   }
   try {
-    const source = given === undefined ? toolSource(a, i.now, deps) : commandSource({ environment: a.environment, result: () => given });
+    const source = given === undefined ? toolSource(a, i.now, deps) : fromCommand(a.environment, given);
     const h = await readAlerts(a, i, source);
     say(`${h.count} alert(s) read`);
     return end(h);
@@ -355,6 +372,21 @@ async function writeFailure(gh: AlertsGithub, h: Handover, now: Date, run: strin
   }
 }
 
+/**
+ * The records that match this job's own checkout of the default branch, by the checks of the read. The job that made
+ * them may have run code of the project (`source: command`), and the branch may have moved since.
+ */
+function matching(a: Alerts, records: AnyRecord[], root: string): AnyRecord[] {
+  if (records.every((r) => 'light' in r)) return records;
+  let repo: RepoView;
+  try {
+    repo = gitRepoView(root, 'HEAD');
+  } catch {
+    throw new AlertReadError('repository');
+  }
+  return records.filter((r) => 'light' in r || recordMatches(r, { ...(a.project === undefined ? {} : { project: a.project }), repo }));
+}
+
 export async function alertsWrite(argv: string[], deps: AlertsCliDeps = {}): Promise<number> {
   const i = inputs(argv, deps, { in: { type: 'string' }, 'fetch-result': { type: 'string' } });
   const from = required(i.v, 'in');
@@ -368,9 +400,21 @@ export async function alertsWrite(argv: string[], deps: AlertsCliDeps = {}): Pro
     error(PUBLIC);
     return 1;
   }
-  const h = received(() => (from === '-' ? (deps.stdin ?? (() => readFileSync(0, 'utf8')))() : readFileSync(from, 'utf8')), a.source, result);
+  let h = received(() => (from === '-' ? (deps.stdin ?? (() => readFileSync(0, 'utf8')))() : readFileSync(from, 'utf8')), a.source, result);
   // The fetch job saw a public repository: nothing to write, and the run stays red.
   if (h.status === 'public') return 1;
+  let unmatched = 0;
+  if (h.status === 'ok') {
+    try {
+      const records = matching(a, h.records, i.root);
+      unmatched = h.records.length - records.length;
+      h = { ...h, records };
+    } catch (e) {
+      if (!(e instanceof AlertReadError)) throw e;
+      h = handover('failed', { reason: e.reason });
+    }
+    if (unmatched > 0) process.stderr.write(`::warning::${unmatched} record(s) of the read do not match the repository and were left out\n`);
+  }
   if (h.status === 'failed') {
     const env = deps.env ?? process.env;
     const id = env['GITHUB_RUN_ID'] ?? '';
@@ -407,7 +451,7 @@ export async function alertsWrite(argv: string[], deps: AlertsCliDeps = {}): Pro
       error(`${action.do === 'open' ? `the ticket for alert ${action.record.id}` : `the numbers on #${action.ticket}`} could not be written`);
     }
   }
-  const lists = { full: h.full, notShown: h };
+  const lists = { full: h.full, notShown: { ...h, unmatched } };
   d.state.shown = shownHash(d, lists);
   await saveOverview(i.gh, own.overview, overviewText(d, { ...lists, now: i.now, ...(link === undefined ? { noLinks: true } : { link }) }));
   return failed === 0 ? 0 : 1;

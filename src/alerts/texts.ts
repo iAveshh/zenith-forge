@@ -110,7 +110,7 @@ function section<T>(title: string, items: readonly T[], lines: (shownItems: T[])
 }
 
 /** What of a read got no record: an event that could not be read, a form that zforge does not know, or on purpose. */
-export interface NotShown { unread: number; unreadIds: string[]; dropped: number; droppedIds: string[]; leftOut: number }
+export interface NotShown { unread: number; unreadIds: string[]; dropped: number; droppedIds: string[]; leftOut: number; unmatched?: number }
 
 /** At most as many ids as the handover carries, and how many more there are. */
 const ids = (count: number, some: string[]): string =>
@@ -120,7 +120,8 @@ function notRead(n: NotShown): string[] {
   const lines = [
     ...(n.unread === 0 ? [] : [`The newest event of ${times(n.unread, 'error')} could not be read${ids(n.unread, n.unreadIds)}`]),
     ...(n.dropped === 0 ? [] : [`${n.dropped === 1 ? '1 alert of the tool is' : `${n.dropped} alerts of the tool are`} not in a form that zforge knows${ids(n.dropped, n.droppedIds)}`]),
-    ...(n.leftOut === 0 ? [] : [`Left out on purpose (another environment or another kind of issue): ${n.leftOut}.`]),
+    ...(n.leftOut === 0 ? [] : [`Left out on purpose (another environment, another kind of issue, or not seen lately): ${n.leftOut}.`]),
+    ...(n.unmatched ? [`${n.unmatched === 1 ? '1 record of the read does not match the repository and was' : `${n.unmatched} records of the read do not match the repository and were`} left out.`] : []),
   ];
   return lines.flatMap((l) => ['', l]);
 }
@@ -161,7 +162,7 @@ export function shownHash(d: Decision, o: Omit<OverviewOptions, 'link'>): string
     d.noPlace.map((r) => r.id).sort(),
     d.silent.map((s) => `${s.ticket} ${s.record.id}`).sort(),
     [...d.botClosed].sort((a, b) => a - b),
-    n === undefined ? null : [n.unread, n.unreadIds, n.dropped, n.droppedIds, n.leftOut],
+    n === undefined ? null : [n.unread, n.unreadIds, n.dropped, n.droppedIds, n.leftOut, ...(n.unmatched ? [n.unmatched] : [])],
   ]));
 }
 

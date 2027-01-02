@@ -39,7 +39,8 @@ exit "$rc"
 `;
 
 // With `source: command` the project's script runs on the same machine before the read. The sums of the tool and of
-// zforge.yaml are kept where the script cannot change them: in an output of the step before it.
+// zforge.yaml are noted in an output of the step before it, so that a changed copy is noticed. That is no protection
+// against a script that sets out to get round it (it can replace node or git): `write` checks every record again.
 const SUMS = '"$(sha256sum < "$RUNNER_TEMP/zforge-trusted.mjs" | cut -c1-64) $(sha256sum < "$RUNNER_TEMP/zforge.yaml" | cut -c1-64)"';
 const KEEP_SUMS = `printf 'sums=%s\\n' ${SUMS} >> "$GITHUB_OUTPUT"
 `;

@@ -2,7 +2,7 @@
 // temp folder, against a stand-in monitoring tool (its `fetch`, loaded with --import) and the stand-in `gh` of
 // acceptance/alerts/gh.cjs, which keeps issues.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parse, stringify } from 'yaml';
@@ -90,6 +90,13 @@ export function alertsRun(root: string, bundle: string, command?: { script: stri
     temps.push(temp);
     const output = join(temp, 'output');
     writeFileSync(output, '');
+    // What a step writes to GITHUB_ENV reaches the steps after it, as GitHub does it.
+    const envFile = join(temp, 'env');
+    writeFileSync(envFile, '');
+    // Each job has a runner of its own: nothing that an earlier job left in $HOME or on PATH is there.
+    rmSync(join(dir, '.gitconfig'), { force: true });
+    const path = join(temp, 'path');
+    mkdirSync(path);
     let status = 0;
     const said: Record<string, Record<string, string>> = {};
     const read = (): Record<string, string> => Object.fromEntries(readFileSync(output, 'utf8').split('\n').filter((l) => l !== '').map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
@@ -107,9 +114,12 @@ export function alertsRun(root: string, bundle: string, command?: { script: stri
       const r = spawnSync(cmd!, args, {
         cwd: repo, encoding: 'utf8',
         env: {
-          PATH: `${bin}:${process.env['PATH']}`, HOME: dir, RUNNER_TEMP: temp, GITHUB_OUTPUT: output, GITHUB_WORKSPACE: repo,
+          // The first folder is one that code of the project can write to.
+          PATH: `${path}:${bin}:${process.env['PATH']}`, HOME: dir, RUNNER_TEMP: temp, GITHUB_OUTPUT: output, GITHUB_WORKSPACE: repo,
+          GITHUB_ENV: envFile,
           GITHUB_REPOSITORY: 'o/r', GITHUB_SERVER_URL: 'https://github.com', GITHUB_RUN_ID: '77',
-          NODE_OPTIONS: `--import ${pathToFileURL(join(dir, 'tool.mjs')).href}`, ...own,
+          NODE_OPTIONS: `--import ${pathToFileURL(join(dir, 'tool.mjs')).href}`,
+          ...Object.fromEntries(readFileSync(envFile, 'utf8').split('\n').filter((l) => l !== '').map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)])), ...own,
         },
       });
       logs.push(r.stdout, r.stderr);
