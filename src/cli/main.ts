@@ -38,6 +38,7 @@ import { agentSummaryCmd } from './agent-summary.js';
 import { sayCmd } from './say.js';
 import { deployNoteCmd, verifyNoteCmd } from './stop-notes.js';
 import { scanCoveredCmd, scanInstall, scanRun, scanStartFix } from './scan.js';
+import { checksRun, checksStartFix } from './checks.js';
 
 type Handler = (argv: string[]) => Promise<number>;
 
@@ -137,6 +138,8 @@ const HANDLERS: Record<(typeof SUBCOMMANDS)[number], Handler> = {
   'scan run': scanRun,
   'scan covered': scanCoveredCmd,
   'scan start-fix': scanStartFix,
+  'checks run': (argv: string[]) => checksRun(argv),
+  'checks start-fix': checksStartFix,
 };
 
 export async function main(argv: string[]): Promise<number> {

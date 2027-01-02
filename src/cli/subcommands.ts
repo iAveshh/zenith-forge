@@ -92,5 +92,7 @@ export const SUBCOMMANDS = [
   'scan run',
   'scan covered',
   'scan start-fix',
+  'checks run',
+  'checks start-fix',
 ] as const;
 export type Subcommand = (typeof SUBCOMMANDS)[number];

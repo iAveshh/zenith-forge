@@ -1,0 +1,211 @@
+/**
+ * Runs the lint and type commands on a change, each side in a fresh copy: the change first, and the commit it left from
+ * only for a check that failed and has no stored result. Install and build come before the checks, as type checks often
+ * read generated files.
+ */
+import { resolve } from 'node:path';
+import { childEnv, forwardedEnv, runOne, TIMEOUT_MS, type RunAs } from '../cli/run-tests.js';
+import { READ_MAX } from '../cli/pr-body.js';
+import { hardenedGit, type Git } from '../scan/keys.js';
+import { stackEnv } from '../stack/env.js';
+import { compare, readBase, CHECKS_WHY_MAX, type Base, type Kind, type Result, type SideRun } from './compare.js';
+import { copyOf, type Copy } from './copy.js';
+import { mergePart, type ChecksCommands, type ChecksRecord } from './record.js';
+import { switchedOff, type Switched } from './switched-off.js';
+
+export const KINDS: readonly Kind[] = ['lint', 'types'];
+/** The limit of one check. Install and build have the tests' own. */
+const CHECK_MS = 10 * 60 * 1000;
+const OUTPUT_MAX = 4 * 1024 * 1024;
+const TAIL_LINES = 20;
+/** Room that `compare` needs in front of the reason why the base could not be run. */
+const BASE_WHY_MAX = CHECKS_WHY_MAX - 50;
+
+export interface Limits { checkMs?: number; stepMs?: number }
+
+export interface ChecksInput {
+  /** A trusted bare copy that holds both commits. */
+  gitDir: string;
+  tip: string;
+  /** The commit the change left the default branch from. */
+  base: string;
+  codeSig: string;
+  commands: ChecksCommands;
+  install?: string | undefined;
+  build?: string | undefined;
+  prev: ChecksRecord | null;
+  /** Run again a check that gave no result for this code. */
+  retry: boolean;
+  /** When the time of this run ends (ms since 1970). */
+  deadline: number;
+  secrets: string[];
+  as?: RunAs | undefined;
+  limits?: Limits;
+  /** Called after each check. */
+  save: (record: ChecksRecord) => void;
+}
+
+type Ran = Awaited<ReturnType<typeof runOne>>;
+
+/** Only the scripts of package.json in the root folder; none when it cannot be read. */
+async function scriptsOf(git: Git, commit: string): Promise<Record<string, string>> {
+  try {
+    const blob = `${commit}:package.json`;
+    if (Number((await git(['cat-file', '-s', blob])).toString()) > READ_MAX) return {};
+    const { scripts } = JSON.parse((await git(['cat-file', 'blob', blob])).toString('utf8')) as { scripts?: unknown };
+    return Object.fromEntries(Object.entries(scripts ?? {}).filter((e): e is [string, string] => typeof e[1] === 'string'));
+  } catch {
+    return {};
+  }
+}
+
+/** New name to old name of every renamed file, and the rules the change switches off; zforge-evidence is left out. */
+async function diffFacts(git: Git, o: ChecksInput): Promise<{ renames: Map<string, string>; switched: Switched }> {
+  const isOwn = (path: string): boolean => path === 'zforge-evidence' || path.startsWith('zforge-evidence/');
+  const find = ['-M', '-l32767'];
+  const fields = (await git(['diff-tree', '-r', '-z', ...find, '--name-status', o.base, o.tip])).toString('utf8').split('\0');
+  const renames = new Map<string, string>();
+  const changed: string[] = [];
+  for (let i = 0; i + 1 < fields.length; ) {
+    const status = fields[i++]!;
+    const old = status.startsWith('R') ? fields[i++]! : undefined;
+    const file = fields[i++]!;
+    if (isOwn(file)) continue;
+    changed.push(file);
+    if (old !== undefined && !isOwn(old)) renames.set(file, old);
+  }
+  const rules = { commands: Object.values(o.commands).filter((c) => c !== undefined), scripts: { before: await scriptsOf(git, o.base), after: await scriptsOf(git, o.tip) } };
+  // The top folders and files that differ, as literal paths: this way zforge-evidence is not read at all.
+  const top = (await git(['diff-tree', '-z', '--name-only', o.base, o.tip])).toString('utf8').split('\0').filter((p) => p !== '' && !isOwn(p));
+  if (top.length === 0) return { renames, switched: switchedOff('', rules) };
+  // A patch that git cannot hand over is as too large as one over the limit.
+  const patch = await git(['diff-tree', '-r', '-p', ...find, '--no-color', '--no-ext-diff', '--no-textconv', '--diff-algorithm=myers', '--src-prefix=a/', '--dst-prefix=b/', o.base, o.tip, '--', ...top]).catch(() => null);
+  if (patch !== null && patch.length < READ_MAX) return { renames, switched: switchedOff(patch.toString('utf8'), rules) };
+  // Too large to read: the changed rule files are still named, and `more` says that comments may be missing.
+  const headers = changed.map((p) => `diff --git a/${p} b/${p}`).join('\n');
+  return { renames, switched: { ...switchedOff(headers, rules), more: 1 } };
+}
+
+/** Why a step failed, with the end of its output; at most `max` characters. */
+function failure(name: string, r: Ran, root: string, max: number): string {
+  const what = r.timedOut ? 'did not finish in time' : `failed (exit code ${r.exitCode ?? 'none'})`;
+  const head = `stack.${name} ${what}. The output ends:\n`;
+  const lines = r.output.replaceAll(`${root}/`, '').replace(/\u001b\[[0-9;]*m/g, '').trimEnd().split('\n').slice(-TAIL_LINES);
+  // From the end, without half a character.
+  return head + lines.join('\n').slice(-(max - head.length)).replace(/^[\udc00-\udfff]/, '');
+}
+
+/** One side: a copy of a commit and a way to run a command in it. Undefined from `run`: cut by the time of this run. */
+async function side(o: ChecksInput, commit: string): Promise<{ copy: Copy; run: (command: string, limit: number, env?: Record<string, string>) => Promise<Ran | undefined> }> {
+  const copy = await copyOf({ gitDir: o.gitDir, commit, as: o.as });
+  // The account cannot be started in its home by the runner's user, so the command goes there itself.
+  const enter = `cd -- '${copy.root.replaceAll("'", `'\\''`)}' && `;
+  const run = async (command: string, limit: number, more: Record<string, string> = {}): Promise<Ran | undefined> => {
+    const left = o.deadline - Date.now();
+    if (left <= 0) return undefined;
+    const env = { ...childEnv(copy.home, o.as), ...stackEnv(process.env, undefined, copy.home), ...more };
+    const r = await runOne(o.as === undefined ? command : `${enter}{ ${command}\n}`, env, o.secrets, Math.min(limit, left), o.as, { cwd: o.as === undefined ? copy.root : '/', maxOutput: OUTPUT_MAX });
+    return r.timedOut && left < limit ? undefined : r;
+  };
+  return { copy, run };
+}
+
+const sideRun = (r: Ran, root: string): SideRun => ({ exit: r.exitCode, timedOut: r.timedOut, output: r.output, cut: r.cut, root });
+
+/** True while `p` is the part of an earlier run of this code that still stands. */
+const stands = (o: ChecksInput, kind: Kind): boolean => {
+  const p = o.prev?.parts[kind];
+  return o.prev?.codeSig === o.codeSig && p !== undefined && p.command === o.commands[kind] && !(o.retry && p.state === 'none');
+};
+
+/**
+ * The record for this code, saved after each check. `cut`: the time of this run ended before the last check. `ran`
+ * false: nothing was left to run, and the record is the one of before.
+ */
+export async function runChecks(input: ChecksInput): Promise<{ record: ChecksRecord; cut: boolean; ran: boolean }> {
+  const o = { ...input, gitDir: resolve(input.gitDir) };
+  const prev = o.prev;
+  const set = KINDS.filter((kind) => o.commands[kind] !== undefined);
+  const pending = set.filter((kind) => !stands(o, kind));
+  if (prev !== null && pending.length === 0) {
+    const { unfinished: _, ...record } = prev;
+    return { record, cut: false, ran: false };
+  }
+
+  const { renames, switched } = await diffFacts(hardenedGit(o.gitDir), o);
+  const sameCode = prev?.codeSig === o.codeSig;
+  const parts: ChecksRecord['parts'] = {};
+  for (const kind of set) {
+    const p = prev?.parts[kind];
+    // A part still to run keeps what a person allowed and what was repaired; without a command it counts as not checked.
+    if (p !== undefined) parts[kind] = pending.includes(kind) ? { ...p, command: '' } : p;
+  }
+  const record: ChecksRecord = {
+    version: 1, codeSig: o.codeSig, tip: o.tip, base: o.base, fixRounds: prev?.fixRounds ?? 0, ...(prev?.fixFrom === undefined ? {} : { fixFrom: prev.fixFrom }),
+    restarts: sameCode ? prev.restarts : 0, readTo: prev?.readTo ?? 0, parts, bases: { ...prev?.bases }, switched,
+  };
+  const put = (kind: Kind, exit: number | null, result: Result): void => {
+    record.parts[kind] = mergePart(record.parts[kind], kind, o.commands[kind]!, exit, result, o.codeSig);
+    // Always in the same order, so that the same record has the same text.
+    record.parts = Object.fromEntries(KINDS.flatMap((k) => (record.parts[k] === undefined ? [] : [[k, record.parts[k]]])));
+    o.save(record);
+  };
+  const stepMs = o.limits?.stepMs ?? TIMEOUT_MS;
+  const checkMs = o.limits?.checkMs ?? CHECK_MS;
+  const steps = [['installCommand', o.install], ['buildCommand', o.build]] as const;
+  const done = (cut: boolean) => ({ record, cut, ran: true });
+
+  /** The failed checks whose base has to run. */
+  const waiting: { kind: Kind; run: SideRun }[] = [];
+  const change = await side(o, o.tip);
+  try {
+    for (const [name, command] of steps) {
+      if (command === undefined) continue;
+      // The install gets no local resources, as the normal install does not.
+      const r = await change.run(command, stepMs, name === 'buildCommand' ? forwardedEnv() : {});
+      if (r === undefined) return done(true);
+      if (r.exitCode === 0) continue;
+      const why = failure(name, r, change.copy.root, CHECKS_WHY_MAX);
+      for (const kind of pending) put(kind, null, { state: 'none', new: [], old: null, why });
+      return done(false);
+    }
+    for (const kind of pending) {
+      const r = await change.run(o.commands[kind]!, checkMs, forwardedEnv());
+      if (r === undefined) return done(true);
+      const run = sideRun(r, change.copy.root);
+      const stored = record.bases[kind];
+      // Any base that cannot be read gives `uncompared` exactly when the base matters.
+      if (compare(run, { state: 'unreadable', exit: 1 }, renames).state !== 'uncompared') put(kind, run.exit, compare(run, undefined, renames));
+      else if (stored?.commit === o.base && stored.command === o.commands[kind]) put(kind, run.exit, compare(run, stored.result, renames));
+      else waiting.push({ kind, run });
+    }
+  } finally {
+    change.copy.done();
+  }
+  if (waiting.length === 0) return done(false);
+
+  const base = await side(o, o.base);
+  try {
+    const compared = (kind: Kind, run: SideRun, result: Base): void => {
+      record.bases[kind] = { commit: o.base, command: o.commands[kind]!, result };
+      put(kind, run.exit, compare(run, result, renames));
+    };
+    for (const [name, command] of steps) {
+      if (command === undefined) continue;
+      const r = await base.run(command, stepMs, name === 'buildCommand' ? forwardedEnv() : {});
+      if (r === undefined) return done(true);
+      if (r.exitCode === 0) continue;
+      const why = failure(name, r, base.copy.root, BASE_WHY_MAX);
+      for (const w of waiting) compared(w.kind, w.run, { state: 'broken', why });
+      return done(false);
+    }
+    for (const { kind, run } of waiting) {
+      const r = await base.run(o.commands[kind]!, checkMs, forwardedEnv());
+      if (r === undefined) return done(true);
+      compared(kind, run, readBase(sideRun(r, base.copy.root)));
+    }
+  } finally {
+    base.copy.done();
+  }
+  return done(false);
+}

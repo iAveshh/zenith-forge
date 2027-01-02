@@ -14,7 +14,7 @@ import { killTree, OUTPUT_GRACE_MS, releaseChild } from '../stack/win-processes.
 import { Blocked, COMMON_OPTS, UsageError, config, folderFor, parse, requireInitialised } from './context.js';
 
 export const MAX_OUTPUT = 256 * 1024;
-const TIMEOUT_MS = 20 * 60 * 1000;
+export const TIMEOUT_MS = 20 * 60 * 1000;
 
 /**
  * The minimal environment for the test and build commands, built explicitly (never inherited): PATH, a fresh HOME,
@@ -108,29 +108,32 @@ export function forwardedEnv(parent: NodeJS.ProcessEnv = process.env, more: stri
   return out;
 }
 
-export function runOne(command: string, env: Record<string, string>, secrets: string[], timeoutMs: number, as?: RunAs): Promise<{ exitCode: number | null; output: string; timedOut: boolean; cut: boolean }> {
+/** `cwd`: where the command starts, in place of the CLI's own folder. `maxOutput`: characters kept, in place of MAX_OUTPUT. */
+export function runOne(command: string, env: Record<string, string>, secrets: string[], timeoutMs: number, as?: RunAs, o: { cwd?: string; maxOutput?: number } = {}): Promise<{ exitCode: number | null; output: string; timedOut: boolean; cut: boolean }> {
+  const max = o.maxOutput ?? MAX_OUTPUT;
+  const cwd = o.cwd ?? process.cwd();
   return new Promise((resolve) => {
     let timedOut = false;
     let settled = false;
-    const out = streamCapture(MAX_OUTPUT);
-    const err = streamCapture(MAX_OUTPUT);
+    const out = streamCapture(max);
+    const err = streamCapture(max);
     let grace: NodeJS.Timeout | undefined;
     const finish = (exitCode: number | null, extra = ''): void => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       clearTimeout(grace);
-      const o = out.end(secrets);
-      const e = err.end(secrets);
-      const joined = joinStreams(o.text, e.text, MAX_OUTPUT);
-      resolve({ exitCode, output: joined.text + scrubSecrets(extra, secrets), timedOut, cut: o.cut || e.cut || joined.cut });
+      const stdout = out.end(secrets);
+      const stderr = err.end(secrets);
+      const joined = joinStreams(stdout.text, stderr.text, max);
+      resolve({ exitCode, output: joined.text + scrubSecrets(extra, secrets), timedOut, cut: stdout.cut || stderr.cut || joined.cut });
     };
     let child;
     try {
       child = as === undefined
-        ? spawn(projectShell(), ['-c', command], { cwd: process.cwd(), env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+        ? spawn(projectShell(), ['-c', command], { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
         // sudo itself gets only a PATH (sudoPath); the child's environment is the argument list of env -i (nothing secret is in it).
-        : spawn('sudo', ['-n', '-u', as.account, '--', 'env', '-i', ...Object.entries(env).map(([k, v]) => `${k}=${v}`), projectShell(), '-c', command], { cwd: process.cwd(), env: { PATH: sudoPath() }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+        : spawn('sudo', ['-n', '-u', as.account, '--', 'env', '-i', ...Object.entries(env).map(([k, v]) => `${k}=${v}`), projectShell(), '-c', command], { cwd, env: { PATH: sudoPath() }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (e) {
       resolve({ exitCode: null, output: `spawn failed: ${(e as Error).message}`, timedOut: false, cut: false });
       return;
