@@ -100,6 +100,14 @@ jobs:
             echo bench=false >> "$GITHUB_OUTPUT"
           fi
 
+      # A pull request must not change both what the agents are told and the draft test that measures it
+      # (docs/superpowers/specs/2027-01-02-self-improvement-design.md). Last, so that the jobs below still get their
+      # decisions. No rename detection: a moved instruction file has to show its old name. -z: git quotes no name.
+      - name: instructions and their measure in separate pull requests
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: git diff --name-only --no-renames -z HEAD^1 HEAD | node test/bench/drafts/mixed.mjs
+
   checks:
     needs: changes
     if: "!cancelled() && needs.changes.outputs.green != 'true'"
