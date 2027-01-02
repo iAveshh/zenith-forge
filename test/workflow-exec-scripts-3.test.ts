@@ -881,6 +881,16 @@ exit 0
     b.run('export ZFORGE_NET=on\nnet_give zforge-code');
     expect(b.calls().filter((l) => /^exec (chmod|setfacl) /.test(l))).toEqual([]);
   });
+  it('net_kill first has the account kill all it runs in one call, which a fork cannot slip past', () => {
+    for (const u of ['zforge-code', 'zforge-agent']) {
+      const b = box(`killown-${u}`);
+      expect(b.run(`export ZFORGE_NET=on\nnet_kill ${u}`).status).toBe(0);
+      const c = b.calls();
+      const own = c.findIndex((l) => l.includes(` -n -u ${u} -- sh -c `) && l.includes('test "$(id -un)" = "$1" && test "$(id -u)" != 0 && kill -KILL -1') && l.endsWith(` sh ${u}`));
+      expect(own, u).toBeGreaterThanOrEqual(0);
+      expect(own, u).toBeLessThan(c.findIndex((l) => l.endsWith(` -n pkill -KILL -u ${u}`)));
+    }
+  });
   it('net_kill kills and looks by real user as well as by effective user (-u and -U)', () => {
     const b = box('killu');
     expect(b.run('export ZFORGE_NET=on\nnet_kill zforge-code').status).toBe(0);

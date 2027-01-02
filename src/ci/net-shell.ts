@@ -68,12 +68,14 @@ net_stop() {
   if [ "\${1:-}" = late ]; then ${NET_LATE_STOP}; else ${NET_STOP}; fi
   exit 1
 }
-# Kills every process of an account (by effective and by real user, so one that left its session goes too), then checks that
-# it left no crontab and no at job behind (they would run later, outside this step). Fails closed.
+# Kills every process of an account: first as the account, with kill -1, which no fork slips past (the test of the user
+# name keeps a sudo that does not change the user from ever reaching it); then by effective and by real user, so one that
+# left its session goes too. Then checks that it left no crontab and no at job behind (they would run later, outside this step). Fails closed.
 net_kill() {
   net_active || return 0
   local n at
   for n in 1 2 3; do
+    sudo -n -u "$1" -- sh -c 'test "$(id -un)" = "$1" && test "$(id -u)" != 0 && kill -KILL -1' sh "$1" 2> /dev/null || true
     sudo -n pkill -KILL -u "$1" 2> /dev/null || true
     sudo -n pkill -KILL -U "$1" 2> /dev/null || true
     sleep 0.2

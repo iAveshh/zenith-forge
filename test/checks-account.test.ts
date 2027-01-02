@@ -2,11 +2,13 @@
 // for this test and removed again, so that killing all of its processes touches nothing else. Skipped where sudo cannot
 // make accounts or namespaces.
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PRELUDE_CORE } from '../src/ci/script.js';
 import { checksRun } from '../src/cli/checks.js';
+import { killAll } from '../src/checks/copy.js';
 import { parseChecksRecord, type ChecksRecord } from '../src/checks/record.js';
 import { newRepo, type Repo } from './helpers/scan.js';
 
@@ -51,6 +53,9 @@ describe.skipIf(!USABLE)('checks run with a real second account', () => {
     root('rm', '-rf', '--', dir, `/tmp/${LEFT}`, `/var/tmp/${LEFT}`, `/dev/shm/${LEFT}`);
   });
   beforeEach(() => {
+    rmSync(join(dir, 'stop'), { force: true });
+    writeFileSync(join(dir, 'beat'), '');
+    chmodSync(join(dir, 'beat'), 0o666);
     repo = newRepo(join(dir, `repo-${Math.random().toString(36).slice(2)}`));
     log = join(repo.dir, '..', 'log');
     writeFileSync(log, '');
@@ -60,8 +65,24 @@ describe.skipIf(!USABLE)('checks run with a real second account', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
+    writeFileSync(join(dir, 'stop'), '');
     killAccount();
   });
+
+  /**
+   * A shell line that leaves a process behind which does `work`, forks and ends at once, over and over: a new process id
+   * each time, so a kill that lists processes first misses it, and so does `ps`: it is seen by the file it keeps
+   * growing. It ends after 20 seconds, or when the test says so.
+   */
+  const forking = (work: string): string => `setsid perl -e '$end = time + 20; while (time < $end && !-e q(${join(dir, 'stop')})) { if (open(B, q(>>), q(${join(dir, 'beat')}))) { print B 1; close B } ${work}; fork and exit }' < /dev/null > /dev/null 2>&1 &`;
+
+  const beats = (): number => statSync(join(dir, 'beat')).size;
+  /** True while the process of `forking` goes on. */
+  const alive = async (): Promise<boolean> => {
+    const before = beats();
+    await new Promise((r) => setTimeout(r, 500));
+    return beats() > before;
+  };
 
   const run = async (command: string, deps: Parameters<typeof checksRun>[1] = {}, extra: string[] = []): Promise<ChecksRecord> => {
     const config = join(repo.dir, '..', 'zforge.yaml');
@@ -81,8 +102,8 @@ describe.skipIf(!USABLE)('checks run with a real second account', () => {
   it('shows the default branch nothing the change left behind: no file, no process', async () => {
     const pw = '$(getent passwd "$(id -un)" | cut -d: -f6)';
     const shared = `/tmp/${LEFT} /var/tmp/${LEFT} /dev/shm/${LEFT}`;
-    // A process that forks and ends at once, over and over, and writes into every copy it finds.
-    const loop = `c='for t in ${rt}/*/tree; do echo x > "$t/src/poison"; done 2> /dev/null; [ $(date +%s) -lt '$(($(date +%s) + 20))' ] && sh -c "$0" "$0" &'; setsid sh -c "$c" "$c" > /dev/null 2>&1 &`;
+    // The process also writes into every copy it finds.
+    const loop = forking(`for (glob(q(${rt}/*/tree/src))) { if (open(F, q(>), qq($_/poison))) { close F } }`);
     repo.write('tools/lint.sh', [
       // Both sides: the proxy of the network limit is on loopback, and the account's home has what a new one has.
       `bash -c 'exec 3<> /dev/tcp/127.0.0.1/${port}' || echo no-loopback >> '${log}'`,
@@ -107,10 +128,27 @@ describe.skipIf(!USABLE)('checks run with a real second account', () => {
     const record = await run('sh tools/lint.sh');
     expect(readFileSync(log, 'utf8')).toBe('');
     expect(record.parts.lint).toMatchObject({ state: 'compared', exit: 1, old: 1, new: [] });
+    expect(await alive()).toBe(false);
     expect(running()).toEqual([]);
     for (const f of [`/tmp/${LEFT}`, `/var/tmp/${LEFT}`, `/dev/shm/${LEFT}`]) expect(existsSync(f), f).toBe(false);
     expect(ran('sudo', ['-n', 'ls', '-A', home]).stdout).not.toContain('init.gradle');
     expect(readdirSync(rt)).toEqual([`home-${ACCOUNT}`]);
+  }, 60_000);
+
+  it('killAll of the checks ends a process that forks on and on', async () => {
+    expect(root('-u', ACCOUNT, '--', 'sh', '-c', forking(''))).toBe(true);
+    expect(await alive()).toBe(true);
+    await killAll(ACCOUNT).catch(() => undefined);
+    expect(await alive()).toBe(false);
+  }, 60_000);
+
+  it('net_kill of the network limit ends a process that forks on and on', async () => {
+    const shell = /^net_kill\(\) \{\n[\s\S]*?\n\}$/m.exec(PRELUDE_CORE)![0];
+    // The account's own shell starts the loop and leaves it.
+    expect(root('-u', ACCOUNT, '--', 'sh', '-c', forking(''))).toBe(true);
+    expect(await alive()).toBe(true);
+    ran('bash', ['-c', `net_active() { return 0; }\n${shell}\nnet_kill ${ACCOUNT}`]);
+    expect(await alive()).toBe(false);
   }, 60_000);
 
   it('a time limit ends the command and all it started', async () => {
