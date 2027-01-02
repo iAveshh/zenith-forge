@@ -2,6 +2,10 @@
  * `zforge alerts fetch` and `zforge alerts write` (trusted, the alerts workflow only; spec
  * docs/superpowers/specs/2027-01-02-alert-tickets-design.md):
  *
+ * - `gate --repo o/r --config f --root <checkout>` (`source: command` only): exit 0 when the repository may have
+ *   tickets, so the command may run.
+ * - `command --repo o/r --config f --root <checkout> --out f` (`source: command` only): runs `alerts.command` with a
+ *   clean environment and writes what it printed to a file for `fetch` (`--command-out`), which removes it.
  * - `fetch --repo o/r --config f --root <checkout> --out f`: holds the monitoring key (ALERTS_TOKEN). Writes one JSON
  *   line, the handover, with checked records only; exits 1 for a failed read and for a public repository.
  * - `write --repo o/r --config f --root <checkout> --in <f|-> --fetch-result <result>`: holds no key. Checks the
@@ -11,14 +15,15 @@
  * Nothing here prints text of the tool's answer: a failed read names its reason and the status code.
  */
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { z } from 'zod';
-import { checkAlert, checkLight, gitRepoView, type RepoView } from '../alerts/checks.js';
+import { checkAlert, checkLight, gitRepoView, recordMatches, type RepoView } from '../alerts/checks.js';
+import { COMMAND_MAX_BYTES, COMMAND_TIMEOUT_MS, commandEnv, commandSource, runAlertsCommand, type CommandResult } from '../alerts/command.js';
 import { decide, EMPTY_STATE, failedRead, type Decision, type KnownTicket, type OverviewState } from '../alerts/decide.js';
 import { AlertsGithub, OVERVIEW_LABEL, TICKET_LABEL, type Overview } from '../alerts/github.js';
 import { ID_RE, lightSchema, recordSchema, type AlertRecord, type LightRecord } from '../alerts/record.js';
 import { alertLink, sentrySource } from '../alerts/sentry.js';
-import { AlertReadError } from '../alerts/source.js';
+import { AlertReadError, type AlertSource } from '../alerts/source.js';
 import { failedOverview, failureText, numbersText, overviewText, readState, shownHash, ticketText, type NotShown } from '../alerts/texts.js';
 import { ALERTS_SECRET, type ZforgeConfig } from '../config/schema.js';
 import { inParallel, type CommandRunner } from '../github/client.js';
@@ -32,19 +37,23 @@ export interface AlertsCliDeps {
   env?: NodeJS.ProcessEnv;
   now?: () => Date;
   stdin?: () => string;
+  /** For tests: the time `write` gives git. */
+  gitBudgetMs?: number;
 }
 
 type Alerts = NonNullable<ZforgeConfig['alerts']>;
 type AnyRecord = AlertRecord | LightRecord;
 
 const DAY_MS = 86_400_000;
+/** The time `write` gives git to check up to 100 records again: more than a read has, within the job's 5 minutes. */
+const WRITE_GIT_BUDGET_MS = 150_000;
 const RECORDS_MAX = 100;
 /** The handover travels in an environment variable, and Linux takes none over 128 KB. */
 const HANDOVER_MAX = 100_000;
 const TOOL = { sentry: 'Sentry', glitchtip: 'GlitchTip' } as const;
 
 // What `fetch` can hand over; 'ended' is only ever told by `write`.
-const REASONS = ['refused', 'unreachable', 'not-understood', 'github', 'repository'] as const;
+const REASONS = ['refused', 'unreachable', 'not-understood', 'github', 'repository', 'command', 'output'] as const;
 /** At most this many ids of alerts that got no record travel and are shown. */
 const IDS_MAX = 10;
 const some = z.number().int().nonnegative().max(RECORDS_MAX);
@@ -103,6 +112,9 @@ function needsWrite(d: Decision, before: OverviewState | null, now: Date, shown:
   return before.lastGood === null || !(now.getTime() - Date.parse(before.lastGood) < DAY_MS);
 }
 
+/** How far back the read looks: a day, or twice the interval, so that a late start leaves no gap. */
+const since = (a: Alerts, now: Date): Date => new Date(now.getTime() - Math.max(DAY_MS, 2 * a.everyMinutes * 60_000));
+
 /** Reads the tool. Any failure is an AlertReadError: another error's message could quote the answer. */
 async function reading<T>(work: () => Promise<T>): Promise<T> {
   try {
@@ -121,21 +133,55 @@ async function fromGithub<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-async function readAlerts(a: Alerts, i: { gh: AlertsGithub; root: string; now: Date }, deps: AlertsCliDeps): Promise<Handover> {
+const commandResult = z.union([
+  z.strictObject({ ok: z.literal(true), text: z.string() }),
+  z.strictObject({ ok: z.literal(false), why: z.enum(['exit', 'time', 'size', 'start']), code: z.number().int().optional() }),
+]);
+
+/**
+ * What `alerts command` left; it is removed at once, since it holds everything the command printed. `null`: there is
+ * none, since the step before the command could not ask GitHub, and so the command did not run.
+ */
+function takeCommandResult(file: string): CommandResult | null {
+  try {
+    return commandResult.parse(JSON.parse(readFileSync(file, 'utf8'))) as CommandResult;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'ENOENT' ? null : { ok: false, why: 'start' };
+  } finally {
+    rmSync(file, { force: true });
+  }
+}
+
+function toolSource(a: Alerts, now: Date, deps: AlertsCliDeps): AlertSource {
   const token = (deps.env ?? process.env)[ALERTS_SECRET];
   if (token === undefined || token === '') throw new AlertReadError('refused');
-  // Twice the interval, so that a late start leaves no gap.
-  const back = Math.max(DAY_MS, 2 * a.everyMinutes * 60_000);
-  const source = sentrySource({
-    kind: a.source, url: a.url, organization: a.organization, project: a.project, environment: a.environment,
-    since: new Date(i.now.getTime() - back), token, ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
+  return sentrySource({
+    kind: a.source as 'sentry' | 'glitchtip', url: a.url!, organization: a.organization!, project: a.project!, environment: a.environment,
+    since: since(a, now), token, ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
   });
+}
+
+async function readAlerts(a: Alerts, i: { gh: AlertsGithub; root: string; now: Date }, source: AlertSource): Promise<Handover> {
   const listed = await reading(() => source.list());
   const dropped = [...listed.dropped];
+  // An alert given twice counts once.
+  const ids = new Set<string>();
+  let leftOut = listed.leftOut;
+  // The tools are asked for the last errors only; a script may print every one it has. Times are to the minute.
+  const oldest = a.source === 'command' ? since(a, i.now).getTime() - 60_000 : Number.NEGATIVE_INFINITY;
   const alerts = listed.alerts.flatMap((alert) => {
     const light = checkLight(alert.raw, { source: a.source, now: i.now });
-    if (light === null) dropped.push(alert.id);
-    return light === null ? [] : [{ alert, light }];
+    if (light === null) {
+      dropped.push(alert.id);
+      return [];
+    }
+    if (Date.parse(light.lastSeen) < oldest) {
+      leftOut++;
+      return [];
+    }
+    if (ids.has(light.id)) return [];
+    ids.add(light.id);
+    return [{ alert, light }];
   });
   const light = alerts.map((x) => x.light);
 
@@ -150,7 +196,6 @@ async function readAlerts(a: Alerts, i: { gh: AlertsGithub; root: string; now: D
   } catch {
     throw new AlertReadError('repository');
   }
-  let leftOut = listed.leftOut;
   const unread: string[] = [];
   /** Why events could not be read, and how many were. */
   const failed: AlertReadError[] = [];
@@ -177,7 +222,7 @@ async function readAlerts(a: Alerts, i: { gh: AlertsGithub; root: string; now: D
         return light;
       }
       read++;
-      const record = checkAlert(raw, { source: a.source, environment: a.environment, project: a.project, now: i.now, repo });
+      const record = checkAlert(raw, { source: a.source, environment: a.environment, ...(a.project === undefined ? {} : { project: a.project }), now: i.now, repo });
       if (record !== null) return record;
       // Clearly of another environment; else the event is in a form that zforge does not know.
       if (typeof raw.environment === 'string' && raw.environment !== '' && raw.environment !== a.environment) leftOut++;
@@ -190,7 +235,7 @@ async function readAlerts(a: Alerts, i: { gh: AlertsGithub; root: string; now: D
   const oneEvent = failed.length === 1 && failed[0]!.status !== undefined && failed[0]!.status !== 429;
   if (read === 0 && !oneEvent && failed.length > 0 && failed.every((e) => e.reason === 'unreachable')) throw failed.at(-1)!;
   const entries = listed.alerts.length + listed.dropped.length + listed.leftOut;
-  if (entries > 0 && dropped.length === entries) throw new AlertReadError('not-understood');
+  if (entries > 0 && dropped.length === entries) throw new AlertReadError(a.source === 'command' ? 'output' : 'not-understood');
 
   const firstIds = (ids: (string | null)[]): string[] =>
     ids.filter((id): id is string => id !== null && ID_RE.test(id)).sort((x, y) => x.localeCompare(y, 'en', { numeric: true })).slice(0, IDS_MAX);
@@ -218,9 +263,40 @@ function fit(h: Handover): Handover {
   }
 }
 
-export async function alertsFetch(argv: string[], deps: AlertsCliDeps = {}): Promise<number> {
+export async function alertsGate(argv: string[], deps: AlertsCliDeps = {}): Promise<number> {
+  const i = inputs(argv, deps, {});
+  // `fetch` says why not, and fails the run.
+  return i.alerts !== undefined && (i.alerts.publicTickets || (await i.gh.isPrivate())) ? 0 : 1;
+}
+
+export async function alertsCommand(argv: string[], deps: AlertsCliDeps = {}): Promise<number> {
   const i = inputs(argv, deps, { out: { type: 'string' } });
   const out = required(i.v, 'out');
+  if (i.alerts?.source !== 'command') {
+    say('alerts.source is not command; nothing to run');
+    return 0;
+  }
+  const result = await runAlertsCommand({ command: i.alerts.command!, cwd: i.root, env: commandEnv(i.alerts.secrets ?? [], deps.env ?? process.env) });
+  // Never into a file or a link that is there.
+  rmSync(out, { force: true });
+  writeFileSync(out, JSON.stringify(result), { flag: 'wx', mode: 0o600 });
+  // The exit code and no word of what it printed.
+  if (result.ok) say('the alerts command ended with exit code 0');
+  else if (result.why === 'time') error(`the alerts command did not end within ${COMMAND_TIMEOUT_MS / 60_000} minutes`);
+  else if (result.why === 'size') error(`the alerts command printed more than ${COMMAND_MAX_BYTES / 1024 / 1024} MB`);
+  else if (result.why === 'start') error('the alerts command could not be started');
+  else error(result.code === undefined ? 'the alerts command was ended by a signal' : `the alerts command ended with exit code ${result.code}`);
+  return 0;
+}
+
+export async function alertsFetch(argv: string[], deps: AlertsCliDeps = {}): Promise<number> {
+  const i = inputs(argv, deps, { out: { type: 'string' }, 'command-out': { type: 'string' } });
+  const out = required(i.v, 'out');
+  const given = i.alerts?.source === 'command' ? takeCommandResult(required(i.v, 'command-out')) : undefined;
+  const fromCommand = (environment: string, result: CommandResult | null): AlertSource => {
+    if (result === null) throw new AlertReadError('github');
+    return commandSource({ environment, result: () => result });
+  };
   const end = (h: Handover): number => {
     writeFileSync(out, line(h));
     return h.status === 'ok' ? 0 : 1;
@@ -236,7 +312,8 @@ export async function alertsFetch(argv: string[], deps: AlertsCliDeps = {}): Pro
     return end(handover('public'));
   }
   try {
-    const h = await readAlerts(a, i, deps);
+    const source = given === undefined ? toolSource(a, i.now, deps) : fromCommand(a.environment, given);
+    const h = await readAlerts(a, i, source);
     say(`${h.count} alert(s) read`);
     return end(h);
   } catch (e) {
@@ -299,6 +376,24 @@ async function writeFailure(gh: AlertsGithub, h: Handover, now: Date, run: strin
   }
 }
 
+/**
+ * The records that match this job's own checkout of the default branch, by the checks of the read. The job that made
+ * them may have run code of the project (`source: command`), and the branch may have moved since.
+ */
+function matching(a: Alerts, records: AnyRecord[], root: string, budgetMs: number): AnyRecord[] {
+  if (records.every((r) => 'light' in r)) return records;
+  let repo: RepoView;
+  try {
+    repo = gitRepoView(root, 'HEAD', budgetMs);
+  } catch {
+    throw new AlertReadError('repository');
+  }
+  const found = records.filter((r) => 'light' in r || recordMatches(r, { ...(a.project === undefined ? {} : { project: a.project }), repo }));
+  // Without git's answer nothing says that a record is wrong: the next read tries again.
+  if (found.length < records.length && repo.late?.()) throw new AlertReadError('slow');
+  return found;
+}
+
 export async function alertsWrite(argv: string[], deps: AlertsCliDeps = {}): Promise<number> {
   const i = inputs(argv, deps, { in: { type: 'string' }, 'fetch-result': { type: 'string' } });
   const from = required(i.v, 'in');
@@ -312,15 +407,28 @@ export async function alertsWrite(argv: string[], deps: AlertsCliDeps = {}): Pro
     error(PUBLIC);
     return 1;
   }
-  const h = received(() => (from === '-' ? (deps.stdin ?? (() => readFileSync(0, 'utf8')))() : readFileSync(from, 'utf8')), a.source, result);
+  let h = received(() => (from === '-' ? (deps.stdin ?? (() => readFileSync(0, 'utf8')))() : readFileSync(from, 'utf8')), a.source, result);
   // The fetch job saw a public repository: nothing to write, and the run stays red.
   if (h.status === 'public') return 1;
+  let unmatched = 0;
+  if (h.status === 'ok') {
+    try {
+      const records = matching(a, h.records, i.root, deps.gitBudgetMs ?? WRITE_GIT_BUDGET_MS);
+      unmatched = h.records.length - records.length;
+      h = { ...h, records };
+    } catch (e) {
+      if (!(e instanceof AlertReadError)) throw e;
+      h = handover('failed', { reason: e.reason });
+    }
+    if (unmatched > 0) process.stderr.write(`::warning::${unmatched} record(s) of the read do not match the repository and were left out\n`);
+  }
   if (h.status === 'failed') {
     const env = deps.env ?? process.env;
     const id = env['GITHUB_RUN_ID'] ?? '';
     const run = /^\d+$/.test(id) ? `${serverUrl(env)}/${required(i.v, 'repo')}/actions/runs/${id}` : undefined;
     await writeFailure(i.gh, h, i.now, run);
-    error(h.reason !== 'ended' ? 'the alerts could not be read' : `the run ended early, before the alerts were read${run === undefined ? '' : `: ${run}`}`);
+    error(h.reason === 'slow' ? 'the repository could not be read in time; the next read tries again'
+      : h.reason !== 'ended' ? 'the alerts could not be read' : `the run ended early, before the alerts were read${run === undefined ? '' : `: ${run}`}`);
     return 1;
   }
 
@@ -328,13 +436,16 @@ export async function alertsWrite(argv: string[], deps: AlertsCliDeps = {}): Pro
   const own = await i.gh.own();
   const tickets = await i.gh.complete(own.tickets, keysOf(h.records));
   const d = judge(a, h.records, tickets, (own.overview === null ? null : readState(own.overview.body)) ?? EMPTY_STATE, i.now, i.root);
-  const link = (r: AlertRecord): string => alertLink({ kind: a.source, url: a.url, organization: a.organization }, r.id);
+  // A command's alerts have no address.
+  const link = a.source === 'command' ? undefined
+    : (r: AlertRecord): string => alertLink({ kind: a.source as 'sentry' | 'glitchtip', url: a.url!, organization: a.organization! }, r.id);
   let failed = 0;
   for (const action of d.actions) {
     try {
       if (action.do === 'open') {
         const t = ticketText(action.record, {
-          tool: TOOL[a.source], link: link(action.record), round: action.round, environment: a.environment,
+          round: action.round, environment: a.environment,
+          ...(link === undefined ? {} : { tool: TOOL[a.source as 'sentry' | 'glitchtip'], link: link(action.record) }),
           ...(action.before === undefined ? {} : { before: action.before }),
         });
         say(`ticket #${await i.gh.openIssue({ ...t, label: TICKET_LABEL })} opened for alert ${action.record.id}`);
@@ -348,8 +459,8 @@ export async function alertsWrite(argv: string[], deps: AlertsCliDeps = {}): Pro
       error(`${action.do === 'open' ? `the ticket for alert ${action.record.id}` : `the numbers on #${action.ticket}`} could not be written`);
     }
   }
-  const lists = { full: h.full, notShown: h };
+  const lists = { full: h.full, notShown: { ...h, unmatched } };
   d.state.shown = shownHash(d, lists);
-  await saveOverview(i.gh, own.overview, overviewText(d, { ...lists, now: i.now, link }));
+  await saveOverview(i.gh, own.overview, overviewText(d, { ...lists, now: i.now, ...(link === undefined ? { noLinks: true } : { link }) }));
   return failed === 0 ? 0 : 1;
 }

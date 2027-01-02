@@ -29,10 +29,12 @@ Run on 2027-01-02 on Linux with GlitchTip image `c25e1eb4cfda`. Real GitHub was 
 
 Run again on 2027-01-02 after the repairs from the independent review of part 1: AL1 to AL6 pass as above. The overview counted nothing as unread, unknown or left out, so those three lines were **not** seen with GlitchTip. Only tests show them.
 
+Run again on 2027-01-02 after `alerts write` began to check every record against the repository: AL1 to AL6 pass as above, with both tickets written.
+
 ## Found
 
 The first ticket names `src/total.js` line 2 twice, as "Where" and as "Called from": the error was thrown in an arrow function on the same line as its caller. Only the function name differs. Repaired since: the second run named the line once.
 
 ## Not seen
 
-Sentry itself (its free plan has no API access), real GitHub (the workflow, the environment, the schedule, the labels), and a project's own script (`command`, not built).
+Sentry itself (its free plan has no API access), real GitHub (the workflow, the environment, the schedule, the labels), and a project's own script (`command`) with a real tool: tests and stand-ins only.

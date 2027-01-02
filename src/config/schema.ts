@@ -234,20 +234,39 @@ function isAlertsUrl(v: string): boolean {
     return false;
   }
 }
+/** Names that the alerts command may not get as a secret: the runner's own, and what decides how a program starts. */
+const ALERTS_RESERVED = /^(?:(?:GITHUB_|GH_|ACTIONS_|RUNNER_|LD_|INPUT_)|(?:PATH|HOME|LANG|CI|SHELL|BASH_ENV|ENV|NODE_OPTIONS)$)/;
+
 const slug = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,99}$/, 'must be the short name of the tool, such as acme (small letters, digits, - and _)');
 
 /** Production alerts that open tickets (docs/superpowers/specs/2027-01-02-alert-tickets-design.md). */
 const alertsSchema = z.strictObject({
-  source: z.enum(['sentry', 'glitchtip'], { error: 'must be sentry or glitchtip' }),
-  url: z.string().refine(isAlertsUrl, 'must be the https address of your monitoring tool such as https://sentry.io, without a user or a query'),
-  organization: slug,
-  project: slug,
+  source: z.enum(['sentry', 'glitchtip', 'command'], { error: 'must be sentry, glitchtip or command' }),
+  /** `url`, `organization` and `project`: with sentry and glitchtip only. `command` and `secrets`: with command only. */
+  url: z.string().refine(isAlertsUrl, 'must be the https address of your monitoring tool such as https://sentry.io, without a user or a query').optional(),
+  organization: slug.optional(),
+  project: slug.optional(),
+  command: z.string().min(1).max(4000).regex(/^[^\u0000-\u001f\u007f\u2028\u2029]*$/, 'must be a single line').optional(),
+  secrets: z
+    .array(secretName('MY_TOOL_TOKEN').refine((n) => !ALERTS_RESERVED.test(n), 'is a reserved variable name; store the key under its own name such as MY_TOOL_TOKEN'))
+    .max(20)
+    .refine((names) => new Set(names).size === names.length, 'lists a name twice')
+    .optional(),
   environment: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, 'must be the name of an environment such as production').default('production'),
   everyMinutes: z.literal([15, 30, 60, 360, 1440], { error: 'must be 15, 30, 60, 360 or 1440' }).default(60),
   minEvents: wholeFrom1(1_000_000).default(10),
   maxNewPerDay: wholeFrom1(50).default(3),
   maxOpen: wholeFrom1(100).default(10),
   publicTickets: z.boolean().default(false),
+}).superRefine((a, ctx) => {
+  const command = a.source === 'command';
+  const check = (key: 'url' | 'organization' | 'project' | 'command' | 'secrets', needed: boolean, refused: boolean): void => {
+    if (needed && a[key] === undefined) ctx.addIssue({ code: 'custom', path: [key], message: `is required with source: ${a.source}` });
+    if (refused && a[key] !== undefined) ctx.addIssue({ code: 'custom', path: [key], message: `is not used with source: ${a.source}` });
+  };
+  for (const key of ['url', 'organization', 'project'] as const) check(key, !command, command);
+  check('command', command, !command);
+  check('secrets', false, !command);
 });
 
 export const zforgeConfigSchema = z.strictObject({
@@ -510,9 +529,11 @@ export const zforgeConfigSchema = z.strictObject({
   const issue = (path: (string | number)[], message: string) => ctx.addIssue({ code: 'custom', path, message });
   const keepOutOfDeploy = (a: Pick<AgentEntry, 'harness' | 'auth' | 'secret'>): void => {
     const held = agentSecretName(a);
-    if (held !== null && c.deploy.secrets.includes(held)) {
+    if (held === null) return;
+    if (c.deploy.secrets.includes(held)) {
       issue(['deploy', 'secrets'], `deploy.secrets may not include ${held}: it is the agent's credential, and the deploy command never sees it`);
     }
+    if (c.alerts?.secrets?.includes(held)) issue(['alerts', 'secrets'], `alerts.secrets may not include ${held}: it is the agent's credential`);
   };
   c.localHarnesses.forEach((h, i) => {
     if (c.localHarnesses.indexOf(h) !== i) issue(['localHarnesses', i], `${h} is listed twice`);
@@ -530,6 +551,9 @@ export const zforgeConfigSchema = z.strictObject({
     issue(['github', 'app'], 'needs network.mode report or enforce: run `zforge settings set network.mode report`, or remove github.app from zforge.yaml');
   }
   if (c.deploy.secrets.includes(ALERTS_SECRET)) issue(['deploy', 'secrets'], `deploy.secrets may not include ${ALERTS_SECRET}: it is the key of the alerts workflow`);
+  for (const name of [JIRA_SECRET, JIRA_EMAIL_SECRET, APP_KEY_SECRET, ALERTS_SECRET]) {
+    if (c.alerts?.secrets?.includes(name)) issue(['alerts', 'secrets'], `alerts.secrets may not include ${name}: it is a secret of zforge's own`);
+  }
   if (c.agents === undefined) {
     if (c.harness === undefined) issue(['harness'], 'set either harness or agents');
     if (c.harness === 'copilot' && c.harnessVersion === undefined) {

@@ -68,6 +68,19 @@ describe('install with alerts', () => {
     expect(p.install().unchanged).toContain(ALERTS_WORKFLOW);
   });
 
+  it('writes it for a command of the project, and names its secrets', () => {
+    const p = project();
+    p.alerts(true);
+    p.install();
+    const yaml = join(p.d, 'zforge.yaml');
+    writeFileSync(yaml, readFileSync(yaml, 'utf8').replace(BLOCK, 'alerts:\n  source: command\n  command: node scripts/alerts.mjs\n  secrets: [MY_TOOL_TOKEN]\n'));
+    const r = p.install();
+    expect(r.written).toContain(ALERTS_WORKFLOW);
+    expect(p.read()).toContain('Run the alerts command');
+    expect(r.next.join('\n')).toContain('gh secret set MY_TOOL_TOKEN --env zforge-alerts');
+    expect(r.next.join('\n')).not.toContain('ALERTS_TOKEN');
+  });
+
   it('leaves an edited file alone, and takes one with only another ref', () => {
     const p = project();
     p.alerts(true);

@@ -362,7 +362,7 @@ describe('alerts fetch', () => {
     const body = w.gh.overviews()[0]!['body'] as string;
     expect(body).toContain('13 alerts of the tool are not in a form that zforge knows: `');
     expect(body).toContain('and 3 more');
-    expect(body).toContain('Left out on purpose (another environment or another kind of issue): 2.');
+    expect(body).toContain('Left out on purpose (another environment, another kind of issue, or not seen lately): 2.');
     expect(body).not.toContain('x y');
     expect(w.log()).not.toContain('::error::');
   });
@@ -389,6 +389,32 @@ describe('alerts fetch', () => {
     for (let i = 0; i < 3; i++) await writeStep(w, text, 'failure');
     expect(w.gh.comments[0]!['body']).toContain("three times in a row: the repository's files could not be read with git.");
     expect(w.gh.comments[0]!['body']).not.toContain('monitoring tool');
+  });
+
+  it('writes no record that it cannot look up in the repository, and blames the repository', async () => {
+    const w = world();
+    const file = `${w.out}.in`;
+    writeFileSync(file, handover([record('31')]));
+    expect(await alertsWrite(['--repo', 'o/r', '--config', w.config, '--root', join(root, 'no-repository'), '--in', file, '--fetch-result', 'success'], deps(w))).toBe(1);
+    expect(w.gh.tickets()).toEqual([]);
+    expect(w.log()).toContain('the alerts could not be read');
+    expect(w.gh.overviews()[0]!['body']).toContain('Failed reads in a row: 1.');
+  });
+
+  it('does not call a record wrong when git ran out of time, and leaves it to the next read', async () => {
+    const w = world();
+    const file = `${w.out}.in`;
+    writeFileSync(file, handover([record('31')]));
+    const args = [...common(w), '--in', file, '--fetch-result', 'success'];
+    expect(await alertsWrite(args, deps(w, { gitBudgetMs: 0 }))).toBe(1);
+    expect(w.gh.tickets()).toEqual([]);
+    expect(w.log()).toContain('the repository could not be read in time');
+    expect(w.log()).not.toContain('do not match');
+    expect(w.gh.overviews()[0]!['body']).not.toContain('do not match');
+    for (let i = 0; i < 2; i++) await alertsWrite(args, deps(w, { gitBudgetMs: 0 }));
+    expect(w.gh.comments[0]!['body']).toContain('three times in a row: the repository could not be read in time.');
+    expect(await alertsWrite(args, deps(w))).toBe(0);
+    expect(w.gh.tickets()).toHaveLength(1);
   });
 
   it('lets no word of an unexpected error reach the log', async () => {
