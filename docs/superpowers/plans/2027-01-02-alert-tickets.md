@@ -4,7 +4,7 @@
 
 **Goal:** A serious error in production becomes one clean GitHub issue, and a person decides whether zforge works on it.
 
-**Architecture:** A second generated workflow, `zforge-alerts.yml`, has two jobs. `fetch` reads the monitoring tool, turns each error into a checked record and decides what to do; `write` checks again and writes issues. All logic is in the trusted CLI: pure functions in `src/alerts/`, with the network and GitHub at the edges.
+**Architecture:** A second generated workflow, `zforge-alerts.yml`, has two jobs. `alerts-fetch` reads the monitoring tool, turns each error into a checked record and decides what to do; `alerts-write` checks again and writes issues. All logic is in the trusted CLI: pure functions in `src/alerts/`, with the network and GitHub at the edges.
 
 **Tech Stack:** TypeScript (ESM, strict), zod, vitest, `gh api`, Node's `fetch`. No new dependency.
 
@@ -17,7 +17,7 @@
 - No agent, no model, no token of the agent in the alerts workflow.
 - Without `alerts` in `zforge.yaml`, every rendered file is byte for byte as before. The render hashes in `test/workflow.test.ts` must not change.
 - Labels: `zforge-alert` for tickets, `zforge-alert-overview` for the overview. Neither starts a change.
-- Secret `ALERTS_TOKEN`; GitHub environment `zforge-alerts`. Permissions: `fetch` `contents: read, issues: read, pull-requests: read`; `write` `contents: read, issues: write, pull-requests: read`.
+- Secret `ALERTS_TOKEN`; GitHub environment `zforge-alerts`. Permissions: `alerts-fetch` `contents: read, issues: read, pull-requests: read`; `alerts-write` `contents: read, issues: write, pull-requests: read`.
 - Defaults: `environment: production`, `everyMinutes: 60` (15, 30, 60, 360, 1440), `minEvents: 10`, `maxNewPerDay: 3`, `maxOpen: 10`, `publicTickets: false`.
 - Texts for people: short, plain English, no em-dashes, as in `src/github/layout.ts`.
 - Tests first, each seen failing. Run only the affected files while working. Do not start the long pipeline tests in Tasks 1 to 5.
@@ -199,10 +199,10 @@ export function failureText(reason: AlertReadError['reason'], status?: number): 
 
 - [ ] **Step 1: failing tests.**
   - Triggers: `schedule` at a minute other than 0 for each of the five intervals, and `workflow_dispatch` without inputs. Concurrency group `zforge-alerts`, `cancel-in-progress: false`.
-  - Exact permissions, environment `zforge-alerts` on `fetch` only, `ALERTS_TOKEN` in one step only, `write` with `if: always() && (needs.fetch.result != 'success' || needs.fetch.outputs.write == 'true')`, so a public repository's stop reaches `write`, which writes nothing and fails too.
+  - Exact permissions, environment `zforge-alerts` on `alerts-fetch` only, `ALERTS_TOKEN` in one step only, `alerts-write` with `if: always() && (needs.alerts-fetch.result != 'success' || needs.alerts-fetch.outputs.write == 'true')`, so a public repository's stop reaches `alerts-write`, which writes nothing and fails too.
   - Steps run with `STEP_SHELL`, the trusted CLI comes from `origin/<default>`, the checkout is of the default branch also for a dispatch from another branch, actions are pinned as in the main workflow, and time limits are 10 and 5 minutes.
-  - `fetch` exits 1 for a failed read and for a public repository, and its outputs are there all the same: the step keeps the exit code, writes the outputs, then exits. Tested by running the rendered script. The handover reaches `write` through `env`, never inside the script's text.
-  - The new file and the jobs `fetch` and `write` count as zforge's own, not as the client's CI (`src/cli/stage.ts`, `github-files.ts`).
+  - `alerts-fetch` exits 1 for a failed read and for a public repository, and its outputs are there all the same: the step keeps the exit code, writes the outputs, then exits. Tested by running the rendered script. The handover reaches `alerts-write` through `env`, never inside the script's text.
+  - The new file and the jobs `alerts-fetch` and `alerts-write` count as zforge's own, not as the client's CI (`src/cli/stage.ts`, `github-files.ts`).
   - Environment: `needs()` names `ALERTS_TOKEN` in `zforge-alerts`; the setup helper creates that environment with the default branch as its only branch and no reviewers; its secrets are looked at although nothing deploys; `zforge check` warns when it is missing, open to other branches, or has reviewers (the schedule would wait).
   - The rendered file passes `bash -n` for each script and parses as YAML.
   - Install: with `alerts` the file is written, is in the manifest and is refused when edited, as `zforge.yml`; without `alerts` nothing is written. When `alerts` is taken out, an unedited file is deleted and an edited one is kept with a warning. The result of the install has `removed: string[]`; `rewrite`, `preview` (`--expect`) and `propose` take removed files along (`git add -A -- <file>`), tested for `update`, `update --expect` and `settings set`.

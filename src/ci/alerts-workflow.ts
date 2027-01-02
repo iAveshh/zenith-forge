@@ -25,7 +25,7 @@ git show "origin/$DEFAULT_BRANCH:zforge.yaml" > "$RUNNER_TEMP/zforge.yaml"
 git show "origin/$DEFAULT_BRANCH:.zforge/zforge.mjs" > "$RUNNER_TEMP/zforge-trusted.mjs"
 `;
 
-// A failed read and a public repository exit 1, and `write` needs what fetch handed over all the same.
+// A failed read and a public repository exit 1, and the write job needs what fetch handed over all the same.
 const FETCH = `set -euo pipefail
 OUT="$RUNNER_TEMP/zforge-alerts.json"
 rc=0
@@ -64,7 +64,8 @@ export function renderAlertsWorkflow(config: ZforgeConfig, o: { pins?: Record<st
     concurrency: { group: 'zforge-alerts', 'cancel-in-progress': false },
     permissions: {},
     jobs: {
-      fetch: {
+      // Not `fetch` and `write`: zforge's job names are refused as a project's required checks.
+      'alerts-fetch': {
         'runs-on': 'ubuntu-latest',
         'timeout-minutes': 10,
         environment: ALERTS_ENVIRONMENT,
@@ -76,16 +77,16 @@ export function renderAlertsWorkflow(config: ZforgeConfig, o: { pins?: Record<st
           run: FETCH,
         })],
       },
-      write: {
-        needs: 'fetch',
+      'alerts-write': {
+        needs: 'alerts-fetch',
         // Also after a failed read, which is counted and in the end told.
-        if: "always() && (needs.fetch.result != 'success' || needs.fetch.outputs.write == 'true')",
+        if: "always() && (needs.alerts-fetch.result != 'success' || needs.alerts-fetch.outputs.write == 'true')",
         'runs-on': 'ubuntu-latest',
         'timeout-minutes': 5,
         permissions: { contents: 'read', issues: 'write', 'pull-requests': 'read' },
         steps: [...prepare(), shell({
           id: 'write', name: 'Write the tickets',
-          env: { HANDOVER: '${{ needs.fetch.outputs.handover }}', FETCH_RESULT: '${{ needs.fetch.result }}', GH_TOKEN: '${{ github.token }}' },
+          env: { HANDOVER: '${{ needs.alerts-fetch.outputs.handover }}', FETCH_RESULT: '${{ needs.alerts-fetch.result }}', GH_TOKEN: '${{ github.token }}' },
           run: WRITE,
         })],
       },

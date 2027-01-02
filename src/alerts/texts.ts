@@ -133,11 +133,13 @@ export function overviewText(d: Decision, o: { full: boolean; now: Date; link?(r
   ].join('\n');
 }
 
-const REASONS: Record<AlertReadError['reason'], (status: string) => string> = {
+const REASONS: Record<AlertReadError['reason'], (status: string, run?: string) => string> = {
   refused: (status) => `the monitoring tool refused the key${status}. Check the secret \`ALERTS_TOKEN\`.`,
   unreachable: (status) => `the monitoring tool could not be reached${status}.`,
   'not-understood': (status) => `the answer of the monitoring tool was not understood${status}.`,
+  github: () => 'GitHub could not be read.',
+  ended: (_, run) => `the run ended early.${run === undefined ? '' : ` See the [run](${run}).`}`,
 };
 
-export const failureText = (reason: AlertReadError['reason'], status?: number): string =>
-  `zforge could not read the alerts three times in a row: ${REASONS[reason](status === undefined ? '' : ` (HTTP ${status})`)}`;
+export const failureText = (reason: AlertReadError['reason'], status?: number, run?: string): string =>
+  `zforge could not read the alerts three times in a row: ${REASONS[reason](status === undefined ? '' : ` (HTTP ${status})`, run)}`;

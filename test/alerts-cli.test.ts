@@ -302,6 +302,17 @@ describe('alerts fetch', () => {
     expect(none.tool.requests).toEqual([]);
   });
 
+  it.each(['GET repos/o/r/issues?', 'GET repos/o/r/issues/'])('says GitHub could not be read when %s fails, and not the tool', async (call) => {
+    const w = world();
+    w.tool.add('31');
+    ticket(w.gh, '31', { state: 'closed', state_reason: 'not_planned', closed_at: ago(HOUR) });
+    w.gh.fail = (c) => c.startsWith(call);
+    const f = await fetchStep(w);
+    expect(f.rc).toBe(1);
+    expect(f.h).toEqual({ v: 1, status: 'failed', reason: 'github', count: 0, full: false, records: [], write: true });
+    expect(w.log()).toContain('::error::GitHub could not be read');
+  });
+
   it('asks for no write when there is nothing to write and the last good read is young', async () => {
     const w = world();
     expect((await read(w)).h['write']).toBe(true); // the overview appears
@@ -483,6 +494,33 @@ describe('alerts write', () => {
     expect(await writeStep(w, input, result)).toBe(1);
     expect(w.gh.tickets()).toEqual([]);
     expect(readState(w.gh.overviews()[0]!['body'])!.failures).toBe(1);
+  });
+
+  const RUN = { GITHUB_SERVER_URL: 'https://github.com', GITHUB_RUN_ID: '77' };
+  const LINK = 'https://github.com/o/r/actions/runs/77';
+
+  it.each<[string, string, string]>([
+    ['an empty handover', '', 'failure'],
+    ['a handover of a fetch job that did not succeed', handover([record('31')]), 'cancelled'],
+  ])('says that the run ended early for %s, links it and blames nobody', async (_, input, result) => {
+    const w = world();
+    for (let i = 0; i < 3; i++) {
+      expect(await alertsWrite([...common(w), '--in', '-', '--fetch-result', result], deps(w, { env: RUN, stdin: () => input }))).toBe(1);
+    }
+    expect(w.gh.comments).toHaveLength(1);
+    const text = w.gh.comments[0]!['body'] as string;
+    expect(text).toContain(`the run ended early. See the [run](${LINK}).`);
+    expect(text).not.toMatch(/monitoring tool|GitHub could|ALERTS_TOKEN/);
+    expect(w.log()).toContain(`::error::the run ended early, before the alerts were read: ${LINK}`);
+    expect(w.gh.tickets()).toEqual([]);
+  });
+
+  it('tells a failed read of GitHub as that', async () => {
+    const w = world();
+    const input = JSON.stringify({ v: 1, status: 'failed', reason: 'github', count: 0, full: false, records: [], write: true });
+    for (let i = 0; i < 3; i++) await writeStep(w, input, 'failure');
+    expect(w.gh.comments[0]!['body']).toContain('three times in a row: GitHub could not be read.');
+    expect(w.gh.comments[0]!['body']).not.toContain('monitoring tool');
   });
 
   it('reads the handover from stdin with --in -', async () => {

@@ -71,8 +71,8 @@ describe('zforge-alerts.yml', () => {
 
   it('gives the key to one step, and each job only its rights', () => {
     const doc = render();
-    expect(Object.keys(doc['jobs'])).toEqual(['fetch', 'write']);
-    const { fetch, write } = doc['jobs'] as Obj;
+    expect(Object.keys(doc['jobs'])).toEqual(['alerts-fetch', 'alerts-write']);
+    const { 'alerts-fetch': fetch, 'alerts-write': write } = doc['jobs'] as Obj;
     expect(doc['permissions']).toEqual({});
     expect(fetch.permissions).toEqual({ contents: 'read', issues: 'read', 'pull-requests': 'read' });
     expect(write.permissions).toEqual({ contents: 'read', issues: 'write', 'pull-requests': 'read' });
@@ -81,16 +81,16 @@ describe('zforge-alerts.yml', () => {
     expect([fetch['timeout-minutes'], write['timeout-minutes']]).toEqual([10, 5]);
     const holders = (Object.values(doc['jobs']) as Obj[]).flatMap((j) => j['steps'] as Obj[]).filter((s) => JSON.stringify(s).includes('ALERTS_TOKEN'));
     expect(holders.map((s) => s['id'])).toEqual(['fetch']);
-    expect(step(doc, 'fetch', 'fetch').env).toMatchObject({ ALERTS_TOKEN: '${{ secrets.ALERTS_TOKEN }}', GH_TOKEN: '${{ github.token }}' });
-    expect(write.needs).toBe('fetch');
-    expect(write.if).toBe("always() && (needs.fetch.result != 'success' || needs.fetch.outputs.write == 'true')");
+    expect(step(doc, 'alerts-fetch', 'fetch').env).toMatchObject({ ALERTS_TOKEN: '${{ secrets.ALERTS_TOKEN }}', GH_TOKEN: '${{ github.token }}' });
+    expect(write.needs).toBe('alerts-fetch');
+    expect(write.if).toBe("always() && (needs.alerts-fetch.result != 'success' || needs.alerts-fetch.outputs.write == 'true')");
     expect(fetch.outputs).toEqual({ handover: '${{ steps.fetch.outputs.handover }}', write: '${{ steps.fetch.outputs.write }}' });
   });
 
   it('checks out the default branch with its history and takes the tool from it, in the trusted shell', () => {
     const doc = render();
     const branch = '${{ github.event.repository.default_branch || github.ref_name }}';
-    for (const job of ['fetch', 'write']) {
+    for (const job of ['alerts-fetch', 'alerts-write']) {
       const steps = doc['jobs'][job].steps as Obj[];
       expect(steps[0]).toEqual({ uses: 'actions/checkout@v7', with: { ref: branch, 'fetch-depth': 0, 'persist-credentials': false } });
       expect(steps[1]).toMatchObject({ uses: 'actions/setup-node@v7', with: { 'node-version': 22, 'package-manager-cache': false } });
@@ -123,7 +123,7 @@ describe('zforge-alerts.yml', () => {
     git('update-ref', 'refs/remotes/origin/main', 'HEAD');
     writeFileSync(join(repo, 'zforge.yaml'), 'tree\n');
     const temp = mkdtempSync(join(root, 'temp-'));
-    expect(run(step(render(), 'fetch', 'config').run, { RUNNER_TEMP: temp, DEFAULT_BRANCH: 'main' }, repo).status).toBe(0);
+    expect(run(step(render(), 'alerts-fetch', 'config').run, { RUNNER_TEMP: temp, DEFAULT_BRANCH: 'main' }, repo).status).toBe(0);
     expect(readFileSync(join(temp, 'zforge.yaml'), 'utf8')).toBe('default\n');
     expect(readFileSync(join(temp, 'zforge-trusted.mjs'), 'utf8')).toBe('default tool\n');
   });
@@ -131,7 +131,7 @@ describe('zforge-alerts.yml', () => {
   const HANDOVER = '{"v":1,"status":"ok","count":0,"full":false,"records":[],"write":true}';
 
   it('keeps the exit code of fetch and gives its outputs all the same', () => {
-    const script = step(render(), 'fetch', 'fetch').run;
+    const script = step(render(), 'alerts-fetch', 'fetch').run;
     for (const exit of [0, 1]) {
       const t = tool(HANDOVER, exit);
       expect(run(script, t.env).status).toBe(exit);
@@ -142,7 +142,7 @@ describe('zforge-alerts.yml', () => {
   });
 
   it('says write=false when nothing is to write, and nothing when fetch left no handover', () => {
-    const script = step(render(), 'fetch', 'fetch').run;
+    const script = step(render(), 'alerts-fetch', 'fetch').run;
     const quiet = tool(HANDOVER.replace('"write":true', '"write":false'));
     expect(run(script, quiet.env).status).toBe(0);
     expect(readFileSync(quiet.output, 'utf8')).toMatch(/\nwrite=false\n$/);
@@ -152,8 +152,8 @@ describe('zforge-alerts.yml', () => {
   });
 
   it('hands the records to write through env, never inside the script, with the result of fetch', () => {
-    const s = step(render(), 'write', 'write');
-    expect(s['env']).toEqual({ HANDOVER: '${{ needs.fetch.outputs.handover }}', FETCH_RESULT: '${{ needs.fetch.result }}', GH_TOKEN: '${{ github.token }}' });
+    const s = step(render(), 'alerts-write', 'write');
+    expect(s['env']).toEqual({ HANDOVER: '${{ needs.alerts-fetch.outputs.handover }}', FETCH_RESULT: '${{ needs.alerts-fetch.result }}', GH_TOKEN: '${{ github.token }}' });
     const t = tool(null, 1);
     const hostile = '{"a":"$(touch pwned) `touch pwned` \' \\" %s"}';
     expect(run(s['run'], { ...t.env, HANDOVER: hostile, FETCH_RESULT: 'failure' }).status).toBe(1);
@@ -169,6 +169,8 @@ describe("zforge's own names", () => {
     expect(ALERTS_WORKFLOW).toBe('.github/workflows/zforge-alerts.yml');
     expect(ZFORGE_WORKFLOW_FILES).toContain('zforge-alerts.yml');
     expect(ZFORGE_JOB_NAMES).toEqual(expect.arrayContaining(Object.keys(render()['jobs'])));
+    // A client's own required check may be called fetch or write.
+    for (const name of ['fetch', 'write']) expect(ZFORGE_JOB_NAMES).not.toContain(name);
     const cfg = { ...config(), ci: { ...config().ci, enabled: true } };
     const workflows = [{ name: 'zforge-alerts.yml', text: 'on: pull_request\npermissions: write-all\n# secrets.X\nsteps: ${{ secrets.X }}\n' }];
     expect(ciSecretWarnings(cfg, workflows)).toEqual([]);

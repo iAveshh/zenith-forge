@@ -686,7 +686,7 @@ function lineJob(config: ZforgeConfig, restart: boolean): Record<string, unknown
  * Every job key the render can produce, and those of zforge-alerts.yml. `ci.requiredChecks` may not name one of these (a job of any workflow with the same
  * name would otherwise count as the client's check). A test renders the widest config and checks each key is here.
  */
-export const ZFORGE_JOB_NAMES: readonly string[] = ['gate', 'run', 'deploy-check', 'deploy', 'settle', 'settle-deploy', 'restart', 'jira-report', 'jira-report-deploy', 'line', 'health', 'fetch', 'write'];
+export const ZFORGE_JOB_NAMES: readonly string[] = ['gate', 'run', 'deploy-check', 'deploy', 'settle', 'settle-deploy', 'restart', 'jira-report', 'jira-report-deploy', 'line', 'health', 'alerts-fetch', 'alerts-write'];
 
 /** zforge's own workflow file names (never counted as the client's). */
 export const ZFORGE_WORKFLOW_FILES: readonly string[] = ['zforge.yml', 'zforge.yaml', 'zforge-alerts.yml'];

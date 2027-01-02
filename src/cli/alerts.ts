@@ -6,7 +6,7 @@
  *   line, the handover, with checked records only; exits 1 for a failed read and for a public repository.
  * - `write --repo o/r --config f --root <checkout> --in <f|-> --fetch-result <result>`: holds no key. Checks the
  *   repository and every record again, then opens and updates issues. A handover that is missing or does not add up is a
- *   failed read, never "no alerts".
+ *   failed read, never "no alerts". A missing one means that the run ended early, and blames neither GitHub nor the tool.
  *
  * Nothing here prints text of the tool's answer: a failed read names its reason and the status code.
  */
@@ -23,6 +23,7 @@ import { failedOverview, failureText, numbersText, overviewText, readState, tick
 import { ALERTS_SECRET, type ZforgeConfig } from '../config/schema.js';
 import { inParallel, type CommandRunner } from '../github/client.js';
 import { config, parse, required, UsageError } from './context.js';
+import { serverUrl } from './jira.js';
 import { spawnRunner, toolPath } from './runner.js';
 
 export interface AlertsCliDeps {
@@ -42,7 +43,8 @@ const RECORDS_MAX = 100;
 const HANDOVER_MAX = 100_000;
 const TOOL = { sentry: 'Sentry', glitchtip: 'GlitchTip' } as const;
 
-const REASONS = ['refused', 'unreachable', 'not-understood'] as const;
+// What `fetch` can hand over; 'ended' is only ever told by `write`.
+const REASONS = ['refused', 'unreachable', 'not-understood', 'github'] as const;
 const handoverSchema = z.strictObject({
   v: z.literal(1),
   status: z.enum(['ok', 'failed', 'public']),
@@ -53,7 +55,7 @@ const handoverSchema = z.strictObject({
   records: z.array(z.unknown()).max(RECORDS_MAX),
   write: z.boolean(),
 });
-type Handover = Omit<z.infer<typeof handoverSchema>, 'records'> & { records: AnyRecord[] };
+type Handover = Omit<z.infer<typeof handoverSchema>, 'records' | 'reason'> & { records: AnyRecord[]; reason?: AlertReadError['reason'] };
 
 const handover = (status: Handover['status'], o: Partial<Handover> = {}): Handover =>
   ({ v: 1, status, count: 0, full: false, records: [], write: false, ...o });
@@ -100,6 +102,15 @@ async function reading<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+/** Reads GitHub. Its failure says nothing about the monitoring tool, so it has a reason of its own. */
+async function fromGithub<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch {
+    throw new AlertReadError('github');
+  }
+}
+
 async function readAlerts(a: Alerts, i: { gh: AlertsGithub; root: string; now: Date }, deps: AlertsCliDeps): Promise<Handover> {
   const token = (deps.env ?? process.env)[ALERTS_SECRET];
   if (token === undefined || token === '') throw new AlertReadError('refused');
@@ -116,8 +127,8 @@ async function readAlerts(a: Alerts, i: { gh: AlertsGithub; root: string; now: D
   });
   const light = alerts.map((x) => x.light);
 
-  const own = await i.gh.own();
-  const tickets = await i.gh.complete(own.tickets, keysOf(light));
+  const own = await fromGithub(() => i.gh.own());
+  const tickets = await fromGithub(() => i.gh.complete(own.tickets, keysOf(light)));
   const before = own.overview === null ? null : readState(own.overview.body);
   const detail = new Set(judge(a, light, tickets, before ?? EMPTY_STATE, i.now, i.root).needsDetail);
 
@@ -181,17 +192,25 @@ export async function alertsFetch(argv: string[], deps: AlertsCliDeps = {}): Pro
     return end(h);
   } catch (e) {
     if (!(e instanceof AlertReadError)) throw e;
-    error(e.message);
+    error(e.reason === 'github' ? 'GitHub could not be read' : e.message);
     return end(handover('failed', { reason: e.reason, ...(e.status === undefined ? {} : { code: e.status }), write: true }));
   }
 }
 
-/** The handover as the fetch job gave it; anything else is a failed read. */
+/** The handover as the fetch job gave it; anything else is a failed read. None at all: the job died. */
 function received(text: () => string, source: Alerts['source'], result: string): Handover {
   const failed = handover('failed', { reason: 'not-understood' });
+  const ended: Handover = { ...failed, reason: 'ended' };
+  let given: string;
+  try {
+    given = text();
+  } catch {
+    return ended;
+  }
+  if (given.trim() === '') return ended;
   let json: unknown;
   try {
-    json = JSON.parse(text());
+    json = JSON.parse(given);
   } catch {
     return failed;
   }
@@ -204,7 +223,8 @@ function received(text: () => string, source: Alerts['source'], result: string):
     if (!p.success || p.data.source !== source) return failed;
     records.push(p.data);
   }
-  return result === 'success' && h.data.count === records.length ? { ...h.data, records } : failed;
+  if (result !== 'success') return ended;
+  return h.data.count === records.length ? { ...h.data, records } : failed;
 }
 
 const saveOverview = async (gh: AlertsGithub, overview: Overview | null, body: string): Promise<number> => {
@@ -213,7 +233,7 @@ const saveOverview = async (gh: AlertsGithub, overview: Overview | null, body: s
   return overview.number;
 };
 
-async function writeFailure(gh: AlertsGithub, h: Handover, now: Date): Promise<void> {
+async function writeFailure(gh: AlertsGithub, h: Handover, now: Date, run: string | undefined): Promise<void> {
   const { overview } = await gh.own();
   const { state, tell } = failedRead((overview === null ? null : readState(overview.body)) ?? EMPTY_STATE);
   const body = (s: OverviewState): string => (overview === null
@@ -222,7 +242,7 @@ async function writeFailure(gh: AlertsGithub, h: Handover, now: Date): Promise<v
   const n = await saveOverview(gh, overview, body(state));
   if (!tell) return;
   try {
-    await gh.comments.postComment(n, failureText(h.reason ?? 'not-understood', h.code));
+    await gh.comments.postComment(n, failureText(h.reason ?? 'not-understood', h.code, run));
   } catch {
     // Not said yet: the next failed read says it.
     await gh.editIssue(n, body({ ...state, told: false }));
@@ -247,8 +267,11 @@ export async function alertsWrite(argv: string[], deps: AlertsCliDeps = {}): Pro
   // The fetch job saw a public repository: nothing to write, and the run stays red.
   if (h.status === 'public') return 1;
   if (h.status === 'failed') {
-    await writeFailure(i.gh, h, i.now);
-    error('the alerts could not be read');
+    const env = deps.env ?? process.env;
+    const id = env['GITHUB_RUN_ID'] ?? '';
+    const run = /^\d+$/.test(id) ? `${serverUrl(env)}/${required(i.v, 'repo')}/actions/runs/${id}` : undefined;
+    await writeFailure(i.gh, h, i.now, run);
+    error(h.reason !== 'ended' ? 'the alerts could not be read' : `the run ended early, before the alerts were read${run === undefined ? '' : `: ${run}`}`);
     return 1;
   }
 

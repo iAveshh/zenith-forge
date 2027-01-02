@@ -1,9 +1,12 @@
 /** What every source of alerts gives, behind one interface. */
 import type { RawAlert } from './record.js';
 
-/** A failed read. It carries the status code and never a word of the answer: anyone can send an error. */
+/**
+ * A failed read. It carries the status code and never a word of the answer: anyone can send an error.
+ * `github`: GitHub could not be read. `ended`: the run ended before it could say what it read.
+ */
 export class AlertReadError extends Error {
-  constructor(readonly reason: 'refused' | 'unreachable' | 'not-understood', readonly status?: number) {
+  constructor(readonly reason: 'refused' | 'unreachable' | 'not-understood' | 'github' | 'ended', readonly status?: number) {
     super(`alert read failed: ${reason}${status === undefined ? '' : ` (HTTP ${status})`}`);
     this.name = 'AlertReadError';
   }
