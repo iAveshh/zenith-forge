@@ -33,6 +33,7 @@ export function packageEntry(f: Package, secrets: string[]): string {
   const safe = safeIn(secrets);
   const text = (s: string): string => plain(safe(s));
   const file = literal(safe(f.file));
+  if (f.kind === 'unversioned') return `- Warning: ${text(f.name)} in ${file} was not checked: its version is set outside these files`;
   const unreadable = f.kind === 'unreadable';
   const allowed = f.allowed === undefined ? '' : `: ${allowedBy(f.allowed, safe)}`;
   if (f.kind === 'stale') {
@@ -63,6 +64,8 @@ interface Part {
   more: number;
   /** For "6 commits and 2 package files checked". */
   checked?: string;
+  /** Packages that were not looked at because their version is not known. */
+  unchecked?: number;
   notes: string[];
 }
 
@@ -88,6 +91,9 @@ function sorted<T extends { state: string; allowed?: unknown }>(found: T[], stop
     },
   };
 }
+
+const uncheckedNote = (n: number): string =>
+  `- ${counted(n, 'package')} not checked: ${n === 1 ? 'its' : 'their'} version is set outside these files.`;
 
 /** An agent that takes a key out of the file repairs nothing, since a person must replace it: "repaired" is 0 for keys. */
 function keysPart(record: ScanRecord | null, mode: Mode, secrets: string[]): Part {
@@ -116,7 +122,9 @@ function packagesPart(record: ScanRecord | null, mode: Mode, secrets: string[]):
     label, mode,
     ...sorted(p.found, (f) => f.level === 'stop', (f) => packageEntry(f, secrets), { more: p.more ?? 0, serious: p.moreSerious ?? 0 }),
     notes: p.found.some((f) => f.level === 'warn' && f.first) ? [FIRST_LOCK_FILE] : [],
+    ...(p.unchecked ? { unchecked: p.unchecked } : {}),
   };
+  if (p.unchecked) part.notes = [...part.notes, uncheckedNote(p.unchecked)];
   const words = (word: string): Part => ({ ...part, numbers: undefined, word });
   if (p.failed !== null) return { ...words(NO_RESULT), reason: p.failed };
   const unchecked = p.state === 'no-lock-file' || (p.state === 'checked' && p.files === 0);
@@ -137,9 +145,11 @@ function result(parts: Part[]): string {
   const holding = used.filter((p) => (p.numbers?.open ?? 0) > 0);
   const open = holding.reduce((sum, p) => sum + p.numbers!.open, 0);
   if (open === 0 && used.some((p) => p.word === NOT_RUN)) return NOT_RUN;
-  if (open === 0 && used.every((p) => p.numbers === undefined && p.word !== NOT_CHECKED)) return used[0]!.word!;
+  const missing = used.reduce((sum, p) => sum + (p.unchecked ?? 0), 0);
+  if (open === 0 && missing === 0 && used.every((p) => p.numbers === undefined && p.word !== NOT_CHECKED)) return used[0]!.word!;
   const warnOnly = (holding.length > 0 ? holding : used).every((p) => p.mode === 'warn');
-  const unchecked = open === 0 && used.some((p) => p.word === NOT_CHECKED) ? ', packages not checked' : '';
+  const all = open === 0 && used.some((p) => p.word === NOT_CHECKED) ? ', packages not checked' : '';
+  const unchecked = missing > 0 ? `, ${counted(missing, 'package')} not checked` : all;
   return `${open === 0 ? 'nothing open' : `${open} open`}${unchecked}${warnOnly ? ' (warn only)' : ''}`;
 }
 

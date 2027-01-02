@@ -32,7 +32,8 @@ import { lookBeforePush, scanProgram, type InstallScan, type KeyScanProgram } fr
 import { askLine } from '../member/ask.js';
 import { COMMAND_NOTES, projectCommandsText, stagePrompt, type CommandNoteKind } from './prompt.js';
 import { scanStartFix } from '../cli/scan.js';
-import { parseScanRecord } from '../scan/record.js';
+import { scanRecord } from '../gates/facts.js';
+import { parseScanRecord, uncheckedPackages } from '../scan/record.js';
 import { scanHolds } from '../scan/text.js';
 import { blockingStops, dropCheckpoint, loadCheckpoints, requiredCheckpointsBefore, saveCheckpoints, stopsInForce } from '../checkpoints/checkpoints.js';
 import { confirmRecords, refreshStops } from '../checkpoints/confirm.js';
@@ -1549,6 +1550,7 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
           e2e, appStarted: startFinding === null, previous: readReviewRecord(evidence.folder.root), spec: readSpecText(evidence.folder.root),
           integrity: integrityCounts(testIntegrity(reviewPatch !== null && Buffer.byteLength(reviewPatch) < READ_MAX ? reviewPatch : null)),
           level: reviewLevel(config.aiReview, st.tier), questions: st.facts.specQuestions,
+          unchecked: uncheckedPackages(scanRecord(join(evidence.folder.root, 'security-scan.json')), config.securityScan),
         });
         if (facts !== '') h = buildCommand(`${prompt} ${facts}`);
       }
