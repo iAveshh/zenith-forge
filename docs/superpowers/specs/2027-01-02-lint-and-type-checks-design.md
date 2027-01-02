@@ -68,7 +68,7 @@ It costs one more install and build for each version of the code. The build come
 
 The deploy job does not run the checks again. It refuses when the record is not for the code it deploys, or is not clean or allowed. A tier without a deploy gate reaches `done` only past the same rule, since both new stages come before `verify`.
 
-**Time.** The run job has 60 minutes (90 with the reviewer). The record is saved after each check. When too little time is left for the next check, for the base or for a fix round, the run saves and goes on in a new run. The `restart` job that does this exists only with the AI reviewer today (`src/ci/workflow.ts`), so it must be rendered for the checks too. After two such restarts for the same code zforge stops and asks for `/zforge`.
+**Time.** The run job has 60 minutes (90 with the reviewer). The record is saved after each check. When too little time is left for the next check, for the base or for a fix round, the run saves and goes on in a new run. The `restart` job that does this exists only with the AI reviewer today (`src/ci/workflow.ts`), so it must be rendered for the checks too. A run that reaches its cap of passes at a fix round of the checks, or after one, goes on in a new run too. Every one of these restarts is counted in the record, also when the code changed in between, so that a default branch that keeps moving cannot restart without end. Only a run that a person or a push started sets the count back to zero; a turn of the merge line that the `restart` job carried on counts as restarted. After four restarts zforge stops, says that the checks did not finish in time and asks for `/zforge`.
 
 ### 2. Old or new
 

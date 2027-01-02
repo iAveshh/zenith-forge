@@ -103,6 +103,8 @@ const DISMISS_RUN = "${{ github.event_name == 'issue_comment' && startsWith(gith
 /** The turn token of a dispatched run of the merge line ('' in every other run); the shell matches it before use. */
 const TURN_INPUT = '${{ github.event.inputs.turn }}';
 const VERIFIED_INPUT = '${{ github.event.inputs.verified }}';
+/** 'yes' in a run that the restart job started (a lint or type command set): it keeps the checks' count of restarts. */
+const RESTARTED_INPUT = '${{ github.event.inputs.restarted }}';
 
 /** The AI reviewer's part of the render, or null when it is off (the workflow is then exactly as without it). */
 /** The Jira project key when jira.tickets is on (a person's dispatch may start a Jira change), else undefined. */
@@ -386,6 +388,7 @@ function harnessStep(config: ZforgeConfig, adapter: HarnessAdapter, auth: CiAuth
     tools['ZFORGE_DISMISS_RUN'] = DISMISS_RUN;
   }
   if (runJob && config.mergeLine.enabled) tools['ZFORGE_TURN'] = TURN_INPUT;
+  if (runJob && checksOn(config)) tools['ZFORGE_RESTARTED'] = RESTARTED_INPUT;
   if (runJob) Object.assign(tools, voiceEnv(appInUse(config)));
   if (runJob && config.mergeLine.enabled && config.aiReview.enabled) tools['ZFORGE_VERIFIED_SIG'] = VERIFIED_INPUT;
   return {
@@ -425,7 +428,7 @@ function noAgentHarnessStep(config: ZforgeConfig): Step {
   const prefixes = stackCommandPrefixes(config);
   return {
     id: 'harness', name: 'Run the zforge harness (no CI agent)', if: SKIP_GUARD,
-    env: withEnvVars({ ...harnessFixedEnv(config, null), ...(config.aiReview.enabled ? { ZFORGE_ANSWER_RUN: ANSWER_RUN, ZFORGE_DISMISS_RUN: DISMISS_RUN } : {}), ...(config.mergeLine.enabled ? { ZFORGE_TURN: TURN_INPUT } : {}), ...voiceEnv(appInUse(config)) }),
+    env: withEnvVars({ ...harnessFixedEnv(config, null), ...(config.aiReview.enabled ? { ZFORGE_ANSWER_RUN: ANSWER_RUN, ZFORGE_DISMISS_RUN: DISMISS_RUN } : {}), ...(config.mergeLine.enabled ? { ZFORGE_TURN: TURN_INPUT } : {}), ...(checksOn(config) ? { ZFORGE_RESTARTED: RESTARTED_INPUT } : {}), ...voiceEnv(appInUse(config)) }),
     run: runHarnessScript('false', '', null, prefixes, 'local', config.stack.formatCommand !== undefined, aiRender(config), envVarNames(), config.ci.enabled, netOn(config), false, config.mergeLine.enabled, dispatchRender(config), checksOn(config)),
   };
 }
@@ -519,7 +522,8 @@ function restartJob(config: ZforgeConfig): Record<string, unknown> {
           GH_TOKEN: '${{ github.token }}', DEFAULT_BRANCH: '${{ github.event.repository.default_branch }}',
           JOB_OUTCOME: '${{ needs.run.result }}', CHANGE: '${{ needs.run.outputs.change }}',
           ...(ai ? { AI_STAGE: '${{ needs.run.outputs.ai_stage }}', ITERATIONS: '${{ needs.run.outputs.iterations }}', OUT_OF_TIME: '${{ needs.run.outputs.out_of_time }}' } : {}),
-          ...(checks ? { CHECKS_MORE: '${{ needs.run.outputs.checks_more }}' } : {}),
+          // ZFORGE_CHECKS_RESTART: the run it starts is marked as one, and keeps the checks' count of restarts.
+          ...(checks ? { CHECKS_MORE: '${{ needs.run.outputs.checks_more }}', ZFORGE_CHECKS_RESTART: 'yes' } : {}),
           // Only the AI reviewer's runs have the input that takes the verified code on.
           ...(line ? { ZFORGE_TURN: TURN_INPUT, ...(ai ? { ZFORGE_VERIFIED_SIG: '${{ needs.run.outputs.line_verified }}' } : {}) } : {}),
         },
@@ -799,6 +803,7 @@ function renderDoc(config: ZforgeConfig, adapter: HarnessAdapter, ship: (script:
           change: { description: jiraTicketsKey(config) === undefined ? `Zforge change id (${restarts(config) ? 'the restart job' : 'the merge line'} sets it)` : `Zforge change id: a Jira key such as ${jiraTicketsKey(config)}-123 to start a change${restarts(config) ? ' (the restart job sets it too)' : ''}`, required: true, type: 'string' },
           ...(config.mergeLine.enabled ? { turn: { description: 'The merge line sets it', required: false, type: 'string' } } : {}),
           ...(config.mergeLine.enabled && ai !== null ? { verified: { description: 'The restart job sets it', required: false, type: 'string' } } : {}),
+          ...(checksOn(config) ? { restarted: { description: 'The restart job sets it', required: false, type: 'string' } } : {}),
         } },
       }),
     },

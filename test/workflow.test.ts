@@ -1638,9 +1638,9 @@ describe('AI review in the workflow', () => {
     // back, every render of this file is byte for byte the one before.
     const cases: [Record<string, unknown>, string, string][] = [
       // Re-pinned 2027-01-02 (lint and type checks: checks.json and (checks) in the shared lists): only those lines and the prelude's sha256 (render diff checked).
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '2caadc23d5e6a965e8392b0d22a429b0b9188061e88eef42ac7bacaf65a2cbd7'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '4515a37707de28dae4505ff7e539f9c115931a5d4cd2a47c22f2432dccddd2e4'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '44af7e5351e26798f0e84e1f152df1552b54f2ab1e36f478b661c822482b18c3'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '7bd7c0df75e82a5f6db62274f4a63ec9e373f5ad4db21dc5b7d9dc25a97018d2'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', 'b6301769d208a789516434cd1c0c9909d134ed2e450d6625284eee95d28ae5d2'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', 'afbf5d31ac5fd31d6909bdda3b09f909e37b4daf69114037edd3bb74bf2530a7'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -1825,9 +1825,9 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2027-01-01 (a package the lock file does not hold, and pnpm's flag, in the scan fix note): only the prelude's sha256 (render diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
       // Re-pinned 2027-01-02 (lint and type checks: checks.json and (checks) in the shared lists): only those lines and the prelude's sha256 (render diff checked).
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', 'f65e8125ab1ed807334f2e0be05e6afeab9e845f6db8b33be9dd957d8b4dc901'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '975475b8b1a89f36f4b43853c85e98bfa1b542d7ca00bf9c0748fbd3870a29a8'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '73279fcf68a3662b9829248b26234c83997d7ebab9c6a127ffffc474cbb1e2ec'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '3403bb5f3266dce83acf023bae2b488d58387552a447d583b8217ed4aeb0d70e'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '3e2d0468decf82608f1f3244d5980be13af8b0b2f7504392e19153590fdc8c7d'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', 'eb381cdc457481858ae686d860e8a05f20d2fa4c776fa75e01b368f4050a6b33'],
     ];
     for (const [c, h, want] of cases) {
       const a = getAdapter(h as never);
@@ -3729,5 +3729,48 @@ describe('the lint and type checks in the workflow', () => {
     expect(alone['jobs']['line']['needs']).toContain('restart');
     expect((alone['jobs']['restart']['steps'] as Obj[]).at(-1)!['env']).not.toHaveProperty('ZFORGE_VERIFIED_SIG');
     expect(alone['on']['workflow_dispatch']['inputs']).not.toHaveProperty('verified');
+  });
+
+  it('a run the restart job starts is marked, and a run a person started is not', () => {
+    const { w } = render(true, { mergeLine: { enabled: true } });
+    expect(w['on']['workflow_dispatch']['inputs']).toHaveProperty('restarted');
+    expect((w['jobs']['restart']['steps'] as Obj[]).at(-1)!['env']).toMatchObject({ ZFORGE_CHECKS_RESTART: 'yes' });
+    expect((w['jobs']['run']['steps'] as Obj[]).find((x) => x['id'] === 'harness')!['env']).toMatchObject({ ZFORGE_RESTARTED: '${{ github.event.inputs.restarted }}' });
+    // No other job starts a run that counts as a restart, and nothing of it is there without a command.
+    expect(JSON.stringify(w['jobs']['line'])).not.toContain('ZFORGE_CHECKS_RESTART');
+    // (The shared prelude names the variable; no step or input sets it.)
+    const none = render(false, { aiReview: { enabled: true }, mergeLine: { enabled: true } }).text;
+    for (const word of ['ZFORGE_CHECKS_RESTART', 'ZFORGE_RESTARTED: ', 'inputs.restarted']) expect(none, word).not.toContain(word);
+  });
+
+  it('with a command and neither reviewer nor CI the loop has the one pass past the cap, as the other renders', () => {
+    const run = runOf(render(true).w, 'run', 'harness');
+    expect(run).toContain('\nfor i in 1 2 3 4 5 6 7; do\n');
+    expect(run).toContain('  if [ "$i" -gt 6 ]; then\n');
+    const none = runOf(render(false).w, 'run', 'harness');
+    expect(none).toContain('\nfor i in 1 2 3 4 5 6; do\n');
+    expect(none).not.toContain('-gt 6 ]');
+  });
+
+  it('an answer or dismiss run runs no command before it knows that it goes on', () => {
+    const run = runOf(render(true, { aiReview: { enabled: true } }).w, 'run', 'harness');
+    const call = run.indexOf('  checks_branch || { FAILED=1; break; }\n');
+    expect(call).toBeGreaterThan(run.indexOf('is not a wait for answers: this answer run ends'));
+    expect(call).toBeLessThan(run.indexOf('  compute_facts\n  compute_stage\n  echo "iteration $i: tier'));
+  });
+
+  it('a record whose times cannot be read fails the run', () => {
+    expect(PRELUDE_CORE).toContain('  evidence_times || return 1\n  [ "$first" = same ] || CHECKS_RAN=1\n');
+  });
+
+  it("a verify is left to a new run after 2100 seconds, with the reviewer's longer job after 3900, and for a local change too", () => {
+    const fn = /\nchecks_late\(\) \{\n[\s\S]*?\n\}\n/.exec(PRELUDE_CORE)![0];
+    const late = (seconds: number, env: Record<string, string>): string => execFileSync('bash', ['-uc', `checks_again() { echo again; }\n${fn}\nSECONDS=${seconds}\nchecks_late && echo left || echo here`], { encoding: 'utf8', env: { PATH: process.env['PATH']!, CHECKS_RAN: '1', FX_AI: '', LOCAL_MODE: '', ...env } }).trim();
+    expect(late(2099, {})).toBe('here');
+    expect(late(2100, {})).toBe('again\nleft');
+    expect(late(3899, { FX_AI: '1' })).toBe('here');
+    expect(late(3900, { FX_AI: '1' })).toBe('again\nleft');
+    expect(late(2100, { LOCAL_MODE: '1' })).toBe('again\nleft');
+    expect(late(9000, { CHECKS_RAN: '' })).toBe('here');
   });
 });

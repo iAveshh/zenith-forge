@@ -10,6 +10,8 @@ usePipelineBundle();
 
 /** The next run of the change as the restart job starts it. */
 const DISPATCH = { EVENT_NAME: 'workflow_dispatch', GITHUB_EVENT_NAME: 'workflow_dispatch', DISPATCH_CHANGE: 'issue-1', INPUT_TURN: '' };
+/** A run that the restart job started. */
+const RESTARTED = { ...DISPATCH, INPUT_RESTARTED: 'yes' };
 /** The job is so old that no time is left for a check. */
 const LATE_JOB = (run: string): string => run.replace('\nfor i in ', () => '\necho 1000000000 > "$RUNNER_TEMP/zforge-job-start"\nfor i in ');
 /** The step has run so long that no fix round and no verify is started. */
@@ -67,8 +69,13 @@ describe('the lint and type checks in the workflow (2)', { timeout: 900_000 }, (
     expect(waitComments(p)).toEqual([]);
     ok(p.job('restart', LABELED));
     expect(p.restarted, built.out).toBe('yes');
-    expect(dispatched(p).map((d) => d.change)).toEqual(['issue-1']);
-    const next = ok(p.job('run', DISPATCH, { AGENT_DO_AT: 'ai-fix', AGENT_DO: REPAIR }));
+    expect(dispatched(p)).toMatchObject([{ change: 'issue-1', restarted: 'yes' }]);
+    // Each restart counts; a run that a person started begins at zero again.
+    ok(p.job('run', RESTARTED, {}, LATE_JOB));
+    expect(record(p).restarts).toBe(2);
+    ok(p.job('run', LABELED, {}, LATE_JOB));
+    expect(record(p).restarts).toBe(1);
+    const next = ok(p.job('run', RESTARTED, { AGENT_DO_AT: 'ai-fix', AGENT_DO: REPAIR }));
     expect(stages(next.out), next.out).toEqual(['checks-fix', 'verify', 'deploy']);
     expect(p.runOut['checks_more']).toBe('');
   });
@@ -82,11 +89,13 @@ describe('the lint and type checks in the workflow (2)', { timeout: 900_000 }, (
     expect(record(p)).toMatchObject({ fixRounds: 0, parts: { lint: { new: [{ message: 'bad one' }] } } });
     // The next run repairs, and has no time left for the verify after its checks.
     const late = (run: string): string => run.replace('  round_done\n', () => '  round_done\n  SECONDS=2200\n');
-    const next = ok(p.job('run', DISPATCH, { AGENT_DO_AT: 'ai-fix', AGENT_DO: REPAIR }, late));
+    expect(record(p).restarts).toBe(1);
+    const next = ok(p.job('run', RESTARTED, { AGENT_DO_AT: 'ai-fix', AGENT_DO: REPAIR }, late));
     expect(stages(next.out), next.out).toEqual(['checks-fix', 'verify']);
     expect(p.runOut['checks_more'], next.out).toBe('yes');
     expect(agentRuns(p, 'verify')).toBe(0);
-    const last = ok(p.job('run', DISPATCH));
+    expect(record(p).restarts).toBe(2);
+    const last = ok(p.job('run', RESTARTED));
     expect(stages(last.out), last.out).toEqual(['verify', 'deploy']);
     expect(waitComments(p)).toEqual([]);
   });

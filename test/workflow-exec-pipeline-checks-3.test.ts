@@ -1,9 +1,10 @@
 // The lint and type checks on the short road and on the merge line.
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { agentRuns, checked, lintRuns, ok, record, stages, waitComments, BAD, REPAIR } from './helpers/checks.js';
 import { command, dispatched, finish, lineState, onMain, turn } from './helpers/merge-line.js';
 import { toBuild } from './helpers/road.js';
-import { LABELED, usePipelineBundle, type Obj } from './helpers/workflow-exec-pipeline.js';
+import { LABELED, usePipelineBundle, sh, type Obj } from './helpers/workflow-exec-pipeline.js';
 usePipelineBundle();
 
 describe('the lint and type checks in the workflow (3)', { timeout: 900_000 }, () => {
@@ -44,10 +45,11 @@ describe('the lint and type checks in the workflow (3)', { timeout: 900_000 }, (
 
     // A change whose newest code was not checked: the merge command says so and runs nothing.
     finish(p, 3, 'three.js');
-    p.n += 1;
+    const h = join(p.dir, 'person3');
+    sh(p.dir, `git clone -q -b zforge/issue-3 "${p.origin}" "${h}" && cd "${h}" && echo 'module.exports = 3;' > src/three.js && git -c user.name=human -c user.email=h@h commit -qam more && PUSHER=alice git push -q origin HEAD`);
     const ran = lintRuns(p);
     const asked = command(p, 3, '/zforge merge');
-    expect(asked.run.out).toContain('a /zforge merge run at stage done');
+    expect(asked.run.out).toContain('a /zforge merge run at stage await-checks');
     expect(lintRuns(p)).toBe(ran);
   });
 });

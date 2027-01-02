@@ -1275,8 +1275,11 @@ const tierArg = (ai: AiReviewRender | null): string => (ai?.tierLevel === true ?
  * Accepted race: a member's first local cost.json, pushed while a CI job of a change that is not local has none and
  * persists, is removed by that persist (a local change follows the pushed branch first: ev_follow).
  */
-/** The number of passes of the run loop: the cap, one more for the AI review's wait, two more for the client's CI. */
-const lastIteration = (ai: AiReviewRender | null, ci = true): number => MAX_ITERATIONS + (ai === null ? 0 : 1) + (ci ? 2 : 0);
+/**
+ * The number of passes of the run loop: the cap, one more for the AI review's wait, two more for the client's CI. With a
+ * lint or type command and neither of those, one more too: the pass past the cap.
+ */
+const lastIteration = (ai: AiReviewRender | null, ci = true, checks = false): number => MAX_ITERATIONS + (ai === null ? 0 : 1) + (ci ? 2 : 0) + (checks && ai === null && !ci ? 1 : 0);
 
 const trustedRecords = (ai: boolean, net = false): string => `TRUSTED_RECORDS=(ticket.md baseline.json cost.json${ai ? ' ai-review.json ai-review-replies.json ai-review-decisions.json ai-review-posted.json' : ''}${net ? ' network.json' : ''})
 `;
@@ -3479,17 +3482,27 @@ round_done() {
 }
 # THE LINT AND TYPE CHECKS (zforge checks, stack.lintCommand and stack.typeCommand). The record is written by trusted
 # code only. CHECKS_TRIED: a check without a result is run again once in each job. CHECKS_RAN: this job ran commands.
-# CHECKS_MORE: a new run goes on (the restart job): the job has no time for what is left.
+# CHECKS_MORE: a new run goes on (the restart job): the job has no time for what is left. CHECKS_ROUND: this job ran a
+# fix round. CHECKS_FRESH: the count of restarts was looked at (ZFORGE_RESTARTED: the restart job started this run).
 TRUSTED_RECORDS+=(checks.json)
 CHECKS_TRIED=""
 CHECKS_RAN=""
 CHECKS_MORE=""
+CHECKS_ROUND=""
+CHECKS_FRESH=""
 # Runs the commands when the change is built, the scan does not hold it and the record does not say it is clean. They run
 # repository code, as trusted_tests: no token, the evidence folder hidden, under the tests' network list. A person's
 # /zforge allow is read afterwards, by a call of its own with the token. Never in the deploy job or a merge command's run.
 checks_branch() {
   local d main age left end first="" second=same rc=0 _zforge_n
   [ -z "\${DEPLOY_JOB:-}\${MERGE_RUN:-}$CHECKS_MORE" ] && [ -n "\${TIP_SHA:-}" ] && [[ "$TIP_CODE" =~ ^[0-9a-f]{64}$ ]] && [ -d "$EV" ] && [ ! -L "$EV" ] || return 0
+  # A run that a person or a push started begins its count of restarts at zero.
+  if [ -z "$CHECKS_FRESH" ] && [ "\${ZFORGE_RESTARTED:-}" != yes ] && [ -f "$EV/checks.json" ] && [ ! -L "$EV/checks.json" ]; then
+    second="$(tcli checks run --reset-restarts --record "$EV/checks.json" --config "$ZFORGE_CONFIG")" || return 1
+    [ "$second" != changed ] || scan_persist checks || return 1
+    second=same
+  fi
+  CHECKS_FRESH=1
   compute_facts
   compute_stage
   case "$STAGE" in checks-fix | await-checks) ;; *) return 0 ;; esac
@@ -3524,7 +3537,7 @@ checks_branch() {
   if [ "$first" != same ] || [ "$second" = changed ]; then
     scan_persist checks || { echo "::error::the record of the lint and type checks could not be saved"; return 1; }
   fi
-  evidence_times
+  evidence_times || return 1
   [ "$first" = same ] || CHECKS_RAN=1
   [ "$first" != more ] || CHECKS_MORE=1
 }
@@ -3541,6 +3554,17 @@ checks_round_back() {
   tcli checks start-fix --undo --record "$EV/checks.json" && scan_persist checks || return 1
   LIMIT_FREED=1
 }
+# A new run goes on with what this one has no time or pass left for. It is counted in the record, so that a default branch
+# that keeps moving cannot restart without end: at the limit the change waits for a person.
+checks_again() {
+  local r
+  r="$(tcli checks run --count-restart --record "$EV/checks.json" --config "$ZFORGE_CONFIG")" && [[ "$r" == @(more|limit) ]] && scan_persist checks || { echo "::error::the restart for the lint and type checks could not be counted"; return 1; }
+  DONE=1
+  if [ "$r" = more ]; then CHECKS_MORE=1 PR_AT=checks-fix; return 0; fi
+  compute_facts
+  compute_stage
+  checks_wait
+}
 # The stages checks-fix and await-checks, as scan_arm. 1: the loop ends here (DONE or FAILED). While a new run follows
 # (CHECKS_MORE) nothing is said.
 checks_arm() {
@@ -3552,14 +3576,17 @@ checks_arm() {
   fi
   [ -z "$LOCAL_MODE" ] || return 0
   # No round starts that the job has no time for, and none is counted: a new run does it.
-  if [ "$SECONDS" -ge 2100 ]; then CHECKS_MORE=1 DONE=1; return 1; fi
+  if [ "$SECONDS" -ge 2100 ]; then checks_again || FAILED=1; return 1; fi
   CMD_IN="$(mktemp -d "$RUNNER_TEMP/checks.XXXXXX")" && tcli checks start-fix --change "$ID" --record "$EV/checks.json" --out "$CMD_IN" --config "$ZFORGE_CONFIG" && scan_persist checks || { FAILED=1; return 1; }
-  STAGE=ai-fix HUMAN_FIX=1 CMD_NOTE=${shellQuote(COMMAND_NOTES['checks-fix'])} CI_FIX_RUN=checks-fix LAST="" SKILL=zforge-build
+  STAGE=ai-fix HUMAN_FIX=1 CMD_NOTE=${shellQuote(COMMAND_NOTES['checks-fix'])} CI_FIX_RUN=checks-fix LAST="" SKILL=zforge-build CHECKS_ROUND=1
 }
-# True when the checks took the time the verify of this job would need: a new run verifies.
+# True when the checks took the time the verify of this job would need: a new run verifies. A local change counts too:
+# CI runs its tests.
 checks_late() {
-  [ -n "$CHECKS_RAN" ] && [ -z "$LOCAL_MODE" ] && [ "$SECONDS" -ge 2100 ] || return 1
-  CHECKS_MORE=1 DONE=1
+  local at=2100
+  [ -z "$FX_AI" ] || at=3900
+  [ -n "$CHECKS_RAN" ] && [ "$SECONDS" -ge "$at" ] || return 1
+  checks_again || FAILED=1
 }
 # zforge-work/ is the agent's place inside the repository: the ticket copy and its drafts. Git ignores it, and it
 # exists only while the agent runs, so tests and deploy never see it. In the prelude: the workflow file has a size limit.
@@ -4948,7 +4975,7 @@ if [ -n "$LOCAL_MODE" ] && ! local_records; then
   revoke_comment "${dq('it could not record the date of the spec, plan or verification of `zforge/$ID`, so its approvals cannot be trusted')}"
   exit 1
 fi
-for i in ${Array.from({ length: lastIteration(ai, ci) }, (_, k) => k + 1).join(' ')}; do
+for i in ${Array.from({ length: lastIteration(ai, ci, checks) }, (_, k) => k + 1).join(' ')}; do
   ITER="$i"
   extract_trusted
   if [ -z "$PR" ]; then
@@ -4957,7 +4984,7 @@ for i in ${Array.from({ length: lastIteration(ai, ci) }, (_, k) => k + 1).join('
   effective_tier
   evidence_times
   scan_branch || { FAILED=1; break; }
-${checks ? '  checks_branch || { FAILED=1; break; }\n' : ''}${line ? lineHead(checks) : ''}${ai === null ? '' : `  # A member's replies to low findings are recorded before the facts, whatever stage comes next.
+${line ? lineHead(checks) : ''}${ai === null ? '' : `  # A member's replies to low findings are recorded before the facts, whatever stage comes next.
   if [ -n "$LOCAL_MODE" ]; then local_replies; fi
   # A run started by a /dismiss comment, with a CI agent: it reads and records the dismissals (ai_answers persists and
   # posts). It goes on only when answers nobody has reviewed yet wait, or its dismissals left nothing blocking or only a
@@ -5011,11 +5038,11 @@ ${checks ? '  checks_branch || { FAILED=1; break; }\n' : ''}${line ? lineHead(ch
       break
     fi
   fi
-  if [ -n "$PR" ]; then ai_answers || { FAILED=1; break; }; fi
-`}  compute_facts
+${checks ? CHECKS_CALL : ''}  if [ -n "$PR" ]; then ai_answers || { FAILED=1; break; }; fi
+`}${checks && ai === null ? CHECKS_CALL : ''}  compute_facts
   compute_stage
   echo "iteration $i: tier $TIER stage $STAGE"
-${ai === null && !ci ? '' : `  # One pass past the cap: a stage that runs no agent (${ci ? 'the CI wait, ' : ''}a wait, deploy, done) still acts; any other ends the loop.
+${ai === null && !ci && !checks ? '' : `  # One pass past the cap: a stage that runs no agent (${ci ? 'the CI wait, ' : ''}a wait, deploy, done) still acts; any other ends the loop.
   if [ "$i" -gt ${MAX_ITERATIONS} ]; then
     case "$STAGE" in
       ${ci ? 'ci | ' : ''}await-* | deploy | done) ;;
@@ -5266,7 +5293,9 @@ ${ai === null ? '' : `  if [ "$STAGE" = ai-review ] || [ "$STAGE" = ai-fix ]; th
   esac
 done
 scan_end
-if [ "$DONE" -eq 0 ] && [ "$FAILED" -eq 0 ]; then
+${checks ? `# The cap of passes at a fix round of the checks, or after one: not a failure, a new run goes on.
+if [ "$DONE" -eq 0 ] && [ "$FAILED" -eq 0 ] && [ -n "\${AT_CAP:-}" ] && { [ "$STAGE" = checks-fix ] || [ -n "$CHECKS_ROUND" ]; }; then checks_again || FAILED=1; fi
+` : ''}if [ "$DONE" -eq 0 ] && [ "$FAILED" -eq 0 ]; then
 ${ai === null ? `  echo "::error::iteration cap reached"
   ${stopCall('this run used all its rounds before the change was finished', 'comment `/zforge` to start another run.', `If it keeps happening, open the ${RUN_LOG}.`)}
   FAILED=1
@@ -5519,6 +5548,8 @@ line_out() {
   echo "line_verified=$verified" >> "$GITHUB_OUTPUT"
 }
 `;
+/** The run loop's call of the checks: after the blocks that end an answer or dismiss run before it reads anything. */
+const CHECKS_CALL = '  checks_branch || { FAILED=1; break; }\n';
 /** Before anything that may push: a merge command's run only reads the stage; a turn run asks whether it has the turn. */
 const lineHead = (checks: boolean): string => `  if [ "$i" = 1 ] && [ -n "$MERGE_RUN" ]; then
     compute_facts
