@@ -90,7 +90,7 @@ The key is the secret `ALERTS_TOKEN`, in the GitHub environment `zforge-alerts`,
 
 Every source gives the same record: an id, the kind of error, count, users, first and last seen, environment, release, state, and up to five places in the code.
 
-- **`sentry`.** Reads unresolved errors of one project, most frequent first, at most 100; then the newest event of each one that may get a ticket. It looks back 24 hours, or twice the interval when that is longer, so a late start leaves no gap. When the list was full, the overview says that there were more. The key needs only the right to read events. It works for Sentry and for GlitchTip, an open-source tool with the same addresses. What one of them leaves out (users, state) is left out of the ticket. The environment is checked on the event itself, so a tool that ignores the filter does no harm.
+- **`sentry` and `glitchtip`.** Reads unresolved errors of one project, most frequent first, at most 100; then the newest event of each one that may get a ticket. It looks back 24 hours, or twice the interval when that is longer, so a late start leaves no gap. When the list was full, the overview says that there were more. The key needs only the right to read events. GlitchTip is an open-source tool made after Sentry. Its answers look the same but it takes other words for sorting and for the project (seen on a real one, 2027-01-02), so it is a source of its own. What one of them leaves out (users, state) is left out of the ticket. The environment is checked on the event itself, so a tool that ignores the filter does no harm.
 - **`command`.** The project's own script prints one record per line as JSON. It runs from the default branch with a clean environment: only the secrets named in `alerts.secrets`, no GitHub token and none of the runner's files. The names may not be those of the agent's, Jira's or the App's secrets, as for `deploy.secrets`. Its output gets the same checks as Sentry's. What it prints otherwise, errors included, is not logged: the log has the exit code and the number of refused lines. This covers every other tool. Its tickets have no link in this version, so `url` is not used.
 
 Calls go only to the host in `alerts.url`, over https, without following a redirect to another host, with a time limit.
@@ -150,8 +150,8 @@ A ticket shows where production breaks. In a public repository nothing is writte
 
 ```yaml
 alerts:
-  source: sentry              # sentry or command
-  url: https://sentry.io      # your own address for GlitchTip or your own Sentry
+  source: sentry              # sentry, glitchtip or command
+  url: https://sentry.io      # or the address of your own Sentry or GlitchTip
   organization: acme
   project: shop
   environment: production
