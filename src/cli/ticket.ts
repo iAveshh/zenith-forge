@@ -14,14 +14,15 @@
  *   is set and the snapshot's title and description hold no id of that project (not for a Jira change); else nothing.
  * - `changed --change <id> --from <json> --sig <sha256> [--planned]`: prints the "ticket changed" comment (the snapshot
  *   must match --sig, as for `snapshot`).
- * - `guard --repo R --issue n --default-branch b --evidence-on-default yes|no --out <file>`: item 10; prints stop (the
- *   comment is in --out) or go. A read error prints go with a warning: the guard is a convenience, not a gate.
+ * - `guard --repo R --issue n --default-branch b --evidence-on-default yes|no --out <file>`: item 10 and the alerts
+ *   overview, which is no ticket; prints stop (the comment is in --out) or go. A read error prints go with a warning: the guard is a convenience, not a gate.
  * - `starter --repo R --login L --out <file>`: Q4; prints go when L (the labeller) has write access, else stop (the
  *   comment is in --out). A failed lookup is stop: this check is a gate.
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { signed } from '../github/signature.js';
 import { join } from 'node:path';
+import { OVERVIEW_MARK } from '../alerts/texts.js';
 import { hasJiraId } from '../evidence/document.js';
 import { writeEvidence } from '../evidence/folder.js';
 import { secretValuesFrom } from '../evidence/secrets.js';
@@ -30,7 +31,7 @@ import { approvalsFromEvents, GhCliClient } from '../github/client.js';
 import { voiceFromEnv } from '../github/voice.js';
 import { stopText } from '../github/layout.js';
 import { blockedStop, featureContext, postOnce, relationLines } from '../github/relations.js';
-import { changedComment, changeSummary, deliveredStop, LOGIN_RE, recordStartedBy, parseSnapshot, PEOPLE_MAX, readTicket, requesters, snapshotRecord, starterCheck, ticketFile, TICKET_HEADER, type TicketParts } from '../github/ticket.js';
+import { changedComment, changeSummary, deliveredStop, LOGIN_RE, recordStartedBy, overviewStop, parseSnapshot, PEOPLE_MAX, readTicket, requesters, snapshotRecord, starterCheck, ticketFile, TICKET_HEADER, type TicketParts } from '../github/ticket.js';
 import { approverCheck } from '../github/client.js';
 import { Blocked, COMMON_OPTS, config, folderFor, identityFrom, parse, parsePr, required, requireInitialised, UsageError } from './context.js';
 import { parseScanRecord } from '../scan/record.js';
@@ -98,8 +99,15 @@ export async function ticketBuild(argv: string[]): Promise<number> {
       } catch {
         warn('the requester of the ticket could not be read; nobody is mentioned or assigned');
       }
+      const overview = t.snapshot.body.includes(OVERVIEW_MARK);
+      if (overview) {
+        // A dispatch skips the guard of resolve. `parts` is a stop the workflow already knows.
+        env.push('ZFORGE_TICKET_STOP=parts');
+        await postOnce({ issueComments: (x) => gh.issueComments(x), comment: async (x, b) => void (await gh.postComment(x, b)) }, n, overviewStop())
+          .catch(() => warn(`the comment could not be posted on issue #${n}`));
+      }
       // Item 5: the relations, feature.md and the stop (a read that fails says so and stops nothing).
-      if (typeof v['feature-out'] === 'string') {
+      if (!overview && typeof v['feature-out'] === 'string') {
         const blob = (m: number, name: string): Promise<string | null> => evidenceBlob(ref, `issue-${m}`, name);
         const f = await featureContext(gh, { n, parent: t.parent, repo, defaultBranch, blob, parentUnread: t.parentUnread }).catch(() => null);
         // c5: a re-label of a still-blocked ticket is answered again (the marker names the label event).
@@ -295,7 +303,13 @@ export async function ticketGuard(argv: string[]): Promise<number> {
   } catch {
     warn(`the pull requests of zforge/issue-${n} could not be read; the re-label check uses the default branch only`);
   }
-  const stop = deliveredStop({ issue: n, repo, defaultBranch, evidenceOnDefault: ev === 'yes', prs });
+  let body = '';
+  try {
+    body = (await client(repo).issueInfo(n)).body;
+  } catch {
+    warn(`issue #${n} could not be read; it is not checked for being the alerts overview`);
+  }
+  const stop = body.includes(OVERVIEW_MARK) ? overviewStop() : deliveredStop({ issue: n, repo, defaultBranch, evidenceOnDefault: ev === 'yes', prs });
   if (stop === null) {
     process.stdout.write('go\n');
     return 0;

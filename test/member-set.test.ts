@@ -1177,3 +1177,33 @@ describe('approvals.reviewersOnly', () => {
     expect(r.code, r.err).toBe(0);
   });
 });
+
+describe('zforge settings and the alerts workflow', () => {
+  const ALERTS_WF = '.github/workflows/zforge-alerts.yml';
+  const BLOCK = '\nalerts:\n  source: sentry\n  url: https://sentry.io\n  organization: acme\n  project: shop\n';
+  const alerts = (d: string): void => {
+    append('zforge.yaml', BLOCK)(d);
+    installZforge({ target: d, harness: 'claude-code', client: 'acme', cliPath: cli, registryPath: registry, defaultBranch: 'main' });
+  };
+  const files = (s: Scene): string[] => git(s.origin, 'diff', '--name-status', 'main', added(s)).split('\n');
+
+  it('alerts.everyMinutes: the workflow is written again in the same pull request', async () => {
+    const s = scene(alerts);
+    const r = await zforge(s, ['set', 'alerts.everyMinutes', '30']);
+    expect(r.code, r.err).toBe(0);
+    expect(files(s)).toContain(`M\t${ALERTS_WF}`);
+    expect(s.show(added(s), ALERTS_WF)).toContain('17,47 * * * *');
+  });
+
+  it('unsetting the last of `alerts` deletes the file, also under --preview and --expect', async () => {
+    const s = scene(alerts);
+    const args = ['unset', 'alerts.source', 'alerts.url', 'alerts.organization', 'alerts.project'];
+    const preview = await zforge(s, [...args, '--preview']);
+    expect(preview.code, preview.err).toBe(0);
+    const { digest } = (JSON.parse(preview.out.trimEnd().split('\n').pop()!) as { preview: Preview }).preview;
+    const r = await zforge(s, [...args, '--expect', digest]);
+    expect(r.code, r.err).toBe(0);
+    expect(files(s)).toContain(`D\t${ALERTS_WF}`);
+    expect(s.show(added(s), 'zforge.yaml')).not.toContain('alerts');
+  });
+});

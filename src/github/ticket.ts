@@ -437,3 +437,10 @@ export function deliveredStop(o: { issue: number; repo: string; defaultBranch: s
   }
   return null;
 }
+
+/** The first line tells it apart, so that it is posted once. */
+export const overviewStop = (): string => `<!-- zforge:stopped -->\n${stopText({
+  why: 'this issue is the overview of the alerts, not a ticket',
+  todo: 'write a ticket for what should be done, and add the label `zforge` to that one.',
+  more: 'zforge keeps this issue up to date itself. The agent was not run.',
+})}`;

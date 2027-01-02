@@ -1,6 +1,6 @@
 # Production alerts that open tickets
 
-Status: approach chosen by the owner on 2027-01-02 ("Alerts first, zforge fetches them"). This text waits for the owner's approval. Nothing is built. Feature flags are a separate project and come after this one.
+Status: approach chosen by the owner on 2027-01-02 ("Alerts first, zforge fetches them"). Text approved and merged (PR 137). Part 1 (`sentry` and `glitchtip`) and part 2 (`command`) are built. Feature flags are a separate project and come after this one.
 
 ## Why
 
@@ -75,14 +75,22 @@ One more issue, "zforge alerts: overview", appears with the first read. It lists
 
 | Job | Holds | Does |
 |---|---|---|
-| `fetch` | the monitoring key; `contents: read`, `issues: read`, `pull-requests: read` | checks that the repository may have tickets (section 7), reads the tool, checks every field (section 3), compares with the tickets that exist, passes the records on |
-| `write` | `issues: write`, `contents: read`, `pull-requests: read`; no monitoring key, no project code | checks the repository and the records again, then opens and updates issues |
+| `alerts-fetch` | the monitoring key; `contents: read`, `issues: read`, `pull-requests: read` | checks that the repository may have tickets (section 7), reads the tool, checks every field (section 3), compares with the tickets that exist, passes the records on |
+| `alerts-write` | `issues: write`, `contents: read`, `pull-requests: read`; no monitoring key, no project code | checks the repository and the records again, then opens and updates issues |
 
-`write` runs when there is something to write, when `fetch` failed, and otherwise once a day, which renews the time of the last good read. Both use the trusted zforge tool from the default branch. No agent and no model runs.
+`alerts-write` runs when there is something to write (a ticket, a comment, or a change in which errors and tickets the overview lists), when `alerts-fetch` failed, and otherwise once a day, which renews the time of the last good read. Both use the trusted zforge tool from the default branch. No agent and no model runs.
 
-`fetch` also passes the number of records and a status. GitHub drops an output that holds a secret's value, so records that are missing or do not match the number are a failure, never "no alerts".
+`alerts-fetch` also passes the number of records and a status. GitHub drops an output that holds a secret's value, so records that are missing or do not match the number are a failure, never "no alerts". It also passes three counts of what got no record, each checked again by `alerts-write` (the ids in digits, at most 10 for each):
 
-**State.** The overview holds one hidden block: last good read, failures in a row, and the count of each silenced error at its close. Only `write` changes it, and only the oldest overview by `github-actions[bot]` counts. If it is closed it is used on; if it is gone or unreadable a new one starts, with the counts of that moment. Only the ten-times rule depends on it, and then counts from there.
+| Count | What it is |
+|---|---|
+| `unread` | the newest event could not be read: deleted, a passing fault, or not understood |
+| `dropped` | the entry or event is not in a form zforge knows, a missing environment included |
+| `leftOut` | left out on purpose: clearly another environment, another kind of issue that the tool has (such as a performance issue), or no longer unresolved |
+
+The overview shows them. None of them fails the read, with two exceptions in section 6.
+
+**State.** The overview holds one hidden block: last good read, failures in a row, the count of each silenced error at its close, and a hash of which errors and tickets the overview lists, without their counts and times. Only `alerts-write` changes it, and only the oldest overview by `github-actions[bot]` counts. If it is closed it is used on; if it is gone or unreadable a new one starts, with the counts of that moment. Only the ten-times rule depends on it, and then counts from there.
 
 The key is the secret `ALERTS_TOKEN`, in the GitHub environment `zforge-alerts`, open to the default branch only and with no reviewers. Where a plan has no environments for private repositories it is a repository secret, which other workflows can read; `zforge check` says so.
 
@@ -90,8 +98,8 @@ The key is the secret `ALERTS_TOKEN`, in the GitHub environment `zforge-alerts`,
 
 Every source gives the same record: an id, the kind of error, count, users, first and last seen, environment, release, state, and up to five places in the code.
 
-- **`sentry`.** Reads unresolved errors of one project, most frequent first, at most 100; then the newest event of each one that may get a ticket. It looks back 24 hours, or twice the interval when that is longer, so a late start leaves no gap. When the list was full, the overview says that there were more. The key needs only the right to read events. It works for Sentry and for GlitchTip, an open-source tool with the same addresses. What one of them leaves out (users, state) is left out of the ticket. The environment is checked on the event itself, so a tool that ignores the filter does no harm.
-- **`command`.** The project's own script prints one record per line as JSON. It runs from the default branch with a clean environment: only the secrets named in `alerts.secrets`, no GitHub token and none of the runner's files. The names may not be those of the agent's, Jira's or the App's secrets, as for `deploy.secrets`. Its output gets the same checks as Sentry's. What it prints otherwise, errors included, is not logged: the log has the exit code and the number of refused lines. This covers every other tool. Its tickets have no link in this version, so `url` is not used.
+- **`sentry` and `glitchtip`.** Reads unresolved errors of one project, most frequent first, at most 100; then the newest event of each one that may get a ticket. It looks back 24 hours, or twice the interval when that is longer, so a late start leaves no gap. When the list was full, the overview says that there were more. The key needs only the right to read events. GlitchTip is an open-source tool made after Sentry. Its answers look the same but it takes other words for sorting and for the project (seen on a real one, 2027-01-02), so it is a source of its own. What one of them leaves out (users, state) is left out of the ticket. The environment is checked on the event itself, so a tool that ignores the filter does no harm.
+- **`command`.** The project's own script prints one record per line as JSON. It runs from the default branch with a clean environment: only the secrets named in `alerts.secrets`, no GitHub token and none of the runner's files. The names may not be those of the agent's, Jira's or the App's secrets, as for `deploy.secrets`. Its output gets the same checks as Sentry's. An error last seen before the time the other sources look back is left out and counted. The job that writes checks every record against its own checkout again, since the script ran on the machine that made them. What it prints otherwise, errors included, is not logged: the log has the exit code and the number of refused lines. This covers every other tool. Its tickets have no link in this version, so `url` is not used.
 
 Calls go only to the host in `alerts.url`, over https, without following a redirect to another host, with a time limit.
 
@@ -125,7 +133,7 @@ Each ticket carries a hidden line with the source and the tool's own id. Only is
 | open | one comment with the new numbers, edited in place at most once a day. The title and description never change, since that would make an approved ticket count as changed |
 | repaired: a merged pull request from its branch `zforge/issue-<n>` exists | a new ticket "Came back", with the old number, when the error comes from a release that holds the merge commit, or, where the release is not known, later than 7 days after the merge |
 | closed as done without such a pull request | the same, 7 days after the close |
-| closed by a person as "not planned" or "duplicate" | silent, and named in the overview. A new ticket when the total count is ten times what it was at the first read after the close |
+| closed by a person as "not planned" or "duplicate", also after a merged repair when the close is later than the merge | silent, and named in the overview. A new ticket when the total count is ten times what it was at the first read after the close |
 | closed by a bot without such a pull request | treated as open: the comment goes on and the overview names it |
 
 The merged pull request decides, not who closed the ticket: after a `/zforge merge` it is zforge itself that closes it.
@@ -138,20 +146,22 @@ The merged pull request decides, not who closed the ticket: after a `/zforge mer
 
 ### 6. When it fails
 
-A failed read is never shown as "no alerts". The run goes red, and the overview counts failures in a row. At the third one zforge writes a comment there, once, with the reason (key refused, tool not reachable, answer not understood).
+A failed read is never shown as "no alerts". The run goes red, and the overview counts failures in a row. At the third one zforge writes a comment there, once, with the reason (key refused, tool not reachable, answer not understood, GitHub could not be read, the repository's files could not be read with git, or the run ended early, with a link to it).
+
+One event that cannot be read does not fail the read: it is counted as `unread`, and the other alerts keep their tickets and numbers. The read fails when the key is refused for an event, when every event asked for failed with a server error, a rate limit or no connection (a single event with a server error is counted as `unread`), and when the list had entries and every one was `dropped`. After a rate limit (429) zforge asks for no more events in that read. A `zforge run` on the overview's number is refused, as the label is.
 
 GitHub switches schedules off after 60 quiet days in a public repository, and a workflow that does not run cannot say so. `zforge check` therefore shows the time of the last good read and warns when it is older than two days.
 
 ### 7. Public repositories
 
-A ticket shows where production breaks. In a public repository nothing is written unless `publicTickets: true` is set. Both jobs check this first, `fetch` before it uses the key, so a repository that becomes public later stops by itself. A repository whose visibility cannot be read counts as public. The run then goes red and says why, and writes no issue and no detail.
+A ticket shows where production breaks. In a public repository nothing is written unless `publicTickets: true` is set. Both jobs check this first, `alerts-fetch` before it uses the key, so a repository that becomes public later stops by itself. A repository whose visibility cannot be read counts as public. The run then goes red and says why, and writes no issue and no detail.
 
 ## Settings
 
 ```yaml
 alerts:
-  source: sentry              # sentry or command
-  url: https://sentry.io      # your own address for GlitchTip or your own Sentry
+  source: sentry              # sentry, glitchtip or command
+  url: https://sentry.io      # or the address of your own Sentry or GlitchTip
   organization: acme
   project: shop
   environment: production

@@ -127,7 +127,7 @@ tcli() {
  * cannot affect a later step. Anything other than a regular file counts for all four, and is never read (a pipe would
  * block).
  */
-const RUNNER_FILES = `RF_VARS=(GITHUB_ENV GITHUB_PATH GITHUB_OUTPUT GITHUB_STEP_SUMMARY)
+export const RUNNER_FILES = `RF_VARS=(GITHUB_ENV GITHUB_PATH GITHUB_OUTPUT GITHUB_STEP_SUMMARY)
 declare -A RF_SNAP=()
 rf_snap() {
   local v p

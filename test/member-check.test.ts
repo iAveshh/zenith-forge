@@ -990,3 +990,74 @@ describe('zforge check: project notes', () => {
     expect(notOk(await check(h)).filter((l) => l.what.includes('notes'))).toEqual([]);
   });
 });
+
+describe('zforge check: alerts', () => {
+  const ALERTS_WF = '.github/workflows/zforge-alerts.yml';
+  let base: Files;
+  beforeAll(() => {
+    base = project('alerts', {}, (target) => {
+      installZforge({ target, harness: 'claude-code', client: 'acme', owner: '@alice', cliPath: join(root, 'zforge.mjs'), registryPath: freshRegistry(root) });
+      const yaml = join(target, 'zforge.yaml');
+      writeFileSync(yaml, `${readFileSync(yaml, 'utf8')}\nalerts:\n  source: sentry\n  url: https://sentry.io\n  organization: acme\n  project: shop\n`);
+    });
+  });
+  const at = (hours: number): string => new Date(NOW.getTime() - hours * 3_600_000).toISOString();
+  const secrets = (...names: string[]): unknown => [{ total_count: names.length, secrets: names.map((name) => ({ name })) }];
+  /** A project whose alerts are set up; `answers` come before these. */
+  const good = (answers: [RegExp, unknown][] = [], files: Files = {}): Hub => hub(files, [
+    ...answers,
+    [/^environments\/zforge-alerts$/, { protection_rules: [], deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } }],
+    [/^environments\/zforge-alerts\/deployment-branch-policies/, { branch_policies: [{ name: 'main' }] }],
+    [/^environments\/zforge-alerts\/secrets/, secrets('ALERTS_TOKEN')],
+    [/^actions\/workflows\/zforge-alerts\.yml$/, { state: 'active' }],
+    [/^actions\/workflows\/zforge-alerts\.yml\/runs/, { workflow_runs: [{ created_at: at(3) }] }],
+  ], base);
+
+  it('is ok when all is there, and says when the alerts were last read', async () => {
+    const lines = await check(good());
+    expect(notOk(lines)).toEqual([]);
+    expect(lines.map((l) => l.what)).toContain(`the alerts were last read on ${at(3).slice(0, 16).replace('T', ' ')} UTC`);
+  });
+
+  it('names a missing secret, which stops no change', async () => {
+    const lines = await check(good([[/^environments\/zforge-alerts\/secrets/, secrets()]]));
+    expect(notOk(lines)).toEqual([{ group: 'GitHub', mark: 'missing', what: 'secret ALERTS_TOKEN', fix: 'gh secret set ALERTS_TOKEN --env zforge-alerts --repo o/r' }]);
+    expect(exitCode(lines)).toBe(0);
+  });
+
+  it.each([
+    ['is missing', [/^environments\/zforge-alerts$/, { status: 404, message: 'Not Found' }], 'environment zforge-alerts'],
+    ['is open to other branches', [/^environments\/zforge-alerts\/deployment-branch-policies/, { branch_policies: [{ name: 'main' }, { name: '*' }] }], 'open to other branches than main'],
+    ['has reviewers', [/^environments\/zforge-alerts$/, { protection_rules: [{ type: 'required_reviewers', reviewers: [{ type: 'User' }] }] }], 'required reviewers'],
+  ] as const)('warns when the environment %s', async (_, answer, what) => {
+    // The token is a repository secret too, so that only the environment is wrong.
+    const lines = await check(good([[...answer], [/^actions\/secrets/, secrets('ANTHROPIC_API_KEY', 'ALERTS_TOKEN')]]));
+    expect(notOk(lines)).toEqual([expect.objectContaining({ group: 'GitHub', mark: 'warning', what: expect.stringContaining(what) })]);
+    expect(exitCode(lines)).toBe(0);
+  });
+
+  it('tells when the plan has no environments for private repositories', async () => {
+    const lines = await check(good([
+      [/^$/, { default_branch: 'main', private: true, owner: { type: 'Organization', login: 'o' } }],
+      [/^orgs\/o$/, { plan: { name: 'free' } }],
+      [/^environments\/zforge-alerts$/, { status: 404, message: 'Not Found' }],
+      [/^actions\/secrets/, secrets('ANTHROPIC_API_KEY', 'ALERTS_TOKEN')],
+    ]));
+    expect(notOk(lines)).toEqual([expect.objectContaining({ mark: 'warning', what: expect.stringContaining('has no environments'), fix: 'gh secret set ALERTS_TOKEN --repo o/r' })]);
+  });
+
+  it.each([
+    ['are more than two days old', [/^actions\/workflows\/zforge-alerts\.yml\/runs/, { workflow_runs: [{ created_at: at(49) }] }], /more than two days ago/],
+    ['never happened', [/^actions\/workflows\/zforge-alerts\.yml\/runs/, { workflow_runs: [] }], /never read/],
+    ['are switched off', [/^actions\/workflows\/zforge-alerts\.yml$/, { state: 'disabled_inactivity' }], /switched off/],
+    ['have no workflow on GitHub', [/^actions\/workflows\/zforge-alerts\.yml$/, { status: 404, message: 'Not Found' }], /GitHub has no workflow/],
+  ] as const)('warns when the reads %s', async (_, answer, what) => {
+    const lines = await check(good([[...answer]]));
+    expect(notOk(lines)).toEqual([expect.objectContaining({ group: 'GitHub', mark: 'warning', what: expect.stringMatching(what) })]);
+  });
+
+  it('warns about an edited workflow, as about zforge.yml', async () => {
+    const lines = await check(good([], { [ALERTS_WF]: `${base[ALERTS_WF]!}# mine\n` }));
+    expect(notOk(lines)).toEqual([expect.objectContaining({ what: `${ALERTS_WF} is not as the install left it` })]);
+  });
+});

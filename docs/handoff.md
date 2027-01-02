@@ -135,7 +135,7 @@ The docs were redone in zforge's own style on 2027-01-02 (plan `superpowers/plan
 - A local run posts no "spec ready" notice on a Jira ticket.
 - `zforge setup`: what a new user stumbled over is repaired in 2.3.0 (`acceptance/zenith-forge.md`, "What a new user stumbles over"). The owner ran it in a Windows terminal on 2026-12-27; three more faults came up and are repaired (seen in a dry run on real GitHub, the secret prompt offline only). Test repositories: `zforge-trial-key` (made-up key) and `zforge-trial-licence`, both private.
 - A second user account for untrusted code would close the last gap of the trusted copy: a process that outlives its run could swap a file between the check and its use.
-- zforge improves itself (`superpowers/specs/2027-01-02-self-improvement-design.md`; the owner chose the guided loop with the test first on 2027-01-02). Step one compares the specs and plans of two versions by counting faults, and tries one repair. Nothing is built yet.
+- zforge improves itself (`superpowers/specs/2027-01-02-self-improvement-design.md`; the owner chose the guided loop with the test first on 2027-01-02). The owner approved the design on 2027-01-02. The draft test is built (`test/bench/drafts/`, described in its README): it compares the specs and plans of two versions by counting faults. Shown with stand-ins only; no paid run yet. Open: the ticket set and the workflow in `zforge-bench`, then the paid parts and the first repair.
 - Known-bug set: fix four case faults, and decide how a pull request line that names a wrong test is rated (`acceptance/review-bench-results.md`, "Next").
 - When you change `src/ci/script.ts`, watch the workflow size. GitHub refuses a file over 500 KB and the renderer refuses to make one. Our tests stop at 460,000 bytes. Do not raise that limit.
 
@@ -155,11 +155,11 @@ The docs were redone in zforge's own style on 2027-01-02 (plan `superpowers/plan
 
 ### Designed, not built
 
-- **A production alert that opens a ticket** ([design](superpowers/specs/2027-01-02-alert-tickets-design.md), item 7 of the plan).
+- **Alert tickets on real GitHub and against Sentry itself** ([guide](guides/alerts.md), item 7 of the plan, [design](superpowers/specs/2027-01-02-alert-tickets-design.md)). Both parts (Sentry and GlitchTip; a project's own script) are built and not released.
 
 ### Later, not designed
 
-Feature flags, and deploys after the merge behind them (item 13 of the plan, after the alerts); Phase 3; the later steps of Phase 2.
+Feature flags, and deploys after the merge behind them (item 13 of the plan, after the alerts; design: `docs/superpowers/specs/2027-01-02-feature-flags-design.md`); Phase 3; the later steps of Phase 2.
 
 ## 7. Decisions already made
 

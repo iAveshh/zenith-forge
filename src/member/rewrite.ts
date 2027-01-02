@@ -3,6 +3,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
+import { ALERTS_WORKFLOW } from '../ci/alerts-workflow.js';
 import { PRELUDE_PATH } from '../ci/script.js';
 import type { FullRunner } from '../cli/runner.js';
 import { shownProblem } from '../cli/settings.js';
@@ -16,10 +17,10 @@ import { parse as parseYaml } from 'yaml';
 import { code, fenceFor } from '../github/safe-text.js';
 import { CLI_PATH, MANIFEST, manifestOf, ownCli, WORKFLOW } from './check.js';
 import { api, ProjectError, trustedFile, WrongUse, type Project } from './project.js';
-import { git, signIn, type Clone } from './propose.js';
+import { git, present, signIn, type Clone } from './propose.js';
 
 /** An edited one of these would leave the workflow and the tool not matching, which stops every run. */
-export const GUARDED = [WORKFLOW, PRELUDE_PATH, CLI_PATH];
+export const GUARDED = [WORKFLOW, ALERTS_WORKFLOW, PRELUDE_PATH, CLI_PATH];
 /** Where zforge's own files are: what `--replace` may name. */
 const ZFORGE_FILES = /^\.(claude|agents|github|zforge)\//;
 const MAX_DIFF = 60;
@@ -77,8 +78,9 @@ export const shownLines = (diff: string): string[] => diff.replace(/\n$/, '').sp
 /** git's diff of what is not committed, of the files given. */
 export async function diffOf(c: Clone, files: string[], run: FullRunner): Promise<string> {
   // A file that is new is in the diff only when git knows of it.
-  await git(run, c.dir, ['add', '-f', '-N', '--', ...files]);
-  return (await git(run, c.dir, ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--', ...files])).stdout;
+  await git(run, c.dir, ['add', '-f', '-N', '--', ...present(c, files)]);
+  // Against the commit: a deleted file may be in the index already.
+  return (await git(run, c.dir, ['diff', '--no-color', '--no-ext-diff', '--no-textconv', 'HEAD', '--', ...files])).stdout;
 }
 
 /** The installer's warnings speak of its own `--force`, which these commands do not have. */
@@ -93,8 +95,10 @@ export interface RenderDeps {
 }
 
 export interface Rendered {
-  /** The files that changed. */
+  /** The files that changed, the deleted ones too. */
   files: string[];
+  /** The files that were deleted. */
+  removed: string[];
   /** The files that were left alone because they were edited by hand. */
   skipped: string[];
   /** The client's own files at a path where zforge has a file now; left alone too. */
@@ -176,14 +180,14 @@ export async function render(c: Clone, replaced: string[], d: RenderDeps, now: D
   // Read before the install writes the new one.
   const last = await manifestNow(c.sha);
   const first = install(replaced);
-  const here = new Set([...first.written, ...first.unchanged, ...first.skipped]);
+  const here = new Set([...first.written, ...first.removed, ...first.unchanged, ...first.skipped]);
   // A file that an update no longer writes is left as it is, and so is its --replace.
   const gone = o.verb === 'update' ? replaced.filter((f) => !here.has(f) && last?.files[f] !== undefined) : [];
   const named = replaced.filter((f) => !gone.includes(f));
   const unknown = named.find((f) => !here.has(f));
   if (unknown !== undefined) throw new WrongUse(`--replace ${shownProblem(unknown)}: zforge writes no such file here, so nothing was changed`);
   const managed = manifestOf(readFileSync(join(c.dir, MANIFEST), 'utf8'))?.files ?? {};
-  const always = named.find((f) => f !== CLI_PATH && !(f in managed) && !first.skipped.includes(f));
+  const always = named.find((f) => f !== CLI_PATH && !(f in managed) && !first.skipped.includes(f) && !first.removed.includes(f));
   if (always !== undefined) throw new WrongUse(`--replace ${shownProblem(always)}: zforge always writes or merges this file, so --replace does nothing for it; leave it out`);
   const edited = first.skipped.filter((f) => GUARDED.includes(f));
   if (edited.length > 0) {
@@ -202,8 +206,8 @@ export async function render(c: Clone, replaced: string[], d: RenderDeps, now: D
   const own = first.skipped.filter((f) => last !== undefined && !recorded.has(real(f)));
   const skipped = first.skipped.filter((f) => !own.includes(f));
   const dropped = Object.keys(last?.files ?? {}).filter((f) => existsSync(join(c.dir, f)) && !written.has(real(f)));
-  const warnings = first.warnings.filter((w) => w.startsWith(`${WORKFLOW}: `) || skipped.some((f) => w.startsWith(`${f}: `)));
-  return { files: first.written, skipped, own, dropped, suggestions: first.suggestions, all: [...first.warnings, ...gone.map((f) => `${f}: zforge no longer writes this file, so --replace does nothing for it`)], warnings: [...warnings.map(forThisCommand), ...own.map((f) => `${f}: your own file; zforge has one of this name, so it was left alone`)] };
+  const warnings = first.warnings.filter((w) => w.startsWith(`${WORKFLOW}: `) || w.startsWith(`${ALERTS_WORKFLOW}: `) || skipped.some((f) => w.startsWith(`${f}: `)));
+  return { files: [...first.written, ...first.removed], removed: first.removed, skipped, own, dropped, suggestions: first.suggestions, all: [...first.warnings, ...gone.map((f) => `${f}: zforge no longer writes this file, so --replace does nothing for it`)], warnings: [...warnings.map(forThisCommand), ...own.map((f) => `${f}: your own file; zforge has one of this name, so it was left alone`)] };
 }
 
 // ---------- text of a pull request ----------
