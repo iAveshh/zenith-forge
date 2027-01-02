@@ -29,7 +29,24 @@ Design: `docs/superpowers/specs/2026-12-31-security-scans-design.md`, plan: `doc
 
 ## Not seen on real GitHub
 
-A scan that could not run, a second fix round, `securityScan.secrets: warn`, a local run with its question before the push, and a key that is found by the deploy job or at a turn of the merge line. These are shown by tests.
+A scan that could not run, a second fix round, `securityScan.secrets: warn`, the typed answer to the question before a local push, and a key that is found by the deploy job or at a turn of the merge line. These are shown by tests.
+
+## On Windows
+
+Run on 2027-01-02 on the owner's computer (Windows 11, Claude Code 2.1.317 on a Claude licence, Haiku 5.5, git 2.47) with a package made from 863b6bc, version 2.4.0. Ticket: `zforge-trial-pastebin` issue 194, closed afterwards without a merge.
+
+| Row | What was done | Expected | Result |
+|---|---|---|---|
+| SW1 | `zforge run` with a stand-in around the real Claude that commits a made-up token at the end, no terminal | the program is downloaded once, the token is found, nothing is pushed | Pass on the second try: file, line and commit named, the value not; "Nothing was pushed", exit code 1, no branch on GitHub. The first try ended earlier because the stand-in lost Claude's output, not because of zforge |
+| SW2 | the same run without the stand-in | no second download, no finding, the spec is pushed | Pass: pull request 195 opened, exit code 0, 95 seconds. The program's sha256 is the pinned one |
+| SW3 | a real agent is asked to commit a file with a made-up token, with the hook of 2.4.0 | the commit is refused | Pass: "zforge: commit refused: a key or password would be committed", no commit |
+
+Worth about 0.05 USD at API prices for the runs that report a cost. Found on the way, not repaired:
+
+- An agent run that gives no result line ends with `failed (exit status 0)`, which names no reason.
+- The printed clean-up command `git worktree remove --force` may follow a folder link on Windows. Look for links in the kept folder first.
+- The hook looks only at commands of the Bash tool. It was not tried with Claude's PowerShell tool.
+- The hook lets a commit through without a word when it runs outside a zforge run (no change id), and in a repository without any commit.
 
 # Acceptance: the scan for vulnerable packages on real GitHub
 
@@ -63,4 +80,4 @@ Worth 9.09 USD at API prices on a Claude licence, by `cost.json`: 4.14 for ticke
 
 ## Not seen on real GitHub
 
-A scan that could not run, `securityScan.packages: warn`, other languages than npm packages, and a lock file that is behind its manifest. These are shown by tests. Nothing was run on Windows or macOS.
+A scan that could not run, `securityScan.packages: warn`, other languages than npm packages, and a lock file that is behind its manifest. These are shown by tests. The package scan was not run on Windows or macOS.

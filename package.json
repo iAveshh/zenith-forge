@@ -1,6 +1,6 @@
 {
   "name": "zenith-forge",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "zenith-forge: risk-tiered gates, evidence and deploy tooling for AI-assisted delivery",
   "scripts": {
     "test": "vitest run",

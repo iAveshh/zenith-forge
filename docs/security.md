@@ -24,7 +24,7 @@ Each layer has a hole. Read the last column.
 
 ## What is trusted
 
-- **People with write access.** Their labels, reviews and commands count. Bots do not.
+- **People with write access.** Their labels, reviews and commands count. Bots do not. Their comments on a pull request also reach the agents, as data: they change no rule, gate or right. A comment written after the plan can correct it. With `approvals.reviewersOnly: true`, after the plan approval only a reviewer's unedited comment does that. Before it, every writer's comments on the plan count, since the approver sees them. See [daily use](daily-use.md#if-you-approve).
 - **zforge's own posts.** A comment or review is zforge's when its author is `github-actions[bot]` or the bot of your own [GitHub App](#zforges-github-app-githubapp). Records that a gate reads count from `github-actions[bot]` only.
 - **Your default branch.** The workflow takes the zforge tool and `zforge.yaml` from it, never from the change.
 - **Not trusted:** tickets, comments, issues, repository files, and everything the agent writes.

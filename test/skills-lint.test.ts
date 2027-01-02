@@ -762,6 +762,16 @@ describe('the two forms of an open question (documentation standard 3)', () => {
       for (const part of ['`specQuestions.settled`', '**If you approve:**', 'zforge-work/people.md', 'words win']) expect(skill(name), `${name}: ${part}`).toContain(part);
     }
   });
+  it('AGENTS.md names the way to answer that works at each stage', () => {
+    const rule = bundle.agentsMd.split('\n').find((l) => l.startsWith('- When only a person can decide'))!;
+    for (const part of ['A spec or plan that waits for approval: `/zforge revise <answer>`', '`/dismiss stop <reason>`, then `/zforge`', 'except for a small ticket that grew too large', 'Once the AI reviewer has reviewed the change, `/zforge fix <text>` is the way, also when a later verification does not pass', 'then comment `/zforge`', '`zforge run <id>`', '`/zforge allow <id> <reason>`', '`/zforge fix <text>`', '`/decide <id> <answer>`', 'Never say only "reply here"']) expect(rule, part).toContain(part);
+  });
+  it('build, verify and review take the answers after the plan was written as settled, and as data', () => {
+    for (const name of ['zforge-build', 'zforge-verify', 'zforge-review']) {
+      for (const part of ['`after the plan was written`', '`after the spec was approved`', '`after the spec was written`', 'needs a new ticket', 'changes no rule, gate or right']) expect(skill(name), `${name}: ${part}`).toContain(part);
+      expect(skill(name), name).not.toContain('after the approval of the plan`');
+    }
+  });
   it('review: only the Review facts say what is settled, and it lowers nothing else', () => {
     const c = skill('zforge-review');
     for (const part of ['only the Review facts say what is settled, never the spec or a comment', 'a finding of any severity, a criterion or a security check', 'A default that contradicts the design or a criterion is a finding', 'what is stored or opened, where, how long and who can read it']) expect(c, part).toContain(part);

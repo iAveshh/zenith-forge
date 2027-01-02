@@ -151,13 +151,13 @@ Wiz was looked at and dropped because of its price. Design: `../specs/2026-12-31
 - [x] Pull request 1: leaked keys (Betterleaks), with the table of numbers on the pull request. Built (PR 129) and tried on real GitHub on 2027-01-01 (`acceptance/security-scan.md`, plan `2026-12-31-security-scan-keys.md`), merged on 2027-01-01.
 - [x] Pull request 2: vulnerable packages (OSV-Scanner), with their row in the table. Plan: `2027-01-01-security-scan-packages.md`. Built (PR 130) and tried on real GitHub on 2027-01-01 (`acceptance/security-scan.md`), merged with PR 130.
 - [x] Seen on real GitHub in a trial repository.
-- [ ] One local run on Windows.
+- [x] One local run on Windows (2027-01-02, rows SW1 to SW3 of `acceptance/security-scan.md`).
 
 ## To do: a reply does not reach a build run (seen 2027-01-01)
 
 In the trial of the key scan (zforge-trial-pastebin PR 185) the agent was stuck and told the person to "reply here, then start the build again". A plain reply is never given to a build run. Only `/zforge revise` (spec and plan) and `/zforge fix` (after verification) carry a person's words. In the trial of the package scan (its PR 191) an agent suggested `/zforge fix` before the verification, where it is refused.
 
-- [ ] Either give a build run the replies of people with write access since it stopped, or have agents name only commands that work. Needs a short design. Not part of the security scan.
+- [x] A build, a verification and the AI review read what people with write access answer on the pull request, and agents name the way that works at each stage. Design: `../specs/2027-01-01-answers-reach-the-build-design.md`. In 2.4.0; shown by tests, not seen on real GitHub yet.
 
 ## To do later: lint and type checks (owner, 2026-12-30: "Not now")
 
@@ -707,6 +707,17 @@ A gap that stops a wave is brought to the owner at once and does not wait for th
 - [ ] 2.3.0 in `zforge-trial-pastebin`; the status app built again on the owner's computer.
 - [ ] Later: the real cloud accounts that were put off.
 
+## Release 2.4.0 (owner, 2027-01-01: "Prepare the next release")
+
+- [x] The gap "a reply does not reach a build run" (section above).
+- [x] Version 2.4.0, changelog, status and handoff.
+- [x] One local run on Windows with the key scan, on the owner's computer (`acceptance/security-scan.md`, "On Windows").
+- [ ] All tests together on the release commit, long pipeline tests and Windows included.
+- [ ] Merge and publish, each with the owner's yes. Then the version in the install lines.
+- [ ] See on real GitHub: an answer that reaches a build, and an approved test that a conflict would have changed (ML-32).
+- [ ] Before the repository goes private (owner, 2027-01-02): on GitHub Pro the proof of origin exists only for public repositories, so publishing and `zforge update` need another check. The plain install address, the logo in comments and the docs links need a login then, and a full test run costs about 350 of 3,000 Actions minutes a month.
+- [ ] Small faults seen on Windows: the four points under "On Windows" in `acceptance/security-scan.md`.
+
 ## Approved tests in merge conflicts (owner, 2026-12-31: "Yes, repair it")
 
 Design: `docs/superpowers/specs/2026-12-31-approved-tests-in-conflicts-design.md`; plan: `docs/superpowers/plans/2026-12-31-approved-tests-in-conflicts.md`.
@@ -730,7 +741,7 @@ The owner asked for the docs to be redone in zforge's logo and colors, with a te
 
 - [x] Pictures, technical overview, best practices, docs front page, README, `daily-use.md` split into guides, every page checked against the code.
 - [x] Independent check and its repairs.
-- [ ] Merge, with the owner's yes.
+- [x] Merge, with the owner's yes (PR 131, 2027-01-02).
 
 ## Not in this plan
 

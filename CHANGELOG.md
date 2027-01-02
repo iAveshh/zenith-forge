@@ -2,7 +2,9 @@
 
 Each release has a section here. Read "Needs your attention" before you update a project.
 
-## Unreleased
+## 2.4.0 (2027-01-02)
+
+This release looks for leaked keys and for packages with known problems in every change, and your answer on a pull request now reaches the agent that asked. It also keeps your approved tests as they are when zforge solves a merge conflict. Read "Needs your attention" before you update.
 
 ### New
 
@@ -16,10 +18,14 @@ Each release has a section here. Read "Needs your attention" before you update a
 - The workflow downloads Betterleaks from GitHub's release page (github.com), and the download does not use `HTTPS_PROXY`. A self-hosted runner that cannot reach that page holds every built change. The way out is `securityScan.secrets: off` in `zforge.yaml` on your default branch. A member's computer downloads the program once.
 - The package scan downloads OSV-Scanner from github.com and its list from `osv-vulnerabilities.storage.googleapis.com` (226 MB for npm), when a package file changed. A runner that cannot reach them holds such a change. The way out is `securityScan.packages: off`.
 - The agent can change a lock file only when one of your commands can. With `npm ci` a person decides. See [security](docs/security.md#packages-with-known-problems).
-- The scan holds what zforge does. GitHub's own merge button is not blocked by it.
+- **The scans hold what zforge does, not GitHub's own merge button.** Merge with `/zforge merge`, or read the row "Security scan" before you press the button.
+- A plain password, or another text that may not be a key, only gives a warning. Tokens of known kinds hold the change.
+- On real GitHub the package scan was tried with npm packages only. Other kinds of packages are shown by tests. The protection of approved tests in a conflict is shown by tests too: no real conflict has met it yet.
+- Plain comments of people with write access written after the plan now reach the agents (with `approvals.reviewersOnly`, only the reviewers' unedited comments).
 
 ### Repaired
 
+- **Your answer reaches the build.** A build that stopped and asked could not read a later comment, so it asked again. The build, verify, AI review and AI fix now read comments written after the plan, and the words below a bare `/zforge`. Answer on the pull request, then comment `/zforge`. See [daily use](docs/daily-use.md#if-you-approve).
 - **Approved tests stay as they are when zforge solves a merge conflict.** The agent that solved a conflict could also change a test that had none, for example from "exactly four fields" to five, though you had approved four. zforge now puts such lines back and names the files in its comment. If the test then fails, the verify step repairs the code, or the test when the merged change really asks for it. When a test of either change is gone after the conflict, zforge takes the solution back and asks you. See [daily use](docs/daily-use.md#the-merge-line).
 - **After a merge at its turn, the verify step runs the tests first** and repairs what the merge broke. Its instructions told it to stop at a failing test.
 - **No "Your turn" for a change that zforge merges by itself.** When your `/zforge merge` already counts, zforge no longer asks for it again.

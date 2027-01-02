@@ -22,6 +22,12 @@ export interface RunFacts {
   /** The commit times of spec and plan: for the comments written since, and the ready comment's marker, not approvals. */
   specWrittenAt?: string;
   planWrittenAt?: string;
+  /** planWrittenAt before a revocation raised it: the answers of people are read from here (people.md). */
+  planUnraisedAt?: string;
+  /** The same for specWrittenAt. */
+  specUnraisedAt?: string;
+  /** When the first round of the AI reviewer was recorded. */
+  aiFirstReviewAt?: string;
   /**
    * ISO time the ticket's title or body (as snapshotted at the spec, Zforge-Ticket-Sig) was found changed: the issue's
    * updatedAt. A spec approval must be later than it, as for a redraft of the spec.

@@ -332,6 +332,8 @@ export async function deriveFacts(o: FactsInput): Promise<RunFacts> {
   let ai: AiReviewFacts | undefined;
   if (o.config.aiReview.enabled) {
     const rec = readReviewRecord(o.folder.root);
+    const first = rec?.history[0]?.at;
+    if (first !== undefined) facts.aiFirstReviewAt = first;
     // Labels and comments need the pull request: without one nothing is overridden or resumed.
     const r = o.review;
     if (r !== undefined && rec !== null) {
@@ -380,7 +382,9 @@ export async function deriveFacts(o: FactsInput): Promise<RunFacts> {
       facts.specUpdatedAt = later(facts.specUpdatedAt, newest);
       facts.planUpdatedAt = later(facts.planUpdatedAt, newest);
       facts.specWrittenAt = later(facts.specWrittenAt, newest);
+      if (specWritten !== undefined && facts.specWrittenAt !== specWritten) facts.specUnraisedAt = specWritten;
       facts.planWrittenAt = later(facts.planWrittenAt, newest);
+      if (planWritten !== undefined && facts.planWrittenAt !== planWritten) facts.planUnraisedAt = planWritten;
       // Only raise an existing verification time: a revocation alone must not make a deploy approvable.
       if (facts.deployUpdatedAt !== undefined) facts.deployUpdatedAt = later(facts.deployUpdatedAt, newest);
     }
