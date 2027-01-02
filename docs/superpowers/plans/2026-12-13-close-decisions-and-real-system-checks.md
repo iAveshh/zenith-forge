@@ -161,7 +161,7 @@ In the trial of the key scan (zforge-trial-pastebin PR 185) the agent was stuck 
 
 ## Lint and type checks (started 2027-01-02)
 
-The owner put this off on 2026-12-30 and took it up on 2027-01-02. They chose: only new problems stop a change. Design: `../specs/2027-01-02-lint-and-type-checks-design.md`, waiting for their yes. Nothing is built.
+The owner put this off on 2026-12-30 and took it up on 2027-01-02. They chose: only new problems stop a change. Design: `../specs/2027-01-02-lint-and-type-checks-design.md`, approved the same day. Being built: `2027-01-02-lint-and-type-checks.md`.
 
 **Today (read from the code on 2026-12-30):**
 
@@ -172,7 +172,7 @@ The owner put this off on 2026-12-30 and took it up on 2027-01-02. They chose: o
 
 ## Frontend checks (started 2027-01-02, after lint)
 
-The owner chose browser tests that decide, page checks and an AI reviewer that clicks, in three steps. Design: `../specs/2027-01-02-frontend-checks-design.md`, waiting for their yes. Nothing is built.
+The owner chose browser tests that decide, page checks and an AI reviewer that clicks, in three steps. Design: `../specs/2027-01-02-frontend-checks-design.md`, approved the same day. Built after lint and types.
 
 **Today (read from the code and the acceptance records on 2026-12-30):**
 

@@ -1,6 +1,6 @@
 # Lint and type checks
 
-Status: the owner chose the rule on 2027-01-02 ("Only new problems stop it"). This text waits for their yes. Nothing is built.
+Status: the owner chose the rule on 2027-01-02 ("Only new problems stop it"). They approved this text the same day. Plan: `../plans/2027-01-02-lint-and-type-checks.md`.
 Short version for the owner: https://claude.ai/artifact/U7f8o6opwsRsmDSXQCD9Sd. The frontend part is `2027-01-02-frontend-checks-design.md`; it uses the machinery described here.
 
 ## Why
