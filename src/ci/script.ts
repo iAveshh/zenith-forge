@@ -3489,7 +3489,7 @@ CHECKS_MORE=""
 # /zforge allow is read afterwards, by a call of its own with the token. Never in the deploy job or a merge command's run.
 checks_branch() {
   local d main age left end first="" second=same rc=0 _zforge_n
-  [ -z "\\\${DEPLOY_JOB:-}\\\${MERGE_RUN:-}$CHECKS_MORE" ] && [ -n "\\\${TIP_SHA:-}" ] && [[ "$TIP_CODE" =~ ^[0-9a-f]{64}$ ]] && [ -d "$EV" ] && [ ! -L "$EV" ] || return 0
+  [ -z "\${DEPLOY_JOB:-}\${MERGE_RUN:-}$CHECKS_MORE" ] && [ -n "\${TIP_SHA:-}" ] && [[ "$TIP_CODE" =~ ^[0-9a-f]{64}$ ]] && [ -d "$EV" ] && [ ! -L "$EV" ] || return 0
   compute_facts
   compute_stage
   case "$STAGE" in checks-fix | await-checks) ;; *) return 0 ;; esac
@@ -3505,13 +3505,13 @@ checks_branch() {
   hide_evidence || { unhide_evidence || exit 1; echo "::error::could not hide the evidence folder; the checks were not run"; return 1; }
   rf_snap
   net_begin checks
-  first="$(for _zforge_n in GH_TOKEN GITHUB_TOKEN \\\${UNSET_FOR_TESTS:-}; do printf '%s\\0' "\\\${!_zforge_n:-}"; done |
-    ( unset GH_TOKEN GITHUB_TOKEN \\\${UNSET_FOR_TESTS:-}; tcli checks run "\\\${NET_ARGS[@]}" --change "$ID" --git-dir "$FR" --base "$main" --tip "$TIP_SHA" --code "$TIP_CODE" --record "$d/checks.json" --seconds "$left" \\\${CHECKS_TRIED:+--no-retry} --config "$ZFORGE_CONFIG" --redact-fd 3 3<&0 < /dev/null ))" || rc=1
+  first="$(for _zforge_n in GH_TOKEN GITHUB_TOKEN \${UNSET_FOR_TESTS:-}; do printf '%s\\0' "\${!_zforge_n:-}"; done |
+    ( unset GH_TOKEN GITHUB_TOKEN \${UNSET_FOR_TESTS:-}; tcli checks run "\${NET_ARGS[@]}" --change "$ID" --git-dir "$FR" --base "$main" --tip "$TIP_SHA" --code "$TIP_CODE" --record "$d/checks.json" --seconds "$left" \${CHECKS_TRIED:+--no-retry} --config "$ZFORGE_CONFIG" --redact-fd 3 3<&0 < /dev/null ))" || rc=1
   net_end
   tools_dirty
   rf_restore || true
   unhide_evidence || { echo "::error::could not put the evidence folder back"; exit 1; }
-  net_report "\\\${STAGE:-run}" checks proxy
+  net_report "\${STAGE:-run}" checks proxy
   [ "$rc" -eq 0 ] || { echo "::error::the lint and type checks could not be run"; return 1; }
   CHECKS_TRIED=1
   [ "$first" != off ] || return 0
@@ -3531,7 +3531,7 @@ checks_branch() {
 # Not through gate(): the deploy job has only the prelude.
 checks_wait() {
   [ -n "$PR" ] || return 0
-  tcli gate --repo "$GITHUB_REPOSITORY" --pr "$PR" --requesters "\\\${REQUESTERS:-}" --id "$ID" --tier "$TIER" --config "$ZFORGE_CONFIG" --kind checks --record "$EV/checks.json" --facts "$FACTS" \\\${ZFORGE_ASKED:+--asked} || echo "::warning::the checks comment could not be posted"
+  tcli gate --repo "$GITHUB_REPOSITORY" --pr "$PR" --requesters "\${REQUESTERS:-}" --id "$ID" --tier "$TIER" --config "$ZFORGE_CONFIG" --kind checks --record "$EV/checks.json" --facts "$FACTS" \${ZFORGE_ASKED:+--asked} || echo "::warning::the checks comment could not be posted"
 }
 checks_holds() {
   case "$STAGE" in checks-fix | await-checks) checks_wait; ${stopCall('the lint and type checks hold this change, so nothing was deployed', 'comment `/zforge`.', 'That run checks the newest commits and says what is left to do.')} ;; esac
