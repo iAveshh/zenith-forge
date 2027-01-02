@@ -67,6 +67,8 @@ The tool and settings that judge a run always come from your default branch, nev
 | `build`, `verify` | agent |
 | `scan-fix` | the builder takes a found key out, or a repaired package version (after `build`, before `verify`) |
 | `await-scan` | you (a found key or package problem, or a scan that could not run) |
+| `checks-fix` | the builder repairs new lint and type problems (after the security scan, before `verify`) |
+| `await-checks` | you (problems left after two rounds, or a check with no result) |
 | `ai-review`, `ai-fix` | AI reviewer, then builder |
 | `await-decision`, `await-ai-review-help` | you |
 | `ci`, `ci-fix`, `await-ci` | your CI, the builder, or you (only with `ci.enabled`) |

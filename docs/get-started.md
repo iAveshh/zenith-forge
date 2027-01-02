@@ -50,6 +50,7 @@ zforge setup
 | If it found no install command: `Command that installs its dependencies first (press Enter for none):` | the command, or Enter for none |
 | After `n`: `Command that runs all the tests [npm test]:`, `Command that installs dependencies first [npm ci] (- for none):`, `Command that builds the project` | Enter keeps the command in brackets. `-` means none (not for tests) |
 | If no test command was found (also when `package.json` has no test script that works): `Command that runs all its tests:`, `Command that installs its dependencies first` | your commands, such as `npm test` and `npm ci`. Enter takes the install command in brackets, if there is one |
+| `Command that checks lint [npm run lint] (- for none):`, `Command that checks types [...] (- for none):` (when zforge found one) | Enter if the command is right. It must only report, not change files. `-` leaves the check out |
 | `Type 1, 2 or 3 [1]:` (who runs the agents) | `1` for an API key, `2` for one person's subscription, `3` for each member's own computer |
 | `Type the command that deploys, or press Enter for no:` | Enter, for a first try |
 | `Use the label? [y/N]` (a deploy, on a plan without required reviewers) | read [deploy](guides/deploy.md) first. Enter stops the setup |
@@ -61,6 +62,8 @@ zforge setup
 For answer `2`, run `claude setup-token` in another terminal first, signed in with an account kept for this, not your own: its subscription pays for every run. You paste that token later.
 
 A test command must be one plain command, without `;`, `|`, `&`, `$` or redirects. If your project has no tests yet, type `true`. Every change then counts as tested, so zforge has no proof that the change works. Add a real test command soon: `zforge settings set stack.testCommand '<command>'`.
+
+**Lint and types.** With one of these commands set, zforge runs it on every change. Only problems the change brings in stop it: the agent gets two rounds to repair them, then a person decides. Problems your project already had are only counted. A line that starts with `!` says why zforge found no command. To add one later: `zforge settings set stack.lintCommand '<command>'` (or `stack.typeCommand`). More: [lint and type checks](daily-use.md#lint-and-type-checks).
 
 5. Read the list under `I will change these GitHub settings with your login`. It holds labels, secrets and similar settings. zforge only adds.
 6. At `Make these changes and open the pull request with zforge's files? [y/N]`, type `y`.

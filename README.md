@@ -61,6 +61,7 @@ More: [Daily use](docs/daily-use.md) and [update zforge](docs/guides/updating.md
 
 - **Approvals that fit the risk.** Spec, plan, named reviewer and deploy, by [risk tier](docs/how-it-works.md#risk-tiers).
 - **Tests zforge runs itself**, not the agent's word for them ([how](docs/how-it-works.md#zforge)).
+- **Your linter and type checker on every change.** Only problems the change brings in stop it ([lint and type checks](docs/daily-use.md#lint-and-type-checks)).
 - **An AI review** of each change against its spec and plan, with Claude Code ([AI review](docs/guides/ai-review.md)).
 - **A scan for leaked keys and bad packages**, from release 2.4.0 ([security scan](docs/guides/security-scan.md)).
 - **A merge line** that tests finished changes together before they land ([merge line](docs/guides/merge-line.md)).

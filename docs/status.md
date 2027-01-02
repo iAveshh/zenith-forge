@@ -19,6 +19,13 @@ Production errors from Sentry or GlitchTip become GitHub issues ([guide](guides/
 - **From documents, not seen:** the names of the other kinds of issue that are left out on purpose (`default`, `csp`, `transaction`, `generic` and the like). An unknown name is counted as not understood.
 - **Not seen:** Sentry itself (its free plan has no API access), and real GitHub: the workflow, its schedule and environment, job outputs between the two jobs, the tickets and labels, a person's label.
 
+## Built, not released: lint and type checks
+
+`stack.lintCommand` and `stack.typeCommand` run on every change, and only new problems stop it ([daily use](daily-use.md#lint-and-type-checks)). The pull request is not merged yet.
+
+- **Tested:** unit tests and whole pipeline tests against stand-ins for GitHub and the agent. The output reader is tested on saved output of the real tools, except `dotnet build`, which was written by hand from its documented format.
+- **Not tried on real GitHub.** No real agent has repaired a finding, and the clean copy under network limits has not run on a real runner.
+
 ## New in 2.3.0
 
 The changelog lists what is new. The trial before the release ran five tickets on real GitHub on 2026-12-31 (`acceptance/release-2.3.0-trial.md`).
@@ -111,6 +118,7 @@ The known-bug set has planted bugs in a toy app, so it is easier than real work.
 | Windows: timeouts and Ctrl-C of a local run | unit tests with fakes only |
 | The merge line (`/zforge merge`, conflicts solved by the builder) | built, tested against stand-ins, partly seen on real GitHub between 2026-12-25 and 2026-12-31 (`acceptance/merge-line.md`) |
 | Real cloud accounts (sandbox, deploy, promotion) | put off; not built |
+| Lint and type checks on real GitHub | built and tested offline; the trial waits for the owner's yes |
 | Alert tickets: Sentry itself, and the workflow on real GitHub | no Sentry plan with API access; the GitHub run has not been made |
 
 ## Known gaps and open defects

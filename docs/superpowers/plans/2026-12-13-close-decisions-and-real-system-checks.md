@@ -741,6 +741,15 @@ The owner asked for the docs to be redone in zforge's logo and colors, with a te
 - [x] Independent check and its repairs.
 - [x] Merge, with the owner's yes (PR 131, 2027-01-02).
 
+## Lint, type and frontend checks (owner, 2027-01-02: "Only new problems stop it")
+
+Designs: `docs/superpowers/specs/2027-01-02-lint-and-type-checks-design.md` and `docs/superpowers/specs/2027-01-02-frontend-checks-design.md`.
+
+- [x] Lint and types built, with tests (plan `docs/superpowers/plans/2027-01-02-lint-and-type-checks.md`).
+- [ ] Merge its pull request: waits for the owner's yes.
+- [ ] Try it on real GitHub: waits for the owner's yes.
+- [ ] Next: the frontend part, in three pull requests.
+
 ## Team trial, round 2, with two real developers (owner, 2027-01-02: "Full week, API key")
 
 One week, two developers who have never seen zforge, 9 zforge tickets, four of them also built the usual way. It tests first use, the limits between people and the time a person needs, and it is the rehearsal for a pilot. Plan of the preparation: `docs/superpowers/plans/2027-01-02-team-trial-round-2.md`.

@@ -109,7 +109,7 @@ Write the command on the first line of a new comment. You need write, maintain o
 | `/zforge merge off` | takes it out again |
 | `/decide <id> <answer>` | answers a [question of the AI reviewer](#when-the-ai-reviewer-asks-for-a-decision) |
 | `/dismiss <id> <reason>` | closes one finding of the AI reviewer that is a false alarm |
-| `/zforge allow <id> <reason>` | settles one finding of the [security scan](guides/security-scan.md) (a key, password or package), and runs zforge again |
+| `/zforge allow <id> <reason>` | settles one finding of the [security scan](guides/security-scan.md) (a key, password or package), or accepts one [lint or type](#lint-and-type-checks) list, and runs zforge again |
 | `/dismiss stop <reason>`, then `/zforge` | overrules a reviewer's STOP (write access). [How it works](how-it-works.md) |
 
 Rules that matter:
@@ -138,6 +138,36 @@ Rules that matter:
 
 With `/zforge merge`, zforge merges the default branch in, tests and reviews the result again, and then merges. This is [the merge line](guides/merge-line.md). A merge by hand makes a change that has its turn at that moment be tested again.
 
+## Lint and type checks
+
+With `stack.lintCommand` or `stack.typeCommand` set, zforge runs them on every change, before the verification. Only problems the change brings in stop it. Problems the project already had are only counted.
+
+The table in the pull request description shows the result:
+
+| Row says | Meaning |
+|---|---|
+| `Nothing new. The project already had 412` | the change brings in nothing |
+| `1 new, repaired` | the agent, or a push, repaired it |
+| `2 new, open` | the change is held |
+| `3 new, allowed by <login>: "<reason>"` | a person accepted them |
+| `Nothing new, but the change edits the rules: <file>` | read that change: it can hide a problem |
+| `could not be compared with the default branch` | a warning, not a clean result: read the output yourself |
+| `no result: <why>` | the check did not run or its output could not be used. The change is held |
+
+A row `Rules switched off` lists new ignore comments, new `any` types and changed rule files. They do not stop the change. Check that each has a good reason.
+
+**New problems** go to the agent first, for at most two rounds. After that, zforge comments `zforge stopped: ...` with the problems. A check without a result goes to you at once. Then do one of these:
+
+1. Repair the cause, push, and comment `/zforge`.
+2. Accept the list as it is: `/zforge allow lint-<id> <reason>` or `/zforge allow types-<id> <reason>`. Copy the line from the comment. Write one comment for each check. The reason is shown with your name.
+3. Comment `/zforge` to run the checks again, for example after a time limit.
+
+An allow covers the list you saw. One more problem stops the change again. If a push changed the list before your comment was read, use the new id.
+
+A run that has no time left for the checks starts a new run. After 4 such runs zforge stops and asks for `/zforge`.
+
+`zforge run` does not run the checks on your computer. GitHub runs them after the push. When it asks for a repair, run `zforge run <id>` again.
+
 ## When zforge stops and asks
 
 A comment that stops starts with `zforge stopped: ...` or a heading. It says why and what to do. A coloured box in the description means zforge needs you or has stopped.
@@ -150,6 +180,7 @@ A comment that stops starts with `zforge stopped: ...` or a heading. It says why
 | `This change no longer fits the short road` | accept it as built, or have it made smaller | [small tickets](guides/small-tickets.md#when-the-change-turns-out-larger) |
 | `zforge stopped: this change contains a leaked key` | replace the key at its provider, then `/zforge allow` | [security scan](guides/security-scan.md#a-leaked-key) |
 | `zforge stopped: this change brings in a package with a known problem` | take another version or package, or `/zforge allow` | [security scan](guides/security-scan.md#a-package-with-a-known-problem) |
+| `zforge stopped: the lint check finds new problems in this change`, or `the ... check gave no result` (lint or type) | repair and push, or `/zforge allow` | [lint and type checks](#lint-and-type-checks) |
 | `zforge stopped: a numbered file that was deployed to ... needs a person` | correct the database entry, then `/zforge update renumber` | [numbered files](guides/numbered-files.md#when-a-deployed-file-needs-a-new-number) |
 | `... was not merged` or `... gave up its turn in the merge line` | do what the comment says, often `/zforge merge` again | [merge line](guides/merge-line.md#when-zforge-needs-you) |
 | `zforge stopped: merging ... into this change conflicts in ...` | merge the default branch in (never a rebase), solve the conflicts and push | [troubleshooting](troubleshooting.md#zforge-merge-did-not-merge) |
@@ -182,7 +213,7 @@ Read it from the top down, and stop as soon as you know enough.
 
 1. The zforge logo and name. Every text zforge writes on GitHub starts with them.
 2. What you must do now, in a coloured box. Without a box nothing blocks the change.
-3. A table headed "Is it safe? | Measured by zforge": risk level, tests and build, what the ticket asked, AI review, existing tests, the security scan and size. A `⚠️` marks a measured problem. A change over 400 changed lines gets a warning to split it.
+3. A table headed "Is it safe? | Measured by zforge": risk level, tests and build, what the ticket asked, AI review, existing tests, the security scan, the lint and type checks (when set) and size. A `⚠️` marks a measured problem. A change over 400 changed lines gets a warning to split it.
 4. The ticket it closes, then **What changed** and why, and **Risk and rollback**.
 5. Folded sections: how each point was checked, what is not part of this change, and the cost and technical facts.
 
