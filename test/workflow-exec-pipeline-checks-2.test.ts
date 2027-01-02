@@ -95,9 +95,19 @@ describe('the lint and type checks in the workflow (2)', { timeout: 900_000 }, (
     expect(p.runOut['checks_more'], next.out).toBe('yes');
     expect(agentRuns(p, 'verify')).toBe(0);
     expect(record(p).restarts).toBe(2);
-    const last = ok(p.job('run', RESTARTED));
-    expect(stages(last.out), last.out).toEqual(['verify', 'deploy']);
     expect(waitComments(p)).toEqual([]);
+    // The code keeps moving under the restarted runs: each checks it and has no time left for the verify, up to the limit.
+    for (let n = 3; n <= 5; n += 1) {
+      p.human(`echo '// ${n}' >> src/feature.js`);
+      ok(p.job('run', RESTARTED, {}, LATE_STEP));
+    }
+    // Every check is done: the comment says so, and not that the checks did not finish.
+    expect(record(p)).toMatchObject({ restarts: 4, unfinished: true, late: true });
+    expect(waitComments(p)).toHaveLength(1);
+    expect(waitComments(p)[0]).toContain('the checks are done, but each run has too little time left for the verification');
+    expect(waitComments(p)[0]).not.toContain('did not finish');
+    const last = ok(p.job('run', LABELED));
+    expect(stages(last.out), last.out).toEqual(['verify', 'deploy']);
   });
 
   it('with the reviewer one restart job starts the next run for the checks too', () => {

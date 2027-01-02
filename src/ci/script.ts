@@ -3578,7 +3578,9 @@ checks_arm() {
   fi
   [ -z "$LOCAL_MODE" ] || return 0
   # No round starts that the job has no time for, and none is counted: a new run does it.
-  if [ "$SECONDS" -ge 2100 ]; then checks_again || FAILED=1; return 1; fi
+  local at=2100
+  [ -z "$FX_AI" ] || at=3900
+  if [ "$SECONDS" -ge "$at" ]; then checks_again || FAILED=1; return 1; fi
   CMD_IN="$(mktemp -d "$RUNNER_TEMP/checks.XXXXXX")" && tcli checks start-fix --change "$ID" --record "$EV/checks.json" --out "$CMD_IN" --config "$ZFORGE_CONFIG" && scan_persist checks || { FAILED=1; return 1; }
   STAGE=ai-fix HUMAN_FIX=1 CMD_NOTE=${shellQuote(COMMAND_NOTES['checks-fix'])} CI_FIX_RUN=checks-fix LAST="" SKILL=zforge-build CHECKS_ROUND=1
 }

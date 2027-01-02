@@ -1640,9 +1640,9 @@ describe('AI review in the workflow', () => {
     // back, every render of this file is byte for byte the one before.
     const cases: [Record<string, unknown>, string, string][] = [
       // Re-pinned 2027-01-02 (lint and type checks: checks.json and (checks) in the shared lists): only those lines and the prelude's sha256 (render diff checked).
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', 'a3b247aa72b43001d7f02826bdcdc4e221830084f531323d07f5b606c74ae570'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '2fd89cb3c85229ccf3b93d35005014261ac390d39a4b423527fa18af1b3406b8'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', 'f2df2cd2440eae1c154032802364c6bdb0363daa05be4b6c2b2b1be046d3f078'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '3f9569a849ee59a4e944fdda17f16c87848a560bbea0ce11ec607581222877d2'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', 'ac0e94225250a96dbed44c6fd0f3ad610cb69635a0b788d115455372addb28a5'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '0d133964df5718db5f67c7129772d49b404e8329520d08daf6e79880ba9c73b3'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -1829,9 +1829,9 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2027-01-01 (a package the lock file does not hold, and pnpm's flag, in the scan fix note): only the prelude's sha256 (render diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
       // Re-pinned 2027-01-02 (lint and type checks: checks.json and (checks) in the shared lists): only those lines and the prelude's sha256 (render diff checked).
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '038cc152000ae643e22b699623cde5a1a0295123cb00f3556f51ee22d1cf79fc'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', 'e4b8969a7968fd4e6c1522c35146db38f7c73cd3b1c02f58f788fe2df2c13a39'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', 'f5fc5faf3a375d9da5a53c142df1ffbdda2d379f43b98336262be6b354903000'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '4509a052f63f681894ad41dd8a93c4cb770eec3d939b0ea3c0764e2312bedb58'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '47073ced7406f627ab4112e3ab4e59a31d3ef6647ac54d56f543a186e2744e87'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '85951373b5b645beb9d375e9d68a0d5a47157b808cfcbb47c804acc2bbec34ad'],
     ];
     for (const [c, h, want] of cases) {
       const a = getAdapter(h as never);
@@ -3765,6 +3765,17 @@ describe('the lint and type checks in the workflow', () => {
 
   it('a record whose times cannot be read fails the run', () => {
     expect(PRELUDE_CORE).toContain('  evidence_times || return 1\n  [ "$first" = same ] || CHECKS_RAN=1\n');
+  });
+
+  it("no fix round starts after 2100 seconds, with the reviewer's longer job after 3900", () => {
+    const fn = /\nchecks_arm\(\) \{\n[\s\S]*?\n\}\n/.exec(PRELUDE_CORE)![0];
+    // tcli is the first thing a round that starts calls.
+    const arm = (seconds: number, ai: string): string => execFileSync('bash', ['-uc', `checks_again() { echo again; }\ntcli() { echo round; return 1; }\n${fn}\nCHECKS_MORE= LOCAL_MODE= STAGE=checks-fix RUNNER_TEMP="$T" ID=c1 EV=e ZFORGE_CONFIG=c\nSECONDS=${seconds}\nchecks_arm || true`], { encoding: 'utf8', env: { PATH: process.env['PATH']!, T: tmpdir(), FX_AI: ai } }).trim();
+    expect(arm(2099, '')).toBe('round');
+    expect(arm(2100, '')).toBe('again');
+    expect(arm(2100, '1')).toBe('round');
+    expect(arm(3899, '1')).toBe('round');
+    expect(arm(3900, '1')).toBe('again');
   });
 
   it("a verify is left to a new run after 2100 seconds, with the reviewer's longer job after 3900, and for a local change too", () => {
