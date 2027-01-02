@@ -4,6 +4,24 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const file = path.join(__dirname, 'state.json');
+
+// zforge makes several calls at once: one call at a time reads and changes the state. A folder is the lock.
+const lock = path.join(__dirname, 'state.lock');
+const pause = new Int32Array(new SharedArrayBuffer(4));
+for (const end = Date.now() + 20_000; ; Atomics.wait(pause, 0, 0, 10)) {
+  try {
+    fs.mkdirSync(lock);
+    break;
+  } catch (e) {
+    if (e.code !== 'EEXIST') throw e;
+    if (Date.now() > end) {
+      process.stderr.write('stand-in gh: ' + lock + ' is still there after 20 seconds; remove it if no run is going');
+      process.exit(1);
+    }
+  }
+}
+process.on('exit', () => fs.rmdirSync(lock));
+
 const s = JSON.parse(fs.readFileSync(file, 'utf8'));
 const args = process.argv.slice(2);
 const at = args.indexOf('--input');
@@ -40,5 +58,7 @@ else {
   process.stderr.write('unexpected ' + method + ' ' + p);
   process.exit(1);
 }
-fs.writeFileSync(file, JSON.stringify(s));
+// A whole file or the old one, never a half.
+fs.writeFileSync(file + '.new', JSON.stringify(s));
+fs.renameSync(file + '.new', file);
 process.stdout.write(JSON.stringify(out));
