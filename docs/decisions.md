@@ -432,6 +432,8 @@ The owner approved the design on 2026-12-27; these points were left open and Cla
 The agent can reach no package host, and the install step fills the home of another account. zforge copies a fixed list of package folders from that home to the agent's, one way only, before each builder run.
 
 1. **Copied, not shared.** A shared folder would let the agent change what the tests run. Cost: the packages take the disk space and the time twice.
-2. **A fixed list of folders,** with no programs, settings or logins. Cost if wrong: a tool that keeps its downloads elsewhere still cannot build offline for the agent, and a folder must be added.
+2. **A fixed list of folders,** with no settings or login files and without `.cargo/bin` and `.local/bin`. The wrapper folders and `.local/share/uv` do hold programs. Cost if wrong: a tool that keeps its downloads elsewhere still cannot build offline for the agent, and a folder must be added.
 3. **A Python environment made outside the work tree** is copied, but its commands still point to the other account's home. Cost if wrong: the agent must call `python -m` or cannot run that project's tests.
 4. **A failed copy only warns.** Cost: the run goes on, and the agent may be unable to test.
+5. **An install script can run code in the agent's account** without a test being run: `.local/lib` can carry a `.pth` file, which Python runs at every start. Accepted, because packages in the work tree can do so already once the agent runs tests. Cost if wrong: code of a dependency acts with what the agent's account can reach.
+6. **Nothing is copied that would leave less than 2 GB free,** and each command of the copy has a time limit of five minutes. Cost: with very large caches the agent gets no packages.

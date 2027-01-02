@@ -354,7 +354,8 @@ net_agent_begin() {
   net_share_packages
   AGENT_CMD=(sudo -n --preserve-env="$names" -u zforge-agent -- env "\${NET_UNSET[@]}" PATH="$PATH" HOME="$ah" GH_CONFIG_DIR="$ah/.config/gh" HTTPS_PROXY="$px" HTTP_PROXY="$px" https_proxy="$px" http_proxy="$px" NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1)
 }
-# Where a package manager keeps what it downloaded, under an account's home. No programs, no settings, no logins.
+# Where a package manager keeps what it downloaded, under an account's home. No settings or login files, and no .cargo/bin or
+# .local/bin; the wrapper folders and uv's do hold programs.
 NET_PACKAGES=(.cargo/registry .cargo/git .nuget/packages go/pkg/mod .m2/repository .m2/wrapper .gradle/caches .gradle/wrapper .local/lib .local/share/virtualenvs .local/share/uv .cache/pypoetry .cache/uv)
 # What the install step downloaded as zforge-code, copied to the agent's account, which can reach no package host. One way
 # only: nothing the agent wrote reaches the account the tests run as. Read as the one account and written as the other, so
