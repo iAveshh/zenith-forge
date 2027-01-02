@@ -105,6 +105,18 @@ describe('zforge review restart', () => {
     expect(await main(['review', 'restart', ...args({ 'checks-more': 'maybe' })])).toBe(2);
   });
 
+  it('marks the run it starts as a restart where the job of the checks asks for it', async () => {
+    const calls: string[][] = [];
+    const run = async (a: string[]) => { calls.push(a); return { stdout: '', exitCode: 0 }; };
+    vi.stubEnv('ZFORGE_CHECKS_RESTART', 'yes');
+    try {
+      expect(await reviewRestart(args(), run)).toBe(0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(calls).toEqual([['workflow', 'run', 'zforge.yml', '-f', `change=${ID}`, '-f', 'restarted=yes', '--ref', 'main']]);
+  });
+
   it('hands a turn of the merge line to the next run and says that it started one', async () => {
     const calls: string[][] = [];
     const run = async (a: string[]) => { calls.push(a); return { stdout: '', exitCode: 0 }; };

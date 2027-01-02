@@ -25,7 +25,9 @@ export const VERIFIED_RE = /^[0-9a-f]{64}(\+green|\+accepted:[0-9]{1,3}(,[0-9]{1
 /**
  * `gh` arguments of the restart: the zforge workflow from the DEFAULT branch (`ref`), so the restarted run's workflow
  * file always comes from the protected default branch; the change id travels only in the `change` input.
+ * `restarted`: set by the restart job alone when a lint or type command is set, so that the next run knows that no person
+ * and no push started it and keeps the count of restarts.
  */
-export function dispatchArgs(change: string, ref: string, turn?: string, verified?: string): string[] {
-  return ['workflow', 'run', 'zforge.yml', '-f', `change=${change}`, ...(turn === undefined ? [] : ['-f', `turn=${turn}`]), ...(verified === undefined ? [] : ['-f', `verified=${verified}`]), '--ref', ref];
+export function dispatchArgs(change: string, ref: string, turn?: string, verified?: string, restarted = process.env['ZFORGE_CHECKS_RESTART'] === 'yes'): string[] {
+  return ['workflow', 'run', 'zforge.yml', '-f', `change=${change}`, ...(turn === undefined ? [] : ['-f', `turn=${turn}`]), ...(verified === undefined ? [] : ['-f', `verified=${verified}`]), ...(restarted ? ['-f', 'restarted=yes'] : []), '--ref', ref];
 }

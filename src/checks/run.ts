@@ -152,8 +152,8 @@ export async function runChecks(input: ChecksInput): Promise<{ record: ChecksRec
   }
   const record: ChecksRecord = {
     version: 1, codeSig: o.codeSig, tip: o.tip, base: o.base, fixRounds: prev?.fixRounds ?? 0, ...(prev?.fixFrom === undefined ? {} : { fixFrom: prev.fixFrom }),
-    // A record that settle wrote has no code: its count holds for the code of now.
-    restarts: sameCode || prev?.codeSig === '' ? prev!.restarts : 0, readTo: prev?.readTo ?? 0, parts, bases: { ...prev?.bases },
+    // The count of restarts holds across changes of the code: only a run that a person or a push started resets it.
+    restarts: prev?.restarts ?? 0, readTo: prev?.readTo ?? 0, parts, bases: { ...prev?.bases },
     switched: sameCode ? prev.switched : { comments: [], more: 0, rules: [] },
   };
   const put = (kind: Kind, exit: number | null, result: Result): void => {

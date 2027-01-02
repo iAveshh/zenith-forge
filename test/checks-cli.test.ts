@@ -210,17 +210,44 @@ describe('checks run', () => {
     expect(readFileSync(record, 'utf8')).not.toContain('deploy-value-1234567890');
   });
 
-  it('out of time: saved checks are not run again, and after two restarts the record stays unfinished', async () => {
+  it('out of time: saved checks are not run again, and after four restarts the record stays unfinished', async () => {
     repo.write('tools/slow.sh', 'sleep 30\n');
     repo.commit('slow');
     setConfig({ lintCommand: 'sh tools/lint.sh', typeCommand: 'sh tools/slow.sh' });
     expect(await run([], { seconds: 3 })).toBe('more');
     expect(rec()).toMatchObject({ unfinished: true, restarts: 1, parts: { lint: { state: 'passed' } } });
     expect(rec().parts.types).toBeUndefined();
-    expect(await run([], { seconds: 1 })).toBe('more');
-    expect(rec()).toMatchObject({ unfinished: true, restarts: 2 });
+    for (const n of [2, 3, 4]) {
+      expect(await run([], { seconds: 1 })).toBe('more');
+      expect(rec()).toMatchObject({ unfinished: true, restarts: n });
+    }
     expect(await run([], { seconds: 1 })).toBe('changed');
-    expect(rec()).toMatchObject({ unfinished: true, restarts: 2 });
+    expect(rec()).toMatchObject({ unfinished: true, restarts: 4 });
+    expect(ran()).toHaveLength(1);
+  });
+
+  it('a change of the code does not reset the count of restarts', async () => {
+    change('src/b.txt', 'x\n');
+    expect(await run([], { seconds: 0 })).toBe('more');
+    change('src/b.txt', 'y\n');
+    expect(await run([], { seconds: 0, code: 'b'.repeat(64) })).toBe('more');
+    expect(rec()).toMatchObject({ codeSig: 'b'.repeat(64), restarts: 2 });
+  });
+
+  it('a restart for another reason is counted up to the limit; a run a person started sets the count back', async () => {
+    const only = (flag: string) => capture(() => checksRun([flag, '--record', record, '--config', config]));
+    change('src/b.txt', 'x\n');
+    await run();
+    for (const n of [1, 2, 3, 4]) {
+      expect(await only('--count-restart')).toBe('more');
+      expect(rec().restarts).toBe(n);
+      expect(rec().unfinished).toBeUndefined();
+    }
+    expect(await only('--count-restart')).toBe('limit');
+    expect(rec()).toMatchObject({ restarts: 4, unfinished: true });
+    expect(await only('--reset-restarts')).toBe('changed');
+    expect(rec()).toMatchObject({ restarts: 0, unfinished: true });
+    expect(await only('--reset-restarts')).toBe('same');
     expect(ran()).toHaveLength(1);
   });
 

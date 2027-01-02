@@ -11,7 +11,7 @@ import { problemKey, type Problem } from './lint-output.js';
 import type { Switched } from './switched-off.js';
 
 export const CHECKS_FIX_ROUNDS = 2;
-export const CHECKS_RESTARTS = 2;
+export const CHECKS_RESTARTS = 4;
 export const CHECKS_RECORD_MAX = 1024 * 1024;
 
 const PROBLEMS_MAX = 100;

@@ -80,11 +80,15 @@ async function endRound(r: ChecksRecord, o: { commands: ChecksCommands; gitDir: 
  *
  * `--allows-only` runs no command: it reads the `/zforge allow` comments of `--pr` into the record. The workflow reads them
  * this way, in a process of its own with the GitHub token, as the one that runs the commands holds none.
+ *
+ * Every restart for the checks is counted in the record, so that a default branch that keeps moving cannot restart without
+ * end. `--count-restart` counts one that the workflow wants for itself: `more`, or `limit` when no restart is left, which
+ * leaves the record unfinished. `--reset-restarts` is for a run that a person or a push started: `changed` or `same`.
  */
 export async function checksRun(argv: string[], deps: Limits & { gh?: AllowGh } = {}): Promise<number> {
   const v = parse(argv, {
     change: { type: 'string' }, 'git-dir': { type: 'string' }, base: { type: 'string' }, tip: { type: 'string' }, code: { type: 'string' }, record: { type: 'string' },
-    seconds: { type: 'string' }, 'no-retry': { type: 'boolean' }, 'allows-only': { type: 'boolean' }, repo: { type: 'string' }, pr: { type: 'string' }, as: { type: 'string' }, proxy: { type: 'string' }, 'redact-fd': { type: 'string' },
+    seconds: { type: 'string' }, 'no-retry': { type: 'boolean' }, 'allows-only': { type: 'boolean' }, 'count-restart': { type: 'boolean' }, 'reset-restarts': { type: 'boolean' }, repo: { type: 'string' }, pr: { type: 'string' }, as: { type: 'string' }, proxy: { type: 'string' }, 'redact-fd': { type: 'string' },
   });
   const as = runAsFrom(v);
   const removed = typeof v['redact-fd'] === 'string' ? readRedactions(v['redact-fd'], 'no check was run') : [];
@@ -92,6 +96,21 @@ export async function checksRun(argv: string[], deps: Limits & { gh?: AllowGh } 
   const commands = commandsOf(cfg.stack);
   if (Object.keys(commands).length === 0) {
     process.stdout.write('off\n');
+    return 0;
+  }
+  if (v['count-restart'] === true || v['reset-restarts'] === true) {
+    const at = required(v, 'record');
+    const before = readRecord(at);
+    if (v['reset-restarts'] === true) {
+      const moved = before !== null && before.restarts > 0;
+      if (moved) writeRecord(at, { ...before, restarts: 0 });
+      process.stdout.write(moved ? 'changed\n' : 'same\n');
+      return 0;
+    }
+    if (before === null) throw new UsageError('--count-restart needs the record of the checks');
+    const left = before.restarts < CHECKS_RESTARTS;
+    writeRecord(at, left ? { ...before, restarts: before.restarts + 1 } : { ...before, unfinished: true });
+    process.stdout.write(left ? 'more\n' : 'limit\n');
     return 0;
   }
   if (v['allows-only'] === true) {
