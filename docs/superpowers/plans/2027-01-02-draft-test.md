@@ -28,6 +28,24 @@
 - **Failed runs.** A write job may start one extra run in place of a failed one. Failures are listed. A side that is still short of runs makes the comparison incomplete.
 - **Money inside a write job.** Each agent run may spend half of what the job has left (one draft has two agent runs), at most 1 USD. Under 0.05 USD no run starts. This keeps the job's ceiling and does not cut a draft that only needs more than an average share.
 
+## Corrections after the independent check (these win over the tasks below)
+
+1. **Writing less is no improvement.** For each text the reader also gives `tests` (how many new tests the plan asks for) and `uncovered` (the acceptance criteria of the text's own spec, or asks of the ticket, that no planned test covers; each with a quote from the text or from `ticket.md`). Neither is a fault and neither is in `all`. `TextCount` gets `tests: number | null`, `uncovered: number`, `refused: number`. `better` is blocked when `uncovered` rises with `p` below 0.2. The report shows both, and faults of G6 and G7 for each ten planned tests.
+2. `other` may use a quote from `ticket.md` (`ticketQuote`) in place of a quote from the text, for something that is missing.
+3. The order of the letters is drawn from sha256 of `<seed>:<ticket>`, so that it differs between tickets.
+4. Questions are counted for each ticket: `questions: Record<string, number>` in `SideFacts`. On each expected ticket and side, texts plus questions must reach `runsPerSide`. More texts than `runsPerSide` is an error. A ticket on which one side or both only asked questions goes to `left`; only when `used` is empty the comparison is incomplete. The limit of 2 compares the sums.
+5. Refused items are counted for each text. The report shows them for each side. `judge` computes the verdict a second time with every refused item counted as a fault; when the two differ, the verdict is "no clear difference" with that reason.
+6. Each mode has its own inputs. `compare` and `check` need both sides, `chance` only `old`, `reader` takes December's texts, which are stored in the same folder form with `"imported": true` in `meta.json`, and then only `setVersion` is compared.
+7. Money in a write job: a fixed share for each agent run (`DRAFTS_SHARE_USD`, at most 1), the same for every run on both sides. A run starts only when twice the share is left under the job's ceiling. `draftShare` goes away. A cut draft still makes the job incomplete.
+8. The reader's second call gets only what is left of its money. A first answer that ended at the budget (`error_max_budget_usd`) is a failed reading and is not asked again.
+9. The seed's `AGENTS.md` and `CLAUDE.md` (root and subfolders) are copied as `AGENTS.md.txt` and `CLAUDE.md.txt`: the writer saw them, so the reader must know them, as data.
+10. `judge` compares each side's `skillsHash` with the hash of `--skills-old` and `--skills-new` and refuses when they differ (not for `reader`).
+11. The guard covers all of `test/bench/` except `test/bench/review/`, and reads the names with `--no-renames`.
+12. `neutral` must not change facts that matter for judging: it takes out run links, 40-digit hashes, ids of runs, and paths of the test machine (`/tmp/...`, `/home/runner/...`, folders with `wf-pipe`). Dates, other paths and routes stay.
+13. Workflow: `fail-fast: false`, upload with `always()`, later jobs with `!cancelled()`, `max-parallel: 4`, artifact names `drafts-<side>-<ticket>` with the folders `<side>/<ticket>/` inside, `actions: read` for `old_run`. The writer's copy of zforge has no `docs/`, no `acceptance/` and no `test/bench/drafts/*.md`; the probe looks for them too. The reader gets its task on stdin, and `--restricted` when Claude Code 2.1.354 has it.
+14. The design said that the advisor being off leaves no second agent. In fact the `reviewer` subagent then does the checkpoints, as in any real run without an advisor. That stays; part 2 measures what it costs.
+15. The cost limit of 10 percent is noisy: with equal versions it can block "better" in about 15 to 27 of 100 comparisons. It is set again after part 2, and the report says so.
+
 ## Review Focus
 
 1. The reader puts a quote together from two places or changes its punctuation: refused. Different white space, bold marks and backticks: accepted. (Task 3)
