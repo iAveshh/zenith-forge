@@ -28,6 +28,7 @@ import { spawnRunner } from './runner.js';
 import { isJiraChange, issueNumberOf } from '../change-id.js';
 import { networkFactLine, networkRecordSchema } from '../net/report.js';
 import { spendText } from '../evidence/spend.js';
+import { checksRows } from '../checks/table.js';
 import { scanCovered } from '../scan/covered.js';
 import { parseScanRecord } from '../scan/record.js';
 import { scanSection } from '../scan/table.js';
@@ -233,6 +234,8 @@ export function buildPrText(o: {
   road?: RoadFacts | undefined;
   /** security-scan.json of the tip (null: none) and whether it covers the tip. Absent: nothing is said about the scan. */
   scan?: { text: string | null; covered: boolean };
+  /** checks.json of the tip (null: none). Absent: nothing is said about the lint and type checks. */
+  checks?: { text: string | null };
 }): { title: string; body: string; ready: boolean } {
   const read = (n: (typeof PR_SOURCES)[number]): string | null => (o.files ? (o.files[n] ?? null)?.slice(0, READ_MAX) ?? null : readText(join(o.evidenceDir, n)));
   const clean = (s: string): string => unmention(scrubSecrets(s, o.secrets));
@@ -297,6 +300,7 @@ export function buildPrText(o: {
     ['Tests and build', tests],
     ...(o.config.aiReview.enabled && o.code !== undefined ? reviewRows(read('ai-review.json') !== null, record, read('ai-review-decisions.json'), o.code) : []),
     ...(existing === null ? [] : [['Existing tests', sliceSafe(clean(existing), INTEGRITY_LINE_MAX)] as [string, string]]),
+    ...(o.checks === undefined ? [] : checksRows(o.checks.text, { stack: o.config.stack, code: o.code, secrets: o.secrets })),
     ...(scanned === null ? [] : [scanned.row]),
     ['Size', size(o.numstat)],
     ...(baseRed ? [['Before this change', `⚠️ The tests already failed on the branch (exit code ${String(base['exitCode'])}), so not every failure is this change's`] as [string, string]] : []),
@@ -534,6 +538,12 @@ export async function prBodyCmd(argv: string[]): Promise<number> {
       return out.code === 0 ? out.stdout : null;
     }, gitDir, tip, folder.changeId, typeof v['scan-record'] === 'string' ? readText(v['scan-record']) : null);
   }
+  // The lint and type checks' record, also from the tip: what lies in the evidence folder is not read.
+  let checks: { text: string | null } | undefined;
+  if (typeof gitDir === 'string' && gitDir.startsWith('/') && typeof tip === 'string' && /^[0-9a-f]{40}$/.test(tip)) {
+    const blob = await bareGit(gitDir)(['cat-file', 'blob', `${tip}:zforge-evidence/${folder.changeId}/checks.json`]);
+    checks = { text: blob.code === 0 ? blob.stdout : null };
+  }
   const state: PrState = {
     ...(checksOn === undefined ? {} : { checksOn }),
     stage: typeof v['stage'] === 'string' ? v['stage'] : '', failed: v['failed'] === true,
@@ -550,6 +560,7 @@ export async function prBodyCmd(argv: string[]): Promise<number> {
     ...(typeof v['patch-file'] === 'string' ? { integrity: testIntegrity(readPatch(v['patch-file'])) } : {}),
     ...(network.length > 0 ? { network } : {}),
     ...(scan === undefined ? {} : { scan }),
+    ...(checks === undefined ? {} : { checks }),
   });
   writeFileSync(titleOut, r.title);
   writeFileSync(bodyOut, r.body);

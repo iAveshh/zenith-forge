@@ -6,6 +6,8 @@ import type { SpecQuestions } from '../gates/gates.js';
 import { LOGIN_RE } from '../github/ticket.js';
 import type { IntegrityCounts } from '../evidence/test-integrity.js';
 import type { ReviewLevel } from './level.js';
+import { switchedFact } from '../checks/table.js';
+import type { Switched } from '../checks/switched-off.js';
 
 /** Ids of findings zforge computes itself: the reviewer cannot act on them, so the prompt does not list them. */
 export const TRUSTED_FINDING_IDS: readonly string[] = ['e2e-none-ran', 'e2e-app-start', 'e2e-port-in-use', 'e2e-install-failed', 'reviewer-changed-files',
@@ -23,6 +25,8 @@ export function reviewFactsText(o: {
   e2e: { start?: string | undefined; ready?: string | undefined; use: readonly string[] } | undefined; appStarted: boolean; previous: ReviewRecord | null;
   /** The test-integrity counts of the trusted review diff (null: unknown; absent: no sentence). Counts only, never a path. */
   integrity?: IntegrityCounts | null | undefined;
+  /** What the change switches off of the lint and type rules, from checks.json (absent: no command, or no record). */
+  switched?: Switched | undefined;
   /** The review level (config only). Only `max` adds a sentence. */
   level?: ReviewLevel | undefined;
   /** An answer round: the ids of the newly answered questions (trusted code, see answerRound). */
@@ -68,6 +72,7 @@ export function reviewFactsText(o: {
   } else if (t !== undefined && t.deleted + t.renamed + t.skips + t.binary > 0) {
     parts.push(`Trusted check: this change deletes ${t.deleted} test files, renames ${t.renamed}, adds ${t.skips} skip or focus markers and changes ${t.binary} test files as binary; find them in changed-files.txt and diff.patch and judge each: a test removed or skipped without a reason given in pr.md is a finding.`);
   }
+  if (o.switched !== undefined) parts.push(...switchedFact(o.switched));
   const ac = o.spec === undefined ? 0 : criteriaCount(o.spec);
   if (ac > 0) {
     parts.push(`The spec lists ${ac} acceptance ${ac === 1 ? 'criterion' : 'criteria'}; findings.json needs a criteria list with one entry for ${ac === 1 ? 'number 1' : `each number 1 to ${ac}`}, with a verdict (met, not-met or unverified) and its evidence, or the round is not green. An unverified criterion keeps the round from green until a person decides, so use unverified only for a criterion you truly cannot check.`);

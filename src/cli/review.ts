@@ -6,6 +6,8 @@ import { parseArgs } from 'node:util';
 import { holdsSecret, HTTP_METHODS, httpRequest, parseHeader, ReviewHttpRefused, reviewOrigin, reviewUrl, runScreenshot, screenshotPath, type FetchLike, type HttpMethod, type SpawnLike } from '../review/http.js';
 import { answerRoundIn, parseAnswers } from '../review/answer-round.js';
 import { readSpecText, reviewFactsText } from '../review/prompt-facts.js';
+import { parseChecksRecord } from '../checks/record.js';
+import type { Switched } from '../checks/switched-off.js';
 import { depthOf, levelModel, levelsInUse, reviewLevel, secondLookLevel, type ReviewLevel } from '../review/level.js';
 import { ciReviewerHarness, modelId, type ZforgeConfig } from '../config/schema.js';
 import { countsText, integrityCounts, parseCounts, testIntegrity } from '../evidence/test-integrity.js';
@@ -650,6 +652,15 @@ export async function reviewIntegrity(argv: string[]): Promise<number> {
   return 0;
 }
 
+/** What the change switches off, as the checks recorded it; undefined when there is no readable record. */
+function readSwitched(root: string): Switched | undefined {
+  try {
+    return parseChecksRecord(readFileSync(join(root, 'checks.json'), 'utf8'))?.switched;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * `zforge review facts --change id --app-started yes|no [--integrity d,r,s,b|unknown]`: prints the "Review facts"
  * sentence of the reviewer's run prompt (see reviewFactsText) from the config, the change's last ai-review.json and the
@@ -673,8 +684,11 @@ export async function reviewFacts(argv: string[]): Promise<number> {
   const counts = typeof given === 'string' ? parseCounts(given) : undefined;
   if (typeof given === 'string' && counts === undefined) throw new UsageError('--integrity must be four non-negative integers d,r,s,b or unknown');
   const tier = tierFlag(v['tier']);
-  const e2e = config(v).aiReview.e2e;
+  const { aiReview: { e2e }, stack } = config(v);
+  // Only with a lint or type command: else nothing of the checks is said, whatever the folder holds.
+  const switched = stack.lintCommand === undefined && stack.typeCommand === undefined ? undefined : readSwitched(folder.root);
   const text = reviewFactsText({
+    ...(switched === undefined ? {} : { switched }),
     e2e, level: reviewLevel(config(v).aiReview, tier), appStarted: started === 'yes', previous: readReviewRecord(folder.root), spec: readSpecText(folder.root), answers: answerIds, questions,
     ...(typeof given === 'string' ? { integrity: counts ?? null } : {}),
   });
