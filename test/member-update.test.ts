@@ -70,7 +70,7 @@ const mode = fs.existsSync(path.join(dir, 'mode.json')) ? JSON.parse(fs.readFile
 const answer = (o, code = 0) => { process.exitCode = code; process.stdout.write(JSON.stringify(o)); };
 const missing = () => answer({ message: 'Not Found', status: '404' }, 1);
 (() => {
-if (args[0] === 'attestation') return args[2] === '--help' ? process.stdout.write('--repo --signer-workflow --source-ref --deny-self-hosted-runners') : undefined;
+if (args[0] === 'attestation') return args[2] === '--help' ? process.stdout.write('--repo --signer-workflow --source-ref --bundle --deny-self-hosted-runners') : undefined;
 if (args[0] === 'release') {
   const from = path.join(dir, 'releases', args[2]);
   const to = args[args.indexOf('--dir') + 1];

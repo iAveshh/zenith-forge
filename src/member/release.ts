@@ -1,7 +1,9 @@
 // Another version of zforge: its release is downloaded with the member's gh, checked, unpacked into a private
-// temporary folder and started. Nothing of the file is unpacked or started before its sha256 and its GitHub
-// attestation were both right. The sha256 comes from the same release, so the attestation is the proof. The file is
-// read once: what is hashed, attested and unpacked are those bytes.
+// temporary folder and started. Nothing of the file is unpacked or started before its sha256 and its proof of origin
+// (a GitHub attestation) were both right. The sha256 comes from the same release, so the attestation is the proof. A
+// release from 2.4.1 on carries it as a signed file, which gh checks; for an older one gh asks GitHub's API. A signed
+// file that gh refuses is the end: the API is not asked then. The package is read once: what is hashed, attested and
+// unpacked are those bytes.
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -17,7 +19,7 @@ import { unpack } from './unpack.js';
 export const ZFORGE_REPO = 'iAveshh/zenith-forge';
 const SIGNER = `${ZFORGE_REPO}/.github/workflows/release.yml`;
 /** The flags of `gh attestation verify` that are used; an older gh lacks the command or some of them. */
-const VERIFY_FLAGS = ['--repo', '--signer-workflow', '--source-ref', '--deny-self-hosted-runners'];
+const VERIFY_FLAGS = ['--repo', '--signer-workflow', '--source-ref', '--bundle', '--deny-self-hosted-runners'];
 /** `X.Y.Z`, with no leading zero. */
 export const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const PACKAGE = 'zenith-forge';
@@ -67,28 +69,38 @@ async function into(dir: string, version: string, run: Runner): Promise<string> 
     if (!help.stdout.startsWith('spawn failed')) throw new ProjectError('your gh cannot check where a release comes from, so nothing was downloaded: update gh: https://cli.github.com');
   }
   const tag = `v${version}`;
-  if (await api(`repos/${ZFORGE_REPO}/releases/tags/${tag}`, ZFORGE_REPO, run) === undefined) {
+  const release = await api(`repos/${ZFORGE_REPO}/releases/tags/${tag}`, ZFORGE_REPO, run);
+  if (release === undefined) {
     if (await api(`repos/${ZFORGE_REPO}`, ZFORGE_REPO, run) === undefined) throw noAccess();
     throw new ProjectError(`there is no release ${tag} of ${ZFORGE_REPO}`);
   }
   const name = `zenith-forge-${version}.tgz`;
+  const signed = `${name}.sigstore.json`;
+  const { assets } = release as { assets?: unknown };
+  const carried = Array.isArray(assets) && (assets as ({ name?: unknown } | null)[]).some((a) => a?.name === signed);
+  const wanted = [name, `${name}.sha256`, ...(carried ? [signed] : [])];
   const download = join(dir, 'download');
   mkdirSync(download);
-  const got = await run('gh', ['release', 'download', tag, '--repo', ZFORGE_REPO, '--pattern', name, '--pattern', `${name}.sha256`, '--dir', download]);
+  const got = await run('gh', ['release', 'download', tag, '--repo', ZFORGE_REPO, ...wanted.flatMap((f) => ['--pattern', f]), '--dir', download]);
   if (got.exitCode !== 0) throw new ProjectError(`could not download release ${tag} of ${ZFORGE_REPO}: check your network and run this again`);
-  const file = join(download, name);
-  for (const path of [file, `${file}.sha256`]) {
-    if (!isFile(path)) throw new ProjectError(`release ${tag} has no file ${path.slice(download.length + 1)}, ${NOTHING_RUN}`);
+  for (const f of wanted) {
+    if (!isFile(join(download, f))) throw new ProjectError(`release ${tag} has no file ${f}, ${NOTHING_RUN}`);
   }
+  const file = join(download, name);
   const bytes = readFileSync(file);
   const hash = createHash('sha256').update(bytes).digest('hex');
   // One line, as sha256sum writes it: the sum, two spaces (or a space and `*`), the name.
   const sums = readFileSync(`${file}.sha256`, 'utf8').split(/\r?\n/).filter((l) => l !== '');
   if (sums.length !== 1 || (sums[0] !== `${hash}  ${name}` && sums[0] !== `${hash} *${name}`)) throw new ProjectError(`${name} does not have the sha256 of release ${tag}, ${NOTHING_RUN}`);
-  // gh reads a file of its own with exactly the bytes that were hashed.
-  const checked = join(dir, name);
-  writeFileSync(checked, bytes, { mode: 0o600 });
-  const proof = await run('gh', ['attestation', 'verify', checked, '--repo', ZFORGE_REPO, '--signer-workflow', SIGNER, '--source-ref', `refs/tags/${tag}`, '--deny-self-hosted-runners']);
+  // gh reads files of its own: the package with exactly the bytes that were hashed, and the signed file.
+  const own = (f: string, content: Buffer): string => {
+    const path = join(dir, f);
+    writeFileSync(path, content, { mode: 0o600 });
+    return path;
+  };
+  const checked = own(name, bytes);
+  const bundle = carried ? ['--bundle', own(signed, readFileSync(join(download, signed)))] : [];
+  const proof = await run('gh', ['attestation', 'verify', checked, ...bundle, '--repo', ZFORGE_REPO, '--signer-workflow', SIGNER, '--source-ref', `refs/tags/${tag}`, '--deny-self-hosted-runners']);
   if (proof.exitCode !== 0) throw new ProjectError(`gh could not confirm that the release workflow of ${ZFORGE_REPO} built ${name}, ${NOTHING_RUN}`);
 
   const out = join(dir, 'unpacked');
