@@ -195,6 +195,11 @@ export const STACK_EXAMPLES: readonly { name: string; yaml: string }[] = ([
   yaml: ['stack:', `  language: ${language}`, ...(install === undefined ? [] : [`  installCommand: ${install}`]), `  testCommand: ${test}`, ...(build === undefined ? [] : [`  buildCommand: ${build}`])].join('\n'),
 }));
 
+/** Text under the example of a language. */
+const STACK_NOTES: Record<string, string> = {
+  '.NET': 'The install finds a solution or project file at the root, or else the one solution in `src/`, which the commands then name (`dotnet test src/Shop.sln`). With several solutions or projects at the root it names one solution, the first by name, and warns about the others. With several projects and no solution, or with a name that cannot go into a command as it is, it writes no command and says why.',
+};
+
 const cell = (s: string): string => s.replaceAll('|', '\\|');
 
 /** docs/settings.md, whole. `zforge settings --markdown` prints it. */
@@ -248,7 +253,7 @@ export function settingsMarkdown(): string {
     '',
     'Each command is a plain command line, without `;`, `|`, `&`, `$` or redirects. Put the `stack:` block of your language in `zforge.yaml`.',
     '',
-    ...STACK_EXAMPLES.flatMap((e) => [`### ${e.name}`, '', '```yaml', e.yaml, '```', '']),
+    ...STACK_EXAMPLES.flatMap((e) => [`### ${e.name}`, '', '```yaml', e.yaml, '```', '', ...(STACK_NOTES[e.name] === undefined ? [] : [STACK_NOTES[e.name]!, ''])]),
     ...tables,
     '## Secrets',
     '',

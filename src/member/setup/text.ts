@@ -50,7 +50,7 @@ const AGENTS: Record<Runs, string> = {
 
 export const agentsLine = (runs: Runs): string => `AI agents: ${AGENTS[runs]}`;
 
-interface Text { answers: Answers; warning: string | undefined; cfg: ZforgeConfig; installed: InstallResult; owner: string; paths: string[]; missing: string[]; unread: boolean; found: Look; done: Done; admin: boolean }
+interface Text { answers: Answers; warning: string | undefined; unrun?: string | undefined; cfg: ZforgeConfig; installed: InstallResult; owner: string; paths: string[]; missing: string[]; unread: boolean; found: Look; done: Done; admin: boolean }
 
 export function pullText(t: Text): string {
   const { answers: a, cfg } = t;
@@ -89,7 +89,7 @@ export function pullText(t: Text): string {
   // The installer speaks of its own --force for a file of the project's own, which is listed above.
   const warnings = t.installed.warnings.filter((w) => !t.installed.skipped.some((f) => w.startsWith(`${f}: local edits`)));
   // With answered commands the installer says nothing of the project itself.
-  if (t.warning !== undefined && !warnings.some((w) => w.includes(t.warning!))) warnings.push(t.warning);
+  for (const said of [t.warning, t.unrun]) if (said !== undefined && !warnings.some((w) => w.includes(said))) warnings.push(said);
   section('Warnings', warnings.length === 0 ? [] : fenced(warnings.map(shownProblem).join('\n'), 'text'));
   section('Settings your project suggests', suggestionLines(t.installed.suggestions));
   section('After the merge', ['- Press "Delete branch" below: zforge does not need this branch any more.', `- ${t.admin ? 'Run `zforge setup` again' : 'An admin runs `zforge setup`'}: it adds what is still missing, such as the rule that protects the branch.`, '- Run `zforge check` at any time: it lists what is missing or wrong.', `- ${scheduled(cfg)}`]);

@@ -199,7 +199,9 @@ async function first(x: Context): Promise<number> {
     const fixed = stack?.installCommand !== undefined && found?.testCommand !== TEST_COMMAND_UNSET && stack.installCommand !== found?.installCommand;
     // The installer cannot see the owner's shared forms: without any, its warning is left out.
     const installed = shared ? prepared.installed : { ...prepared.installed, warnings: prepared.installed.warnings.filter((w) => w !== FORM_WARNING) };
-    const body = pullText({ warning: fixed || answered ? undefined : lacks(found), answers, cfg: prepared.cfg, installed, owner, paths, missing, unread, found: settings, done, admin: x.admin });
+    // What the guessed test command leaves out is not true of another one.
+    const unrun = stack === undefined || stack.testCommand === found?.testCommand ? found?.unrun : undefined;
+    const body = pullText({ warning: fixed || answered ? undefined : lacks(found), unrun, answers, cfg: prepared.cfg, installed, owner, paths, missing, unread, found: settings, done, admin: x.admin });
     const progress = writing(x);
     // The label may have been chosen after GitHub refused the reviewers, which a next run does not ask. And
     // `environment` keeps a next run from taking a plan GitHub does not name for one without reviewers.

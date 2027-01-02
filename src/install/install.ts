@@ -616,7 +616,8 @@ function stackWarnings(found: DetectedStack | null): string[] {
   const also = found.also.length > 0 ? ` (also seen: ${oneLine(found.also.join(', '))})` : '';
   const warning = found.warning === undefined ? undefined : oneLine(found.warning);
   if (found.testCommand === TEST_COMMAND_UNSET) return [`zforge.yaml: ${warning}${also}; set stack.testCommand; validate-config fails until you do`];
-  return [`zforge.yaml: stack commands were guessed from ${oneLine(found.from)}${also}; check them`, ...(warning === undefined ? [] : [`zforge.yaml: ${warning}`])];
+  const more = [warning, found.unrun === undefined ? undefined : oneLine(found.unrun)].flatMap((w) => (w === undefined ? [] : [`zforge.yaml: ${w}`]));
+  return [`zforge.yaml: stack commands were guessed from ${oneLine(found.from)}${also}; check them`, ...more];
 }
 
 /** git's own answer about one path; false also when it cannot answer (not a repository, no git). */
@@ -647,7 +648,7 @@ function installLeftovers(root: string, command: string | undefined): string[] {
     // `npm install` is guessed only without a lock file, and always writes one.
     return [...ignore('node_modules/', 'node_modules/x'), ...(command === 'npm install' ? [`commit package-lock.json: ${refuses}`] : [])];
   }
-  if (command === 'dotnet restore') return ignore('obj/', 'obj/x');
+  if (/^dotnet restore( [A-Za-z0-9._/-]+)?$/.test(command)) return ignore('obj/', 'obj/x', ...(command.includes(' src/') ? ['src/x/obj/x'] : []));
   if (command.startsWith('composer install')) return [...ignore('vendor/', 'vendor/x'), ...commit('composer.lock')];
   if (command === 'cargo fetch') return commit('Cargo.lock');
   return [];
