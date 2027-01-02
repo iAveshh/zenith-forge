@@ -54,6 +54,8 @@ const SHAPES: RegExp[][] = [
     /^test (\S+) \.\.\. FAILED$/, // cargo
     /^(?:\[ERROR\] )?(\S+) .*<<< (?:FAILURE|ERROR)!$/, // Maven surefire
     /^(\S+ > .+) FAILED$/, // Gradle
+    /^Failed (.+?) \[(?:< )?\d+ ?(?:ms|s|m|h)\b[^[\]]{0,20}\]$/, // dotnet test
+    /^\[xUnit\.net [\d:.]+\] (.+) \[FAIL\]$/, // xunit under dotnet test
   ],
   [/^● (?!Console$)(.+)$/, /^[✗✘×✖] (.+)$/, /^not ok \d+ - (.+)$/],
   [/^FAIL (\S+)$/],
