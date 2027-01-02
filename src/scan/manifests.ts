@@ -164,20 +164,6 @@ export interface Central {
   whole: boolean;
 }
 
-/**
- * The properties that a props file sets for sure: once, and in a PropertyGroup of the project, with no condition on
- * either. By their names in lower case.
- */
-function ownProperties(root: Element, all: Element[]): Map<string, string> {
-  const times = new Map<string, number>();
-  for (const group of all.filter((e) => e.name === 'propertygroup')) for (const p of group.children) times.set(p.name, (times.get(p.name) ?? 0) + 1);
-  const sure = root.children
-    .filter((e) => e.name === 'project')
-    .flatMap((project) => project.children.filter((e) => e.name === 'propertygroup' && !e.attributes.has('condition')))
-    .flatMap((group) => group.children.filter((p) => !p.attributes.has('condition') && times.get(p.name) === 1));
-  return new Map(sure.map((p) => [p.name, p.text.trim()]));
-}
-
 /** A `Directory.Packages.props`. */
 export function centralVersions(bytes: Buffer): Central {
   const { root, whole } = readXml(bytes);
@@ -186,14 +172,8 @@ export function centralVersions(bytes: Buffer): Central {
     versions: [], named: new Set(), unclear: new Set(), global: [], off: centralOff(all), whole,
     inherits: all.some((e) => e.name === 'import' && (e.attributes.get('project') ?? '').toLowerCase().includes('directory.packages.props')),
   };
-  const properties = ownProperties(root, all);
-  /** `$(Name)`, also in brackets, as the file sets it; any other text as it is. */
-  const filled = (written: string): string => {
-    const name = /^\$\(([^()]*)\)$/.exec(unbracketed(written))?.[1]?.toLowerCase();
-    return (name === undefined ? undefined : properties.get(name)) ?? written;
-  };
   const read = (element: Element): { versions: string[]; written: number; clear: boolean } => {
-    const written = values(element, 'version').map(filled);
+    const written = values(element, 'version');
     return { versions: literals(written), written: written.length, clear: written.length > 0 && written.every((v) => literalVersion(v) !== undefined) };
   };
   const complete = eachItem(all, ['packageversion', 'globalpackagereference'], read, (element, name, include, of) => {

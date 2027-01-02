@@ -970,8 +970,13 @@ describe.skipIf(real === '' && !required)('scanPackages with the real program (Z
     lines.forEach((line, i) => repo.write(`p${i}/requirements.txt`, `${line}\nrequests @ https://example.com/requests-2.0.tar.gz\n./local\n`));
     const r = await scanPackages({ program: async () => ({ ok: true, path: real }), gitDir: join(repo.dir, '.git'), base, tip: repo.commit('all') });
     if (!r.ok || r.state !== 'checked') throw new Error(JSON.stringify(r));
-    // The same finding in several files is listed once, with the first.
-    expect([...new Set(r.findings.map((f) => `${f.name} ${f.version} ${f.file}`))]).toEqual(['django 3.2 p2/requirements.txt']);
+    const of = (kind: string, level = false): string[] => r.findings.filter((f) => f.kind === kind).map((f) => `${level ? `${f.level} ` : ''}${f.name} ${f.version} ${f.file}`.replace('/requirements.txt', '')).sort();
+    // Only a pinned version gives a problem. The same finding in several files is listed once, with the first.
+    expect([...new Set(of('problem'))]).toEqual(['django 3.2 p2']);
+    // Every requirement without a pin is said to be not checked: a floor, a compatible release, a prefix and an address.
+    expect(of('unversioned', true)).toEqual(['warn django  p0', 'warn django  p5', 'warn jinja2  p1', ...lines.map((_, i) => `warn requests  p${i}`)]);
+    expect(r.findings.filter((f) => f.kind !== 'problem' && f.kind !== 'unversioned')).toEqual([]);
+    expect(r.unchecked).toBe(3);
     expect(r.files).toBe(lines.length);
   });
 
@@ -1133,6 +1138,14 @@ describe.skipIf(!posix)('packages whose version is set in another file', () => {
     expect(r.unchecked).toBe(2);
   });
 
+  it('.NET: a version that is a property is counted, and never called checked', async () => {
+    repo.write(props, `<Project><PropertyGroup><V>6.6.6</V></PropertyGroup><ItemGroup>${central('Bad', '$(V)')}</ItemGroup></Project>`);
+    repo.write('a.csproj', project(reference('Bad')));
+    const r = await done();
+    expect(found(r.findings)).toEqual([['unversioned', 'warn', 'Bad', '', 'a.csproj']]);
+    expect(r.unchecked).toBe(1);
+  });
+
   it('Maven: a property the program cannot resolve, whose dependency it leaves out, is said', async () => {
     repo.write('pom.xml', pom(['h2', '${h2.version}']));
     const r = await done();
@@ -1287,15 +1300,12 @@ describe('the reader of project files', () => {
     expect(pom.dependencies.filter((x) => x.open.length > 0).map((x) => x.name)).toEqual(['g:new', 'g:rel']);
   });
 
-  it('.NET: follows a property that the props file itself sets once and without a condition', () => {
-    const entry = (name: string, property: string): string => `<PackageVersion Include="${name}" Version="$(${property})" />`;
-    const found = centralVersions(xml(`<Project>
-      <PropertyGroup><Plain>4.5.3</Plain><Twice>1.0</Twice><Twice>2.0</Twice><Conditional Condition="'$(x)'==''">1.0</Conditional><Nested>$(Plain)</Nested></PropertyGroup>
-      <PropertyGroup Condition="'$(x)'=='1'"><Grouped>1.0</Grouped></PropertyGroup>
-      <Choose><When Condition="true"><PropertyGroup><Chosen>1.0</Chosen></PropertyGroup></When></Choose>
-      <ItemGroup>${entry('A', 'plain')}<PackageVersion Include="B" Version="[$(Plain)]" />${['Twice', 'Conditional', 'Nested', 'Grouped', 'Chosen', 'Absent'].map((p) => entry(p, p)).join('')}</ItemGroup></Project>`));
-    expect(found.versions).toEqual([['A', '4.5.3'], ['B', '4.5.3']]);
-    expect([...found.unclear]).toEqual(['twice', 'conditional', 'nested', 'grouped', 'chosen', 'absent']);
+  // A project file, an import or a nested props file can set the property again, and the last value wins.
+  it('.NET: a version that is a property is not taken for known, also where the props file itself sets it', () => {
+    const found = centralVersions(xml(`<Project><PropertyGroup><Plain>4.5.3</Plain></PropertyGroup>
+      <ItemGroup><PackageVersion Include="A" Version="$(Plain)" /><PackageVersion Include="B" Version="[$(Plain)]" /></ItemGroup></Project>`));
+    expect(found.versions).toEqual([]);
+    expect([...found.unclear]).toEqual(['a', 'b']);
   });
 
   // 3,000 project files beside a props file of 30,000 entries took seconds, and more of either would take the whole scan.
