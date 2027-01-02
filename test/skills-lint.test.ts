@@ -821,7 +821,7 @@ describe('checks before a person reads, and project notes', () => {
   it('zforge-plan checks its tests in two points before post-plan', () => {
     const c = skill('zforge-plan');
     for (const k of [
-      '1. For each new test: can its set-up exist, and can the expected value come? Read the helpers and the code that it uses. Then give the test one line in the plan: what the code answers today, read in the code (name the file), and so why the test fails before the change. If the code already gives the expected value, the test proves nothing: change or drop it. A test that only guards present behaviour may stay: its line says so, and it is no proof of an acceptance criterion.',
+      '1. For each new test: can its set-up exist, and can the expected value come? Read the helpers and the code that it uses. Then give it one line in the plan: the exact assertion that fails, and the value the code gives for it today (name the file). "The route or function is missing" is not enough: a missing route already answers 404. A check true today is no test of its own: put it into an existing test or one with new behaviour that fails today, else drop it.',
       '2. Search for the existing tests that this change breaks, also fixed lists of fields and complete typed objects. Put the repair of each into the task that breaks it.',
     ]) expect(c, k).toContain(k);
     expect(c.indexOf('1. For each new test')).toBeLessThan(c.indexOf('--id post-plan'));
