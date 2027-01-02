@@ -1640,9 +1640,9 @@ describe('AI review in the workflow', () => {
     // back, every render of this file is byte for byte the one before.
     const cases: [Record<string, unknown>, string, string][] = [
       // Re-pinned 2027-01-02 (lint and type checks: checks.json and (checks) in the shared lists): only those lines and the prelude's sha256 (render diff checked).
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '31a24df8fca706f2732ea76a24c2d2e43eb570db161f6ffda3029a44e22a1d85'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '36558906c1f05a1d0ca6df16f72f53e7996656eb81de6f4a0ade4f6d241bda30'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', 'ce6f650031a13649f98129858c7f3ad0ebe6fdf695e028e09cdeca055fb69da5'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', 'a3b247aa72b43001d7f02826bdcdc4e221830084f531323d07f5b606c74ae570'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '2fd89cb3c85229ccf3b93d35005014261ac390d39a4b423527fa18af1b3406b8'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', 'f2df2cd2440eae1c154032802364c6bdb0363daa05be4b6c2b2b1be046d3f078'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -1829,9 +1829,9 @@ describe('AI review in the workflow', () => {
     // Re-pinned 2027-01-01 (a package the lock file does not hold, and pnpm's flag, in the scan fix note): only the prelude's sha256 (render diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
       // Re-pinned 2027-01-02 (lint and type checks: checks.json and (checks) in the shared lists): only those lines and the prelude's sha256 (render diff checked).
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '2176cbb5152c75a8018b0488acfe5a1e436f2c6f9915eb345274f46b0a181ff0'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', '1b131cb835a2208cd834756e967d9cf13d20fa7dd16a5224b230a9eb97779223'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', 'c542348aa51c6c59143ee9f39c32d4e3a9dee95c12f0ac39abdfa51ff7bfc2f4'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', '038cc152000ae643e22b699623cde5a1a0295123cb00f3556f51ee22d1cf79fc'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', 'e4b8969a7968fd4e6c1522c35146db38f7c73cd3b1c02f58f788fe2df2c13a39'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', 'f5fc5faf3a375d9da5a53c142df1ffbdda2d379f43b98336262be6b354903000'],
     ];
     for (const [c, h, want] of cases) {
       const a = getAdapter(h as never);

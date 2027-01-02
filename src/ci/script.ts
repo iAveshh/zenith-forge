@@ -3496,11 +3496,10 @@ CHECKS_FRESH=""
 checks_branch() {
   local d main age left end first="" second=same rc=0 _zforge_n
   [ -z "\${DEPLOY_JOB:-}\${MERGE_RUN:-}$CHECKS_MORE" ] && [ -n "\${TIP_SHA:-}" ] && [[ "$TIP_CODE" =~ ^[0-9a-f]{64}$ ]] && [ -d "$EV" ] && [ ! -L "$EV" ] || return 0
-  # A run that a person or a push started begins its count of restarts at zero.
+  # A run that a person or a push started begins its count of restarts at zero. Written in the work folder only: a commit
+  # for that alone would leave a finished change on code the client's checks have not run on. The next one carries it.
   if [ -z "$CHECKS_FRESH" ] && [ "\${ZFORGE_RESTARTED:-}" != yes ] && [ -f "$EV/checks.json" ] && [ ! -L "$EV/checks.json" ]; then
-    second="$(tcli checks run --reset-restarts --record "$EV/checks.json" --config "$ZFORGE_CONFIG")" || return 1
-    [ "$second" != changed ] || scan_persist checks || return 1
-    second=same
+    tcli checks run --reset-restarts --record "$EV/checks.json" --config "$ZFORGE_CONFIG" > /dev/null || return 1
   fi
   CHECKS_FRESH=1
   compute_facts
@@ -3543,8 +3542,11 @@ checks_branch() {
 }
 # Not through gate(): the deploy job has only the prelude.
 checks_wait() {
+  local asked="\${ZFORGE_ASKED:-}"
   [ -n "$PR" ] || return 0
-  tcli gate --repo "$GITHUB_REPOSITORY" --pr "$PR" --requesters "\${REQUESTERS:-}" --id "$ID" --tier "$TIER" --config "$ZFORGE_CONFIG" --kind checks --record "$EV/checks.json" --facts "$FACTS" \${ZFORGE_ASKED:+--asked} || echo "::warning::the checks comment could not be posted"
+  # A restarted run that ends unfinished is at the limit: said every time, also for code the comment was posted on before.
+  [ "\${ZFORGE_RESTARTED:-}" != yes ] || ! grep -Eq '"unfinished": ?true' "$EV/checks.json" 2> /dev/null || asked=1
+  tcli gate --repo "$GITHUB_REPOSITORY" --pr "$PR" --requesters "\${REQUESTERS:-}" --id "$ID" --tier "$TIER" --config "$ZFORGE_CONFIG" --kind checks --record "$EV/checks.json" --facts "$FACTS" \${asked:+--asked} || echo "::warning::the checks comment could not be posted"
 }
 checks_holds() {
   case "$STAGE" in checks-fix | await-checks) checks_wait; ${stopCall('the lint and type checks hold this change, so nothing was deployed', 'comment `/zforge`.', 'That run checks the newest commits and says what is left to do.')} ;; esac

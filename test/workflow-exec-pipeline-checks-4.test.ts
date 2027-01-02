@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config/load.js';
 import { getAdapter } from '../src/harness/index.js';
 import { renderWorkflow } from '../src/ci/workflow.js';
-import { agentRuns, checked, lintRuns, ok, record, stages, waitComments, BAD, REPAIR, TRY_AGAIN } from './helpers/checks.js';
+import { agentRuns, checked, comment, lintRuns, ok, record, stages, waitComments, BAD, REPAIR, TRY_AGAIN } from './helpers/checks.js';
 import { LABELED, sh, toVerified, usePipelineBundle, zforgeYaml, type Obj } from './helpers/workflow-exec-pipeline.js';
 import { parse } from 'yaml';
 
@@ -15,6 +15,8 @@ const RESTARTED = { EVENT_NAME: 'workflow_dispatch', GITHUB_EVENT_NAME: 'workflo
 const capped = (n: number) => (run: string): string => run
   .replace(/\nfor i in [0-9 ]+; do\n/, () => `\nfor i in ${Array.from({ length: n + 1 }, (_, k) => k + 1).join(' ')}; do\n`)
   .replaceAll('[ "$i" -gt 6 ]', `[ "$i" -gt ${n} ]`);
+/** The job is so old that no time is left for a check. */
+const LATE_JOB = (run: string): string => run.replace('\nfor i in ', () => '\necho 1000000000 > "$RUNNER_TEMP/zforge-job-start"\nfor i in ');
 /** Each run of the build's fix leaves the line once, then takes it out. */
 const SECOND_TRY = `if [ -e "$LOG.tried" ]; then ${REPAIR}; else : > "$LOG.tried"; ${TRY_AGAIN}; fi`;
 
@@ -67,5 +69,36 @@ describe('the lint and type checks in the workflow (4)', { timeout: 900_000 }, (
     expect(stages(again.out), again.out).toEqual(['checks-fix', 'checks-fix', 'verify', 'await-review']);
     expect(agentRuns(p, 'ai-fix')).toBe(1);
     expect(record(p).parts.lint).toMatchObject({ state: 'passed', repaired: 1 });
+  });
+
+  it('the limit of restarts reached a second time on the same code is said again', () => {
+    const p = checked('checks-limit-twice');
+    ok(toVerified(p, BAD, LATE_JOB));
+    const toTheLimit = (): void => {
+      for (let n = 2; n <= 4; n += 1) ok(p.job('run', RESTARTED, {}, LATE_JOB));
+      ok(p.job('run', RESTARTED, {}, LATE_JOB));
+      expect(record(p)).toMatchObject({ restarts: 4, unfinished: true });
+    };
+    toTheLimit();
+    expect(waitComments(p)).toHaveLength(1);
+    // A person starts again; the count begins at zero, and the code is the same.
+    ok(p.job('run', LABELED, {}, LATE_JOB));
+    expect(record(p).restarts).toBe(1);
+    toTheLimit();
+    expect(waitComments(p)).toHaveLength(2);
+    expect(lintRuns(p)).toBe(0);
+  });
+
+  it("a person's run does not push a commit only to set the count of restarts back", () => {
+    const p = checked('checks-reset');
+    const high = { AGENT_FILE: 'src/auth/login.js' };
+    ok(toVerified(p, high, LATE_JOB));
+    const built = ok(p.job('run', RESTARTED, high));
+    expect(stages(built.out), built.out).toEqual(['verify', 'await-review']);
+    expect(record(p).restarts).toBe(1);
+    const tip = p.tip();
+    const again = ok(comment(p, '/zforge'));
+    expect(stages(again.out), again.out).toEqual(['await-review']);
+    expect(p.tip()).toBe(tip);
   });
 });
