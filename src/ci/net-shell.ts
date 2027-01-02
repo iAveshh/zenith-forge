@@ -313,20 +313,23 @@ net_end() {
   net_active || return 0
   net_take || { echo "::error::could not take the work tree back from the network account; stopping"; exit 1; }
 }
+# The agent gets none of these: the runner user's XDG folders are closed to its account, and the rest name another place
+# for packages than its own home (net_share_packages). Left out of --preserve-env, and taken out again by env -u: sudo on a
+# GitHub runner sets some anew from /etc/environment (pam_env).
+NET_DROP=(XDG_CONFIG_HOME XDG_RUNTIME_DIR XDG_CACHE_HOME XDG_DATA_HOME CARGO_HOME GOPATH GOMODCACHE NUGET_PACKAGES DOTNET_CLI_HOME GRADLE_USER_HOME PYTHONUSERBASE UV_CACHE_DIR POETRY_CACHE_DIR POETRY_VIRTUALENVS_PATH)
+NET_UNSET=("\${NET_DROP[@]/#/-u}")
 # The names (never the values) of the variables the agent's step holds, for sudo --preserve-env: its model credential and
 # GH_TOKEN among them (the values reach the account through sudo, not through a command line, N10). Left out: what sudo or the
-# next line sets (the path, the home), the runner user's XDG folders (closed to the account: git warns), the step's own command
-# files and startup files, and the loader's variables.
+# next line sets (the path, the home), NET_DROP, the step's own command files and startup files, and the loader's variables.
 net_agent_names() {
   local n out=""
   while IFS= read -r n; do
     [[ "$n" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
     case "$n" in
-      PATH | HOME | USER | LOGNAME | SHELL | MAIL | PWD | OLDPWD | SHLVL | _ | TMPDIR | IFS | BASHOPTS | SHELLOPTS | GH_CONFIG_DIR | XDG_CONFIG_HOME | XDG_RUNTIME_DIR) continue ;;
+      PATH | HOME | USER | LOGNAME | SHELL | MAIL | PWD | OLDPWD | SHLVL | _ | TMPDIR | IFS | BASHOPTS | SHELLOPTS | GH_CONFIG_DIR) continue ;;
       GITHUB_ENV | GITHUB_PATH | GITHUB_OUTPUT | GITHUB_STATE | GITHUB_STEP_SUMMARY | BASH_ENV | ENV | LD_* | BASH_FUNC_* | ACTIONS_*) continue ;;
-      # Each names another place for packages: the agent uses those under its own home (net_share_packages).
-      CARGO_HOME | GOPATH | GOMODCACHE | NUGET_PACKAGES | DOTNET_CLI_HOME | GRADLE_USER_HOME | PYTHONUSERBASE | XDG_CACHE_HOME | XDG_DATA_HOME | UV_CACHE_DIR | POETRY_CACHE_DIR | POETRY_VIRTUALENVS_PATH) continue ;;
     esac
+    [[ " \${NET_DROP[*]} " != *" $n "* ]] || continue
     out="$out\${out:+,}$n"
   done < <(compgen -e)
   printf '%s' "$out"
@@ -343,13 +346,13 @@ net_agent_begin() {
   local ah="$RUNNER_TEMP/home-zforge-agent" names px="http://127.0.0.1:$NET_AGENT_PORT"
   names="$(net_agent_names)" || names=""
   if ! { net_agent_phase && net_give zforge-agent && net_check zforge-agent && net_mark agent-proxy \\
-    && sudo -n --preserve-env=GH_TOKEN -u zforge-agent -- env PATH="$PATH" HOME="$ah" GH_CONFIG_DIR="$ah/.config/gh" gh auth setup-git; }; then
+    && sudo -n --preserve-env=GH_TOKEN -u zforge-agent -- env "\${NET_UNSET[@]}" PATH="$PATH" HOME="$ah" GH_CONFIG_DIR="$ah/.config/gh" gh auth setup-git; }; then
     net_take || true
     ${NET_STOP}
     return 1
   fi
   net_share_packages
-  AGENT_CMD=(sudo -n --preserve-env="$names" -u zforge-agent -- env PATH="$PATH" HOME="$ah" GH_CONFIG_DIR="$ah/.config/gh" HTTPS_PROXY="$px" HTTP_PROXY="$px" https_proxy="$px" http_proxy="$px" NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1)
+  AGENT_CMD=(sudo -n --preserve-env="$names" -u zforge-agent -- env "\${NET_UNSET[@]}" PATH="$PATH" HOME="$ah" GH_CONFIG_DIR="$ah/.config/gh" HTTPS_PROXY="$px" HTTP_PROXY="$px" https_proxy="$px" http_proxy="$px" NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1)
 }
 # Where a package manager keeps what it downloaded, under an account's home. No programs, no settings, no logins.
 NET_PACKAGES=(.cargo/registry .cargo/git .nuget/packages go/pkg/mod .m2/repository .m2/wrapper .gradle/caches .gradle/wrapper .local/lib .local/share/virtualenvs .local/share/uv .cache/pypoetry .cache/uv)

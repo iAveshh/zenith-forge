@@ -435,4 +435,3 @@ The agent can reach no package host, and the install step fills the home of anot
 2. **A fixed list of folders,** with no programs, settings or logins. Cost if wrong: a tool that keeps its downloads elsewhere still cannot build offline for the agent, and a folder must be added.
 3. **A Python environment made outside the work tree** is copied, but its commands still point to the other account's home. Cost if wrong: the agent must call `python -m` or cannot run that project's tests.
 4. **A failed copy only warns.** Cost: the run goes on, and the agent may be unable to test.
-

@@ -503,6 +503,26 @@ describe('the packages of the install go to the agent\'s account', { timeout: 60
     expect(existsSync(join(s.agent, '.cargo'))).toBe(false);
   });
 
+  it('variables that sudo adds itself (/etc/environment) are taken out again', () => {
+    const s = shared('share-pam');
+    const out = ['XDG_CONFIG_HOME', 'XDG_RUNTIME_DIR', 'CARGO_HOME', 'GOPATH', 'GOMODCACHE', 'NUGET_PACKAGES', 'DOTNET_CLI_HOME', 'GRADLE_USER_HOME', 'PYTHONUSERBASE', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'UV_CACHE_DIR', 'POETRY_CACHE_DIR', 'POETRY_VIRTUALENVS_PATH'];
+    // As pam_env does: whatever --preserve-env leaves out, the command's environment holds these.
+    const gh = join(s.b.dir, 'gh.env');
+    // The gh call is swapped for one that notes its environment (gh itself is pinned by its sum).
+    const swap = `[[ "$*" != *"gh auth setup-git" ]] || set -- "\${@:1:$#-3}" sh -c 'env > "${gh}"'`;
+    writeFileSync(join(s.bin, 'sudo'), RUNS.replace('case "$1" in env', () => `${swap}\n[ "$1" != env ] || exec env ${out.map((n) => `${n}=/home/runner/x`).join(' ')} PATH="$PATH" HOME=/home/runner "$@"\ncase "$1" in env`));
+    const r = s.run('net_agent_begin build\n"${AGENT_CMD[@]}" env | sed "s/^/AGENT /"\n');
+    expect(r.status, r.out).toBe(0);
+    const agent = r.out.split('\n').filter((l) => l.startsWith('AGENT ')).map((l) => l.slice(6));
+    for (const seen of [agent, readFileSync(gh, 'utf8').split('\n')]) {
+      for (const n of out) expect(seen.filter((l) => l.startsWith(`${n}=`)), n).toEqual([]);
+      expect(seen).toContain(`HOME=${s.agent}`);
+      expect(seen).toContain(`GH_CONFIG_DIR=${s.agent}/.config/gh`);
+      expect(seen.find((l) => l.startsWith('PATH='))).toContain(s.bin);
+    }
+    expect(agent.find((l) => l.startsWith('HTTPS_PROXY='))).toMatch(/^HTTPS_PROXY=http:\/\/127\.0\.0\.1:\d+$/);
+  });
+
   it('the agent gets no variable that names another place for packages', () => {
     const s = shared('share-env');
     const moved = ['CARGO_HOME', 'GOPATH', 'GOMODCACHE', 'NUGET_PACKAGES', 'PYTHONUSERBASE', 'GRADLE_USER_HOME', 'DOTNET_CLI_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'UV_CACHE_DIR', 'POETRY_CACHE_DIR', 'POETRY_VIRTUALENVS_PATH'];
