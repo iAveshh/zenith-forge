@@ -20,11 +20,12 @@ concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
+# The time limits are about double what a job takes on a public runner: a private repository's runners have half the cores.
 jobs:
   changes:
     # Decides whether the pipeline tests and the known-bug set's runner checks run.
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
       actions: read
@@ -39,7 +40,8 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       # The weekly run of a commit that is already green runs nothing more: the newest completed ci run on main that was
-      # not a pull request's, as release.yml asks (ci-green). When that cannot be looked up, everything runs.
+      # not a pull request's succeeded (counted as release.yml does, ci-green), and no other such run of the commit is
+      # unfinished. When that cannot be looked up, everything runs.
       - id: green
         env:
           GH_TOKEN: ${{ github.token }}
@@ -49,8 +51,9 @@ jobs:
           if [ "$EVENT" = schedule ] && gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&per_page=100" > "$RUNNER_TEMP/ci-runs.json" && node -e '
             const { workflow_runs: runs } = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
             const done = runs.filter((r) => r.head_branch === "main" && r.event !== "pull_request" && r.status === "completed");
-            done.sort((a, b) => b.created_at.localeCompare(a.created_at));
-            if (done[0]?.conclusion !== "success") process.exit(1);
+            const started = (r) => r.run_started_at ?? r.created_at;
+            done.sort((a, b) => started(b).localeCompare(started(a)));
+            if (done[0]?.conclusion !== "success" || runs.some((r) => r.event !== "pull_request" && r.status !== "completed" && String(r.id) !== process.env.GITHUB_RUN_ID)) process.exit(1);
           ' "$RUNNER_TEMP/ci-runs.json"; then
             green=true
           fi
@@ -101,7 +104,7 @@ jobs:
     needs: changes
     if: "!cancelled() && needs.changes.outputs.green != 'true'"
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -136,7 +139,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.windows == 'true'
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
@@ -213,7 +216,7 @@ jobs:
     needs: changes
     if: "!cancelled() && needs.changes.outputs.green != 'true'"
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -235,7 +238,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.pipeline == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
@@ -258,7 +261,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.bench == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

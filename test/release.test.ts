@@ -246,6 +246,23 @@ describe('the release scripts', () => {
       expect(check([run(), run({ ...later, status: 'in_progress', conclusion: '' })]).status).toBe(0);
     });
 
+    // The weekly run does nothing on a green commit, so its success alone shows nothing.
+    it('needs the newest completed run that is not the weekly one to have succeeded too', () => {
+      const weekly = (over: Record<string, string> = {}): Record<string, string> => run({ event: 'schedule', ...later, ...over });
+      expect(check([run(), weekly()]).status).toBe(0);
+      expect(check([run({ conclusion: 'failure' }), weekly()]).status).toBe(1);
+      expect(check([run(), weekly({ conclusion: 'failure' })]).status).toBe(1);
+      expect(check([weekly()]).status).toBe(1);
+    });
+
+    // A re-run keeps its created_at.
+    it('counts a run from when it last started', () => {
+      const rerun = (conclusion: string): Record<string, string> => run({ conclusion, run_started_at: '2026-12-22T10:00:00Z' });
+      const between = { ...later, run_started_at: later.created_at };
+      expect(check([rerun('failure'), run(between)]).status).toBe(1);
+      expect(check([rerun('success'), run({ ...between, conclusion: 'failure' })]).status).toBe(0);
+    });
+
     it.each([
       ['a failed run', [run({ conclusion: 'failure' })]],
       ['a cancelled run', [run({ conclusion: 'cancelled' })]],
@@ -341,7 +358,7 @@ describe('the weekly run of ci', () => {
   const changes = ci.jobs['changes']!;
 
   /** The step that looks for a green run, as the event given; `runs` is GitHub's answer, null a refused request. */
-  function look(event: string, runs: Record<string, string>[] | string | null): { green: string; asked: string | null; sha: string } {
+  function look(event: string, runs: Record<string, unknown>[] | string | null): { green: string; asked: string | null; sha: string } {
     const d = temp();
     const bin = join(d, 'bin');
     mkdirSync(bin);
@@ -351,7 +368,7 @@ describe('the weekly run of ci', () => {
     const out = join(d, 'out');
     writeFileSync(out, '');
     const sha = 'a'.repeat(40);
-    const r = runStep(step(changes, 'green'), d, { PATH: `${bin}:${process.env['PATH']}`, RUNNER_TEMP: d, GITHUB_REPOSITORY: 'o/r', GITHUB_SHA: sha, GITHUB_OUTPUT: out, EVENT: event });
+    const r = runStep(step(changes, 'green'), d, { PATH: `${bin}:${process.env['PATH']}`, RUNNER_TEMP: d, GITHUB_REPOSITORY: 'o/r', GITHUB_SHA: sha, GITHUB_RUN_ID: '100', GITHUB_OUTPUT: out, EVENT: event });
     // The step never fails: then everything runs.
     expect(r.status, r.out).toBe(0);
     return { green: readFileSync(out, 'utf8'), asked: existsSync(join(d, 'args')) ? readFileSync(join(d, 'args'), 'utf8') : null, sha };
@@ -371,7 +388,7 @@ describe('the weekly run of ci', () => {
 
   it.each([
     ['a newest completed run that succeeded', [run({ conclusion: 'failure' }), run(later)], 'true'],
-    ['a run still going after a green one', [run(), run({ ...later, status: 'in_progress', conclusion: '' })], 'true'],
+    ['a run still going after a green one', [run(), run({ ...later, status: 'in_progress', conclusion: '' })], 'false'],
     ['a newest completed run that failed', [run(), run({ ...later, conclusion: 'failure' })], 'false'],
     ['a cancelled run', [run({ conclusion: 'cancelled' })], 'false'],
     ['a pull_request run only', [run({ event: 'pull_request' })], 'false'],
@@ -387,9 +404,27 @@ describe('the weekly run of ci', () => {
     expect(look(event, [run()])).toEqual(expect.objectContaining({ green: 'green=false\n', asked: null }));
   });
 
-  it('follows the rule of the release', () => {
-    const rule = (s: Step): string => s.run!.slice(s.run!.indexOf('const done'), s.run!.indexOf("process.exit(1)"));
-    expect(rule(step(changes, 'green'))).toBe(rule(step(build, 'ci-green')));
+  it('does not skip while another run of the commit that is not a pull request\'s is unfinished', () => {
+    const going = (over: Record<string, unknown> = {}): Record<string, unknown> => ({ ...run({ ...later, status: 'in_progress', conclusion: '' }), id: 7, ...over });
+    for (const status of ['in_progress', 'queued', 'waiting', 'pending', 'requested']) expect(look('schedule', [run(), going({ status })]).green, status).toBe('green=false\n');
+    expect(look('schedule', [run(), going({ head_branch: 'topic' })]).green).toBe('green=false\n');
+    // The run that asks is itself unfinished, and a pull request's run does not count.
+    expect(look('schedule', [run(), going({ id: 100, event: 'schedule' })]).green).toBe('green=true\n');
+    expect(look('schedule', [run(), going({ event: 'pull_request' })]).green).toBe('green=true\n');
+  });
+
+  it('counts the same runs as the release, in the same order', () => {
+    const counted = (s: Step): string => s.run!.slice(s.run!.indexOf('const done'), s.run!.indexOf('if (done'));
+    expect(counted(step(changes, 'green'))).toBe(counted(step(build, 'ci-green')));
+    const rerun = { ...run({ conclusion: 'failure', run_started_at: '2026-12-22T10:00:00Z' }) };
+    expect(look('schedule', [rerun, run(later)]).green).toBe('green=false\n');
+  });
+
+  // The runners of a private repository have half the cores: a shard of 66 minutes today must still fit.
+  it('gives every job about double the time it needs on the public runners', () => {
+    expect(Object.fromEntries(Object.entries(ci.jobs).map(([name, j]) => [name, (j as unknown as Record<string, unknown>)['timeout-minutes']]))).toEqual({
+      changes: 10, checks: 30, windows: 30, test: 90, pipeline: 180, bench: 40,
+    });
   });
 
   it('on a green commit runs nothing but the changes job', () => {

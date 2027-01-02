@@ -53,9 +53,10 @@ jobs:
           node -e '
             const { workflow_runs: runs } = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
             const done = runs.filter((r) => r.head_branch === "main" && r.event !== "pull_request" && r.status === "completed");
-            done.sort((a, b) => b.created_at.localeCompare(a.created_at));
-            if (done[0]?.conclusion !== "success") process.exit(1);
-          ' "$RUNNER_TEMP/ci-runs.json" || { echo "::error::the newest completed ci run on main for this commit did not succeed, or there is none: start ci by hand on main, then run this again"; exit 1; }
+            const started = (r) => r.run_started_at ?? r.created_at;
+            done.sort((a, b) => started(b).localeCompare(started(a)));
+            if (done[0]?.conclusion !== "success" || done.find((r) => r.event !== "schedule")?.conclusion !== "success") process.exit(1);
+          ' "$RUNNER_TEMP/ci-runs.json" || { echo "::error::for this commit, the newest completed ci run on main, or the newest one that is not the weekly run, did not succeed or is not there: start ci by hand on main, then run this again"; exit 1; }
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run bundle
       - run: npm run check:third-party
