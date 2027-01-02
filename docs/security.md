@@ -201,11 +201,12 @@ On GitHub, a round that changed no code is the last one. Without a repaired vers
 
 ## Production alerts
 
-With `alerts` set, a second workflow reads your monitoring tool and opens issues ([guide](guides/alerts.md)). No agent and no model runs in it.
+With `alerts` set, a second workflow reads your monitoring tool, or runs your own script, and opens issues ([guide](guides/alerts.md)). No agent and no model runs in it.
 
 - **Untrusted text.** Anyone can send an error, and the key for sending is public in every website. So the message, user, request, tags and breadcrumbs are never read into a ticket or a log. Only words that already stand in your repository or settings pass, plus numbers and dates in their right form.
 - **The key.** `ALERTS_TOKEN` may only read events. It is in the environment `zforge-alerts`, open to your default branch only, and one step of one job holds it. Without environments it is a repository secret, and every workflow of the repository can read it.
-- **Rights.** The job that reads holds no right to write. The job that writes (`issues: write`) holds no key and runs no code of your project.
+- **Your own script** (`source: command`). It runs from the default branch with `PATH`, `HOME`, `LANG` and the secrets in `alerts.secrets`: no GitHub token and none of the runner's files. What it prints is checked like any alert, and neither stream is logged. It is no sandbox: the step after it runs on the same machine and holds a token that can only read. zforge ends what the script started, puts the runner's files back and stops if its own copy changed. A process that starts a session of its own is not reached, and a script can also replace programs that the next step uses, so it could hand over what it likes. That is why the job that writes, on a runner of its own, checks every record against the repository again: words that are not in it never reach a ticket. Numbers and dates are taken as given.
+- **Rights.** The job that reads holds no right to write. The job that writes (`issues: write`) holds no key and runs no code of your project. The job that reads runs only `alerts.command`, when you set it.
 - **Nothing starts.** An issue by a bot and the label `zforge-alert` start no change. A person adds `zforge`.
 - **Public repositories** get no ticket unless `alerts.publicTickets` is `true`.
 - **What stays open.** A person who pastes the error message into the ticket brings it to the agent. Fake errors can point at a real line and ask for a person's look. Whoever holds a job's token can write an issue as `github-actions[bot]`.

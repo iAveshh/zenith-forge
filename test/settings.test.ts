@@ -169,6 +169,7 @@ describe('reinstall', () => {
   type Change = (o: Obj) => void;
   const numbered = (o: Obj): void => { o['numberedFiles'] = [{ files: ['migrations/*.sql'] }]; };
   const alerts = (o: Obj): void => { o['alerts'] = { source: 'sentry', url: 'https://sentry.io', organization: 'acme', project: 'shop' }; };
+  const command = (o: Obj): void => { o['alerts'] = { source: 'command', command: 'node alerts.mjs' }; };
   const app = (o: Obj): void => { o['github'] = { app: { slug: 'zforge-acme', clientId: 'Iv23liAbCdEf', botId: 1 } }; };
 
   /** [path, the change to that setting, what the config has before it] */
@@ -262,6 +263,8 @@ describe('reinstall', () => {
     ['alerts.maxNewPerDay', (o) => { o.alerts.maxNewPerDay = 5; }, alerts],
     ['alerts.maxOpen', (o) => { o.alerts.maxOpen = 20; }, alerts],
     ['alerts.publicTickets', (o) => { o.alerts.publicTickets = true; }, alerts],
+    ['alerts.command', (o) => { o.alerts.command = 'node other.mjs'; }, command],
+    ['alerts.secrets', (o) => { o.alerts.secrets = ['MY_TOOL_TOKEN']; }, command],
     ['aiReview.enabled', (o) => { o.aiReview.enabled = false; }],
     ['aiReview.depth', (o) => { o.aiReview.depth = 'thorough'; }],
     ['aiReview.model', (o) => { o.aiReview.model = 'claude-opus-5-5'; }],

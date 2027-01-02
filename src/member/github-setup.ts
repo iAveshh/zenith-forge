@@ -174,7 +174,7 @@ function environmentChange(repo: string, name: string, reviewers: string[], secr
 }
 
 /** The alerts workflow's environment: its key is for the default branch only, and no person holds up a scheduled read. */
-function branchEnvironmentChange(repo: string, name: string, branch: string): Change {
+function branchEnvironmentChange(repo: string, name: string, branch: string, keys: readonly string[]): Change {
   const link = `https://github.com/${repo}/settings/environments`;
   return {
     kind: 'environment',
@@ -190,7 +190,7 @@ function branchEnvironmentChange(repo: string, name: string, branch: string): Ch
       if (r !== undefined) {
         if (![403, 404, 422].includes(r.status)) throw githubSaid(r);
         // A plan without environments may refuse it on every run, so it stops nothing else.
-        throw new Forbidden(`GitHub did not make it: ${r.message} (${r.status}). If the repository's plan has no environments, make ${ALERTS_SECRET} a repository secret, so every workflow of the repository can read it: gh secret set ${ALERTS_SECRET} --repo ${repo}`);
+        throw new Forbidden(`GitHub did not make it: ${r.message} (${r.status}). If the repository's plan has no environments, make ${keys.join(', ')} a repository secret, so every workflow of the repository can read it: ${keys.map((k) => `gh secret set ${k} --repo ${repo}`).join(' && ')}`);
       }
       const added = await send(run, 'POST', `${path}/deployment-branch-policies`, { name: branch, type: 'branch' });
       if (added !== undefined) throw new Error(`${githubSaid(added).message}. The environment ${name} is there with no branch, so no read can use it: add ${plain(branch)} at ${link}`);
@@ -357,7 +357,7 @@ export async function look(p: Project, cfg: ZforgeConfig, run: FullRunner, o: { 
       // `how` is given where the plan has no environments: nothing to make, and the secret's line says the rest.
       if (how !== undefined) continue;
       if ((await gh.environmentState(need.name)).state === 'ok') out.differs.push({ what: `${need.what}${note ?? ''}`, link: environments });
-      else out.changes.push(branchEnvironmentChange(p.repo, need.name, p.defaultBranch));
+      else out.changes.push(branchEnvironmentChange(p.repo, need.name, p.defaultBranch, cfg.alerts?.source === 'command' ? (cfg.alerts.secrets ?? []) : [ALERTS_SECRET]));
     } else if (need.kind === 'environment') {
       if ((await gh.environmentState(need.name)).state === 'ok') out.differs.push({ what: `${need.what} has no required reviewers, so every deploy is refused`, link: environments, stops: 'add required reviewers to the environment' });
       else if (cfg.reviewers.length === 0) out.differs.push({ what: `${need.what} needs required reviewers, and zforge.yaml names none in reviewers`, link: environments, stops: 'name reviewers in zforge.yaml' });
