@@ -189,6 +189,17 @@ On GitHub, a round that changed no code is the last one. Without a repaired vers
 - A `pom.xml` whose parent lies outside the repository may be followed to another file of the machine. This can only show names of packages with known problems.
 - Packages are not looked for in local runs.
 
+## Production alerts
+
+With `alerts` set, a second workflow reads your monitoring tool and opens issues ([guide](guides/alerts.md)). No agent and no model runs in it.
+
+- **Untrusted text.** Anyone can send an error, and the key for sending is public in every website. So the message, user, request, tags and breadcrumbs are never read into a ticket or a log. Only words that already stand in your repository or settings pass, plus numbers and dates in their right form.
+- **The key.** `ALERTS_TOKEN` may only read events. It is in the environment `zforge-alerts`, open to your default branch only, and one step of one job holds it. Without environments it is a repository secret, which other workflows can read.
+- **Rights.** The job that reads holds no right to write. The job that writes (`issues: write`) holds no key and runs no code of your project.
+- **Nothing starts.** An issue by a bot and the label `zforge-alert` start no change. A person adds `zforge`.
+- **Public repositories** get no ticket unless `alerts.publicTickets` is `true`.
+- **What stays open.** A person who pastes the error message into the ticket brings it to the agent. Fake errors can point at a real line and ask for a person's look. Whoever holds a job's token can write an issue as `github-actions[bot]`.
+
 ## The merge line
 
 With `mergeLine.enabled` (the default) zforge can merge a pull request after a person with write access comments `/zforge merge`.

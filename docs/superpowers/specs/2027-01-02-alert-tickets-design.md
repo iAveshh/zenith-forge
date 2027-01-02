@@ -1,6 +1,6 @@
 # Production alerts that open tickets
 
-Status: approach chosen by the owner on 2027-01-02 ("Alerts first, zforge fetches them"). This text waits for the owner's approval. Nothing is built. Feature flags are a separate project and come after this one.
+Status: approach chosen by the owner on 2027-01-02 ("Alerts first, zforge fetches them"). Text approved and merged (PR 137). Part 1 (`sentry` and `glitchtip`) is built, `command` is not. Feature flags are a separate project and come after this one.
 
 ## Why
 

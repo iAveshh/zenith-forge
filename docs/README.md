@@ -43,6 +43,7 @@ zforge turns a ticket into a reviewed pull request, with a person at every gate.
 | [AI review](guides/ai-review.md) | What does the AI reviewer check, and how do I set it? |
 | [Security scan](guides/security-scan.md) | A key or package holds my change. What now? |
 | [Network limits](guides/network.md) | How do I limit what agent-written code can reach? |
+| [Production alerts](guides/alerts.md) | How does an error in production become a ticket? |
 | [Your CI](guides/your-ci.md) | How do my own checks become part of the gate? |
 | [Services](guides/services.md) | How do tests use a database or other service? |
 
