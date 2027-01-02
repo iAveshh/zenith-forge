@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -81,9 +81,11 @@ describe('release-check', () => {
 });
 
 interface Step { if?: unknown; 'continue-on-error'?: unknown; id?: string; uses?: string; run?: string; with?: Record<string, unknown>; env?: Record<string, string> }
-interface Job { if?: unknown; 'continue-on-error'?: unknown; needs?: string; permissions: Record<string, string>; steps: Step[] }
-const wf = parse(readFileSync('.github/workflows/release.yml', 'utf8')) as { on: unknown; permissions: unknown; defaults: unknown; jobs: { build: Job; publish: Job } };
-const { build, publish } = wf.jobs;
+interface Job { if?: unknown; 'continue-on-error'?: unknown; needs?: string | string[]; permissions: Record<string, string>; steps: Step[] }
+const wf = parse(readFileSync('.github/workflows/release.yml', 'utf8')) as { on: unknown; permissions: unknown; defaults: unknown; jobs: { build: Job; sign: Job; publish: Job } };
+const { build, sign, publish } = wf.jobs;
+const jobs = [build, sign, publish];
+const steps = jobs.flatMap((j) => j.steps);
 const step = (job: Job, id: string): Step => {
   const s = job.steps.find((x) => x.id === id);
   if (!s) throw new Error(`no step ${id}`);
@@ -96,25 +98,59 @@ describe('the release workflow', () => {
     expect(wf.on).toEqual({ push: { tags: ['v*'] } });
   });
 
-  it('skips no step and goes on after no failure', () => {
-    for (const x of [build, publish, ...build.steps, ...publish.steps]) {
-      expect(x).not.toHaveProperty('if');
+  it('goes on after no failure, and skips only GitHub\'s own proof when the repository is not public', () => {
+    for (const x of [...jobs, ...steps]) {
+      if (x !== uses(publish, 'actions/attest')) expect(x).not.toHaveProperty('if');
       expect(x).not.toHaveProperty('continue-on-error');
     }
+    // GitHub's own signing service needs Enterprise Cloud for a repository that is not public.
+    expect(uses(publish, 'actions/attest').if).toBe("github.event.repository.visibility == 'public'");
   });
 
   it('pins every action to a commit', () => {
-    for (const s of [...build.steps, ...publish.steps]) if (s.uses) expect(s.uses).toMatch(/^actions\/[a-z-]+@[0-9a-f]{40}$/);
+    for (const s of steps) if (s.uses) expect(s.uses).toMatch(/^actions\/[a-z-]+@[0-9a-f]{40}$/);
   });
 
   it('gives write access only to the job that runs no repository code', () => {
-    expect(Object.keys(wf.jobs)).toEqual(['build', 'publish']);
+    expect(Object.keys(wf.jobs)).toEqual(['build', 'sign', 'publish']);
     expect(wf.permissions).toEqual({});
     expect(build.permissions).toEqual({ contents: 'read', actions: 'read' });
     expect(publish.permissions).toEqual({ contents: 'write', 'id-token': 'write', attestations: 'write' });
-    expect(publish.needs).toBe('build');
-    expect(publish.steps.filter((s) => s.uses).map((s) => s.uses!.split('@')[0])).toEqual(['actions/download-artifact', 'actions/attest']);
+    expect(publish.needs).toEqual(['build', 'sign']);
+    expect(publish.steps.filter((s) => s.uses).map((s) => s.uses!.split('@')[0])).toEqual(['actions/download-artifact', 'actions/download-artifact', 'actions/attest']);
     for (const s of publish.steps) expect(s.run ?? '').not.toMatch(/\b(npm|npx|node|pnpm|yarn|git)\b|scripts\//);
+  });
+
+  it('signs in a job of its own, which can write nothing to the repository', () => {
+    expect(sign.needs).toBe('build');
+    expect(sign.permissions).toEqual({ contents: 'read', 'id-token': 'write' });
+    expect(uses(sign, 'actions/checkout')).toEqual(expect.objectContaining({ uses: uses(build, 'actions/checkout').uses, with: { 'persist-credentials': false } }));
+    expect(uses(sign, 'actions/setup-node')).toEqual(uses(build, 'actions/setup-node'));
+    expect(uses(sign, 'actions/download-artifact')).toEqual(uses(publish, 'actions/download-artifact'));
+    const ids = sign.steps.map((s) => s.id ?? s.uses!.split('@')[0]);
+    expect(ids).toEqual(['actions/checkout', 'actions/setup-node', 'actions/download-artifact', 'checksum', 'install', 'sign', 'actions/upload-artifact']);
+    expect(step(sign, 'checksum')).toEqual(step(publish, 'checksum'));
+    expect(step(sign, 'install')).toEqual({ id: 'install', 'working-directory': '.github/release-sign', run: 'npm ci --ignore-scripts --no-audit --no-fund' });
+    // Only the signed file goes on: the package the publish job takes is the one the build job made.
+    expect(uses(sign, 'actions/upload-artifact').uses).toBe(uses(build, 'actions/upload-artifact').uses);
+    expect(uses(sign, 'actions/upload-artifact').with).toEqual({ name: 'signed', path: '${{ runner.temp }}/signed/', 'if-no-files-found': 'error' });
+    expect(publish.steps.filter((s) => s.uses?.startsWith('actions/download-artifact@')).map((s) => s.with)).toEqual([{ name: 'release', path: 'release' }, { name: 'signed', path: 'release' }]);
+  });
+
+  it('signs with one library at one exact version, locked', () => {
+    const pkg = JSON.parse(readFileSync('.github/release-sign/package.json', 'utf8')) as Record<string, unknown>;
+    expect(pkg['private']).toBe(true);
+    expect(pkg['dependencies']).toEqual({ '@actions/attest': '3.2.0' });
+    expect(pkg).not.toHaveProperty('devDependencies');
+    expect(pkg).not.toHaveProperty('scripts');
+    const lock = JSON.parse(readFileSync('.github/release-sign/package-lock.json', 'utf8')) as { packages: Record<string, { version?: string; resolved?: string; integrity?: string; dependencies?: unknown }> };
+    expect(lock.packages['']!.dependencies).toEqual({ '@actions/attest': '3.2.0' });
+    expect(lock.packages['node_modules/@actions/attest']!.version).toBe('3.2.0');
+    for (const [name, p] of Object.entries(lock.packages)) {
+      if (name === '') continue;
+      expect(p.resolved, name).toMatch(/^https:\/\/registry\.npmjs\.org\//);
+      expect(p.integrity, name).toMatch(/^sha512-/);
+    }
   });
 
   it('checks the release first, installs with no install scripts and no cache, and tests before it packs', () => {
@@ -130,17 +166,17 @@ describe('the release workflow', () => {
     expect(build.steps.filter((s) => s.run)[1]!.run).toContain('release-check');
   });
 
-  it('attests the package and never overwrites a release', () => {
+  it('proves the signed file before anything is published, and never overwrites a release', () => {
     expect(uses(publish, 'actions/attest').with).toEqual({ 'subject-path': 'release/*.tgz', 'create-storage-record': false });
     const run = step(publish, 'publish').run!;
     expect(run).toContain('gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag');
     expect(run).not.toMatch(/--clobber|release (upload|edit|delete)/);
     const ids = publish.steps.map((s) => s.id ?? s.uses!.split('@')[0]);
-    expect(ids).toEqual(['actions/download-artifact', 'checksum', 'actions/attest', 'publish']);
+    expect(ids).toEqual(['actions/download-artifact', 'actions/download-artifact', 'checksum', 'prove', 'actions/attest', 'publish']);
   });
 
   it('puts the tag into a script only through the environment', () => {
-    for (const s of [...build.steps, ...publish.steps]) expect(s.run ?? '').not.toContain('${{');
+    for (const s of steps) expect(s.run ?? '').not.toContain('${{');
   });
 });
 
@@ -237,5 +273,64 @@ describe('the release scripts', () => {
     expect(runStep(step(publish, 'checksum'), d, env).status).toBe(0);
     writeFileSync(join(release, 'zenith-forge-1.2.0.tgz'), 'changed');
     expect(runStep(step(publish, 'checksum'), d, env).status).toBe(1);
+  });
+
+  /** A gh that writes its arguments, one per line, to `args`, and exits with `code`. */
+  function fakeGh(d: string, code = 0): Record<string, string> {
+    const bin = join(d, 'bin');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'gh'), `#!/bin/sh\nprintf '%s\\n' "$@" > '${d}/args'\nexit ${code}\n`);
+    chmodSync(join(bin, 'gh'), 0o755);
+    return { PATH: `${bin}:${process.env['PATH']}`, TAG: 'v1.2.0', GITHUB_REPOSITORY: 'iAveshh/zenith-forge' };
+  }
+  const args = (d: string): string[] => readFileSync(join(d, 'args'), 'utf8').trimEnd().split('\n');
+
+  it('proves the signed file as `zforge update` does, and stops the job when gh refuses it', () => {
+    const d = temp();
+    const prove = step(publish, 'prove');
+    expect(runStep(prove, d, fakeGh(d)).status).toBe(0);
+    expect(args(d)).toEqual([
+      'attestation', 'verify', 'release/zenith-forge-1.2.0.tgz', '--bundle', 'release/zenith-forge-1.2.0.tgz.sigstore.json',
+      '--repo', ZFORGE_REPO, '--signer-workflow', `${ZFORGE_REPO}/.github/workflows/release.yml`, '--source-ref', 'refs/tags/v1.2.0', '--deny-self-hosted-runners',
+    ]);
+    expect(prove.env).toEqual({ GH_TOKEN: '${{ github.token }}' });
+    const e = temp();
+    expect(runStep(prove, e, fakeGh(e, 1)).status).toBe(1);
+  });
+
+  it('publishes the package, its checksum and the signed file', () => {
+    const d = temp();
+    expect(runStep(step(publish, 'publish'), d, fakeGh(d)).status).toBe(0);
+    expect(args(d).slice(-3)).toEqual(['release/zenith-forge-1.2.0.tgz', 'release/zenith-forge-1.2.0.tgz.sha256', 'release/zenith-forge-1.2.0.tgz.sigstore.json']);
+  });
+
+  /** Runs the sign step with a library that records what it is asked, so nothing is signed for real. */
+  function signStep(fake: string): { status: number | null; out: string; dir: string } {
+    const d = temp();
+    const at = join(d, '.github/release-sign');
+    const lib = join(at, 'node_modules/@actions/attest');
+    for (const dir of [lib, join(d, 'release')]) mkdirSync(dir, { recursive: true });
+    copyFileSync('.github/release-sign/sign.mjs', join(at, 'sign.mjs'));
+    writeFileSync(join(lib, 'package.json'), '{"type":"module","exports":"./index.js"}');
+    writeFileSync(join(lib, 'index.js'), `import { writeFileSync } from 'node:fs';\nexport async function attestProvenance(options) { writeFileSync('asked.json', JSON.stringify(options)); ${fake} }\n`);
+    writeFileSync(join(d, 'release/zenith-forge-1.2.0.tgz'), 'package');
+    return { ...runStep(step(sign, 'sign'), d, { RUNNER_TEMP: d, TAG: 'v1.2.0' }), dir: d };
+  }
+
+  it('signs the package with the public Sigstore service, stores nothing at GitHub, and writes the signed file', () => {
+    const r = signStep("return { bundle: { mediaType: 'm' }, certificate: 'c' };");
+    expect(r.status, r.out).toBe(0);
+    expect(JSON.parse(readFileSync(join(r.dir, 'asked.json'), 'utf8'))).toEqual({
+      subjects: [{ name: 'zenith-forge-1.2.0.tgz', digest: { sha256: createHash('sha256').update('package').digest('hex') } }],
+      sigstore: 'public-good', skipWrite: true, token: '',
+    });
+    expect(JSON.parse(readFileSync(join(r.dir, 'signed/zenith-forge-1.2.0.tgz.sigstore.json'), 'utf8'))).toEqual({ mediaType: 'm' });
+  });
+
+  it('writes no signed file when signing fails', () => {
+    const r = signStep("throw new Error('no Sigstore');");
+    expect(r.status).toBe(1);
+    expect(r.out).toContain('no Sigstore');
+    expect(existsSync(join(r.dir, 'signed/zenith-forge-1.2.0.tgz.sigstore.json'))).toBe(false);
   });
 });
