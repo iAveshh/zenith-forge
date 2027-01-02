@@ -224,7 +224,7 @@ describe('runRelease', () => {
     const s = scene();
     process.env['ZFORGE_HANDED_OVER'] = '1';
     const w = watched();
-    await expect(runRelease(NEWER, [], s.dir, w.run)).rejects.toThrow(new RegExp(`^this is zforge ${ZFORGE_VERSION}, and ZFORGE_HANDED_OVER=1 says it was already started to do this for zforge ${NEWER_RE}, which it is not: run \`gh release download v${NEWER_RE} --repo iAveshh/zenith-forge --pattern zenith-forge-${NEWER_RE}\\.tgz --dir \\.\\./zforge-${NEWER_RE}\`; when that worked, run \`npm install -g \\.\\./zforge-${NEWER_RE}/zenith-forge-${NEWER_RE}\\.tgz\`, then run this again \\(if you set ZFORGE_HANDED_OVER yourself, unset it\\)$`));
+    await expect(runRelease(NEWER, [], s.dir, w.run)).rejects.toThrow(new RegExp(`^this is zforge ${ZFORGE_VERSION}, and ZFORGE_HANDED_OVER=1 says it was already started to do this for zforge ${NEWER_RE}, which it is not: run \`gh release download v${NEWER_RE} --repo iAveshh/zenith-forge --pattern zenith-forge-${NEWER_RE}\\.tgz --dir zforge-${NEWER_RE}\`; when that worked, run \`npm install -g \\./zforge-${NEWER_RE}/zenith-forge-${NEWER_RE}\\.tgz\`, then run this again \\(if you set ZFORGE_HANDED_OVER yourself, unset it\\)$`));
     expect(w.calls).toEqual([]);
   });
 });

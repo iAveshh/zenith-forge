@@ -75,10 +75,10 @@ const SOURCES = readdirSync('src', { recursive: true, encoding: 'utf8' }).filter
 const PUBLISHED = '2.4.0';
 /** The lines of the checked way for a release. Releases from 2.4.1 on carry their signed proof, which `--bundle` takes. */
 function checkedWay(version: string): string[] {
-  const file = `../zforge-${version}/zenith-forge-${version}.tgz`;
+  const file = `./zforge-${version}/zenith-forge-${version}.tgz`;
   const bundle = compareVersions(version, '2.4.1') >= 0 ? `--bundle ${file}.sigstore.json ` : '';
   return [
-    `gh release download v${version} --repo iAveshh/zenith-forge --pattern "zenith-forge-${version}.tgz*" --dir ../zforge-${version}`,
+    `gh release download v${version} --repo iAveshh/zenith-forge --pattern "zenith-forge-${version}.tgz*" --dir zforge-${version}`,
     `gh attestation verify ${file} ${bundle}--repo iAveshh/zenith-forge --signer-workflow iAveshh/zenith-forge/.github/workflows/release.yml --source-ref refs/tags/v${version} --deny-self-hosted-runners`,
     `npm install -g ${file}`,
   ];
@@ -174,14 +174,14 @@ describe('zforge setup: the documents', () => {
     expect(block).toHaveLength(1);
     expect(block[0]!.trimEnd().split('\n')).toEqual(checkedWay(PUBLISHED));
     expect(checkedWay('2.4.0')[1]).not.toContain('--bundle');
-    expect(checkedWay('2.4.1')[1]).toContain('--bundle ../zforge-2.4.1/zenith-forge-2.4.1.tgz.sigstore.json ');
-    expect(text).toContain('--bundle ../zforge-<version>/zenith-forge-<version>.tgz.sigstore.json');
+    expect(checkedWay('2.4.1')[1]).toContain('--bundle ./zforge-2.4.1/zenith-forge-2.4.1.tgz.sigstore.json ');
+    expect(text).toContain('--bundle ./zforge-<version>/zenith-forge-<version>.tgz.sigstore.json');
     expect(text).toContain('2.4.0 and older');
   });
 
   it('the release steps say to add --bundle to the checked way', () => {
     const step4 = read('docs/maintainers.md').split('\n').find((l) => l.startsWith('4. When the release is there'))!;
-    expect(step4).toContain('--bundle ../zforge-<version>/zenith-forge-<version>.tgz.sigstore.json');
+    expect(step4).toContain('--bundle ./zforge-<version>/zenith-forge-<version>.tgz.sigstore.json');
   });
 
   it('says once in Get started that gh must be signed in with access to the repository', () => {

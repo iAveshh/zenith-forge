@@ -18,8 +18,8 @@ This release makes zforge ready for a private zenith-forge repository: a release
 - **Install 2.4.1 on every computer with 2.4.0 or older:**
 
   ```bash
-  gh release download v2.4.1 --repo iAveshh/zenith-forge --pattern zenith-forge-2.4.1.tgz --dir ../zforge-2.4.1
-  npm install -g ../zforge-2.4.1/zenith-forge-2.4.1.tgz
+  gh release download v2.4.1 --repo iAveshh/zenith-forge --pattern zenith-forge-2.4.1.tgz --dir zforge-2.4.1
+  npm install -g ./zforge-2.4.1/zenith-forge-2.4.1.tgz
   ```
 
   Run the second only when the first worked.

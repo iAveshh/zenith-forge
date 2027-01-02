@@ -32,13 +32,14 @@ export const CLI_PATH = '.zforge/zforge.mjs';
 export const WORKFLOW = '.github/workflows/zforge.yml';
 /**
  * The two commands that install a release, the second only after the first: run together, npm would install whatever
- * file is there when the download failed. `gh` sends the login, which a private repository needs. The folder is outside
- * the project, and the text is the same in bash, PowerShell and cmd. A file that is already there stops the download.
+ * file is there when the download failed. `gh` sends the login, which a private repository needs. The folder is inside
+ * the current one, because a user may not write beside the home folder. The text is the same in bash, PowerShell and
+ * cmd. A file that is already there stops the download.
  */
 export const installCommands = (version: string): [string, string] => {
-  const folder = `../zforge-${version}`;
+  const folder = `zforge-${version}`;
   const file = `zenith-forge-${version}.tgz`;
-  return [`gh release download v${version} --repo iAveshh/zenith-forge --pattern ${file} --dir ${folder}`, `npm install -g ${folder}/${file}`];
+  return [`gh release download v${version} --repo iAveshh/zenith-forge --pattern ${file} --dir ${folder}`, `npm install -g ./${folder}/${file}`];
 };
 /** `installCommands` as a sentence of a message. */
 export const installText = (version: string): string => {

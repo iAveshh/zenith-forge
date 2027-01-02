@@ -35,11 +35,11 @@ It works for projects set up with 2.0.0 or later. You need the `workflow` permis
 `zforge update` moves your project. The `zforge` command on your computer stays as it is. To move it, run these two commands with the new version. Your `gh` login must be able to read `iAveshh/zenith-forge`.
 
 ```bash
-gh release download v<version> --repo iAveshh/zenith-forge --pattern zenith-forge-<version>.tgz --dir ../zforge-<version>
-npm install -g ../zforge-<version>/zenith-forge-<version>.tgz
+gh release download v<version> --repo iAveshh/zenith-forge --pattern zenith-forge-<version>.tgz --dir zforge-<version>
+npm install -g ./zforge-<version>/zenith-forge-<version>.tgz
 ```
 
-Run the second only when the first worked. A file that is already there stops the first: delete the folder `../zforge-<version>` and run it again.
+Run the second only when the first worked. A file that is already there stops the first: delete the folder `zforge-<version>` and run it again.
 
 ## When the zenith-forge repository is private
 
