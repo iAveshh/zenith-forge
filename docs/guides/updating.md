@@ -35,11 +35,17 @@ It works for projects set up with 2.0.0 or later. You need the `workflow` permis
 `zforge update` moves your project. The `zforge` command on your computer stays as it is. To move it, run these two commands with the new version. Your `gh` login must be able to read `iAveshh/zenith-forge`.
 
 ```bash
-gh release download v<version> --repo iAveshh/zenith-forge --pattern zenith-forge-<version>.tgz --clobber
-npm install -g ./zenith-forge-<version>.tgz
+gh release download v<version> --repo iAveshh/zenith-forge --pattern zenith-forge-<version>.tgz --dir ../zforge-<version>
+npm install -g ../zforge-<version>/zenith-forge-<version>.tgz
 ```
 
-zforge 2.4.0 and older ask GitHub for the proof of origin, which a private repository does not have. Install 2.4.1 or newer on such a computer while the zenith-forge repository is public.
+Run the second only when the first worked. A file that is already there stops the first: delete the folder `../zforge-<version>` and run it again.
+
+## When the zenith-forge repository is private
+
+Releases up to 2.4.0 have their proof of origin only at GitHub, which a private repository may not serve. So, before the switch, run `zforge update` in each of your projects and merge its pull request, and install 2.4.1 or newer on each computer.
+
+A computer that still has 2.4.0 after the switch can use the two commands above, with a login that can read the repository. Only `zforge update` of that version, and the install address that it prints, do not work.
 
 ## What `--open-changes` does
 

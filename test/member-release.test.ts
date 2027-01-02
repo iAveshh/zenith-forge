@@ -224,7 +224,7 @@ describe('runRelease', () => {
     const s = scene();
     process.env['ZFORGE_HANDED_OVER'] = '1';
     const w = watched();
-    await expect(runRelease(NEWER, [], s.dir, w.run)).rejects.toThrow(new RegExp(`^this is zforge ${ZFORGE_VERSION}, and ZFORGE_HANDED_OVER=1 says it was already started to do this for zforge ${NEWER_RE}, which it is not: install it with \`gh release download v${NEWER_RE} --repo iAveshh/zenith-forge --pattern zenith-forge-${NEWER_RE}\\.tgz --clobber ; npm install -g \\./zenith-forge-${NEWER_RE}\\.tgz\`, then run this again \\(if you set ZFORGE_HANDED_OVER yourself, unset it\\)$`));
+    await expect(runRelease(NEWER, [], s.dir, w.run)).rejects.toThrow(new RegExp(`^this is zforge ${ZFORGE_VERSION}, and ZFORGE_HANDED_OVER=1 says it was already started to do this for zforge ${NEWER_RE}, which it is not: run \`gh release download v${NEWER_RE} --repo iAveshh/zenith-forge --pattern zenith-forge-${NEWER_RE}\\.tgz --dir \\.\\./zforge-${NEWER_RE}\`; when that worked, run \`npm install -g \\.\\./zforge-${NEWER_RE}/zenith-forge-${NEWER_RE}\\.tgz\`, then run this again \\(if you set ZFORGE_HANDED_OVER yourself, unset it\\)$`));
     expect(w.calls).toEqual([]);
   });
 });
@@ -268,7 +268,7 @@ describe('fetchRelease', () => {
     ['the sha256 file has a second line', (s: Scene) => { const t = good(); const hash = createHash('sha256').update(t).digest('hex'); s.release(NEWER, t, sum(hash) + sum('0'.repeat(64))); }, /does not have the sha256/],
     ['the sha256 file is missing', (s: Scene) => s.release(NEWER, good(), null), new RegExp(`^release v${NEWER_RE} has no file zenith-forge-${NEWER_RE}\\.tgz\\.sha256, so nothing of it was run$`)],
     ['the package file is missing', (s: Scene) => { s.release(NEWER, good()); rmSync(join(s.dir, `releases/v${NEWER}/zenith-forge-${NEWER}.tgz`)); }, new RegExp(`^release v${NEWER_RE} has no file zenith-forge-${NEWER_RE}\\.tgz, so`)],
-    ['the attestation fails', (s: Scene) => { s.release(NEWER, good()); s.mode({ badAttestation: true }); }, new RegExp(`^gh could not confirm that the release workflow of iAveshh/zenith-forge built zenith-forge-${NEWER_RE}\\.tgz, so nothing of it was run$`)],
+    ['the attestation fails', (s: Scene) => { s.release(NEWER, good()); s.mode({ badAttestation: true }); }, new RegExp(`^gh could not confirm that the release workflow of iAveshh/zenith-forge built zenith-forge-${NEWER_RE}\\.tgz, so nothing of it was run\\. Releases up to 2\\.4\\.0 have their proof only at GitHub, which a private repository may not serve: update to 2\\.4\\.1 or later$`)],
     ['this gh has no attestation command', (s: Scene) => { s.release(NEWER, good()); s.mode({ noAttestation: true }); }, /^your gh cannot check where a release comes from, so nothing was downloaded: update gh: https:\/\/cli\.github\.com$/],
     ['this gh has not the flags', (s: Scene) => { s.release(NEWER, good()); s.mode({ oldFlags: true }); }, /update gh: https:\/\/cli\.github\.com$/],
     ['the release does not exist', (s: Scene) => s.release('1.2.0', good()), new RegExp(`^there is no release v${NEWER_RE} of iAveshh/zenith-forge$`)],
@@ -553,7 +553,7 @@ describe('zforge settings set in a project of a newer version', () => {
     expect(r.code).toBe(1);
     expect(r.err.split('\n')).toEqual([
       `getting zforge ${NEWER}: it is checked, then it runs this command`,
-      expect.stringMatching(new RegExp(`^this is zforge ${ZFORGE_VERSION}, and ZFORGE_HANDED_OVER=1 says it was already started to do this for zforge ${NEWER_RE}, which it is not: install it with \`gh release download `)),
+      expect.stringMatching(new RegExp(`^this is zforge ${ZFORGE_VERSION}, and ZFORGE_HANDED_OVER=1 says it was already started to do this for zforge ${NEWER_RE}, which it is not: run \`gh release download `)),
       '',
     ]);
     expect(s.calls().filter((c) => c[0] === 'release')).toHaveLength(1);

@@ -11,7 +11,7 @@ import { constants } from 'node:os';
 import { join } from 'node:path';
 import { compareVersions } from '../harness/index.js';
 import { ZFORGE_VERSION } from '../version.js';
-import { installLine } from './check.js';
+import { installText } from './check.js';
 import { api, ProjectError, type Runner } from './project.js';
 import { tempFolder } from './temp.js';
 import { unpack } from './unpack.js';
@@ -101,7 +101,11 @@ async function into(dir: string, version: string, run: Runner): Promise<string> 
   const checked = own(name, bytes);
   const bundle = carried ? ['--bundle', own(signed, readFileSync(join(download, signed)))] : [];
   const proof = await run('gh', ['attestation', 'verify', checked, ...bundle, '--repo', ZFORGE_REPO, '--signer-workflow', SIGNER, '--source-ref', `refs/tags/${tag}`, '--deny-self-hosted-runners']);
-  if (proof.exitCode !== 0) throw new ProjectError(`gh could not confirm that the release workflow of ${ZFORGE_REPO} built ${name}, ${NOTHING_RUN}`);
+  if (proof.exitCode !== 0) {
+    // Without the signed file gh asked GitHub, which keeps no proof for a repository that is private on most plans.
+    const why = carried ? '' : '. Releases up to 2.4.0 have their proof only at GitHub, which a private repository may not serve: update to 2.4.1 or later';
+    throw new ProjectError(`gh could not confirm that the release workflow of ${ZFORGE_REPO} built ${name}, ${NOTHING_RUN}${why}`);
+  }
 
   const out = join(dir, 'unpacked');
   const why = unpack(bytes, out);
@@ -170,7 +174,7 @@ export const start = (file: string, args: string[], cwd: string, env: Record<str
 export async function runRelease(version: string, argv: string[], cwd: string, run: Runner): Promise<number> {
   // A program that was started for another version never starts one itself, so this cannot go round.
   if (process.env['ZFORGE_HANDED_OVER'] === '1') {
-    throw new ProjectError(`this is zforge ${ZFORGE_VERSION}, and ZFORGE_HANDED_OVER=1 says it was already started to do this for zforge ${version}, which it is not: install it with \`${installLine(version)}\`, then run this again (if you set ZFORGE_HANDED_OVER yourself, unset it)`);
+    throw new ProjectError(`this is zforge ${ZFORGE_VERSION}, and ZFORGE_HANDED_OVER=1 says it was already started to do this for zforge ${version}, which it is not: ${installText(version)}, then run this again (if you set ZFORGE_HANDED_OVER yourself, unset it)`);
   }
   process.stderr.write(`getting zforge ${version}: it is checked, then it runs this command\n`);
   const release = await fetched(version, run);

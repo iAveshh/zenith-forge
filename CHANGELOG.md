@@ -9,13 +9,22 @@ This release makes zforge ready for a private zenith-forge repository: a release
 ### Changed
 
 - **A release carries its proof of origin.** It holds `zenith-forge-<v>.tgz.sigstore.json`, signed with the public Sigstore service, and `zforge update` checks the download against it. A release without that file (2.4.0 and older) is checked through GitHub, as before. Nothing is run without a valid proof.
-- **Installing needs your GitHub login.** `check`, `update` and the documents name `gh release download` and then `npm install -g` of the file.
+- **Installing needs your GitHub login.** `check`, `update` and the documents name two commands: `gh release download`, then `npm install -g` of the file.
 - **The logo in zforge's comments has a new address**, which GitHub serves to everyone. Comments with the old address are still known as zforge's own.
 
 ### Needs your attention
 
-- **Update zforge to 2.4.1 on every computer with 2.4.0 or older before the repository goes private.** Older versions ask GitHub for the proof of origin, and a private repository has none, so they can no longer update. While the repository is public, run `gh release download v2.4.1 --repo iAveshh/zenith-forge --pattern zenith-forge-2.4.1.tgz --clobber` and then `npm install -g ./zenith-forge-2.4.1.tgz`.
-- Update each project with `zforge update` and merge its pull request. Until then its workflow writes the old logo address.
+- **Before the repository goes private, run `zforge update` in each project and merge its pull request.** Releases up to 2.4.0 have their proof of origin only at GitHub, which a private repository may not serve. Until a project is updated, its workflow also writes the old logo address.
+- **Install 2.4.1 on every computer with 2.4.0 or older:**
+
+  ```bash
+  gh release download v2.4.1 --repo iAveshh/zenith-forge --pattern zenith-forge-2.4.1.tgz --dir ../zforge-2.4.1
+  npm install -g ../zforge-2.4.1/zenith-forge-2.4.1.tgz
+  ```
+
+  Run the second only when the first worked.
+- A computer that still has 2.4.0 after the switch can use these two commands too, with a login that can read the repository. Only its `zforge update`, and the install address that it prints, do not work.
+- A status app built from 2.4.0 or older must be built again to know the new logo line.
 - Comments written before keep the old address. Their logo is gone when the repository is private.
 - Your `gh` login must then be able to read `iAveshh/zenith-forge`.
 - Signing and updating from a private repository were not tried on real GitHub yet.
