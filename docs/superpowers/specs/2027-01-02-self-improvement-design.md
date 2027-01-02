@@ -1,6 +1,6 @@
 # zforge improves itself: a guided loop, test first
 
-Date: 2027-01-02. Status: direction chosen by the owner on 2027-01-02 (card "Choose how zforge should improve itself": "Guided loop, test first"). This text waits for the owner's yes. Nothing is built.
+Date: 2027-01-02. Status: approved by the owner on 2027-01-02 (cards "Choose how zforge should improve itself": "Guided loop, test first", and "Approve the self-improvement design"). Step one is being built (`superpowers/plans/2027-01-02-draft-test.md`).
 
 Short version with picture and sources: https://claude.ai/artifact/Lgwd6z23Xga5HWBLUsAD5j
 
