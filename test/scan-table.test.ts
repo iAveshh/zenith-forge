@@ -233,15 +233,15 @@ describe('the packages on the pull request', () => {
     expect(block).toContain('6 commits and 2 package files checked · nothing open, 2 packages not checked\n');
     const lines = shown(block).split('\n').filter((l) => l.startsWith('- '));
     expect(lines).toEqual([
-      '- Warning: com.h2database:h2 in `pom.xml` was not checked: its version is set outside these files',
-      '- 2 packages not checked: their version is set outside these files.',
+      '- Warning: com.h2database:h2 in `pom.xml` was not checked: no exact version in the package files',
+      '- 2 packages not checked: no exact version in the package files.',
     ]);
   });
 
   it('says it for one package, beside open ones, and without a readable lock file', () => {
     const one = both(record([], { packages: part([pkg()], { unchecked: 1 }) }));
     expect(one.row[1]).toBe('1 open, 1 package not checked');
-    expect(one.block).toContain('- 1 package not checked: its version is set outside these files.');
+    expect(one.block).toContain('- 1 package not checked: no exact version in the package files.');
     expect(both(record([], { packages: part([], { files: 0, unchecked: 1 }) })).row[1]).toBe('nothing open, 1 package not checked');
     expect(both(record([], { packages: part([], { unchecked: 1 }) }), 'warn', 'warn').row[1]).toBe('nothing open, 1 package not checked (warn only)');
   });

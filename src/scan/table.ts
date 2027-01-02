@@ -33,7 +33,7 @@ export function packageEntry(f: Package, secrets: string[]): string {
   const safe = safeIn(secrets);
   const text = (s: string): string => plain(safe(s));
   const file = literal(safe(f.file));
-  if (f.kind === 'unversioned') return `- Warning: ${text(f.name)} in ${file} was not checked: its version is set outside these files`;
+  if (f.kind === 'unversioned') return `- Warning: ${text(f.name)} in ${file} was not checked: no exact version in the package files`;
   const unreadable = f.kind === 'unreadable';
   const allowed = f.allowed === undefined ? '' : `: ${allowedBy(f.allowed, safe)}`;
   if (f.kind === 'stale') {
@@ -92,8 +92,7 @@ function sorted<T extends { state: string; allowed?: unknown }>(found: T[], stop
   };
 }
 
-const uncheckedNote = (n: number): string =>
-  `- ${counted(n, 'package')} not checked: ${n === 1 ? 'its' : 'their'} version is set outside these files.`;
+const uncheckedNote = (n: number): string => `- ${counted(n, 'package')} not checked: no exact version in the package files.`;
 
 /** An agent that takes a key out of the file repairs nothing, since a person must replace it: "repaired" is 0 for keys. */
 function keysPart(record: ScanRecord | null, mode: Mode, secrets: string[]): Part {

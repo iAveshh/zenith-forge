@@ -72,7 +72,7 @@ export function reviewFactsText(o: {
   }
   const missing = o.unchecked ?? 0;
   if (missing > 0) {
-    parts.push(`Trusted check: ${missing} ${missing === 1 ? 'package of this change was' : 'packages of this change were'} not checked for known problems: ${missing === 1 ? 'its' : 'their'} version is set outside these files. Nothing the security scan says covers ${missing === 1 ? 'it' : 'them'}.`);
+    parts.push(`Trusted check: ${missing} ${missing === 1 ? 'package of this change was' : 'packages of this change were'} not checked for known problems: no exact version for ${missing === 1 ? 'it' : 'them'} is in the package files. Nothing the security scan says covers ${missing === 1 ? 'it' : 'them'}.`);
   }
   const ac = o.spec === undefined ? 0 : criteriaCount(o.spec);
   if (ac > 0) {

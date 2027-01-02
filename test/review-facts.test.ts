@@ -32,8 +32,8 @@ describe('reviewFactsText', () => {
   });
   it('says how many packages the package scan did not check', () => {
     const o = { e2e: undefined, appStarted: true, previous: null };
-    expect(reviewFactsText({ ...o, unchecked: 2 })).toBe('Review facts: Trusted check: 2 packages of this change were not checked for known problems: their version is set outside these files. Nothing the security scan says covers them.');
-    expect(reviewFactsText({ ...o, unchecked: 1 })).toContain('1 package of this change was not checked for known problems: its version is set outside these files.');
+    expect(reviewFactsText({ ...o, unchecked: 2 })).toBe('Review facts: Trusted check: 2 packages of this change were not checked for known problems: no exact version for them is in the package files. Nothing the security scan says covers them.');
+    expect(reviewFactsText({ ...o, unchecked: 1 })).toContain('1 package of this change was not checked for known problems: no exact version for it is in the package files.');
     expect(reviewFactsText({ ...o, unchecked: 0 })).toBe('');
   });
   it('names the findings the second look did not confirm, by id only (C4)', () => {
