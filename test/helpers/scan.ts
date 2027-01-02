@@ -171,7 +171,8 @@ export function osvStandIn(dir: string, body: string): string {
  * A program in the place of OSV-Scanner that reads the folder. A lock file holds JSON: a list of
  * `[name, version, ...[problem, severity, repaired version]]`; other text holds no package, and a file that starts with
  * BROKEN cannot be read. `package.json`, `*.in` and `*.list` files are no lock files. In a requirements file as zforge
- * writes it, each `name==version` line is a package, and `django==3.2` has a serious problem.
+ * writes it, each `name==version` line is a package, and `django==3.2` has a serious problem. Of a .NET project file and
+ * a `pom.xml` the packages written in one line are read, one of version 6.6.6 with a serious problem.
  *
  * A pipeline test steers it with a folder `osv-control` two levels above the program's own temporary folder: each start
  * is noted in its file `runs`, and while it holds `no-list` the lists cannot be loaded.
@@ -205,17 +206,25 @@ const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => {
   const text = fs.readFileSync(p, 'utf8');
   if (text.startsWith('BROKEN')) return console.error('Error running ruby/gemfilelock extractor: ' + p.slice(1) + ': could not extract: bad');
   const pinned = (l) => l.split('==').concat(l === 'django==3.2' ? [['GHSA-django', '9.8', '4.0']] : []);
-  const list = /^zforge-requirements-/.test(e.name) ? text.split('\\n').filter((l) => l.includes('==')).map(pinned)
+  // A .NET project file: its PackageReference elements. A pom.xml: its dependencies, without those with a property.
+  const project = /[.](cs|fs)proj$/.test(e.name);
+  const xml = project ? [...text.matchAll(/<PackageReference Include="([^"]*)"(?: Version="([^"]*)")?/g)].map((m) => [m[1], m[2] || ''])
+    : e.name === 'pom.xml' ? [...text.matchAll(/<dependency><groupId>([^<]*)<[/]groupId><artifactId>([^<]*)<[/]artifactId>(?:<version>([^<]*)<[/]version>)?/g)]
+      .filter((m) => !(m[3] || '').includes('$')).map((m) => [m[1] + ':' + m[2], m[3] || '']) : undefined;
+  const ecosystem = project ? 'NuGet' : e.name === 'pom.xml' ? 'Maven' : 'RubyGems';
+  const serious = ([name, version]) => [name, version].concat(version === '6.6.6' ? [['GHSA-' + name, '9.8', '7.0.0']] : []);
+  const list = xml ? xml.map(serious) : /^zforge-requirements-/.test(e.name) ? text.split('\\n').filter((l) => l.includes('==')).map(pinned)
     : text.startsWith('[') ? JSON.parse(text) : [];
   read++;
   console.error('Scanned ' + p + ' file and found ' + list.length + ' packages');
   const packages = list.map(([name, version, ...problems]) => {
     found += problems.length;
+    // The version LOCAL stands for the project's own package, which the program lists without one.
     return {
-      package: { name, version, ecosystem: 'RubyGems' },
+      package: version === 'LOCAL' ? { name, version: '', ecosystem, purl: 'pkg:npm/' + name + '?source=LOCAL' } : { name, version, ecosystem },
       groups: problems.map(([id, severity]) => ({ ids: [id], aliases: ['CVE-of-' + id], max_severity: severity })),
       vulnerabilities: problems.map(([id, , fixed]) => ({ id, summary: 'Summary of ' + id,
-        affected: [{ package: { name, ecosystem: 'RubyGems' }, ranges: [{ type: 'ECOSYSTEM', events: fixed ? [{ introduced: '0' }, { fixed }] : [] }] }] })),
+        affected: [{ package: { name, ecosystem }, ranges: [{ type: 'ECOSYSTEM', events: fixed ? [{ introduced: '0' }, { fixed }] : [] }] }] })),
     };
   });
   results.push({ source: { path: p, type: 'lockfile' }, packages });

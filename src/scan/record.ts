@@ -16,6 +16,8 @@ export interface PackagesPart {
   failed: string | null;
   files: number;
   existing: number;
+  /** Packages that were not looked at because their version is not known; absent when there is none. */
+  unchecked?: number;
   found: (PackageFinding & { state: 'open' | 'allowed' | 'gone'; allowed?: Allow })[];
   more?: number;
   moreSerious?: number;
@@ -61,7 +63,7 @@ const allow = z.strictObject({ by: z.string().max(CAP.by), at: z.string().max(40
 const packageFinding = z
   .strictObject({
     id: z.string().regex(/^pkg-[0-9a-f]{6,64}$/),
-    kind: z.enum(['problem', 'unreadable', 'stale']),
+    kind: z.enum(['problem', 'unreadable', 'stale', 'unversioned']),
     level: z.enum(['stop', 'warn']),
     ecosystem: z.string().max(CAP.ecosystem),
     name: z.string().max(CAP.name),
@@ -82,6 +84,7 @@ const packagesPart = z.strictObject({
   failed: z.string().max(CAP.failed).nullable(),
   files: whole,
   existing: whole,
+  unchecked: whole.optional(),
   found: z.array(packageFinding).max(PACKAGES_MAX),
   more: whole.optional(),
   moreSerious: whole.optional(),
@@ -230,6 +233,7 @@ export function mergePackages(prev: PackagesPart | undefined, scan: PackageScan 
   const live = (f: Package): boolean => f.state !== 'gone';
   return {
     state: scan.state, of: scan.of, failed: null, files: looked.files, existing: looked.existing, found,
+    ...(scan.state === 'unchanged' || scan.unchecked === undefined ? {} : { unchecked: scan.unchecked }),
     ...cut(all.filter(live), found.filter(live), (f) => f.level === 'stop'),
   };
 }
@@ -238,6 +242,10 @@ export function mergePackages(prev: PackagesPart | undefined, scan: PackageScan 
 export const openKeys = (r: ScanRecord): ScanRecord['keys'] => r.keys.filter((k) => k.state === 'open' && k.confidence !== 'low');
 /** The package findings that hold a change. */
 export const openPackages = (r: ScanRecord): Package[] => r.packages?.found.filter((f) => f.state === 'open' && f.level === 'stop') ?? [];
+
+/** How many packages the newest look did not check; 0 where the package scan is off or gave no result. */
+export const uncheckedPackages = (r: ScanRecord | null, modes: ScanModes): number =>
+  modes.packages === 'off' || r?.packages === undefined || r.packages.failed !== null ? 0 : (r.packages.unchecked ?? 0);
 
 /** The modes, with a part in `stop` mode that the record does not have taken as off: CI looks at it, not this computer. */
 export function presentModes(r: ScanRecord | null, modes: ScanModes): ScanModes {

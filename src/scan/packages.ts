@@ -4,6 +4,9 @@
  * those of `PACKAGE_FILE_FAMILIES` and every file that a requirements file names with `-r`. Files below `node_modules/`
  * are left out. A file named only with `-c` is read for the files it names with `-r`, and is not looked at itself:
  * constraints install nothing.
+ *
+ * Versions that the program does not find are given to it in files of zforge's own (central versions of .NET). A package
+ * whose version stays unknown is counted, and listed when the change brings it in: it is not looked at.
  */
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -12,15 +15,16 @@ import { dirname, join, resolve } from 'node:path';
 import picomatch from 'picomatch';
 import { removeQuietly } from './betterleaks.js';
 import { findingIds, hardenedGit, type Git } from './keys.js';
+import { centralVersions, projectFile, projectVersions, propertyDependencies, type Declared } from './manifests.js';
 import { packageName, runOsv, TOTAL_MS, type OsvProblem, type OsvRun } from './osv.js';
 import { readRequirements, type Requirements } from './requirements.js';
 import { isStaleSource, isStaleHelper, staleEntries, type OsvPackage } from './stale.js';
 import { OSV_VERSION, type ToolResult } from './tool.js';
 
-export interface PackageFinding { id: string; kind: 'problem' | 'unreadable' | 'stale'; level: 'stop' | 'warn'; ecosystem: string; name: string; version: string; file: string; problem: string; title: string; severity: number | null; fixed: string[]; first?: true; partial?: true }
+export interface PackageFinding { id: string; kind: 'problem' | 'unreadable' | 'stale' | 'unversioned'; level: 'stop' | 'warn'; ecosystem: string; name: string; version: string; file: string; problem: string; title: string; severity: number | null; fixed: string[]; first?: true; partial?: true }
 export type PackageScan =
   | { ok: true; state: 'unchanged'; of: string }
-  | { ok: true; state: 'checked' | 'no-lock-file'; of: string; files: number; existing: number; findings: PackageFinding[] }
+  | { ok: true; state: 'checked' | 'no-lock-file'; of: string; files: number; existing: number; unchecked?: number; findings: PackageFinding[] }
   | { ok: false; of: string; detail: string };
 
 const SHA = /^[0-9a-f]{40}$/;
@@ -28,6 +32,8 @@ const MAX_FILE = 50 << 20;
 const MAX_FILES = 5000;
 const MAX_BATCH = 64 << 20;
 const STOP_FROM = 7;
+/** Raised when the same package files can give another result, so that an earlier result is not reused. */
+const SCAN_RULES = 2;
 
 /** The names of package files by language: `PACKAGE_FILES` of the settings, and the other names the program reads. */
 export const PACKAGE_FILE_FAMILIES: Readonly<Record<string, readonly string[]>> = {
@@ -171,36 +177,82 @@ function withinLimits(before: Listing, change: Listing): void {
   }
 }
 
-/** Writes one side; gives the paths of the requirements files as they are written, with the paths of the repository. */
-async function writeSide(git: Git, dir: string, { files, requirements }: Listing): Promise<Map<string, string>> {
+interface Written {
+  /** The requirements files as they are written, with the paths of the repository. */
+  names: Map<string, string>;
+  /** zforge's own files with versions, with the path of the file that the versions are of. */
+  added: Map<string, string>;
+  /** The names with a literal version of each Directory.Packages.props, by its folder, in lower case. */
+  central: Map<string, Set<string>>;
+  /** What each project file says of versions in its references, by its path, in lower case. */
+  projects: Map<string, { known: Set<string>; unclear: Set<string> }>;
+  /** Packages whose version is not known, and that the program may not list. */
+  unlisted: Pick<OsvPackage, 'file' | 'name' | 'ecosystem'>[];
+}
+
+const isCentral = (path: string): boolean => path.split('/').at(-1) === 'Directory.Packages.props';
+const isProject = (path: string): boolean => /\.(cs|fs)proj$/.test(path);
+const lower = (names: string[]): Set<string> => new Set(names.map((n) => n.toLowerCase()));
+
+/** Writes one side. */
+async function writeSide(git: Git, dir: string, { files, requirements }: Listing): Promise<Written> {
   mkdirSync(dir, { recursive: true });
   const write = (path: string, bytes: Buffer | string): void => {
     const to = join(dir, ...path.split('/'));
     mkdirSync(dirname(to), { recursive: true });
     writeFileSync(to, bytes);
   };
+  const out: Written = { names: new Map(), added: new Map(), central: new Map(), projects: new Map(), unlisted: [] };
+  /** A name the program surely reads, in the folder of the file. */
+  const beside = (path: string, name: string): string => `${path.slice(0, path.lastIndexOf('/') + 1)}${name}`;
+  /** So that no file of the change is written over, whatever its name is. */
+  const taken = new Set(files.map(([path]) => path.toLowerCase()));
+  let number = 0;
+  const give = (path: string, versions: Declared['versions']): void => {
+    if (versions.length === 0) return;
+    let name: string;
+    do name = beside(path, `zforge-versions-${number++}.csproj`);
+    while (taken.has(name.toLowerCase()));
+    write(name, projectFile(versions));
+    out.added.set(name, path);
+  };
+  const read = (path: string, bytes: Buffer): void => {
+    if (isCentral(path)) {
+      const { versions, global } = centralVersions(bytes);
+      out.central.set(folderOf(path), lower(versions.map(([name]) => name)));
+      out.unlisted.push(...global.map((name) => ({ file: path, name, ecosystem: 'NuGet' })));
+      give(path, versions);
+    } else if (isProject(path)) {
+      const { versions, unclear } = projectVersions(bytes);
+      out.projects.set(path, { known: lower(versions.map(([name]) => name)), unclear: new Set(unclear) });
+      give(path, versions);
+    } else if (path.split('/').at(-1) === 'pom.xml') {
+      out.unlisted.push(...propertyDependencies(bytes).map((name) => ({ file: path, name, ecosystem: 'Maven' })));
+    }
+  };
   // As they are: all but the requirements files by their name, which the program would take for such.
   // Left: the program follows the relativePath of a pom.xml parent out of this folder; that only adds packages.
   const asTheyAre = files.filter(([path]) => writable(path) && !isRequirements(path));
-  await eachBlob(git, asTheyAre.map(([, blob]) => blob), (bytes, i) => write(asTheyAre[i]![0], bytes));
-  const names = new Map<string, string>();
+  await eachBlob(git, asTheyAre.map(([, blob]) => blob), (bytes, i) => {
+    write(asTheyAre[i]![0], bytes);
+    read(asTheyAre[i]![0], bytes);
+  });
   for (const [path, { text }] of requirements) {
     if (text === null || !writable(path)) continue;
-    // A name the program surely reads, in the folder of the file.
-    const name = `${path.slice(0, path.lastIndexOf('/') + 1)}zforge-requirements-${names.size}.txt`;
+    const name = beside(path, `zforge-requirements-${out.names.size}.txt`);
     write(name, text);
-    names.set(name, path);
+    out.names.set(name, path);
   }
-  return names;
+  return out;
 }
 
-async function runOnBoth(program: string, git: Git, before: Listing, change: Listing, deadline: number): Promise<{ run: OsvRun; names: Map<string, string>[] }> {
+async function runOnBoth(program: string, git: Git, before: Listing, change: Listing, deadline: number): Promise<{ run: OsvRun; written: Written[] }> {
   // mkdtemp makes it with mode 700.
   const dir = mkdtempSync(join(tmpdir(), 'zforge-packages-'));
   try {
     const scan = join(dir, 'scan');
-    const names = [await writeSide(git, join(scan, 'before'), before), await writeSide(git, join(scan, 'change'), change)];
-    return { run: await runOsv({ program, folder: scan, totalMs: Math.max(1, deadline - Date.now()) }), names };
+    const written = [await writeSide(git, join(scan, 'before'), before), await writeSide(git, join(scan, 'change'), change)];
+    return { run: await runOsv({ program, folder: scan, totalMs: Math.max(1, deadline - Date.now()) }), written };
   } finally {
     removeQuietly(dir);
   }
@@ -210,14 +262,49 @@ async function runOnBoth(program: string, git: Git, before: Listing, change: Lis
  * `full`: the read files that hold a package. `broken`: files that could not be read; `partial`: requirements files that
  * were read but for an include, which are in `read` too.
  */
-interface Side { paths: string[]; other: Set<string>; read: Set<string>; full: Set<string>; broken: Set<string>; partial: Set<string>; requirements: Listing['requirements']; problems: OsvProblem[]; packages: OsvPackage[] }
+interface Side { paths: string[]; other: Set<string>; read: Set<string>; full: Set<string>; broken: Set<string>; partial: Set<string>; requirements: Listing['requirements']; problems: OsvProblem[]; packages: OsvPackage[]; unversioned: Unversioned[] }
+
+/** A package of a file whose version is not known, so that it was not looked at. */
+interface Unversioned { file: string; ecosystem: string; name: string }
+
+/** Empty, or a property or an item of the build in the place of the version. */
+const NO_VERSION = /^$|\$[({]|[%@]\(/;
+/** One package under its spellings: NuGet takes no notice of case. */
+const known = (p: Unversioned): string => JSON.stringify([p.ecosystem, p.ecosystem === 'NuGet' ? p.name.toLowerCase() : packageName(p.name, p.ecosystem)]);
+
+/** Whether the project file itself, or the nearest Directory.Packages.props, gives this reference its version. */
+function givenElsewhere(p: Unversioned, { central, projects }: Written): boolean {
+  const own = projects.get(p.file);
+  const name = p.name.toLowerCase();
+  if (own === undefined || own.unclear.has(name)) return false;
+  if (own.known.has(name)) return true;
+  for (let folder = folderOf(p.file); ; folder = folderOf(folder)) {
+    const names = central.get(folder);
+    if (names !== undefined || folder === '') return names?.has(name) ?? false;
+  }
+}
+
+/** The packages without a known version, each once for a file. */
+function unversionedOf(packages: OsvPackage[], written: Written): Unversioned[] {
+  const listed = new Set(packages.map((p) => JSON.stringify([p.file, p.name])));
+  const found = [
+    ...packages.filter((p) => !p.local && NO_VERSION.test(p.version) && !givenElsewhere(p as Unversioned, written)),
+    ...written.unlisted.filter((p) => !listed.has(JSON.stringify([p.file, p.name]))),
+  ].map((p): Unversioned => ({ file: p.file, ecosystem: p.ecosystem ?? '', name: p.name }));
+  return [...new Map(found.map((p) => [JSON.stringify([p.file, known(p)]), p])).values()];
+}
 
 /** What the run says about the files below `name`, with paths of the repository. */
-function side(run: Extract<OsvRun, { ok: true }>, name: 'before' | 'change', listing: Listing, names: Map<string, string>): Side {
+function side(run: Extract<OsvRun, { ok: true }>, name: 'before' | 'change', listing: Listing, written: Written): Side {
+  const { names, added } = written;
   const prefix = `${name}/`;
   const original = (path: string): string => names.get(path) ?? path;
-  const own = (paths: string[]): string[] => paths.filter((p) => p.startsWith(prefix)).map((p) => original(p.slice(prefix.length)));
-  const ofSide = <T extends { file: string }>(found: T[]): T[] => found.filter((p) => p.file.startsWith(prefix)).map((p) => ({ ...p, file: original(p.file.slice(prefix.length)) }));
+  // A file of zforge's own says nothing about whether the file that it stands for could be read.
+  const own = (paths: string[]): string[] => paths.filter((p) => p.startsWith(prefix) && !added.has(p.slice(prefix.length))).map((p) => original(p.slice(prefix.length)));
+  const ofSide = <T extends { file: string }>(found: T[]): T[] => found.filter((p) => p.file.startsWith(prefix)).map((p) => {
+    const file = p.file.slice(prefix.length);
+    return { ...p, file: added.get(file) ?? original(file) };
+  });
   const problems = ofSide(run.problems);
   const empty = new Set(run.empty);
   const requirements = [...listing.requirements];
@@ -225,10 +312,13 @@ function side(run: Extract<OsvRun, { ok: true }>, name: 'before' | 'change', lis
   const read = new Set(own(run.read));
   // What the program should read and says nothing about is unreadable, as are the files that were not written.
   for (const [path] of listing.files) if ((isRead(path) || listing.requirements.has(path)) && !read.has(path)) broken.add(path);
+  // One of zforge's own files that was not read holds versions that were not looked at.
+  const readAll = new Set(run.read);
+  for (const [name, path] of added) if (!readAll.has(`${prefix}${name}`)) broken.add(path);
   for (const file of broken) read.delete(file);
   const full = new Set(own(run.read.filter((p) => !empty.has(p))).filter((p) => read.has(p)));
   const partial = new Set(requirements.filter(([path, r]) => r.broken && read.has(path)).map(([path]) => path));
-  return { paths: listing.files.map(([path]) => path), other: listing.other, read, full, broken, partial, requirements: listing.requirements, problems, packages: ofSide(run.packages) };
+  return { paths: listing.files.map(([path]) => path), other: listing.other, read, full, broken, partial, requirements: listing.requirements, problems, packages: ofSide(run.packages), unversioned: unversionedOf(ofSide(run.packages), written) };
 }
 
 const folderOf = (path: string): string => path.slice(0, Math.max(path.lastIndexOf('/'), 0));
@@ -288,6 +378,14 @@ function unreadableFiles(before: Side, change: Side): Draft[] {
   ];
 }
 
+/** The packages that the change brings in without a known version: they only warn. */
+function newUnversioned(before: Side, change: Side): Draft[] {
+  const there = new Set(before.unversioned.map((p) => JSON.stringify([p.file, known(p)])));
+  return change.unversioned
+    .filter((p) => !there.has(JSON.stringify([p.file, known(p)])))
+    .map((p) => ({ kind: 'unversioned', level: 'warn', ...p, version: '', problem: '', title: 'its version is not known', severity: null, fixed: [] }));
+}
+
 /** The texts of these files of a side. */
 async function texts(git: Git, { files }: Listing, wanted: (path: string) => boolean): Promise<Map<string, string>> {
   const picked = files.filter(([path]) => wanted(path));
@@ -314,21 +412,23 @@ function withIds(drafts: Draft[]): PackageFinding[] {
   const sorted = [...drafts].sort((a, b) => (order(a) < order(b) ? -1 : 1));
   const places = sorted.map((f) => {
     if (f.kind === 'unreadable') return [f.kind, f.file];
+    if (f.kind === 'unversioned') return [f.kind, f.file, f.ecosystem, f.name];
     return f.kind === 'stale' ? [f.kind, f.file, f.name, f.version] : [f.kind, f.ecosystem, f.name, f.version, f.problem];
   });
   const ids = findingIds(places, undefined, 'pkg-');
   return sorted.map((f, i) => ({ id: ids[i]!, ...f }));
 }
 
-async function compare(git: Git, run: Extract<OsvRun, { ok: true }>, names: Map<string, string>[], listings: { before: Listing; change: Listing }, of: string): Promise<PackageScan> {
-  const before = side(run, 'before', listings.before, names[0]!);
-  const change = side(run, 'change', listings.change, names[1]!);
+async function compare(git: Git, run: Extract<OsvRun, { ok: true }>, written: Written[], listings: { before: Listing; change: Listing }, of: string): Promise<PackageScan> {
+  const before = side(run, 'before', listings.before, written[0]!);
+  const change = side(run, 'change', listings.change, written[1]!);
   // All package files removed is a result; otherwise no file that can be read on either side is not.
   const state = change.paths.length > 0 && before.read.size === 0 && change.read.size === 0 ? 'no-lock-file' : 'checked';
   const existing = new Set(before.problems.map((p) => JSON.stringify([p.ecosystem, p.name, p.version]))).size;
   const stale = await stalePackages(git, listings.before, listings.change, change);
-  const findings = withIds([...newProblems(before, change.problems), ...unreadableFiles(before, change), ...stale]);
-  return { ok: true, state, of, files: change.read.size, existing, findings };
+  const findings = withIds([...newProblems(before, change.problems), ...unreadableFiles(before, change), ...stale, ...newUnversioned(before, change)]);
+  const unchecked = new Set(change.unversioned.map(known)).size;
+  return { ok: true, state, of, files: change.read.size, existing, ...(unchecked === 0 ? {} : { unchecked }), findings };
 }
 
 /**
@@ -348,7 +448,7 @@ export async function scanPackages(o: { program: () => Promise<ToolResult>; gitD
     const change = await packageFiles(git, o.tip);
     // A link or submodule where a package file was decides a finding too.
     const replaced = before.files.map(([path]) => path).filter((path) => change.other.has(path));
-    of = createHash('sha256').update(JSON.stringify([OSV_VERSION, before.files, change.files, replaced])).digest('hex');
+    of = createHash('sha256').update(JSON.stringify([OSV_VERSION, SCAN_RULES, before.files, change.files, replaced])).digest('hex');
     if (of === o.known) return { ok: true, state: 'same' };
     if (JSON.stringify(before.files) === JSON.stringify(change.files)) return { ok: true, state: 'unchanged', of };
     withinLimits(before, change);
@@ -356,9 +456,9 @@ export async function scanPackages(o: { program: () => Promise<ToolResult>; gitD
     const deadline = Date.now() + TOTAL_MS;
     const program = await o.program();
     if (!program.ok) throw new Failed(`the scan program was not installed (${program.why}): ${program.detail}`);
-    const { run, names } = await runOnBoth(program.path, git, before, change, deadline);
+    const { run, written } = await runOnBoth(program.path, git, before, change, deadline);
     if (!run.ok) throw new Failed(run.detail);
-    return await compare(git, run, names, { before, change }, of);
+    return await compare(git, run, written, { before, change }, of);
   } catch (e) {
     return { ok: false, of, detail: reason(e) };
   }
