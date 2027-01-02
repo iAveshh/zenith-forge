@@ -40,7 +40,8 @@ export async function readCheckAllows(comments: IssueComment[], isPerson: IsPers
       : reason.length > SCAN_REASON_MAX ? `the reason is longer than ${SCAN_REASON_MAX} characters. Write the command again as a new comment.`
       : null;
     if (why !== null) answers.push({ comment: c.id, text: `${answeredMarker(c.id)}\n${notRun({ kind: 'allow', login: c.login }, why)}` });
-    else out.parts[kind] = { ...part!, allowed: { by: c.login, at: c.at, reason, comment: c.id, id, keys: listKeys(part!) } };
+    // A missing result has no problems of its own: the list allowed before stays allowed when the check runs again.
+    else out.parts[kind] = { ...part!, allowed: { by: c.login, at: c.at, reason, comment: c.id, id, keys: part!.state === 'none' ? part!.allowed?.keys ?? {} : listKeys(part!) } };
   }
   return { record: out, answers, failed: false };
 }

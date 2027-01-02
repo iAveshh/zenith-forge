@@ -131,8 +131,8 @@ const NO_LINTER = checks(undefined, undefined, ['zforge found no linter for this
 const REWRITES = [/(?:^|\s)(--(?:fix|write|apply|apply-unsafe))(?=[\s=;&|]|$)/, /\bprettier\b[^;&|]*?\s(-w)(?=[\s;&|]|$)/];
 /** `tsc` that watches: it never ends. */
 const WATCHES = [/\btsc\b[^;&|]*?\s(--watch|-w)(?=[\s=;&|]|$)/];
-/** Another script that a script runs: `npm run x`, `pnpm x`, `yarn x`. */
-const RUNS_SCRIPT = /\b(?:npm|pnpm|yarn)\s+(?:run\s+)?([\w:.-]+)/g;
+/** Another script that a script runs: `npm run x`, `pnpm x`, `yarn x`, with options before the name. */
+const RUNS_SCRIPT = /\b(?:npm|pnpm|yarn)\s+(?:(?:-[\w-]*(?:=\S+)?|run|run-script)\s+)*([\w:.][\w:.-]*)/g;
 
 /** The checks of a package.json: its own scripts, else `tsc` when TypeScript is installed and set up. */
 function nodeChecks(pkg: unknown, script: (name: string) => string, tsc: string, tsconfig: boolean): Checks {
@@ -240,11 +240,24 @@ export function detectStack(root: string): DetectedStack | null {
     const section = (file: string, name: string): boolean => new RegExp(`^\\[${name}\\]`, 'm').test(text(file) ?? '');
     const run = (tool: string, args: string): string => (prefix !== undefined ? `${prefix} ${args}` : tool === 'pyright' ? args : `python3 -m ${args}`);
     const notes: string[] = [];
+    // What the project names at all: in any requirement, with or without a condition.
+    const named = new Set([
+      ...['requirements.txt', ...DEV_REQUIREMENTS].flatMap((f) => (text(f) ?? '').split('\n').map(packageName)),
+      ...tomlArrays(text('pyproject.toml') ?? '').flatMap(([key, items]) => {
+        const poetry = /^tool\.poetry\.(?:dependencies|dev-dependencies|group\.[^.]+\.dependencies)\.([^.]+)/.exec(key)?.[1];
+        if (poetry !== undefined) return [packageName(poetry)];
+        return /^(?:project\.(?:optional-)?dependencies|dependency-groups\.|tool\.uv\.dev-dependencies)/.test(key) ? items.map(packageName) : [];
+      }),
+    ]);
     const pick = (key: string, check: string, tools: [tool: string, args: string, set: boolean][]): string | undefined => {
       const set = tools.filter(([, , isSet]) => isSet);
       const found = set.find(([tool]) => installed.has(tool));
       if (found !== undefined) return run(found[0], found[1]);
-      for (const [tool, args] of set) notes.push(`${tool} is set up in this project but its install command does not bring it, so no ${check} check was set: add ${tool} to the dependencies, then set ${key} to ${run(tool, args)}`);
+      for (const [tool, args] of set) {
+        notes.push(named.has(tool)
+          ? `${tool} is listed but not always installed (it is optional or has a condition), so no ${check} check was set: make it an ordinary dependency, then set ${key} to ${run(tool, args)}`
+          : `${tool} is set up in this project but its install command does not bring it, so no ${check} check was set: add ${tool} to the dependencies, then set ${key} to ${run(tool, args)}`);
+      }
       return undefined;
     };
     const lint = pick('stack.lintCommand', 'lint', [
@@ -337,8 +350,10 @@ export function detectStack(root: string): DetectedStack | null {
       || /^\s*channel\s*=\s*["']stable["']/m.test(toml)
       || /^\s*profile\s*=\s*["'](?:default|complete)["']/m.test(toml)
       || tomlArrays(toml).some(([key, items]) => key === 'toolchain.components' && items.includes('clippy'));
+    // The plain form of the file is only a channel name: it has no place for components.
+    const plain = file === 'rust-toolchain' && !/^\s*\[toolchain\]/m.test(toml);
     return comes ? checks('cargo clippy -- -D warnings', undefined)
-      : checks(undefined, undefined, [`${file} pins a toolchain that may come without clippy, so no lint check was set: add components = ["clippy"] to it, then set stack.lintCommand to cargo clippy -- -D warnings`]);
+      : checks(undefined, undefined, [`${file} pins a toolchain that may come without clippy, so no lint check was set: add components = ["clippy"] to it${plain ? ' (write it in the TOML form for that, with [toolchain] and the channel below it)' : ''}, then set stack.lintCommand to cargo clippy -- -D warnings`]);
   };
   const found = [
     node(),

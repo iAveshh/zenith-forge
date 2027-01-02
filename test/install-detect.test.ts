@@ -351,6 +351,22 @@ describe('detectStack: checks that could not run, or would change files', () => 
     }
   });
 
+  it('a plain rust-toolchain file: the note says components needs the TOML form', () => {
+    const plain = found({ 'Cargo.toml': '', 'rust-toolchain': '1.80.0\n' }).checksNote;
+    expect(plain).toContain('[toolchain]');
+    expect(found({ 'Cargo.toml': '', 'rust-toolchain': '[toolchain]\nchannel = "1.80.0"\n' }).checksNote).not.toContain('TOML form');
+    expect(found({ 'Cargo.toml': '', 'rust-toolchain.toml': '[toolchain]\nchannel = "1.80.0"\n' }).checksNote).not.toContain('TOML form');
+  });
+
+  it.each<[string, Record<string, string>]>([
+    ['optional in poetry', { 'poetry.lock': '', 'pyproject.toml': '[tool.poetry.dependencies]\nruff = { version = "*", optional = true }\n[tool.ruff]\n' }],
+    ['in an extra that is not installed', { 'pyproject.toml': '[project.optional-dependencies]\nlint = ["ruff"]\n[tool.ruff]\n' }],
+    ['with a marker', { 'requirements.txt': 'ruff ; sys_platform == "win32"\n', 'ruff.toml': '' }],
+  ])('a tool that is %s: the note says it is listed but not always installed', (_name, files) => {
+    expect(found(files).checksNote).toContain('ruff is listed but not always installed');
+    expect(found({ 'requirements.txt': 'flask\n', 'ruff.toml': '' }).checksNote).not.toContain('is listed');
+  });
+
   it('poetry: an optional dependency is not installed', () => {
     for (const toml of [
       '[tool.poetry.dependencies]\nruff = { version = "*", optional = true }\n[tool.ruff]\n',
@@ -383,6 +399,8 @@ describe('detectStack: checks that could not run, or would change files', () => 
     ['--apply-unsafe', { lint: 'biome check --apply-unsafe .' }],
     ['prettier -w', { lint: 'prettier -w src && eslint .' }],
     ['a quoted --fix', { lint: 'eslint . "--fix"' }],
+    ['a script it runs with an option before the name', { lint: 'npm run -s lint:fix', 'lint:fix': 'eslint . --fix' }],
+    ['a script it runs with an option before run', { lint: 'pnpm --silent run lint:fix', 'lint:fix': 'eslint . --fix' }],
   ])('a lint script that changes files through %s is not proposed', (_name, scripts) => {
     const f = found({ 'package.json': pkg(scripts) });
     expect(f.lintCommand).toBeUndefined();

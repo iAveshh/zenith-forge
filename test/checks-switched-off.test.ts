@@ -160,6 +160,12 @@ describe('long untrusted lines', () => {
     expect(quick(added('a.ts', ...Array.from({ length: 100 }, () => `'${"\\'".repeat(4999)}`))).comments).toEqual([]);
   });
 
+  it('pairs lines packed with any in linear time', () => {
+    const line = (i: number): string => `const a${i}: [${'x: any, '.repeat(1200)}] = y;`;
+    const lines = Array.from({ length: 300 }, (_, i) => line(i));
+    expect(quick([...head('a.ts'), `@@ -1,${lines.length} +1,${lines.length} @@`, ...lines.map((l) => `-${l}`), ...lines.map((l) => `+${l}`), ''].join('\n')).comments).toEqual([]);
+  });
+
   it('pairs very many hits in linear time', () => {
     const n = 40000;
     const body = [...Array.from({ length: n }, (_, i) => `-a${i}  # noqa: A`), ...Array.from({ length: n }, (_, i) => `+b${i}  # noqa: B`)];

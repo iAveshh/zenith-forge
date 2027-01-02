@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readCheckAllows } from '../src/checks/allow.js';
-import { checksFact, mergePart, type CheckPart, type ChecksRecord } from '../src/checks/record.js';
+import { checksFact, isOpen, mergePart, type CheckPart, type ChecksRecord } from '../src/checks/record.js';
 import type { IssueComment } from '../src/github/client.js';
 import { readAllows, runKind } from '../src/github/command.js';
 import type { ScanRecord } from '../src/scan/record.js';
@@ -39,6 +39,14 @@ describe('readCheckAllows', () => {
     const part = mergePart(undefined, 'lint', 'npm run lint', 127, { state: 'none', new: [], old: null, why: 'gone' }, 'sig');
     const out = await readCheckAllows([allow(1, 'alice', `${part.id} known`)], isPerson, record({ parts: { lint: part, types: found('types') } }), []);
     expect(fact(out.record)).toBe('clean');
+  });
+  it('an allow of a missing result keeps the list allowed before', async () => {
+    const first = await readCheckAllows([allow(1, 'alice', `${LINT} x`)], isPerson, record(), []);
+    const gone = mergePart(first.record.parts.lint, 'lint', 'npm run lint', 127, { state: 'none', new: [], old: null, why: 'gone' }, 'sig');
+    const second = await readCheckAllows([allow(2, 'alice', `${gone.id} y`)], isPerson, { ...first.record, parts: { lint: gone } }, []);
+    expect(second.record.parts.lint!.allowed!.id).toBe(gone.id);
+    const back = mergePart(second.record.parts.lint, 'lint', 'npm run lint', 1, { state: 'compared', new: [problem('one')], old: 0 }, 'sig');
+    expect(isOpen(back)).toBe(false);
   });
   it('leaves what was given unchanged and does not read a comment twice', async () => {
     const r = record();

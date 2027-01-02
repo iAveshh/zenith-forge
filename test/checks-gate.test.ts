@@ -71,7 +71,7 @@ describe('the comment of await-checks', () => {
     const out = text(r);
     expect(out).toContain('<!-- zforge:await-checks ');
     expect(out).toContain('**zforge stopped: the lint and type checks find new problems in this change.**');
-    expect(out).toContain('tried to repair them twice');
+    expect(out).toContain('the builder could not repair them');
     expect(out).toContain(`\`/zforge allow ${r.parts.lint!.id} <reason>\``);
     expect(out).toContain(`\`/zforge allow ${r.parts.types!.id} <reason>\``);
     expect(out).toContain('comment `/zforge`');
@@ -131,6 +131,40 @@ describe('the comment of await-checks', () => {
   });
 });
 
+describe('the words of the comment', () => {
+  it('says the builder could not repair them only when the rounds are spent', () => {
+    expect(text(record())).toContain('No agent goes on: the builder could not repair them.');
+    const early = text(record({ fixRounds: 1 }));
+    expect(early).toContain('A person decides now.');
+    expect(early).not.toContain('builder could not');
+    expect(early).not.toContain('twice');
+  });
+  it('counts no allowed problem among the rest', () => {
+    const many = (n: number): CheckPart['new'] => Array.from({ length: n }, (_, i) => problem(`m${i}`));
+    const first = found('lint', many(130));
+    const allowed = { by: 'a', at: 'x', reason: 'r', comment: 1, id: first.id!, keys: first.keys! };
+    const part = mergePart({ ...first, allowed }, 'lint', 'npm run lint', 1, { state: 'compared', new: many(160), old: 0 }, 'sig');
+    const out = text(record({ parts: { lint: part } }));
+    expect(out).toContain('- and 10 more');
+  });
+  it('a check without a result is allowed to go on without it, not as a list', () => {
+    const r = record({ parts: { lint: noResult('lint', 'gone') } });
+    const out = text(r);
+    expect(out).toContain('lets the change go on without this check');
+    expect(out).not.toMatch(/\blist\b/);
+    const both = text(record({ parts: { lint: noResult('lint', 'gone'), types: found('types', [problem('Type error')]) } }));
+    expect(both).toContain('lets the change go on without this check');
+    expect(both).toContain('When the list is right as it is');
+  });
+  it('with nothing open says what holds the change', () => {
+    const out = text(record({ parts: {} }));
+    expect(out).toContain('**zforge stopped: this change is held by the lint and type checks.**');
+    expect(out).toContain('comment `/zforge`');
+    expect(out).not.toContain('stopped: .');
+    expect(out).not.toContain('/zforge allow');
+  });
+});
+
 describe('gate checks', () => {
   const posts: string[] = [];
   const gh = {
@@ -149,6 +183,14 @@ describe('gate checks', () => {
     expect(await post({ checks: record() })).toBeNull();
     expect(await post({ checks: record(), asked: true })).toBeNull();
     expect(await post({ checks: record({ parts: { lint: found('lint', [problem(), problem('Other')]) } }) })).not.toBeNull();
+  });
+  it('says a list again when another one was said since', async () => {
+    posts.length = 0;
+    const a = record();
+    const b = record({ parts: { lint: found('lint', [problem('Other')]) } });
+    for (const checks of [a, b, a]) expect(await post({ checks })).not.toBeNull();
+    expect(await post({ checks: a })).toBeNull();
+    expect(posts.at(-1)).toContain(a.parts.lint!.id);
   });
   it('a missing result, an unfinished run and unchecked code are said again to a person who asks', async () => {
     for (const o of [{ checks: record({ parts: { lint: noResult('lint', 'gone') } }) }, { checks: record({ unfinished: true, parts: {} }) }, { unchecked: true }]) {
@@ -181,6 +223,24 @@ describe('what a person sees elsewhere', () => {
 });
 
 describe('zforge gate --kind checks', () => {
+  it('knows its own newest comment when the GitHub App wrote it', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'zforge-checks-gate-'));
+    try {
+      const log = join(dir, 'gh.log');
+      const r0 = record({ codeSig: 'c'.repeat(64) });
+      const said = { id: 1, body: checksWaitText(r0, { secrets: [] }).text, created_at: '2027-01-02T10:00:00Z', user: { login: 'zforge-acme[bot]', id: 5, type: 'Bot' } };
+      writeFileSync(join(dir, 'comments.json'), JSON.stringify([[said]]));
+      writeFileSync(join(dir, 'gh'), `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> ${JSON.stringify(log)}\ncase "$*" in *--paginate*) cat ${JSON.stringify(join(dir, 'comments.json'))};; *) echo '{}';; esac\n`, { mode: 0o755 });
+      const yaml = readFileSync(resolve('test/fixtures/zforge.valid.yaml'), 'utf8').replace('stack:\n', 'stack:\n  lintCommand: npm run lint\n');
+      writeFileSync(join(dir, 'zforge.yaml'), `${yaml}\ngithub: { app: { slug: zforge-acme, clientId: Iv1.abcdef, botId: 5 } }\nnetwork: { mode: report }\n`);
+      writeFileSync(join(dir, 'checks.json'), checksText(r0));
+      const r = spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), resolve('src/cli.ts'), 'gate', '--kind', 'checks', '--repo', 'o/r', '--pr', '4', '--record', 'checks.json', '--config', 'zforge.yaml'], { cwd: dir, encoding: 'utf8', env: { ...process.env, PATH: `${dir}:${process.env['PATH']}` } });
+      expect(r.status, r.stderr).toBe(0);
+      expect(readFileSync(log, 'utf8')).not.toContain('zforge stopped');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
   it('posts the comment of the record, without a check that is not set any more', () => {
     const dir = mkdtempSync(join(tmpdir(), 'zforge-checks-gate-'));
     try {

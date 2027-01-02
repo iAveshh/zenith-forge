@@ -706,7 +706,9 @@ export async function postGate(gh: GateClient, g: GateInput, warn: (m: string) =
     case 'checks': {
       if (g.checks === undefined && g.unchecked !== true) return 'skipped';
       const { mark, text, again } = checksWaitText(g.checks ?? null, { secrets: g.secrets ?? [], unchecked: g.unchecked === true });
-      return has(mark) && !(g.asked === true && again) ? 'skipped' : post(text);
+      // Only the newest one counts: after lists A, B and A again, the comment with B's id must not be the last word.
+      const newest = own().filter((b) => b.startsWith('<!-- zforge:await-checks ')).at(-1);
+      return newest?.startsWith(mark) === true && !(g.asked === true && again) ? 'skipped' : post(text);
     }
     case 'ci': {
       const ci = g.ci;

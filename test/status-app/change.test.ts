@@ -1091,6 +1091,10 @@ describe('the lint and type checks in the status view', () => {
     const v = await checked(await withLint(), [comment]);
     expect([v.stage, v.status, v.waitingSince]).toEqual(['await-checks', 'waiting', '2027-01-02T10:00:00Z']);
   });
+  it('says nothing of a record that is not of the command that is set', async () => {
+    const other = await config((c) => ({ ...c, stack: { ...c.stack, lintCommand: 'npm run other' } }));
+    expect((await checked(other)).stage).not.toBe('await-checks');
+  });
   it('reads nothing with no command set', async () => {
     expect((await checked(await config())).stage).not.toBe('await-checks');
   });

@@ -204,25 +204,26 @@ function changedScripts(commands: readonly string[], before: Record<string, stri
   return [...seen].filter((n) => own(before, n) !== own(after, n));
 }
 
-interface Found { hunk: number; whole: string; key: string; line: number; text: string; used?: true }
+/** `whole`, `key`: the numbers of the trimmed line and of what was found, so that a long line is not copied once for each hit. */
+interface Found { hunk: number; whole: number; key: number; line: number; text: string; used?: true }
 
 /** The added hits that no removed one pairs with (see the file header). Both passes count in maps, never search. */
 function unpaired(added: Found[], removed: Found[]): Found[] {
   const moved = new Map<string, Found[]>();
   for (const r of removed) {
-    const k = `${r.whole}\0${r.key}`;
+    const k = `${r.whole} ${r.key}`;
     const same = moved.get(k);
     if (same === undefined) moved.set(k, [r]);
     else same.push(r);
   }
   // Whole lines first, so that an edited line cannot use up the partner of a moved one.
   const left = added.filter((a) => {
-    const r = moved.get(`${a.whole}\0${a.key}`)?.pop();
+    const r = moved.get(`${a.whole} ${a.key}`)?.pop();
     if (r !== undefined) r.used = true;
     return r === undefined;
   });
   const edited = new Map<string, number>();
-  const inHunk = (f: Found): string => `${f.hunk}\0${f.key}`;
+  const inHunk = (f: Found): string => `${f.hunk} ${f.key}`;
   for (const r of removed) if (!r.used) edited.set(inHunk(r), (edited.get(inHunk(r)) ?? 0) + 1);
   return left.filter((a) => {
     const n = edited.get(inHunk(a)) ?? 0;
@@ -240,13 +241,26 @@ export function switchedOff(diff: string, o: { commands: readonly string[]; scri
   const rules = new Set<string>();
   let added: Found[] = [];
   let removed: Found[] = [];
+  const numbers = new Map<string, number>();
+  const numberOf = (s: string): number => {
+    let n = numbers.get(s);
+    if (n === undefined) numbers.set(s, (n = numbers.size));
+    return n;
+  };
   readDiff(diff, {
     line: (file, sign, text, line, hunk) => {
       const path = file.new ?? file.old;
       if (path === null || isEvidence(path)) return;
       const read = text.slice(0, LINE_MAX);
-      const whole = read.trim();
-      for (const h of hits(path, read)) (sign === '+' ? added : removed).push({ ...h, hunk, line, whole });
+      const found = hits(path, read);
+      if (found.length === 0) return;
+      const whole = numberOf(read.trim());
+      // The hits of one line share few keys: the same text is looked up once.
+      let last = { text: '', n: -1 };
+      for (const h of found) {
+        if (last.n < 0 || h.key !== last.text) last = { text: h.key, n: numberOf(h.key) };
+        (sign === '+' ? added : removed).push({ text: h.text, key: last.n, hunk, line, whole });
+      }
     },
     end: (file) => {
       for (const p of [file.from, file.old, file.to, file.new]) if (p !== null && isConfig(p)) rules.add(p);

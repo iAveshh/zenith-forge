@@ -467,7 +467,8 @@ export async function readChangeAndText(c: ReadClient, repo: string, pr: PullSum
     const record = text === undefined ? null : parseChecksRecord(text);
     if (record !== null) {
       const checks = checksFact(record, { commands: { ...(lint === undefined ? {} : { lint }), ...(types === undefined ? {} : { types }) }, codeSig: record.codeSig });
-      if (checks !== undefined) facts.checks = checks;
+      // `unchecked`: the record is not of the commands that are set, which says nothing about a wait.
+      if (checks !== undefined && checks.state !== 'unchecked') facts.checks = checks;
     }
   }
   const labelEvents = labelEventsFromRest(rawEvents);

@@ -20,11 +20,18 @@ function line(kind: Kind, p: Problem, secrets: string[]): string {
   return `- ${where}: ${data(p.rule === null ? p.message : `${p.message} [${p.rule}]`, secrets)}`;
 }
 
+/** How many problems of a check are open: of the whole list where its keys are kept, else the unlisted ones count too. */
+function openCount(p: CheckPart): number {
+  if (p.keys === undefined) return openProblems(p).length + (p.more ?? 0);
+  const allowed = p.allowed?.keys ?? {};
+  return Object.entries(p.keys).reduce((sum, [k, n]) => sum + Math.max(0, n - (allowed[k] ?? 0)), 0);
+}
+
 /** At most LISTED_MAX of what is open, and the count of the rest. */
 function openList(held: [Kind, CheckPart][], secrets: string[]): string {
   const all = held.flatMap(([kind, p]) => openProblems(p).map((q) => line(kind, q, secrets)));
   const shown = all.slice(0, LISTED_MAX);
-  const left = all.length - shown.length + held.reduce((n, [, p]) => n + (p.more ?? 0), 0);
+  const left = held.reduce((n, [, p]) => n + openCount(p), 0) - shown.length;
   return [...shown, ...(left > 0 ? [`- and ${left} more`] : [])].join('\n');
 }
 
@@ -58,14 +65,19 @@ export function checksWaitText(r: ChecksRecord | null, o: { secrets: string[]; u
     const p = r.parts[kind];
     return p !== undefined && isOpen(p) ? [[kind, p]] : [];
   });
+  if (held.length === 0) return plain('held', 'this change is held by the lint and type checks', 'The change waits until they have run again.');
   const none = held.some(([, p]) => p.state === 'none');
   const why = none ? 'No agent goes on: a check without a result leaves nothing for an agent to repair.'
-    : `No agent goes on: the builder tried to repair them ${CHECKS_FIX_ROUNDS === 2 ? 'twice' : `${CHECKS_FIX_ROUNDS} times`}.`;
-  const allows = held.flatMap(([kind, p]) => (p.id === undefined ? [] : [`For the ${NAME[kind]} check: \`/zforge allow ${p.id} <reason>\``]));
+    : r.fixRounds >= CHECKS_FIX_ROUNDS ? 'No agent goes on: the builder could not repair them.'
+    : 'No agent goes on here. A person decides now.';
+  const allows = (without: boolean): string[] =>
+    held.flatMap(([kind, p]) => ((p.state === 'none') !== without || p.id === undefined ? [] : [`For the ${NAME[kind]} check: \`/zforge allow ${p.id} <reason>\``]));
+  const lists = allows(false);
+  const missing = allows(true);
   const todo = box('WARNING', [
     '**What to do:** repair the cause and push, then comment `/zforge`.',
-    'When the list is right as it is, accept it with a reason, one comment for each check:',
-    ...allows,
+    ...(lists.length === 0 ? [] : ['When the list is right as it is, accept it with a reason, one comment for each check:', ...lists]),
+    ...(missing.length === 0 ? [] : ['An allow with a reason lets the change go on without this check\'s result:', ...missing]),
     'To run the checks again, comment `/zforge`.',
   ].join('\n'));
   const set = createHash('sha256').update(JSON.stringify(held.map(([kind, p]) => [kind, p.id]))).digest('hex').slice(0, 16);

@@ -7,6 +7,7 @@ import { checksText, mergePart, parseChecksRecord, type ChecksRecord } from '../
 import { validateEvidenceName } from '../src/cli/evidence.js';
 import { RECORD_NAMES } from '../src/evidence/record-names.js';
 import { heldAfterSettle } from '../src/review/settled.js';
+import { onlyZforgeWrites } from '../src/scan/record.js';
 
 const CLI = resolve('src/cli.ts');
 const FIXTURE = resolve('test/fixtures/zforge.valid.yaml');
@@ -55,6 +56,12 @@ describe('zforge facts --checks', () => {
     expect(run(['facts', '--change', 'c1', '--checks-record', 'checks.json']).status).not.toBe(0);
     expect(run(['facts', '--change', 'c1', '--checks-code', SIG]).status).not.toBe(0);
     expect(run(['facts', '--change', 'c1', '--checks', '--checks-code', 'abc']).status).not.toBe(0);
+  });
+});
+
+describe('the key scan and the record of the checks', () => {
+  it('a key in checks.json is for a person, as in the other records of zforge', () => {
+    expect(onlyZforgeWrites('zforge-evidence/c1/checks.json', 'c1')).toBe(true);
   });
 });
 

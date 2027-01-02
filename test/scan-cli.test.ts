@@ -191,6 +191,7 @@ describe('scan covered', () => {
     expect(await covered(f)).toBe('yes');
     botCommit(f, 'zforge-evidence/c1/security-scan.json');
     botCommit(f, 'zforge-evidence/c1/ai-review-replies.json');
+    botCommit(f, 'zforge-evidence/c1/checks.json');
     expect(await covered(f)).toBe('yes');
     expect(await covered(f, f.base)).toBe('no');
     botCommit(f, 'zforge-evidence/c2/cost.json');
