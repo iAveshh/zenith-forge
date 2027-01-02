@@ -1,6 +1,6 @@
 # Features that start switched off: feature flags
 
-Status: direction chosen by the owner on 2027-01-02 (alerts first, then flags "with any flag tool"). This full design waits for the owner's yes. Nothing is built. Reviewed by an agent other than the author; its 13 findings are worked in.
+Status: direction chosen by the owner on 2027-01-02 (alerts first, then flags "with any flag tool"). The owner approved this design on 2027-01-02, with flags proposed by the agent for every change that users see. Nothing is built; it follows the lint and type checks. Reviewed by an agent other than the author; its 13 findings are worked in.
 
 ## Why
 
@@ -78,7 +78,7 @@ The Design section of a spec has one line, in one of three forms:
 
 The comment "Spec ready" shows this line (new: today it shows goals and questions only). So the person who approves the spec decides it. To change it they write `/zforge revise no flag` or `/zforge revise put it behind a flag`. `evidence write` refuses a spec without the line. Where a person edits the spec by hand and the line is gone, the checks of section 5 stop the change and say so.
 
-The agent proposes a flag for new or changed behaviour that users see. It proposes none for:
+The agent proposes a flag for new or changed behaviour that users see (the owner's choice; the other way was a flag only when the ticket asks). It proposes none for:
 
 - an error that is being repaired, and every security repair;
 - a database change (the old and the new code must both work with it, flag or not);
