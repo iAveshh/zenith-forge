@@ -9,6 +9,7 @@ import { readRequirements } from '../src/scan/requirements.js';
 import { PACKAGE_FILE_FAMILIES, scanPackages, type PackageFinding } from '../src/scan/packages.js';
 import { mergePackages } from '../src/scan/record.js';
 import { centralVersions, pomVersions, projectVersions } from '../src/scan/manifests.js';
+import { noManifests, readManifest, unversionedOf } from '../src/scan/versions.js';
 import { PACKAGE_FILES } from '../src/config/schema.js';
 import { OSV_VERSION, type ToolResult } from '../src/scan/tool.js';
 import { lookingOsv, newRepo, osvStandIn, type Repo } from './helpers/scan.js';
@@ -1295,5 +1296,23 @@ describe('the reader of project files', () => {
       <ItemGroup>${entry('A', 'plain')}<PackageVersion Include="B" Version="[$(Plain)]" />${['Twice', 'Conditional', 'Nested', 'Grouped', 'Chosen', 'Absent'].map((p) => entry(p, p)).join('')}</ItemGroup></Project>`));
     expect(found.versions).toEqual([['A', '4.5.3'], ['B', '4.5.3']]);
     expect([...found.unclear]).toEqual(['twice', 'conditional', 'nested', 'grouped', 'chosen', 'absent']);
+  });
+
+  // 3,000 project files beside a props file of 30,000 entries took seconds, and more of either would take the whole scan.
+  it('reads the names of a props file no more often for many project files than for one', () => {
+    const walks = (projects: number): number => {
+      const m = noManifests();
+      readManifest(m, 'Directory.Packages.props', xml('<Project><ItemGroup><PackageVersion Include="A" Version="1.0" /></ItemGroup></Project>'));
+      for (let i = 0; i < projects; i++) readManifest(m, `p${i}/a.csproj`, xml('<Project><ItemGroup><PackageReference Include="A" /><PackageReference Include="B" /></ItemGroup></Project>'));
+      const central = m.central.get('')!;
+      let count = 0;
+      for (const names of [central.named, central.unclear]) {
+        const walk = names[Symbol.iterator].bind(names);
+        names[Symbol.iterator] = () => (count++, walk());
+      }
+      expect(unversionedOf(m, [])).toHaveLength(projects);
+      return count;
+    };
+    expect(walks(50)).toBe(walks(1));
   });
 });

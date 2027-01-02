@@ -49,18 +49,19 @@ const NO_VERSION = /^$|\$[({]|[%@]\(/;
 /** One package under its spellings: NuGet takes no notice of case. */
 export const packageKey = (p: Unversioned): string => JSON.stringify([p.ecosystem, p.ecosystem === 'NuGet' ? p.name.toLowerCase() : packageName(p.name, p.ecosystem)]);
 
-/** The versions the nearest Directory.Packages.props gives, with those of the ones above where it imports them. */
-function centralFor(m: Manifests, path: string): { named: Set<string>; unclear: Set<string>; off: boolean } {
-  const out = { named: new Set<string>(), unclear: new Set<string>(), off: false };
-  for (let folder = folderOf(path); ; folder = folderOf(folder)) {
+/**
+ * The Directory.Packages.props that count for a folder: the nearest one, and those above where it imports them. Worked
+ * out once for each folder, and without copying their names: there can be very many project files and entries.
+ */
+function centralFor(m: Manifests, folder: string, known: Map<string, Central[]>): Central[] {
+  let found = known.get(folder);
+  if (found === undefined) {
     const props = m.central.get(folder);
-    if (props) {
-      for (const name of props.named) out.named.add(name);
-      for (const name of props.unclear) out.unclear.add(name);
-      out.off ||= props.off;
-    }
-    if ((props && !props.inherits) || folder === '') return out;
+    const above = (props && !props.inherits) || folder === '' ? [] : centralFor(m, folderOf(folder), known);
+    found = props ? [props, ...above] : above;
+    known.set(folder, found);
   }
+  return found;
 }
 
 /** The references of the project files without a known version. */
@@ -72,14 +73,18 @@ function projectEntries(m: Manifests, packages: OsvPackage[]): Unversioned[] {
     const folder = folderOf(p.file);
     locked.set(folder, (locked.get(folder) ?? new Set()).add(p.name.toLowerCase()));
   }
+  const chains = new Map<string, Central[]>();
   return [...m.projects].flatMap(([file, project]) => {
-    const central = centralFor(m, file);
+    const central = centralFor(m, folderOf(file), chains);
+    const off = project.off || central.some((props) => props.off);
+    /** One of them gives the name a literal version, and none of them another. */
+    const given = (name: string): boolean => central.some((props) => props.named.has(name)) && !central.some((props) => props.unclear.has(name));
     const held = locked.get(folderOf(file));
     return project.references
       .filter(({ name, written }) => {
         const lower = name.toLowerCase();
         if (written === 'literal' || held?.has(lower)) return false;
-        return written === 'unclear' || project.off || central.off || !central.named.has(lower) || central.unclear.has(lower);
+        return written === 'unclear' || off || !given(lower);
       })
       .map(({ name }) => ({ file, ecosystem: 'NuGet', name }));
   });
