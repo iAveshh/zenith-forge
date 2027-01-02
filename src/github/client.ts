@@ -707,8 +707,8 @@ export class GhCliClient implements ChecksClient, LocalGithubClient, ReviewClien
       throw new Error('could not list the workflows');
     }
     for (const f of JSON.parse(list.stdout) as { name: string; path: string; type: string }[]) {
-      // zforge's own workflow listens to review comments and ignores bots.
-      if (!/\.ya?ml$/i.test(f.name) || f.path === '.github/workflows/zforge.yml') continue;
+      // zforge's own workflows: zforge.yml listens to review comments and ignores bots, zforge-alerts.yml does not listen.
+      if (!/\.ya?ml$/i.test(f.name) || f.path === '.github/workflows/zforge.yml' || f.path === '.github/workflows/zforge-alerts.yml') continue;
       if (f.type !== 'file') return true;
       const path = f.path.split('/').map(encodeURIComponent).join('/');
       if (listensToReviews(await this.gh(['api', `repos/${this.repo}/contents/${path}${ref}`, '-H', 'Accept: application/vnd.github.raw+json']))) return true;
@@ -1121,6 +1121,54 @@ export class GhCliClient implements ChecksClient, LocalGithubClient, ReviewClien
       return { organisation: o?.owner?.type === 'Organization', admin: o?.permissions?.admin === true };
     } catch {
       return { organisation: false, admin: false };
+    }
+  }
+
+  /**
+   * The branches that may use an environment: every one, the protected ones, or those whose patterns are listed. null
+   * when it cannot be read.
+   */
+  async environmentBranches(name: string): Promise<'any' | 'protected' | string[] | null> {
+    const path = `repos/${this.repo}/environments/${encodeURIComponent(name)}`;
+    try {
+      const e = JSON.parse(await this.gh(['api', path])) as { deployment_branch_policy?: { protected_branches?: unknown } | null } | null;
+      if (e === null) return null;
+      if (!e.deployment_branch_policy) return 'any';
+      if (e.deployment_branch_policy.protected_branches === true) return 'protected';
+      const o = JSON.parse(await this.gh(['api', `${path}/deployment-branch-policies?per_page=100`])) as { branch_policies?: { name?: unknown }[] } | null;
+      return Array.isArray(o?.branch_policies) ? o.branch_policies.map((b) => String(b.name)) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** True only when GitHub says so: a private repository whose owner's plan (Free) has no environments for it. */
+  async privateWithoutEnvironments(): Promise<boolean> {
+    try {
+      const r = JSON.parse(await this.gh(['api', `repos/${this.repo}`])) as { private?: unknown; owner?: { type?: unknown } } | null;
+      if (r?.private !== true) return false;
+      const owner = this.repo.split('/')[0]!;
+      const organisation = r.owner?.type === 'Organization';
+      // A person's plan is told to that person only.
+      const o = JSON.parse(await this.gh(['api', organisation ? `orgs/${owner}` : 'user'])) as { login?: unknown; plan?: { name?: unknown } } | null;
+      return (organisation || String(o?.login).toLowerCase() === owner.toLowerCase()) && o?.plan?.name === 'free';
+    } catch {
+      return false;
+    }
+  }
+
+  /** A workflow's state (`active`, `disabled_inactivity`, ...) and when it last ran well; null when it cannot be read. */
+  async workflowReads(file: string): Promise<{ state: string; lastGood: string | null } | 'missing' | null> {
+    const path = `repos/${this.repo}/actions/workflows/${file}`;
+    const { stdout, exitCode } = await this.run('gh', ['api', path]);
+    if (exitCode !== 0) return isNotFound(stdout) ? 'missing' : null;
+    try {
+      const w = JSON.parse(stdout) as { state?: unknown } | null;
+      const runs = JSON.parse(await this.gh(['api', `${path}/runs?status=success&per_page=1`])) as { workflow_runs?: { created_at?: unknown }[] } | null;
+      const at = runs?.workflow_runs?.[0]?.created_at;
+      return typeof w?.state === 'string' && Array.isArray(runs?.workflow_runs) ? { state: w.state, lastGood: typeof at === 'string' ? at : null } : null;
+    } catch {
+      return null;
     }
   }
 
