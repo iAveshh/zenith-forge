@@ -40,8 +40,8 @@ const SOLUTION = /\.slnx?$/;
 /** MSBuild counts these beside a solution: a bare `dotnet test` fails when there is more than one (MSB1011). */
 const DOTNET_PROJECT = /\.[^.]+proj$/;
 /**
- * The test runner of .NET in global.json, which may hold comments, so it is not read as JSON. With it `dotnet test`
- * takes a solution after `--solution` and a project after `--project` only.
+ * The test runner of .NET in global.json, which may hold comments, so it is not read as JSON. With it the
+ * .NET 10 SDK takes a solution only after `--solution` and a project only after `--project`; .NET 11 takes both forms.
  */
 const TESTING_PLATFORM = /"runner"\s*:\s*"Microsoft\.Testing\.Platform"/;
 /** Strings, comments, brackets, `=`, newlines and bare words; commas and blanks are skipped. */

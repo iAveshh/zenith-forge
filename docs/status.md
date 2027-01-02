@@ -21,7 +21,7 @@ The changelog lists what is new. The trial before the release ran five tickets o
 ## On main, after 2.4.1
 
 - **The package scan names what it could not check.** In 2.4.0 and 2.4.1 it said "nothing open" for a package whose version stands in another file, as with Spring Boot and .NET central versions. Now .NET central versions are checked, and every package without an exact version is counted and named as not checked. Shown by tests and by the real OSV-Scanner on copies of two real projects, not on real GitHub.
-- **.NET:** test folders such as `Shop.UnitTests`, a solution in `src/`, and the names of failing tests, also with Microsoft.Testing.Platform, whose `--solution` form was run once with .NET SDK 10.0.116. The rest is shown by tests only, without a .NET SDK.
+- **.NET:** test folders such as `Shop.UnitTests`, a solution in `src/`, and the names of failing tests, also with Microsoft.Testing.Platform, whose `--solution` form was run with .NET SDK 10.0.116 here and 11.0.101 on GitHub. The rest is shown by tests only.
 - **Two project types at the root:** the set-up says which tests its command does not run. Shown by tests only.
 
 ## New in 2.4.1
