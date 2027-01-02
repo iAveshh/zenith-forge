@@ -376,6 +376,11 @@ describe('parseLint, second review', () => {
     expect(problems(`${one}/work/main.go\n`).at(-1)).toEqual(file('main.go'));
   });
 
+  it('takes no progress line for a file name', () => {
+    for (const progress of ['..C', '...W', '.E', '....']) expect(problems(`${progress}\n${one}`), progress).toHaveLength(1);
+    expect(problems('.eslintrc\nsrc/.prettierrc\napp/[id].tsx\n').map((x) => x.file)).toEqual(['.eslintrc', 'src/.prettierrc', 'app/[id].tsx']);
+  });
+
   it('reads a bare file name with a space beside other findings', () => {
     expect(problems('src/a.ts\nsrc/my file.ts\n').map((x) => x.file)).toEqual(['src/a.ts', 'src/my file.ts']);
     expect(problems('src/my file.ts\nsrc/your file.ts\nsrc/a.ts\n')).toHaveLength(3);

@@ -21,6 +21,8 @@ const PROBLEMS_BYTES = 150 * 1024;
 const KEYS_MAX = 5000;
 const RULES_MAX = 200;
 const CAP = { file: 500, message: 500, rule: 200, command: 10_000, by: 100 } as const;
+/** The end of a failed command's output, kept for the builder. */
+export const CHECKS_OUTPUT_MAX = 4000;
 
 export interface CheckPart extends Result {
   command: string;
@@ -77,6 +79,8 @@ const part = z.strictObject({
   new: z.array(problem).max(PROBLEMS_MAX),
   old: whole.nullable(),
   why: why.optional(),
+  fixable: z.literal(true).optional(),
+  output: z.string().max(CHECKS_OUTPUT_MAX).optional(),
   command,
   exit: z.number().int().nullable(),
   id: id.optional(),
@@ -183,6 +187,14 @@ export function isOpen(p: CheckPart): boolean {
   return p.keys === undefined || Object.entries(p.keys).some(([k, n]) => n > (allowed[k] ?? 0));
 }
 
+/** How many problems are open, the unlisted ones too: exact while the record has the keys of the whole list. */
+export function openCount(p: CheckPart): number {
+  if (!isOpen(p)) return 0;
+  if (p.keys === undefined) return openProblems(p).length + (p.more ?? 0);
+  const allowed = p.allowed?.keys ?? {};
+  return Object.entries(p.keys).reduce((sum, [k, n]) => sum + Math.max(0, n - (allowed[k] ?? 0)), 0);
+}
+
 /** Undefined: no command is set. */
 export function checksFact(r: ChecksRecord | null, o: { commands: ChecksCommands; codeSig: string }): ChecksFact | undefined {
   const set = (['lint', 'types'] as const).filter((kind) => o.commands[kind] !== undefined);
@@ -198,7 +210,7 @@ export function checksFact(r: ChecksRecord | null, o: { commands: ChecksCommands
   }
   const open = parts.filter(isOpen);
   if (open.length === 0) return { state: 'clean', rounds };
-  if (open.some((p) => p.state === 'none')) return { state: 'none', rounds };
+  if (open.some((p) => p.state === 'none' && !p.fixable)) return { state: 'none', rounds };
   return { state: rounds < CHECKS_FIX_ROUNDS ? 'fix' : 'person', rounds };
 }
 

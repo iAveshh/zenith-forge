@@ -83,6 +83,14 @@ describe('the rows of the lint and type checks', () => {
     expect(lintRow(allow(p, 'known'))).toBe('no result, allowed by iAveshh: "known"');
   });
 
+  it('a command and a build that fail on the change are said in plain words, without what they printed', () => {
+    const of = (why: string): CheckPart => mergePart(undefined, 'lint', 'npm run lint', 1, { state: 'none', fixable: true, new: [], old: null, why, output: 'SECRETLY-PRINTED' }, SIG);
+    const check = of('the command fails on this change and passes on the default branch');
+    expect(lintRow(check)).toBe('fails on this change, open');
+    expect(lintRow(allow(check, 'known'))).toBe('fails on this change, allowed by iAveshh: "known"');
+    expect(lintRow(of('the build fails on this change and passes on the default branch'))).toBe('the build fails on this change, open');
+  });
+
   it('allowed, also beside one that is still open, and counted with the unlisted ones', () => {
     const three = merged([problem(), problem({ rule: 'a' }), problem({ rule: 'b' })]);
     const ok = { ...three, allowed: { by: 'iAveshh', at: 'x', reason: 'generated code', comment: 1, id: three.id!, keys: {} } };

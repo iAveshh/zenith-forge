@@ -122,7 +122,7 @@ function unpack(from: string, to: string, account: string, limit: number): Promi
 }
 
 /** The folders of a copy that the account owns: its tree and HOME, and what covers the places it may write. */
-const FOLDERS = ['tree', 'home', 'acct', 'tmp', 'vartmp', 'shm', 'lock', 'mail'] as const;
+const FOLDERS = ['tree', 'home', 'acct', 'tmp', 'vartmp', 'shm', 'lock', 'mail', 'mqueue'] as const;
 
 /**
  * Removes the account's copy in `own`. First all the account still runs is killed, so that nothing of one side lives on to
@@ -205,7 +205,7 @@ function workTree(account: string, parent: string): string {
  * it. Throws when `parent`, which holds the copies, lies below one of them and would be covered too.
  */
 function covered(account: string, parent: string): [(typeof FOLDERS)[number], string][] {
-  const places: [(typeof FOLDERS)[number], string][] = [['acct', passwdHome(account)], ['vartmp', '/var/tmp'], ['shm', '/dev/shm'], ['lock', '/run/lock'], ['mail', '/var/mail'], ['tmp', '/tmp']];
+  const places: [(typeof FOLDERS)[number], string][] = [['acct', passwdHome(account)], ['vartmp', '/var/tmp'], ['shm', '/dev/shm'], ['lock', '/run/lock'], ['mail', '/var/mail'], ['mqueue', '/dev/mqueue'], ['tmp', '/tmp']];
   const there = places.filter(([, place]) => place !== '' && existsSync(place)).map(([f, place]): [(typeof FOLDERS)[number], string] => [f, realpathSync(place)]);
   const real = realpathSync(parent);
   const hiding = there.find(([, place]) => within(real, place));

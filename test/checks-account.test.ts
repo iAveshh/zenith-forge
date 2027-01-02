@@ -206,6 +206,30 @@ describe.skipIf(!USABLE)('checks run with a real second account', () => {
     }
   }, 60_000);
 
+  // Only where the machine has them mounted; a runner of GitHub does.
+  it.skipIf(!existsSync('/dev/mqueue'))('a message queue file the change left is not there for the default branch, or afterwards', async () => {
+    repo.write('tools/lint.sh', [
+      'if [ -f new ]; then',
+      `  touch /dev/mqueue/${LEFT} || echo no-queue >> '${log}'`,
+      'else',
+      `  test ! -e /dev/mqueue/${LEFT} || echo queue-seen >> '${log}'`,
+      'fi',
+      'echo "src/a.txt:1: bad"',
+      'exit 1',
+      '',
+    ].join('\n'));
+    repo.commit('base');
+    repo.write('new', '');
+    repo.commit('change');
+    try {
+      await run('sh tools/lint.sh');
+      expect(readFileSync(log, 'utf8')).toBe('');
+      expect(existsSync(`/dev/mqueue/${LEFT}`)).toBe(false);
+    } finally {
+      root('rm', '-f', '--', `/dev/mqueue/${LEFT}`);
+    }
+  }, 60_000);
+
   it('a time limit ends the command and all it started', async () => {
     repo.write('a', '1\n');
     repo.commit('base');

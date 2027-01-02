@@ -3,7 +3,7 @@
  * left from (the base). A doubt never reads as "nothing new".
  */
 import { sliceSafe } from '../github/safe-text.js';
-import { parseLint, problemKey, type Parsed, type Problem } from './lint-output.js';
+import { ANSI, parseLint, problemKey, type Parsed, type Problem } from './lint-output.js';
 
 export type Kind = 'lint' | 'types';
 
@@ -18,13 +18,33 @@ export type Base =
   /** Install, build or the command could not run. */
   | { state: 'broken'; why: string };
 
-export interface Result { state: 'passed' | 'compared' | 'uncompared' | 'none'; new: Problem[]; old: number | null; why?: string }
+export interface Result {
+  state: 'passed' | 'compared' | 'uncompared' | 'none';
+  new: Problem[];
+  old: number | null;
+  why?: string;
+  /** Of a `none`: the change breaks what passes on the default branch, so the builder can repair it. */
+  fixable?: true;
+  /** With `fixable`: the end of what failed, for the builder. Data, never shown to people. */
+  output?: string;
+}
 
 export const CHECKS_WHY_MAX = 300;
+export const TIMEOUT_WHY = 'the command did not finish in time';
+export const CHECK_FAILS_WHY = 'the command fails on this change and passes on the default branch';
+export const BUILD_FAILS_WHY = 'the build fails on this change and passes on the default branch';
+
+/** What a tool or a script prints when it stopped before every part of the command ran. */
+const STOPPED_EARLY: [RegExp, string][] = [
+  [/could not compile/, 'cargo stops at the first crate with a problem'],
+  [/ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL/, 'pnpm stops at the first package with a problem; add --no-bail'],
+  // The header npm, pnpm and yarn 1 print over a script, also with the package in front.
+  [/^(?:> |(?:[^\s:]+ \S+)?\$ ).*&&/m, 'the script stops at its first failing command'],
+];
 
 /** Why a run says nothing about the code; null when it ran to its end. */
 function noResult(run: SideRun): string | null {
-  if (run.timedOut) return 'the command did not finish in time';
+  if (run.timedOut) return TIMEOUT_WHY;
   if (run.exit === null) return 'the command ended without an exit code';
   if (run.exit === 126) return 'the command could not be run (exit code 126)';
   if (run.exit === 127) return 'the command was not found (exit code 127)';
@@ -83,6 +103,8 @@ export function compare(change: SideRun, base: Base | undefined, renames: Readon
   if (base.state === 'unreadable') return result('uncompared', 'the output on the default branch could not be read');
 
   const parsed = read(change);
+  // The cause is certain without reading: the change broke what passes there.
+  if (!parsed.readable && base.state === 'passed') return { ...result('none', CHECK_FAILS_WHY), fixable: true };
   // Else a change could turn a stop into a warning with a new output format.
   if (!parsed.readable) return result('none', `the output could not be read: ${parsed.why}`);
   const counted = counting(parsed.problems);
@@ -92,5 +114,9 @@ export function compare(change: SideRun, base: Base | undefined, renames: Readon
   if (added.length === 0 && change.exit !== base.exit) {
     return result('none', `nothing new was read, but the command ended with exit code ${change.exit}, and with ${base.exit} on the default branch`);
   }
+  const printed = change.output.replace(ANSI, '');
+  const stopped = added.length === 0 ? STOPPED_EARLY.find(([sign]) => sign.test(printed)) : undefined;
+  // A part that never ran may hold new problems.
+  if (stopped !== undefined) return result('uncompared', `nothing new was read, but not every part of the command ran: ${stopped[1]}`);
   return { state: 'compared', new: added, old: base.count };
 }

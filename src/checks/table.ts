@@ -5,8 +5,8 @@
 import { scrubSecrets } from '../evidence/scrub.js';
 import { literal, plain } from '../github/layout.js';
 import { sliceSafe } from '../github/safe-text.js';
-import type { Kind } from './compare.js';
-import { isOpen, listKeys, openProblems, parseChecksRecord, type CheckPart, type ChecksRecord } from './record.js';
+import { BUILD_FAILS_WHY, type Kind } from './compare.js';
+import { isOpen, openCount, parseChecksRecord, type CheckPart, type ChecksRecord } from './record.js';
 import type { Switched } from './switched-off.js';
 
 const LABEL: Record<Kind, string> = { lint: 'Lint', types: 'Types' };
@@ -27,14 +27,6 @@ const safeIn = (secrets: string[]): Safe => {
 const named = (list: string[], safe: Safe): string =>
   `${list.slice(0, NAMED).map(safe.literal).join(', ')}${list.length > NAMED ? ` and ${list.length - NAMED} more` : ''}`;
 
-/** The new problems that no allow covers; exact while the record has the keys of the whole list. */
-function openCount(p: CheckPart): number {
-  if (!isOpen(p)) return 0;
-  if (p.more !== undefined && p.keys === undefined) return openProblems(p).length + p.more;
-  const allowed = p.allowed?.keys ?? {};
-  return Object.entries(listKeys(p)).reduce((sum, [k, n]) => sum + Math.max(0, n - (allowed[k] ?? 0)), 0);
-}
-
 /**
  * One check's result, with what limits it: a comparison of a very large change cannot follow every rename. `rules`: the changed files that set the rules, which never leave a clean result unsaid. */
 function resultText(p: CheckPart, rules: string[], safe: Safe): string {
@@ -44,6 +36,10 @@ function resultText(p: CheckPart, rules: string[], safe: Safe): string {
 
 function outcomeText(p: CheckPart, rules: string[], safe: Safe): string {
   const allowed = p.allowed === undefined ? '' : `allowed by ${safe.plain(p.allowed.by)}: "${safe.plain(p.allowed.reason)}"`;
+  if (p.fixable) {
+    const what = p.why === BUILD_FAILS_WHY ? 'the build fails on this change' : 'fails on this change';
+    return `${what}, ${isOpen(p) ? 'open' : allowed}`;
+  }
   if (p.state === 'none') return isOpen(p) ? `no result: ${safe.plain(p.why ?? 'the check gave no result')}` : `no result, ${allowed}`;
   if (p.state === 'uncompared') {
     const why = (p.why ?? '').replace(/^the default branch could not be checked: /, '');

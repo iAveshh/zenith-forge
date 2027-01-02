@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { parseFacts } from '../src/cli/stage.js';
 import { checksText, mergePart, type CheckPart, type ChecksRecord } from '../src/checks/record.js';
 import { checksWaitText } from '../src/checks/text.js';
@@ -71,7 +71,7 @@ describe('the comment of await-checks', () => {
     const out = text(r);
     expect(out).toContain('<!-- zforge:await-checks ');
     expect(out).toContain('**zforge stopped: the lint and type checks find new problems in this change.**');
-    expect(out).toContain('the builder could not repair them');
+    expect(out).toContain('the two repair rounds of this change are used up');
     expect(out).toContain(`\`/zforge allow ${r.parts.lint!.id} <reason>\``);
     expect(out).toContain(`\`/zforge allow ${r.parts.types!.id} <reason>\``);
     expect(out).toContain('comment `/zforge`');
@@ -139,11 +139,11 @@ describe('the comment of await-checks', () => {
 });
 
 describe('the words of the comment', () => {
-  it('says the builder could not repair them only when the rounds are spent', () => {
-    expect(text(record())).toContain('No agent goes on: the builder could not repair them.');
+  it('says the two repair rounds of this change are used up only when the rounds are spent', () => {
+    expect(text(record())).toContain('No agent goes on: the two repair rounds of this change are used up.');
     const early = text(record({ fixRounds: 1 }));
     expect(early).toContain('A person decides now.');
-    expect(early).not.toContain('builder could not');
+    expect(early).not.toContain('used up');
     expect(early).not.toContain('twice');
   });
   it('counts no allowed problem among the rest', () => {
@@ -162,6 +162,39 @@ describe('the words of the comment', () => {
     const both = text(record({ parts: { lint: noResult('lint', 'gone'), types: found('types', [problem('Type error')]) } }));
     expect(both).toContain('lets the change go on without this check');
     expect(both).toContain('When the list is right as it is');
+  });
+  it('a failing command and a failing build are said in plain words, without what they printed', () => {
+    const fails = (kind: 'lint' | 'types', why: string): CheckPart =>
+      mergePart(undefined, kind, `npm run ${kind}`, 1, { state: 'none', fixable: true, new: [], old: null, why, output: 'SECRETLY-PRINTED' }, 'sig');
+    const check = text(record({ parts: { lint: fails('lint', 'the command fails on this change and passes on the default branch') } }));
+    expect(check).toContain('**zforge stopped: the lint check fails on this change.**');
+    expect(check).toContain('the two repair rounds of this change are used up');
+    expect(check).not.toContain('SECRETLY-PRINTED');
+    expect(check).not.toContain('gave no result');
+    const build = text(record({ fixRounds: 1, parts: { lint: fails('lint', 'the build fails on this change and passes on the default branch'), types: fails('types', 'the build fails on this change and passes on the default branch') } }));
+    expect(build).toContain('**zforge stopped: the build fails on this change.**');
+    expect(build).toContain('A person decides now.');
+    expect(build).not.toContain('SECRETLY-PRINTED');
+  });
+  it('a command that ran into its limit: the limit and the two ways out', () => {
+    const out = text(record({ fixRounds: 0, parts: { lint: noResult('lint', 'the command did not finish in time') } }));
+    expect(out).toContain('10 minutes');
+    expect(out).toContain('make the command faster');
+    expect(out).toContain('take `stack.lintCommand` out');
+    expect(text(record({ parts: { lint: noResult('lint', 'gone') } }))).not.toContain('10 minutes');
+  });
+  it('an allow of a missing result says that it ends with the next version of the code', () => {
+    expect(text(record({ parts: { lint: noResult('lint', 'gone') } }))).toContain('ends with the next version of the code');
+    expect(text(record())).not.toContain('next version of the code');
+  });
+  it('links the run when the workflow says where it is', () => {
+    vi.stubEnv('GITHUB_SERVER_URL', 'https://github.com');
+    vi.stubEnv('GITHUB_REPOSITORY', 'o/r');
+    vi.stubEnv('GITHUB_RUN_ID', '123');
+    expect(text(record())).toContain('(https://github.com/o/r/actions/runs/123)');
+    vi.stubEnv('GITHUB_RUN_ID', '');
+    expect(text(record())).not.toContain('actions/runs');
+    vi.unstubAllEnvs();
   });
   it('with nothing open says what holds the change', () => {
     const out = text(record({ parts: {} }));

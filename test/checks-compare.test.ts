@@ -167,3 +167,49 @@ describe('compare with lines that only look like file names', () => {
     expect(compare(run(out('1.2s')), readBase(run(out('3.4s'))), NO_RENAMES)).toMatchObject({ state: 'compared', new: [] });
   });
 });
+
+describe('a tool that stops early', () => {
+  const old = line('a.js', 1);
+  const base = failed(old);
+
+  it.each([
+    ['cargo', 'error: could not compile `one` (lib) due to 1 previous error', 'cargo stops at the first crate with a problem'],
+    ['pnpm', ' ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  app@1.0.0 lint: `eslint .`', 'pnpm stops at the first package with a problem; add --no-bail'],
+    ['an npm script', '> app@1.0.0 lint\n> eslint . && tsc --noEmit\n', 'the script stops at its first failing command'],
+    ['a yarn script', '\u001b[2m$ eslint . && tsc\u001b[22m', 'the script stops at its first failing command'],
+    ['a script of a pnpm package', 'web lint$ eslint . && tsc', 'the script stops at its first failing command'],
+  ])('with nothing new could not be compared: %s', (_, sign, why) => {
+    // Only the signs are looked at here: cargo's own total is checked by the reader.
+    const text = sign.startsWith('error: could') ? `error: x is not used\n --> a.js:1:1\n${sign}` : `${sign}\n${old}`;
+    const b = readBase(run(text));
+    expect(b.state).toBe('failed');
+    const r = compare(run(text), b, NO_RENAMES);
+    expect(r).toMatchObject({ state: 'uncompared', new: [], old: null });
+    expect(r.why).toContain(why);
+  });
+
+  it('still stops what was found new', () => {
+    const r = compare(run(`> eslint . && tsc\n${old}\n${line('b.js', 1)}`), base, NO_RENAMES);
+    expect(r).toMatchObject({ state: 'compared' });
+    expect(r.new).toHaveLength(1);
+  });
+
+  it('a script without && ran all of it', () => {
+    expect(compare(run(`> eslint .\n${old}`), base, NO_RENAMES)).toEqual({ state: 'compared', new: [], old: 1 });
+  });
+});
+
+describe('a change that breaks what passes on the default branch', () => {
+  it('is for the builder when its output cannot be read', () => {
+    for (const side of [run(junk), run(line('a.js', 1), 1, { cut: true })]) {
+      expect(compare(side, passed, NO_RENAMES)).toEqual({ state: 'none', fixable: true, new: [], old: null, why: 'the command fails on this change and passes on the default branch' });
+    }
+  });
+
+  it('is not when the default branch fails too, or the command did not run to its end', () => {
+    expect(compare(run(junk), failed(line('a.js', 1)), NO_RENAMES).fixable).toBeUndefined();
+    for (const side of [run(junk, 127), run(junk, 126), run(junk, null), run(junk, 1, { timedOut: true })]) {
+      expect(compare(side, passed, NO_RENAMES).fixable).toBeUndefined();
+    }
+  });
+});

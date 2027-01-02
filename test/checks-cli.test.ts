@@ -160,13 +160,14 @@ describe('checks run', () => {
     expect(installs()).toBe(2);
   });
 
-  it.each(['installCommand', 'buildCommand'])('a failed %s of the change gives no result, with the end of the output', async (name) => {
+  it.each(['installCommand'])('a failed %s of the change gives no result, with the end of the output', async (name) => {
     repo.write('tools/fail.sh', 'seq 1 40\necho "cannot find module x" >&2\nexit 3\n');
     repo.commit('fail');
     setConfig({ [name]: 'sh tools/fail.sh', lintCommand: 'sh tools/lint.sh', typeCommand: 'sh tools/lint.sh' });
     await run();
     for (const kind of ['lint', 'types'] as const) {
       expect(rec().parts[kind]).toMatchObject({ state: 'none', exit: null, new: [] });
+      expect(rec().parts[kind]!.fixable).toBeUndefined();
       expect(rec().parts[kind]!.why).toContain(`stack.${name} failed (exit code 3)`);
       expect(rec().parts[kind]!.why).toContain('cannot find module x');
       expect(rec().parts[kind]!.why).toContain('\n40');
@@ -174,6 +175,87 @@ describe('checks run', () => {
       expect(rec().parts[kind]!.why).not.toContain('\n21\n');
     }
     expect(ran()).toEqual([]);
+  });
+
+  /** A build that fails where `broken` is committed, with a line that must not reach a log as a command of the workflow. */
+  const build = (): void => {
+    repo.write('tools/build.sh', `echo "build $(git rev-parse HEAD)" >> '${log}'\ntest -f broken || exit 0\nseq 1 3000\nprintf '::error::from the change \\033[31mred\\033[0m \\007\\n'\necho "cannot find module x in $PWD/src"\nexit 3\n`);
+    base = repo.commit('build');
+    setConfig({ buildCommand: 'sh tools/build.sh', lintCommand: 'sh tools/lint.sh', typeCommand: 'sh tools/lint.sh' });
+  };
+  const errors = async (f: () => Promise<unknown>): Promise<string> => {
+    const out: string[] = [];
+    const spy = vi.spyOn(process.stderr, 'write').mockImplementation((s) => (out.push(String(s)), true));
+    try {
+      await f();
+    } finally {
+      spy.mockRestore();
+    }
+    return out.join('');
+  };
+
+  it('a build that fails on the change and passes on the default branch is for the builder', async () => {
+    build();
+    const tip = change('broken', 'x\n');
+    const err = await errors(run);
+    for (const kind of ['lint', 'types'] as const) {
+      expect(rec().parts[kind]).toMatchObject({ state: 'none', fixable: true, exit: null, why: 'the build fails on this change and passes on the default branch' });
+      const output = rec().parts[kind]!.output!;
+      expect(output.length).toBeLessThanOrEqual(4000);
+      expect(output).toContain('cannot find module x in src');
+      expect(output).toContain('from the change red');
+      expect(output).not.toMatch(/[\u0000-\u0009\u000b-\u001f]/);
+    }
+    // The change, then the default branch; no check ran.
+    expect(ran()).toEqual([`build ${tip}`, `build ${base}`]);
+    expect(rec().bases).toEqual({});
+    expect(err).toContain('checks: the change: stack.buildCommand failed (exit code 3)');
+    expect(err).toContain('cannot find module x');
+    expect(err).not.toContain('::error::');
+    expect(err.split('\n').filter((l) => l !== '').every((l) => l.startsWith('checks: '))).toBe(true);
+    // The end of it only: 8,000 characters, each line behind the mark of the checks.
+    expect(err.replace(/^checks: /gm, '').length).toBeLessThan(8200);
+    expect(err).not.toContain('\n1\n');
+
+    const work = join(dir, 'work');
+    await capture(() => checksStartFix(['--change', 'c1', '--record', record, '--out', work, '--config', config]));
+    const note = readFileSync(join(work, 'checks.md'), 'utf8');
+    expect(note.startsWith('UNTRUSTED LINT AND TYPE CHECK FINDINGS')).toBe(true);
+    expect(note).toContain('the build fails on this change');
+    expect(note.split('cannot find module x')).toHaveLength(2);
+  });
+
+  it('a build that fails on both sides could not be compared', async () => {
+    build();
+    repo.write('broken', 'x\n');
+    base = repo.commit('broken on main');
+    change('src/b.txt', 'fine\n');
+    const err = await errors(run);
+    expect(rec().parts.lint).toMatchObject({ state: 'uncompared', new: [] });
+    expect(rec().parts.lint!.why).toMatch(/default branch could not be checked: stack\.buildCommand failed \(exit code 3\)/);
+    expect(rec().parts.lint!.fixable).toBeUndefined();
+    expect(err).toContain('checks: the default branch: stack.buildCommand failed (exit code 3)');
+  });
+
+  it('a lint command that fails on the change alone, with output nobody reads, is for the builder', async () => {
+    repo.write('tools/odd.sh', `test ! -f broken || { echo "Segmentation fault"; exit 1; }\n`);
+    base = repo.commit('odd');
+    change('broken', 'x\n');
+    setConfig({ lintCommand: 'sh tools/odd.sh' });
+    const err = await errors(run);
+    expect(rec().parts.lint).toMatchObject({ state: 'none', fixable: true, output: 'Segmentation fault' });
+    expect(err).toContain('checks: the change: stack.lintCommand failed (exit code 1)');
+  });
+
+  it('a check of the default branch that finds the disk full is no result for the change', async () => {
+    repo.write('tools/full.sh', `test -f ready || { echo "write error: No space left on device"; exit 1; }\necho "src/a.txt:1: bad"; exit 1\n`);
+    base = repo.commit('full');
+    change('ready', '');
+    setConfig({ lintCommand: 'sh tools/full.sh' });
+    await run();
+    expect(rec().parts.lint).toMatchObject({ state: 'none', new: [], old: null });
+    expect(rec().parts.lint!.why).toMatch(/no space left[\s\S]*stack\.lintCommand/);
+    expect(rec().bases).toEqual({});
   });
 
   it('a missing command gives no result, and the default branch is not run', async () => {

@@ -111,7 +111,7 @@ describe('copyOf', () => {
     // Before the folder is opened for the account, none of its processes run; they are killed as the account itself.
     expect(calls.startsWith('-n -u zforge-code -- sh -c test "$(id -un)" = "$1" && test "$(id -u)" != 0 && kill -KILL -1 sh zforge-code')).toBe(true);
     expect(calls.indexOf('pgrep -U zforge-code')).toBeLessThan(calls.indexOf('mkdir'));
-    expect(calls).toMatch(/-n -u zforge-code -- mkdir -m 700 -- \S+\/tree \S+\/home \S+\/acct \S+\/tmp \S+\/vartmp \S+\/shm \S+\/lock \S+\/mail/);
+    expect(calls).toMatch(/-n -u zforge-code -- mkdir -m 700 -- \S+\/tree \S+\/home \S+\/acct \S+\/tmp \S+\/vartmp \S+\/shm \S+\/lock \S+\/mail \S+\/mqueue/);
   });
 
   it('the same layout without an account: a folder of its own above each copy', async () => {

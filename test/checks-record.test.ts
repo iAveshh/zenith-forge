@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Base, Result } from '../src/checks/compare.js';
 import { problemKey, type Problem } from '../src/checks/lint-output.js';
 import {
-  CHECKS_RECORD_MAX, checksFact, checksText, listKeys, mergePart, openProblems, parseChecksRecord, type CheckPart, type ChecksRecord,
+  CHECKS_RECORD_MAX, checksFact, checksText, listKeys, mergePart, openCount, openProblems, parseChecksRecord, type CheckPart, type ChecksRecord,
 } from '../src/checks/record.js';
 
 const SHA = 'a'.repeat(40);
@@ -194,5 +194,43 @@ describe('checksFact', () => {
   it('ignores the part of a command that is no longer set', () => {
     const types = mergePart(undefined, 'types', 'tsc', null, none, 'c1');
     expect(fact(record({ parts: { lint: allow(lint), types } }))?.state).toBe('clean');
+  });
+});
+
+describe('a missing result the builder can repair', () => {
+  const fixable: Result = { state: 'none', fixable: true, new: [], old: null, why: 'the command fails on this change and passes on the default branch', output: 'boom\n' };
+
+  it('is a fix for two rounds, then for a person', () => {
+    const lint = merge(fixable);
+    for (const [fixRounds, state] of [[0, 'fix'], [1, 'fix'], [2, 'person']] as const) expect(fact(record({ parts: { lint }, fixRounds }))?.state).toBe(state);
+  });
+
+  it('is beaten by one the builder cannot repair', () => {
+    const types = mergePart(undefined, 'types', 'tsc', null, none, 'c1');
+    expect(checksFact(record({ parts: { lint: merge(fixable), types } }), { commands: { ...COMMANDS, types: 'tsc' }, codeSig: 'c1' })?.state).toBe('none');
+  });
+
+  it('is kept in the record with its output, and gone with the next result', () => {
+    const r = record({ parts: { lint: merge(fixable) } });
+    expect(parseChecksRecord(checksText(r))!.parts.lint).toMatchObject({ fixable: true, output: 'boom\n' });
+    const next = merge({ state: 'passed', new: [], old: null }, r.parts.lint);
+    expect(next.fixable).toBeUndefined();
+    expect(next.output).toBeUndefined();
+  });
+
+  it('has the id and the allow of a missing result', () => {
+    expect(merge(fixable).id).toBe(merge(none).id);
+    const allowed = allow(merge(fixable));
+    expect(fact(record({ parts: { lint: allowed } }))?.state).toBe('clean');
+    expect(openProblems(merge(fixable, allowed, 'c2'))).toHaveLength(1);
+  });
+});
+
+describe('openCount', () => {
+  it('counts the open problems, the unlisted ones too, and a missing result as one', () => {
+    expect(openCount(merge(compared(...many(130))))).toBe(130);
+    expect(openCount(allow(merge(compared(...many(130)))))).toBe(0);
+    expect(openCount(merge(none))).toBe(1);
+    expect(openCount(merge({ state: 'passed', new: [], old: null }))).toBe(0);
   });
 });

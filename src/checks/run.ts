@@ -8,15 +8,20 @@ import { childEnv, forwardedEnv, runOne, TIMEOUT_MS, type RunAs } from '../cli/r
 import { READ_MAX } from '../cli/pr-body.js';
 import { hardenedGit, type Git } from '../scan/keys.js';
 import { stackEnv } from '../stack/env.js';
-import { compare, readBase, CHECKS_WHY_MAX, type Base, type Kind, type Result, type SideRun } from './compare.js';
+import { scrubSecrets } from '../evidence/scrub.js';
+import { BUILD_FAILS_WHY, compare, readBase, CHECKS_WHY_MAX, type Base, type Kind, type Result, type SideRun } from './compare.js';
 import { copyOf, killAll, type Copy } from './copy.js';
-import { isOpen, mergePart, type ChecksCommands, type ChecksRecord } from './record.js';
+import { ANSI } from './lint-output.js';
+import { CHECKS_OUTPUT_MAX, isOpen, mergePart, type ChecksCommands, type ChecksRecord } from './record.js';
 import { switchedOff, type Switched } from './switched-off.js';
 
 export const KINDS: readonly Kind[] = ['lint', 'types'];
 /** The limit of one check. Install and build have the tests' own. */
 const CHECK_MS = 10 * 60 * 1000;
 const OUTPUT_MAX = 4 * 1024 * 1024;
+/** What of a failed command is printed to the log of the run. */
+const LOG_MAX = 8000;
+const SETTING: Record<Kind, string> = { lint: 'lintCommand', types: 'typeCommand' };
 const TAIL_LINES = 20;
 /** git follows renames of edited files among at most this many; above it only of files that moved unchanged. */
 const RENAME_MAX = 1000;
@@ -106,12 +111,30 @@ function failure(name: string, r: Ran, root: string, max: number): string {
   return head + lines.join('\n').slice(-(max - head.length)).replace(/^[\udc00-\udfff]/, '');
 }
 
+/** The end of an output: paths of the copy cut off, secrets masked, no colour and no control character but new lines. */
+function endOf(output: string, root: string, secrets: string[], max: number): string {
+  // More than is kept, so that no secret is cut in half before it is masked.
+  const near = output.slice(-4 * max).replace(ANSI, '').replaceAll(`${root}/`, '').replace(/\r\n?/g, '\n');
+  const clean = scrubSecrets(near, secrets).replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').trimEnd();
+  return clean.slice(-max).replace(/^[\udc00-\udfff]/, '');
+}
+
+/** The only place a person can read what a failed command printed. No line of it reads as a command of the workflow. */
+function say(side: string, name: string, r: Ran, root: string, secrets: string[]): void {
+  const what = r.timedOut ? 'did not finish in time' : `failed (exit code ${r.exitCode ?? 'none'})`;
+  const lines = [`${side}: stack.${name} ${what}`, ...endOf(r.output, root, secrets, LOG_MAX).split('\n')];
+  process.stderr.write(lines.map((l) => `checks: ${l.replace(/##\[|::/g, ' ')}\n`).join(''));
+}
+
+/** Why nothing is said of the change when the default branch met a full disk. */
+const noSpace = (name: string, r: Ran, root: string): string => NO_SPACE_WHY + failure(name, r, root, CHECKS_WHY_MAX - NO_SPACE_WHY.length);
+
 /** One side: a copy of a commit and a way to run a command in it. Undefined from `run`: cut by the time of this run. */
-async function side(o: ChecksInput, commit: string): Promise<{ copy: Copy; run: (command: string, limit: number, env?: Record<string, string>) => Promise<Ran | undefined> }> {
+async function side(o: ChecksInput, commit: string): Promise<{ copy: Copy; run: (name: string, command: string, limit: number, env?: Record<string, string>) => Promise<Ran | undefined> }> {
   const copy = await copyOf({ gitDir: o.gitDir, commit, as: o.as });
   // The account cannot be started in its home by the runner's user, so the command goes there itself.
   const enter = `cd -- '${copy.root.replaceAll("'", `'\\''`)}' && `;
-  const run = async (command: string, limit: number, more: Record<string, string> = {}): Promise<Ran | undefined> => {
+  const run = async (name: string, command: string, limit: number, more: Record<string, string> = {}): Promise<Ran | undefined> => {
     const left = o.deadline - Date.now();
     if (left <= 0) return undefined;
     const env = { ...childEnv(copy.home, o.as), ...stackEnv(process.env, undefined, copy.home), ...more };
@@ -124,7 +147,9 @@ async function side(o: ChecksInput, commit: string): Promise<{ copy: Copy; run: 
       // Never the result of the change or of the default branch: their command did not run.
       if (!started && !cut) throw new Error(`the command could not be started in a namespace of its own (unshare or a mount failed): ${r.output.trim().slice(-300)}`);
     }
-    return cut ? undefined : r;
+    if (cut) return undefined;
+    if (r.exitCode !== 0 || r.timedOut) say(commit === o.base ? 'the default branch' : 'the change', name, r, copy.root, o.secrets);
+    return r;
   };
   return { copy, run };
 }
@@ -190,25 +215,35 @@ export async function runChecks(input: ChecksInput): Promise<{ record: ChecksRec
   record.switched = facts.switched;
   const judge = (run: SideRun, base: Base | undefined): Result => {
     const result = compare(run, base, renames);
+    if (result.fixable) return { ...result, output: endOf(run.output, run.root, o.secrets, CHECKS_OUTPUT_MAX) };
     return exactOnly && result.state === 'compared' && result.new.length > 0 ? { ...result, why: EXACT_ONLY } : result;
   };
 
   /** The failed checks whose base has to run. */
   const waiting: { kind: Kind; run: SideRun }[] = [];
+  const noneForAll = (kinds: Kind[], why: string, more: Partial<Result> = {}): void => {
+    for (const kind of kinds) put(kind, null, { state: 'none', new: [], old: null, why, ...more });
+  };
+  /** The end of the change's failed build: the default branch says whether the change broke it. */
+  let brokenBuild: string | undefined;
   const change = await side(o, o.tip);
   try {
     for (const [name, command] of steps) {
       if (command === undefined) continue;
       // The install gets no local resources, as the normal install does not.
-      const r = await change.run(command, stepMs, name === 'buildCommand' ? forwardedEnv() : {});
+      const r = await change.run(name, command, stepMs, name === 'buildCommand' ? forwardedEnv() : {});
       if (r === undefined) return done(true);
       if (r.exitCode === 0) continue;
-      const why = failure(name, r, change.copy.root, CHECKS_WHY_MAX);
-      for (const kind of pending) put(kind, null, { state: 'none', new: [], old: null, why });
+      // A build that ran to its end and said no. A full disk is not the change's code.
+      if (name === 'buildCommand' && !r.timedOut && r.exitCode !== null && r.exitCode !== 126 && r.exitCode !== 127 && !NO_SPACE.test(r.output)) {
+        brokenBuild = endOf(r.output, change.copy.root, o.secrets, CHECKS_OUTPUT_MAX);
+        break;
+      }
+      noneForAll(pending, failure(name, r, change.copy.root, CHECKS_WHY_MAX));
       return done(false);
     }
-    for (const kind of pending) {
-      const r = await change.run(o.commands[kind]!, checkMs, forwardedEnv());
+    for (const kind of brokenBuild === undefined ? pending : []) {
+      const r = await change.run(SETTING[kind], o.commands[kind]!, checkMs, forwardedEnv());
       if (r === undefined) return done(true);
       const run = sideRun(r, change.copy.root);
       const stored = record.bases[kind];
@@ -220,7 +255,7 @@ export async function runChecks(input: ChecksInput): Promise<{ record: ChecksRec
   } finally {
     await change.copy.done();
   }
-  if (waiting.length === 0) return done(false);
+  if (waiting.length === 0 && brokenBuild === undefined) return done(false);
 
   const base = await side(o, o.base);
   try {
@@ -232,23 +267,28 @@ export async function runChecks(input: ChecksInput): Promise<{ record: ChecksRec
     };
     for (const [name, command] of steps) {
       if (command === undefined) continue;
-      const r = await base.run(command, stepMs, name === 'buildCommand' ? forwardedEnv() : {});
+      const r = await base.run(name, command, stepMs, name === 'buildCommand' ? forwardedEnv() : {});
       if (r === undefined) return done(true);
       if (r.exitCode === 0) continue;
       if (NO_SPACE.test(r.output)) {
         // No result for the change, as when its own install fails: a later run tries again.
-        const why = NO_SPACE_WHY + failure(name, r, base.copy.root, CHECKS_WHY_MAX - NO_SPACE_WHY.length);
-        for (const w of waiting) put(w.kind, null, { state: 'none', new: [], old: null, why });
+        noneForAll(brokenBuild === undefined ? waiting.map((w) => w.kind) : pending, noSpace(name, r, base.copy.root));
         return done(false);
       }
       const why = failure(name, r, base.copy.root, BASE_WHY_MAX);
       for (const w of waiting) compared(w.kind, w.run, { state: 'broken', why });
+      if (brokenBuild !== undefined) for (const kind of pending) put(kind, null, { state: 'uncompared', new: [], old: null, why: `the default branch could not be checked: ${why}` });
       return done(false);
     }
+    // The default branch builds, so the change broke it.
+    if (brokenBuild !== undefined) noneForAll(pending, BUILD_FAILS_WHY, { fixable: true, output: brokenBuild });
     for (const { kind, run } of waiting) {
-      const r = await base.run(o.commands[kind]!, checkMs, forwardedEnv());
+      const r = await base.run(SETTING[kind], o.commands[kind]!, checkMs, forwardedEnv());
       if (r === undefined) return done(true);
-      compared(kind, run, readBase(sideRun(r, base.copy.root)));
+      const result = readBase(sideRun(r, base.copy.root));
+      // A full disk can end a command in any way but with a list that reads.
+      if (r.exitCode !== 0 && result.state !== 'failed' && NO_SPACE.test(r.output)) noneForAll([kind], noSpace(SETTING[kind], r, base.copy.root));
+      else compared(kind, run, result);
     }
   } finally {
     await base.copy.done();

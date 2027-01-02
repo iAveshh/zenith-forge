@@ -9,7 +9,7 @@ export type Level = 'error' | 'warning';
 export interface Problem { file: string; line: number | null; level: Level; message: string; rule: string | null }
 export type Parsed = { readable: true; problems: Problem[] } | { readable: false; why: string };
 
-const ANSI = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)|[@-_])/g;
+export const ANSI = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)|[@-_])/g;
 /** A longer line is no message of a tool. It is not read, so no pattern below ever sees one. */
 const LINE_MAX = 20_000;
 const QUOTE_MAX = 80;
@@ -42,8 +42,11 @@ const NOTE_HEAD = /^(note|help)\b/;
 const PRETTIER = /^\[warn\] (?!Code style issues)([^:]*\.\w+)$/;
 const WOULD_REFORMAT = /^[Ww]ould reformat:? (\S.*)$/;
 
-/** A line of `prettier -l` or `gofmt -l`: nothing but a file name. */
-const BARE_FILE = /^(?:[A-Za-z]:)?[^\s:]*\.[A-Za-z]\w*$/;
+/**
+ * A line of `prettier -l` or `gofmt -l`: nothing but a file name. No dot stands before its last one, or it starts with a
+ * dot and has two letters: RuboCop's progress line `..C` is no name.
+ */
+const BARE_FILE = /^(?:[A-Za-z]:)?(?:[^\s:]*[^\s:./\\]\.[A-Za-z]\w*|(?:[^\s:]*[/\\])?\.[A-Za-z]{2}\w*)$/;
 /**
  * The same name with a space in it. A sentence can look alike ("Loaded config from config/x.js"), so such a line counts
  * only in one run of lines with a bare name, as in a real list. Alone it is dropped, also beside other tools' findings.
