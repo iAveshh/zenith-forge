@@ -435,3 +435,71 @@ describe('detectStack: checks that could not run, or would change files', () => 
     expect(f.lintCommand).toBe('pipx run uv run flake8 --extend-exclude .venv');
   });
 });
+
+describe('detectStack: checks that would find nothing, or could not be compared', () => {
+  const found = (files: Record<string, string>): DetectedStack => detectStack(project(files))!;
+  const pkg = (scripts: Record<string, string>, typescript = '~5.7.2'): string => JSON.stringify({ scripts: { test: 'x', ...scripts }, devDependencies: { typescript } });
+  /** As Vite writes it: no file of its own, only other projects, with comments and trailing commas. */
+  const SOLUTION = '{\n  // see tsconfig.app.json\n  "files": [],\n  "references": [\n    { "path": "./tsconfig.app.json" }, /* the app */\n    { "path": "./tsconfig.node.json" },\n  ],\n}\n';
+  const PNPM_LOCK = { 'pnpm-lock.yaml': '' };
+
+  it('a tsconfig.json that only names other projects: tsc -b with typescript 5.6 or later, else a note', () => {
+    for (const range of ['^5.6', '~5.7.2', '5.9.2', '^6', '^7', 'latest']) {
+      const f = found({ 'package.json': pkg({}, range), 'tsconfig.json': SOLUTION });
+      expect([f.typeCommand, f.checksNote], range).toEqual(['npx tsc -b --noEmit', undefined]);
+    }
+    for (const range of ['^5.5.4', '~5.2', '^5', '^4.9', '*', '>=4 <6']) {
+      const f = found({ 'package.json': pkg({}, range), 'tsconfig.json': SOLUTION });
+      expect(f.typeCommand, range).toBeUndefined();
+      expect(f.checksNote).toContain('5.6 or later');
+    }
+    expect(found({ 'package.json': pkg({}), 'tsconfig.json': SOLUTION, ...PNPM_LOCK }).typeCommand).toBe(`${PNPM} exec tsc -b --noEmit`);
+    // With files of its own it is checked as before, whatever a string in it holds.
+    for (const own of ['{ "include": ["src/**/*"], "references": [{ "path": "x" }] }', '{ "files": ["a.ts"], "references": [{ "path": "x" }] }', '{ "files": [], "include": ["src"], "references": [{ "path": "x" }] }']) {
+      expect(found({ 'package.json': pkg({}), 'tsconfig.json': own }).typeCommand, own).toBe('npx tsc --noEmit');
+    }
+  });
+
+  it.each(['tsc --noEmit', 'tsc'])('a typecheck script that is plain %s on such a tsconfig.json is not proposed, and the note says why', (script) => {
+    const newer = found({ 'package.json': pkg({ typecheck: script }), 'tsconfig.json': SOLUTION });
+    expect(newer.typeCommand).toBe('npx tsc -b --noEmit');
+    expect(newer.checksNote).toContain('the typecheck script of package.json checks nothing');
+    const older = found({ 'package.json': pkg({ typecheck: script }, '^5.4'), 'tsconfig.json': SOLUTION });
+    expect(older.typeCommand).toBeUndefined();
+    expect(older.checksNote).toContain('the typecheck script of package.json checks nothing');
+    expect(found({ 'package.json': pkg({ typecheck: 'tsc -b --noEmit' }), 'tsconfig.json': SOLUTION }).typeCommand).toBe('npm run typecheck');
+    expect(found({ 'package.json': pkg({ typecheck: script }), 'tsconfig.json': '{}' }).typeCommand).toBe('npm run typecheck');
+  });
+
+  it('a chained script is proposed, with a note; one that holds tsc names both settings', () => {
+    const f = found({ 'package.json': pkg({ lint: 'eslint . && tsc --noEmit' }) });
+    expect(f.lintCommand).toBe('npm run lint');
+    expect(f.checksNote).toContain('&&');
+    expect(f.checksNote).toContain('stack.lintCommand');
+    expect(f.checksNote).toContain('stack.typeCommand');
+    const two = found({ 'package.json': pkg({ lint: 'eslint . && stylelint .' }) });
+    expect(two.lintCommand).toBe('npm run lint');
+    expect(two.checksNote).toContain('&&');
+    expect(two.checksNote).not.toContain('stack.typeCommand');
+  });
+
+  it('pnpm in every package stops at the first that fails without --no-bail: proposed, with a note', () => {
+    for (const script of ['pnpm -r lint', 'pnpm recursive run lint', 'pnpm --recursive run lint', 'pnpm run -r lint']) {
+      const f = found({ 'package.json': pkg({ lint: script }), ...PNPM_LOCK });
+      expect(f.lintCommand, script).toBe(`${PNPM} run lint`);
+      expect(f.checksNote, script).toContain('--no-bail');
+    }
+    for (const script of ['pnpm -r --no-bail lint', 'pnpm exec eslint -r rules .']) {
+      expect(found({ 'package.json': pkg({ lint: script }), ...PNPM_LOCK }).checksNote, script).toBeUndefined();
+    }
+  });
+
+  it('the golangci-lint note asks for every problem to be listed', () => {
+    expect(found({ 'go.mod': '', '.golangci.yml': '' }).checksNote).toContain('golangci-lint run --max-same-issues 0 --max-issues-per-linter 0');
+  });
+
+  it('two notes are two sentences', () => {
+    const f = found({ 'package.json': pkg({ lint: 'eslint . --fix', typecheck: 'tsc -w' }) });
+    expect(f.checksNote).toMatch(/only reports\. Also, the typecheck script/);
+  });
+});

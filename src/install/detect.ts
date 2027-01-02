@@ -122,7 +122,7 @@ type Commands = Omit<DetectedStack, 'tools' | 'also'>;
 type Checks = Pick<DetectedStack, 'lintCommand' | 'typeCommand' | 'checksNote'>;
 
 const checks = (lintCommand: string | undefined, typeCommand: string | undefined, notes: string[] = []): Checks =>
-  ({ ...(lintCommand !== undefined && { lintCommand }), ...(typeCommand !== undefined && { typeCommand }), ...(notes.length > 0 && { checksNote: notes.join('; ') }) });
+  ({ ...(lintCommand !== undefined && { lintCommand }), ...(typeCommand !== undefined && { typeCommand }), ...(notes.length > 0 && { checksNote: notes.join('. Also, ') }) });
 
 /** Java, .NET and the rest have no one linter; their build checks the types. */
 const NO_LINTER = checks(undefined, undefined, ['zforge found no linter for this kind of project: to have one checked, set stack.lintCommand to the command of yours']);
@@ -134,8 +134,37 @@ const WATCHES = [/\btsc\b[^;&|]*?\s(--watch|-w)(?=[\s=;&|]|$)/];
 /** Another script that a script runs: `npm run x`, `pnpm x`, `yarn x`, with options before the name. */
 const RUNS_SCRIPT = /\b(?:npm|pnpm|yarn)\s+(?:(?:-[\w-]*(?:=\S+)?|run|run-script)\s+)*([\w:.][\w:.-]*)/g;
 
+/** `pnpm` in every package: it stops at the first that fails, unless told not to. */
+const EVERY_PACKAGE = /\bpnpm\s+(?:(?:run|--filter\s+\S+|--?[\w-]+(?:=\S+)?)\s+)*?(?:-r|--recursive|recursive|multi)(?=\s|$)/;
+/** A `tsc` script that names no project of its own. */
+const PLAIN_TSC = /^\s*tsc(?:\s+--noEmit)?\s*$/;
+/** A declared range that holds nothing older than TypeScript 5.6, the first that takes `tsc -b --noEmit`. */
+const takesBuildNoEmit = (range: unknown): boolean => {
+  if (range === 'latest') return true;
+  const m = /^\s*(?:\^|~|=|>=)?\s*v?(\d+)(?:\.(\d+))?(?:\.[\w.-]+)?\s*$/.exec(String(range));
+  return m !== null && (Number(m[1]) > 5 || (Number(m[1]) === 5 && Number(m[2] ?? 0) >= 6));
+};
+
+/**
+ * A tsconfig.json that only names other projects, as Vite writes it: `tsc --noEmit` on it reads no file and ends with 0.
+ * The file may hold comments and trailing commas.
+ */
+function onlyReferences(tsconfig: string): boolean {
+  const STRING = String.raw`("(?:\\.|[^"\\\n])*")`;
+  const json = tsconfig
+    .replace(new RegExp(`${STRING}|//[^\\n]*|/\\*[\\s\\S]*?\\*/`, 'g'), (_all, s: string | undefined) => s ?? ' ')
+    .replace(new RegExp(`${STRING}|,(?=\\s*[\\]}])`, 'g'), (_all, s: string | undefined) => s ?? '');
+  try {
+    const c: unknown = JSON.parse(json);
+    const empty = (v: unknown): boolean => Array.isArray(v) && v.length === 0;
+    return isObject(c) && empty(c['files']) && (c['include'] === undefined || empty(c['include'])) && Array.isArray(c['references']) && c['references'].length > 0;
+  } catch {
+    return false;
+  }
+}
+
 /** The checks of a package.json: its own scripts, else `tsc` when TypeScript is installed and set up. */
-function nodeChecks(pkg: unknown, script: (name: string) => string, tsc: string, tsconfig: boolean): Checks {
+function nodeChecks(pkg: unknown, script: (name: string) => string, tsc: string, tsconfig: string | undefined): Checks {
   if (!isObject(pkg)) return {};
   const scripts = isObject(pkg['scripts']) ? pkg['scripts'] : {};
   const notes: string[] = [];
@@ -148,20 +177,38 @@ function nodeChecks(pkg: unknown, script: (name: string) => string, tsc: string,
     const option = (patterns: RegExp[]): string | undefined => all.flatMap((s) => patterns.flatMap((p) => p.exec(s)?.[1] ?? []))[0];
     const rewrites = option(REWRITES);
     const watches = option(WATCHES);
-    if (rewrites === undefined && watches === undefined) return script(name);
+    if (rewrites === undefined && watches === undefined) {
+      if (all.some((s) => s.includes('&&'))) {
+        const both = check === 'lint' && all.some((s) => /\btsc\b/.test(s));
+        notes.push(`the ${name} script of package.json chains commands with &&, so while one finds old problems the next never runs and zforge cannot compare it: ${both
+          ? 'give the linter and tsc a script each, and set stack.lintCommand to the one and stack.typeCommand to the other'
+          : `give each command its own script, and set ${key} to the one that matters most`}`);
+      }
+      if (all.some((s) => s.split(/&&|[;|]/).some((part) => EVERY_PACKAGE.test(part) && !part.includes('--no-bail')))) {
+        notes.push(`the ${name} script of package.json runs pnpm in every package, which stops at the first that fails: add --no-bail, so that the problems of every package are compared`);
+      }
+      return script(name);
+    }
     const why = rewrites !== undefined ? `changes files (${rewrites})` : `runs tsc with ${watches}, which never ends`;
     notes.push(`the ${name} script of package.json ${why}, so it was not set as the ${check} check: set ${key} to a command that only reports`);
     return undefined;
   };
   const lint = command(text('lint') === undefined ? undefined : 'lint', 'lint', 'stack.lintCommand');
   const typed = ['typecheck', 'type-check', 'tsc'].find((n) => text(n) !== undefined);
-  let types = command(typed, 'type', 'stack.typeCommand');
-  if (typed === undefined && tsconfig) {
-    const installed = ['dependencies', 'devDependencies'].some((k) => isObject(pkg[k]) && Object.hasOwn(pkg[k], 'typescript'));
-    if (installed) types = tsc;
-    else notes.push('tsconfig.json is there but typescript is not among the dependencies of package.json, so no type check was set');
+  const declared = [pkg['dependencies'], pkg['devDependencies']].find((d) => isObject(d) && Object.hasOwn(d, 'typescript')) as Record<string, unknown> | undefined;
+  const solution = tsconfig !== undefined && onlyReferences(tsconfig);
+  /** What checks a tsconfig.json that only names other projects; none with an older TypeScript. */
+  const build = declared !== undefined && takesBuildNoEmit(declared['typescript']) ? `${tsc} -b --noEmit` : undefined;
+  const raise = `raise typescript to 5.6 or later, then set stack.typeCommand to ${tsc} -b --noEmit`;
+  if (typed !== undefined) {
+    if (!solution || !PLAIN_TSC.test(text(typed)!)) return checks(lint, command(typed, 'type', 'stack.typeCommand'), notes);
+    notes.push(`the ${typed} script of package.json checks nothing, because tsconfig.json only names other projects, so it was not set as the type check: ${build === undefined ? raise : `${build} takes its place`}`);
+    return checks(lint, build, notes);
   }
-  return checks(lint, types, notes);
+  if (tsconfig === undefined) return checks(lint, undefined, notes);
+  if (declared === undefined) notes.push('tsconfig.json is there but typescript is not among the dependencies of package.json, so no type check was set');
+  else if (solution && build === undefined) notes.push(`tsconfig.json only names other projects, so tsc --noEmit would check nothing and no type check was set: ${raise}`);
+  return checks(lint, declared === undefined ? undefined : solution ? build : `${tsc} --noEmit`, notes);
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -215,7 +262,7 @@ export function detectStack(root: string): DetectedStack | null {
     }
     const language = has('tsconfig.json') ? 'typescript' : 'javascript';
     const of = (lock: string | undefined, run: string, install: string, build: string, scriptCommand: (name: string) => string, tsc: string): Commands => ({
-      ...nodeChecks(parsed, scriptCommand, `${tsc} --noEmit`, has('tsconfig.json')),
+      ...nodeChecks(parsed, scriptCommand, tsc, has('tsconfig.json') ? text('tsconfig.json') ?? '' : undefined),
       language, testCommand: untested ? TEST_COMMAND_UNSET : `${run} test`, installCommand: install, ...(script && { buildCommand: build }),
       ...(untested && { warning: NO_TEST_WARNING }),
       from: lock === undefined ? 'package.json' : `package.json and ${lock}`,
@@ -338,7 +385,7 @@ export function detectStack(root: string): DetectedStack | null {
   };
   const golangci = ['.golangci.yml', '.golangci.yaml', '.golangci.toml', '.golangci.json'].find(has);
   const goChecks = golangci === undefined ? checks('go vet ./...', undefined)
-    : checks(undefined, undefined, [`${golangci} is there but nothing installs golangci-lint, so no lint check was set: install it in stack.installCommand and set stack.lintCommand to golangci-lint run, or set it to go vet ./...`]);
+    : checks(undefined, undefined, [`${golangci} is there but nothing installs golangci-lint, so no lint check was set: install it in stack.installCommand and set stack.lintCommand to golangci-lint run --max-same-issues 0 --max-issues-per-linter 0 (without these two it lists only some of the problems, and they cannot be compared), or set it to go vet ./...`]);
   const go = simple(first('go.mod'), 'go', 'go test ./...', 'go mod download', 'go build ./...');
   const rust = simple(first('Cargo.toml'), 'rust', 'cargo test', 'cargo fetch', 'cargo build');
   /** A pinned toolchain comes without clippy unless it asks for it: every change would stop. */
