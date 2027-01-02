@@ -1477,7 +1477,8 @@ ID=c1; EV="zforge-evidence/$ID"; ZFORGE_CONFIG=/x/zforge.yaml; TESTS_RAN=""; UNS
 comment() { echo "COMMENT: $1" >> "$LOG"; }
 try_again() { printf try; }
 stopped() { echo "COMMENT: stopped: $1. $3" >> "$LOG"; }
-tcli() { echo "tcli $*" >> "$LOG"; if [ "$1 $2" = "net report" ]; then echo 1; fi; }
+# run-tests reads the values to mask to their end, as the real one: else a slow writer meets a closed pipe and the run fails.
+tcli() { echo "tcli $*" >> "$LOG"; if [ "$1" = run-tests ]; then cat <&3 > /dev/null; fi; if [ "$1 $2" = "net report" ]; then echo 1; fi; }
 hide_evidence() { echo hide >> "$LOG"; }
 unhide_evidence() { echo unhide >> "$LOG"; }
 out_dir() { OUT_DIR="$(mktemp -d)"; }
