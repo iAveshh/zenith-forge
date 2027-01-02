@@ -32,6 +32,8 @@ export const CI_OWNED: readonly string[] = [
   'network.json',
   // The key scan record (`zforge scan`, trusted).
   'security-scan.json',
+  // The lint and type checks record (`zforge checks`, trusted).
+  'checks.json',
 ];
 const MAX_EVIDENCE = 5 * 1024 * 1024;
 

@@ -467,6 +467,7 @@ export function parseFacts(text: string): RunFacts {
   if (r['ci'] !== undefined) parseCi(r['ci']);
   if (r['road'] !== undefined) parseRoad(r['road']);
   if (r['scan'] !== undefined) parseScan(r['scan']);
+  if (r['checks'] !== undefined) parseChecks(r['checks']);
   if (r['specQuestions'] !== undefined) parseSpecQuestions(r['specQuestions']);
   return r as unknown as RunFacts;
 }
@@ -511,6 +512,15 @@ function parseScan(x: unknown): void {
   const s = (typeof x === 'object' && x !== null ? x : {}) as Record<string, unknown>;
   if (typeof s['state'] !== 'string' || !SCAN_STATES.includes(s['state']) || !Number.isInteger(s['rounds']) || (s['rounds'] as number) < 0) {
     throw new UsageError(`--facts.scan must be {state: ${SCAN_STATES.join('|')}, rounds: whole number}`);
+  }
+}
+
+const CHECKS_STATES = ['clean', 'fix', 'person', 'none', 'unfinished', 'unchecked'];
+
+function parseChecks(x: unknown): void {
+  const c = (typeof x === 'object' && x !== null ? x : {}) as Record<string, unknown>;
+  if (typeof c['state'] !== 'string' || !CHECKS_STATES.includes(c['state']) || !Number.isInteger(c['rounds']) || (c['rounds'] as number) < 0) {
+    throw new UsageError(`--facts.checks must be {state: ${CHECKS_STATES.join('|')}, rounds: whole number}`);
   }
 }
 

@@ -198,6 +198,8 @@ describe('reinstall', () => {
     ['stack.formatCommand', (o) => { o.stack.formatCommand = 'npm run fmt'; }],
     ['stack.buildCommand', (o) => { o.stack.buildCommand = 'npm run build'; }],
     ['stack.installCommand', (o) => { o.stack.installCommand = 'npm install'; }],
+    ['stack.lintCommand', (o) => { o.stack.lintCommand = 'npm run lint'; }],
+    ['stack.typeCommand', (o) => { o.stack.typeCommand = 'npm run typecheck'; }],
     ['stack.tools.python', (o) => { o.stack.tools = { python: '3.12' }; }],
     ['stack.tools.java', (o) => { o.stack.tools = { java: '21' }; }],
     ['stack.tools.go', (o) => { o.stack.tools = { go: '1.24' }; }],

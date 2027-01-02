@@ -3,7 +3,7 @@ import { hardenedGit } from './keys.js';
 import type { ScanRecord } from './record.js';
 
 /** The record files that only zforge's trusted code writes. What the agent writes (spec.md, pr.md ...) is scanned again. */
-const TRUSTED = /^(security-scan\.json|cost\.json|ticket\.md|baseline\.json|network\.json|ai-review(-[a-z]+)?\.json|test-output\.txt|test-result\.json|deploy\.json)$/;
+const TRUSTED = /^(security-scan\.json|checks\.json|cost\.json|ticket\.md|baseline\.json|network\.json|ai-review(-[a-z]+)?\.json|test-output\.txt|test-result\.json|deploy\.json)$/;
 const COMMITS_MAX = 200;
 
 /** True when every commit after the scanned one is zforge's and changes only trusted record files of this change. */

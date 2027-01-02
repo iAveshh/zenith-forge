@@ -48,7 +48,7 @@ const SKIP_GUARD = "env.ZFORGE_SKIP != '1'";
  * change; without the install there is nothing to limit. Should it get further, net_active stops it (no ZFORGE_NET).
  */
 const notMergeRun = (config: ZforgeConfig): string => (netOn(config) && config.mergeLine.enabled ? `${SKIP_GUARD} && env.ZFORGE_MERGE_RUN != '1'` : SKIP_GUARD);
-/** ci.enabled: the config step writes the job's start, so the run loop knows how much job time is left. */
+/** ci.enabled, or a lint or type command: the config step writes the job's start, so the run loop knows how much job time is left. */
 const CI_JOB_START = 'date +%s > "$RUNNER_TEMP/zforge-job-start"\n';
 
 // Expressions live only in `if:` and `env:` (never in `run:`), see script.ts.
@@ -103,6 +103,8 @@ const DISMISS_RUN = "${{ github.event_name == 'issue_comment' && startsWith(gith
 /** The turn token of a dispatched run of the merge line ('' in every other run); the shell matches it before use. */
 const TURN_INPUT = '${{ github.event.inputs.turn }}';
 const VERIFIED_INPUT = '${{ github.event.inputs.verified }}';
+/** 'yes' in a run that the restart job started (a lint or type command set): it keeps the checks' count of restarts. */
+const RESTARTED_INPUT = '${{ github.event.inputs.restarted }}';
 
 /** The AI reviewer's part of the render, or null when it is off (the workflow is then exactly as without it). */
 /** The Jira project key when jira.tickets is on (a person's dispatch may start a Jira change), else undefined. */
@@ -115,8 +117,12 @@ const jiraEnv = (config: ZforgeConfig): Record<string, string> => ({
   [JIRA_SECRET]: `\${{ secrets.${JIRA_SECRET} }}`,
   ...(config.jira?.email === undefined ? { [JIRA_EMAIL_SECRET]: `\${{ secrets.${JIRA_EMAIL_SECRET} }}` } : {}),
 });
-/** The workflow has a workflow_dispatch trigger: the AI reviewer's restart job, jira.tickets, or a turn of the merge line. */
-const hasDispatch = (config: ZforgeConfig): boolean => config.aiReview.enabled || jiraTicketsKey(config) !== undefined || config.mergeLine.enabled;
+/** A lint or type command is set: the run loop runs the checks, and the restart job goes on with what they leave. */
+const checksOn = (config: ZforgeConfig): boolean => config.stack.lintCommand !== undefined || config.stack.typeCommand !== undefined;
+/** The restart job: for the AI reviewer's loop and for the checks. */
+const restarts = (config: ZforgeConfig): boolean => config.aiReview.enabled || checksOn(config);
+/** The workflow has a workflow_dispatch trigger: the restart job, jira.tickets, or a turn of the merge line. */
+const hasDispatch = (config: ZforgeConfig): boolean => restarts(config) || jiraTicketsKey(config) !== undefined || config.mergeLine.enabled;
 /** What the run loop needs to know of that trigger: null when there is none. */
 const dispatchRender = (config: ZforgeConfig): { jiraStart: boolean } | null => (hasDispatch(config) ? { jiraStart: jiraTicketsKey(config) !== undefined } : null);
 
@@ -249,8 +255,8 @@ function prepSteps(config: ZforgeConfig, adapter: HarnessAdapter, withStale: boo
     {
       id: 'config', name: 'Take zforge.yaml from the default branch',
       env: { DEFAULT_BRANCH: '${{ github.event.repository.default_branch }}', GH_TOKEN: '${{ github.token }}', ZFORGE_COMMANDS: commandsFingerprint(config), ZFORGE_PRELUDE: PRELUDE_SHA256, PR_NUMBER: '${{ github.event.pull_request.number }}', PR_BRANCH: '${{ github.event.pull_request.head.ref }}' },
-      // The client's CI: the job's start, for the wait and the fix-round time rules (the run job's loop reads it).
-      run: config.ci.enabled ? CONFIG_SCRIPT.replace('set -euo pipefail\n', () => `set -euo pipefail\n${CI_JOB_START}`) : CONFIG_SCRIPT,
+      // The client's CI and the checks: the job's start, for their time rules (the run job's loop reads it).
+      run: config.ci.enabled || checksOn(config) ? CONFIG_SCRIPT.replace('set -euo pipefail\n', () => `set -euo pipefail\n${CI_JOB_START}`) : CONFIG_SCRIPT,
     },
     {
       id: 'resolve', name: 'Resolve change id and check out zforge branch',
@@ -354,7 +360,7 @@ function credentialEnv(auth: CiAuth): string | null {
  * resolve) in local mode. For such a change GitHub gives it an EMPTY credential (the expression below), so no model
  * credential reaches the runner; the script refuses to go on if one arrives anyway, and never starts the agent then.
  */
-function harnessStep(config: ZforgeConfig, adapter: HarnessAdapter, auth: CiAuth, script: (cmd: string, head: string, credential: string | null, projectCommands: string[], mode: LoopMode, format: boolean, ai: AiReviewRender | null, envNames: string[], ci: boolean, net: boolean, jiraId: boolean, line: boolean, dispatch: { jiraStart: boolean } | null) => string, extraIf = '', runJob = false): Step {
+function harnessStep(config: ZforgeConfig, adapter: HarnessAdapter, auth: CiAuth, script: (cmd: string, head: string, credential: string | null, projectCommands: string[], mode: LoopMode, format: boolean, ai: AiReviewRender | null, envNames: string[], ci: boolean, net: boolean, jiraId: boolean, line: boolean, dispatch: { jiraStart: boolean } | null, checks: boolean) => string, extraIf = '', runJob = false): Step {
   // Throws for adapters without a headless implementation; the error propagates to the caller.
   const prefixes = stackCommandPrefixes(config);
   const entry = config.agents[0]!;
@@ -382,6 +388,7 @@ function harnessStep(config: ZforgeConfig, adapter: HarnessAdapter, auth: CiAuth
     tools['ZFORGE_DISMISS_RUN'] = DISMISS_RUN;
   }
   if (runJob && config.mergeLine.enabled) tools['ZFORGE_TURN'] = TURN_INPUT;
+  if (runJob && checksOn(config)) tools['ZFORGE_RESTARTED'] = RESTARTED_INPUT;
   if (runJob) Object.assign(tools, voiceEnv(appInUse(config)));
   if (runJob && config.mergeLine.enabled && config.aiReview.enabled) tools['ZFORGE_VERIFIED_SIG'] = VERIFIED_INPUT;
   return {
@@ -389,7 +396,7 @@ function harnessStep(config: ZforgeConfig, adapter: HarnessAdapter, auth: CiAuth
     // The only places the agent credential appears: this step, in the run and deploy jobs, under the env name the
     // adapter's ciAuth gives it.
     env: withEnvVars({ ...fixed, ...authEnv, ...h.env, ...tools }),
-    run: script(harnessCommand(h), cred === null ? '' : agentSecretCheck(cred, auth.secretName!, runJob), cred, prefixes, runJob ? 'either' : 'agent', runJob && config.stack.formatCommand !== undefined, aiRender(config), envVarNames(), config.ci.enabled, netOn(config), runJob && config.jira?.projectKey !== undefined, runJob && config.mergeLine.enabled, runJob ? dispatchRender(config) : null),
+    run: script(harnessCommand(h), cred === null ? '' : agentSecretCheck(cred, auth.secretName!, runJob), cred, prefixes, runJob ? 'either' : 'agent', runJob && config.stack.formatCommand !== undefined, aiRender(config), envVarNames(), config.ci.enabled, netOn(config), runJob && config.jira?.projectKey !== undefined, runJob && config.mergeLine.enabled, runJob ? dispatchRender(config) : null, checksOn(config)),
   };
 }
 
@@ -421,8 +428,8 @@ function noAgentHarnessStep(config: ZforgeConfig): Step {
   const prefixes = stackCommandPrefixes(config);
   return {
     id: 'harness', name: 'Run the zforge harness (no CI agent)', if: SKIP_GUARD,
-    env: withEnvVars({ ...harnessFixedEnv(config, null), ...(config.aiReview.enabled ? { ZFORGE_ANSWER_RUN: ANSWER_RUN, ZFORGE_DISMISS_RUN: DISMISS_RUN } : {}), ...(config.mergeLine.enabled ? { ZFORGE_TURN: TURN_INPUT } : {}), ...voiceEnv(appInUse(config)) }),
-    run: runHarnessScript('false', '', null, prefixes, 'local', config.stack.formatCommand !== undefined, aiRender(config), envVarNames(), config.ci.enabled, netOn(config), false, config.mergeLine.enabled, dispatchRender(config)),
+    env: withEnvVars({ ...harnessFixedEnv(config, null), ...(config.aiReview.enabled ? { ZFORGE_ANSWER_RUN: ANSWER_RUN, ZFORGE_DISMISS_RUN: DISMISS_RUN } : {}), ...(config.mergeLine.enabled ? { ZFORGE_TURN: TURN_INPUT } : {}), ...(checksOn(config) ? { ZFORGE_RESTARTED: RESTARTED_INPUT } : {}), ...voiceEnv(appInUse(config)) }),
+    run: runHarnessScript('false', '', null, prefixes, 'local', config.stack.formatCommand !== undefined, aiRender(config), envVarNames(), config.ci.enabled, netOn(config), false, config.mergeLine.enabled, dispatchRender(config), checksOn(config)),
   };
 }
 
@@ -488,11 +495,14 @@ const TRUSTED_ENV = (ci = false): Record<string, string> => ({
  */
 function restartJob(config: ZforgeConfig): Record<string, unknown> {
   const line = config.mergeLine.enabled;
+  const ai = config.aiReview.enabled;
+  const checks = checksOn(config);
+  const open = [...(ai ? ["needs.run.outputs.ai_stage != ''"] : []), ...(checks ? ["needs.run.outputs.checks_more == 'yes'"] : [])].join(' || ');
   // No next run on records that could not be taken back (W128).
   const settle = hasCiAgent(config);
   return {
     needs: settle ? ['run', 'settle'] : 'run',
-    if: `always() && needs.run.outputs.ai_stage != ''${settle ? " && (needs.settle.result == 'success' || needs.settle.result == 'skipped')" : ''}`,
+    if: `always() && ${ai && checks ? `(${open})` : open}${settle ? " && (needs.settle.result == 'success' || needs.settle.result == 'skipped')" : ''}`,
     permissions: { contents: 'read', actions: 'write' },
     'runs-on': 'ubuntu-latest',
     'timeout-minutes': 5,
@@ -507,14 +517,17 @@ function restartJob(config: ZforgeConfig): Record<string, unknown> {
         run: CONFIG_SCRIPT,
       },
       {
-        id: 'restart', name: 'Start the next run of the AI review (trusted)',
+        id: 'restart', name: `Start the next run of the ${ai ? 'AI review' : 'change'} (trusted)`,
         env: {
           GH_TOKEN: '${{ github.token }}', DEFAULT_BRANCH: '${{ github.event.repository.default_branch }}',
           JOB_OUTCOME: '${{ needs.run.result }}', CHANGE: '${{ needs.run.outputs.change }}',
-          AI_STAGE: '${{ needs.run.outputs.ai_stage }}', ITERATIONS: '${{ needs.run.outputs.iterations }}', OUT_OF_TIME: '${{ needs.run.outputs.out_of_time }}',
-          ...(line ? { ZFORGE_TURN: TURN_INPUT, ZFORGE_VERIFIED_SIG: '${{ needs.run.outputs.line_verified }}' } : {}),
+          ...(ai ? { AI_STAGE: '${{ needs.run.outputs.ai_stage }}', ITERATIONS: '${{ needs.run.outputs.iterations }}', OUT_OF_TIME: '${{ needs.run.outputs.out_of_time }}' } : {}),
+          // ZFORGE_CHECKS_RESTART: the run it starts is marked as one, and keeps the checks' count of restarts.
+          ...(checks ? { CHECKS_MORE: '${{ needs.run.outputs.checks_more }}', ZFORGE_CHECKS_RESTART: 'yes' } : {}),
+          // Only the AI reviewer's runs have the input that takes the verified code on.
+          ...(line ? { ZFORGE_TURN: TURN_INPUT, ...(ai ? { ZFORGE_VERIFIED_SIG: '${{ needs.run.outputs.line_verified }}' } : {}) } : {}),
         },
-        run: restartScript(line),
+        run: restartScript(line, ai, checks),
       },
     ],
   };
@@ -784,12 +797,13 @@ function renderDoc(config: ZforgeConfig, adapter: HarnessAdapter, ship: (script:
         // A decision answer in a review thread.
         pull_request_review_comment: { types: ['created'] },
       }),
-      // The restart job's next run (AI reviewer), a turn of the merge line, or a person starting a Jira change by its key (jira.tickets).
+      // The restart job's next run, a turn of the merge line, or a person starting a Jira change by its key (jira.tickets).
       ...(!hasDispatch(config) ? {} : {
         workflow_dispatch: { inputs: {
-          change: { description: jiraTicketsKey(config) === undefined ? `Zforge change id (${ai === null ? 'the merge line' : 'the restart job'} sets it)` : `Zforge change id: a Jira key such as ${jiraTicketsKey(config)}-123 to start a change${ai === null ? '' : ' (the restart job sets it too)'}`, required: true, type: 'string' },
+          change: { description: jiraTicketsKey(config) === undefined ? `Zforge change id (${restarts(config) ? 'the restart job' : 'the merge line'} sets it)` : `Zforge change id: a Jira key such as ${jiraTicketsKey(config)}-123 to start a change${restarts(config) ? ' (the restart job sets it too)' : ''}`, required: true, type: 'string' },
           ...(config.mergeLine.enabled ? { turn: { description: 'The merge line sets it', required: false, type: 'string' } } : {}),
           ...(config.mergeLine.enabled && ai !== null ? { verified: { description: 'The restart job sets it', required: false, type: 'string' } } : {}),
+          ...(checksOn(config) ? { restarted: { description: 'The restart job sets it', required: false, type: 'string' } } : {}),
         } },
       }),
     },
@@ -828,6 +842,7 @@ function renderDoc(config: ZforgeConfig, adapter: HarnessAdapter, ship: (script:
           stage: '${{ steps.harness.outputs.stage }}', code: '${{ steps.harness.outputs.code }}',
           // zforge:local, read before any agent: the settle job leaves such a change alone (W128).
           ...(auth === null ? {} : { local: '${{ steps.resolve.outputs.local }}' }),
+          ...(checksOn(config) ? { checks_more: '${{ steps.harness.outputs.checks_more }}', ...(ai === null ? { change: '${{ steps.harness.outputs.change }}' } : {}) } : {}),
           ...(ai === null ? {} : {
             ai_stage: '${{ steps.harness.outputs.ai_stage }}', iterations: '${{ steps.harness.outputs.iterations }}',
             out_of_time: '${{ steps.harness.outputs.out_of_time }}', change: '${{ steps.harness.outputs.change }}',
@@ -866,7 +881,7 @@ function renderDoc(config: ZforgeConfig, adapter: HarnessAdapter, ship: (script:
           ...prepSteps(config, adapter, false),
           // Trusted checks FIRST (no secrets): the stage must be deploy and the evidence complete; outputs the
           // verified remote tip.
-          { id: 'predeploy', name: 'Check stage and evidence before deploy', if: SKIP_GUARD, env: { ...TRUSTED_ENV(config.ci.enabled), ZFORGE_VERIFIED_CODE: VERIFIED_CODE, ZFORGE_JOB_ENVIRONMENT: config.deploy.environment, ...netEnv(config) }, run: predeployScript(auth === null, ai, config.ci.enabled, netOn(config)) },
+          { id: 'predeploy', name: 'Check stage and evidence before deploy', if: SKIP_GUARD, env: { ...TRUSTED_ENV(config.ci.enabled), ZFORGE_VERIFIED_CODE: VERIFIED_CODE, ZFORGE_JOB_ENVIRONMENT: config.deploy.environment, ...netEnv(config) }, run: predeployScript(auth === null, ai, config.ci.enabled, netOn(config), checksOn(config)) },
           // The agent runs only to record a missing pre-deploy checkpoint; it never runs the deploy.
           ...deployAgent,
           // Trusted (no deploy secrets): the tree := the verified remote tip, with no untracked or ignored file.
@@ -881,15 +896,15 @@ function renderDoc(config: ZforgeConfig, adapter: HarnessAdapter, ship: (script:
             // Environment secrets reach ONLY this trusted step (deploy.secrets), never the agent step.
             id: 'deploy', name: 'Deploy (trusted)', if: SKIP_GUARD,
             env: withEnvVars({ ...TRUSTED_ENV(config.ci.enabled), ZFORGE_VERIFIED_TIP: '${{ steps.predeploy.outputs.tip }}', ZFORGE_VERIFIED_CODE: VERIFIED_CODE, ...deploySecrets }),
-            run: deployStepScript(config.deploy.secrets, ai, config.ci.enabled, netOn(config), config.stack.installCommand !== undefined, config.mergeLine.enabled),
+            run: deployStepScript(config.deploy.secrets, ai, config.ci.enabled, netOn(config), config.stack.installCommand !== undefined, config.mergeLine.enabled, checksOn(config)),
           },
           artifactStep(),
         ],
       },
       ...(auth === null ? {} : { settle: settleJob(config, 'run'), 'settle-deploy': settleJob(config, 'deploy') }),
-      ...(ai === null ? {} : { restart: restartJob(config) }),
+      ...(restarts(config) ? { restart: restartJob(config) } : {}),
       ...(jiraTicketsKey(config) === undefined ? {} : { 'jira-report': jiraReportJob(config, 'run'), 'jira-report-deploy': jiraReportJob(config, 'deploy') }),
-      ...(config.mergeLine.enabled ? { line: lineJob(config, ai !== null) } : {}),
+      ...(config.mergeLine.enabled ? { line: lineJob(config, restarts(config)) } : {}),
       health: {
         if: config.mergeLine.enabled ? `github.event_name == 'schedule' && github.event.schedule == '${WEEKLY_CRON}'` : "github.event_name == 'schedule'",
         permissions: { contents: 'read' },

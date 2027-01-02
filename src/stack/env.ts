@@ -9,22 +9,25 @@ import { isAbsolute, join } from 'node:path';
  * `accountHome` (network limits, a command run as another account): it cannot write the runner's package folders, so
  * they are left to their defaults under its own home, and its own program folders are added to the PATH. The toolchains
  * (RUSTUP_HOME, JAVA_HOME, DOTNET_ROOT), which are only read, stay.
+ * `own` (the lint and type checks): the package folders are under this folder, and its program folders stand before the
+ * others on the PATH, so that an install here writes nowhere another run reads.
  */
-export function stackEnv(parent: NodeJS.ProcessEnv, accountHome?: string): Record<string, string> {
+export function stackEnv(parent: NodeJS.ProcessEnv, accountHome?: string, own?: string): Record<string, string> {
   const home = parent['ZFORGE_STACK_HOME'];
   if (home === undefined || !isAbsolute(home)) return {};
   const path = parent['ZFORGE_STACK_PATH'];
-  const own = accountHome === undefined ? [] : [join(accountHome, '.local/bin'), join(accountHome, '.cargo/bin')];
+  const programs = (folder: string | undefined): string[] => (folder === undefined ? [] : [join(folder, '.local/bin'), join(folder, '.cargo/bin')]);
+  const packages = own ?? (accountHome === undefined ? home : undefined);
   const out: Record<string, string> = {
-    ...(path ? { PATH: [path, ...own].join(':') } : {}),
+    ...(path ? { PATH: [...programs(own), path, ...programs(accountHome)].join(':') } : {}),
     RUSTUP_HOME: join(home, '.rustup'),
-    ...(accountHome !== undefined ? {} : {
-      PYTHONUSERBASE: join(home, '.local'),
-      GOMODCACHE: join(home, 'go/pkg/mod'),
-      CARGO_HOME: join(home, '.cargo'),
-      POETRY_VIRTUALENVS_PATH: join(home, '.cache/pypoetry/virtualenvs'),
-      WORKON_HOME: join(home, '.local/share/virtualenvs'),
-      UV_PYTHON_INSTALL_DIR: join(home, '.local/share/uv/python'),
+    ...(packages === undefined ? {} : {
+      PYTHONUSERBASE: join(packages, '.local'),
+      GOMODCACHE: join(packages, 'go/pkg/mod'),
+      CARGO_HOME: join(packages, '.cargo'),
+      POETRY_VIRTUALENVS_PATH: join(packages, '.cache/pypoetry/virtualenvs'),
+      WORKON_HOME: join(packages, '.local/share/virtualenvs'),
+      UV_PYTHON_INSTALL_DIR: join(packages, '.local/share/uv/python'),
     }),
   };
   // Set by the setup actions (or the runner image).

@@ -1,0 +1,11 @@
+************* Module c
+c.py:1:0: C0114: Missing module docstring (missing-module-docstring)
+c.py:3:0: C0116: Missing function or method docstring (missing-function-docstring)
+c.py:3:0: C0103: Function name "F" doesn't conform to snake_case naming style (invalid-name)
+c.py:4:11: E0602: Undefined variable 'undefined' (undefined-variable)
+c.py:3:6: W0613: Unused argument 'a' (unused-argument)
+c.py:1:0: W0611: Unused import os (unused-import)
+
+-----------------------------------------------------------------------------------------------------
+Your code has been rated at 0.00/10 (previous run: 0.00/10, +0.00) -- below fail-under threshold (10)
+

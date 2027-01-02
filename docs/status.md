@@ -21,6 +21,13 @@ Production errors from Sentry, GlitchTip or a project's own script (`source: com
 - **From documents, not seen:** the names of the other kinds of issue that are left out on purpose (`default`, `csp`, `transaction`, `generic` and the like). An unknown name is counted as not understood.
 - **Not seen:** Sentry itself (its free plan has no API access). On real GitHub: GlitchTip, a private repository, the environment with a key, "came back", a person's label and a change built from such a ticket, and the hourly schedule (`acceptance/alerts.md`).
 
+## Built, not released: lint and type checks
+
+`stack.lintCommand` and `stack.typeCommand` run on every change, and only new problems stop it ([daily use](daily-use.md#lint-and-type-checks)). The pull request is not merged yet.
+
+- **Tested:** unit tests and whole pipeline tests against stand-ins for GitHub and the agent. The output reader is tested on saved real output of ESLint, tsc, ruff (check and format), mypy, flake8, pyright, pylint, Prettier, golangci-lint, go vet, clippy and `pnpm -r`. The `dotnet build` sample was written by hand from its documented format.
+- **Not tried on real GitHub.** No real agent has repaired a finding, and the clean copy under network limits has not run on a real runner.
+
 ## New in 2.3.0
 
 The changelog lists what is new. The trial before the release ran five tickets on real GitHub on 2026-12-31 (`acceptance/release-2.3.0-trial.md`).
@@ -122,6 +129,7 @@ The known-bug set has planted bugs in a toy app, so it is easier than real work.
 | Windows: timeouts and Ctrl-C of a local run | unit tests with fakes only |
 | The merge line (`/zforge merge`, conflicts solved by the builder) | built, tested against stand-ins, partly seen on real GitHub between 2026-12-25 and 2026-12-31 (`acceptance/merge-line.md`) |
 | Real cloud accounts (sandbox, deploy, promotion) | put off; not built |
+| Lint and type checks on real GitHub | built and tested offline; the trial waits for the owner's yes |
 | Alert tickets: Sentry itself; on real GitHub GlitchTip, a private repository, a key, "came back" and a change from such a ticket | no Sentry plan with API access; the GitHub run used a script with made-up errors |
 
 ## Known gaps and open defects

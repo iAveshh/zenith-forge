@@ -130,6 +130,7 @@ Look for:
 - missing or weak tests for the changed behaviour;
 - a pull request description that does not match the change, or leaves out a risk;
 - a line under the spec's Assumptions that begins with `**Answered:**` names its source. Read the source. When it does not say so, that is a finding;
+- when the project has lint or type commands: an ignore comment or a new `any` type without a good reason is a `medium` finding, and so is a change to the files or scripts that set the rules that only hides problems. The Review facts name the places zforge found;
 - each matching `aiReview.rules` check.
 
 Give a concrete fix in `suggestion` where you can.

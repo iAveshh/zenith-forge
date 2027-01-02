@@ -6,6 +6,8 @@ import { parseArgs } from 'node:util';
 import { holdsSecret, HTTP_METHODS, httpRequest, parseHeader, ReviewHttpRefused, reviewOrigin, reviewUrl, runScreenshot, screenshotPath, type FetchLike, type HttpMethod, type SpawnLike } from '../review/http.js';
 import { answerRoundIn, parseAnswers } from '../review/answer-round.js';
 import { readSpecText, reviewFactsText } from '../review/prompt-facts.js';
+import { parseChecksRecord } from '../checks/record.js';
+import type { Switched } from '../checks/switched-off.js';
 import { scanRecord } from '../gates/facts.js';
 import { uncheckedPackages } from '../scan/record.js';
 import { depthOf, levelModel, levelsInUse, reviewLevel, secondLookLevel, type ReviewLevel } from '../review/level.js';
@@ -652,6 +654,15 @@ export async function reviewIntegrity(argv: string[]): Promise<number> {
   return 0;
 }
 
+/** What the change switches off, as the checks recorded it; undefined when there is no readable record. */
+export function readSwitched(root: string): Switched | undefined {
+  try {
+    return parseChecksRecord(readFileSync(join(root, 'checks.json'), 'utf8'))?.switched;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * `zforge review facts --change id --app-started yes|no [--integrity d,r,s,b|unknown]`: prints the "Review facts"
  * sentence of the reviewer's run prompt (see reviewFactsText) from the config, the change's last ai-review.json and the
@@ -675,10 +686,13 @@ export async function reviewFacts(argv: string[]): Promise<number> {
   const counts = typeof given === 'string' ? parseCounts(given) : undefined;
   if (typeof given === 'string' && counts === undefined) throw new UsageError('--integrity must be four non-negative integers d,r,s,b or unknown');
   const tier = tierFlag(v['tier']);
-  const e2e = config(v).aiReview.e2e;
+  const { aiReview: { e2e }, stack } = config(v);
+  // Only with a lint or type command: else nothing of the checks is said, whatever the folder holds.
+  const switched = stack.lintCommand === undefined && stack.typeCommand === undefined ? undefined : readSwitched(folder.root);
   const unchecked = uncheckedPackages(scanRecord(join(folder.root, 'security-scan.json')), config(v).securityScan);
   const text = reviewFactsText({
     unchecked,
+    ...(switched === undefined ? {} : { switched }),
     e2e, level: reviewLevel(config(v).aiReview, tier), appStarted: started === 'yes', previous: readReviewRecord(folder.root), spec: readSpecText(folder.root), answers: answerIds, questions,
     ...(typeof given === 'string' ? { integrity: counts ?? null } : {}),
   });
@@ -770,7 +784,7 @@ const intFlag = (v: Record<string, unknown>, name: string): number => {
 
 /**
  * `zforge review restart`: the self-restart of the review loop.
- * - `--change id --stage s --outcome success|failure|cancelled --iterations-used n --max-iterations m [--out-of-time yes|no] [--ref branch] [--turn token] [--verified sig[+green|+accepted:n,...]] [--output file]`
+ * - `--change id --stage s --outcome success|failure|cancelled --iterations-used n --max-iterations m [--out-of-time yes|no] [--checks-more yes|no] [--ref branch] [--turn token] [--verified sig[+green|+accepted:n,...]] [--output file]`
  *   (the restart job, which alone has `actions: write`): when `shouldRestart` says so, starts the next run with
  *   `gh workflow run zforge.yml -f change=<id> --ref <default branch>` (`--ref`, else codeHost.defaultBranch). Prints what it decided.
  * - `--change id --count` (the run job of a dispatched run): adds one to `restarts` in ai-review.json, when there is one.
@@ -780,7 +794,7 @@ export async function reviewRestart(argv: string[], run: (args: string[]) => Ret
   const v = parse(argv, {
     ...COMMON_OPTS, count: { type: 'boolean' }, stage: { type: 'string' }, outcome: { type: 'string' },
     'iterations-used': { type: 'string' }, 'max-iterations': { type: 'string' }, 'out-of-time': { type: 'string' }, ref: { type: 'string' },
-    turn: { type: 'string' }, verified: { type: 'string' }, output: { type: 'string' },
+    turn: { type: 'string' }, verified: { type: 'string' }, output: { type: 'string' }, 'checks-more': { type: 'string' },
   });
   const folder = folderFor(v);
   if (v['count'] === true) {
@@ -795,11 +809,16 @@ export async function reviewRestart(argv: string[], run: (args: string[]) => Ret
     process.stdout.write(`restart ${next.restarts} counted\n`);
     return 0;
   }
-  const stage = required(v, 'stage');
+  // '' is the output of a run that did not set it.
+  const more = v['checks-more'] ?? '';
+  if (more !== 'yes' && more !== 'no' && more !== '') throw new UsageError('--checks-more must be yes or no');
+  const checksMore = more === 'yes';
+  // With the checks' work left over the next run starts whatever the review loop did.
+  const stage = checksMore ? 'await-checks' : required(v, 'stage');
   if (!(STAGES as readonly string[]).includes(stage)) throw new UsageError(`--stage ${JSON.stringify(stage)} is not a stage`);
   const outcome = required(v, 'outcome');
   if (outcome !== 'success' && outcome !== 'failure' && outcome !== 'cancelled') throw new UsageError('--outcome must be success, failure or cancelled');
-  const ot = v['out-of-time'] ?? 'no';
+  const ot = checksMore ? 'no' : v['out-of-time'] ?? 'no';
   if (ot !== 'yes' && ot !== 'no') throw new UsageError('--out-of-time must be yes or no');
   const cfg = config(v);
   // The default branch the workflow runs from: --ref (the event's default branch), else codeHost.defaultBranch.
@@ -807,7 +826,7 @@ export async function reviewRestart(argv: string[], run: (args: string[]) => Ret
   if (!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(ref) || ref.includes('..')) throw new UsageError('--ref must be a branch name');
   const restart = shouldRestart({
     stage: stage as Stage, jobOutcome: outcome as JobOutcome, aiReviewEnabled: cfg.aiReview.enabled,
-    iterationsUsed: intFlag(v, 'iterations-used'), maxIterations: intFlag(v, 'max-iterations'), outOfTime: ot === 'yes',
+    iterationsUsed: checksMore ? 0 : intFlag(v, 'iterations-used'), maxIterations: checksMore ? 0 : intFlag(v, 'max-iterations'), outOfTime: ot === 'yes', checksMore,
   });
   if (!restart) {
     process.stdout.write('no restart\n');

@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { BOT_EMAIL, BOT_NAME } from '../bot.js';
+import { CHECKS_FIX_ROUNDS, CHECKS_RECORD_MAX, CHECKS_RESTARTS, checksText, parseChecksRecord, type ChecksRecord } from '../checks/record.js';
 import { GhCliClient, type CommandRunner } from '../github/client.js';
 import { readAgain } from '../line/step.js';
 import { codeSig, verifiedTrailer, type Git } from '../local/trusted-facts.js';
@@ -29,15 +30,16 @@ const TEXTS = ['spec.md', 'plan.md', 'ticket.md'];
  * The trusted records that go back. ai-review-posted.json too: it says which posts are zforge's, so a forged one could
  * make an agent's own post count (a question a person then answers). Taken back, a post of the dead job is made again.
  * checkpoints.json keeps every STOP. cost.json stays: that money was spent.
- * security-scan.json keeps the higher count of fix rounds.
+ * security-scan.json keeps the higher count of fix rounds, checks.json that of fix rounds and of restarts.
  */
-const RECORDS = ['ai-review.json', 'ai-review-replies.json', 'ai-review-decisions.json', 'ai-review-posted.json', 'baseline.json', 'network.json', 'security-scan.json', 'checkpoints.json'];
+const RECORDS = ['ai-review.json', 'ai-review-replies.json', 'ai-review-decisions.json', 'ai-review-posted.json', 'baseline.json', 'network.json', 'security-scan.json', 'checks.json', 'checkpoints.json'];
 const CHECKPOINTS = 'checkpoints.json';
 const SCAN = 'security-scan.json';
+const CHECKS = 'checks.json';
 /** As the run job's persist: a larger evidence file is not saved, so none is read. */
 const READ_MAX = 5 * 1024 * 1024;
 const SHA = /^[0-9a-f]{40}$/;
-/** More versions of the scan record than this are not read one by one. */
+/** More versions of a record than this are not read one by one. */
 const VERSIONS_MAX = 500;
 /** How many commits off the branch are looked up for a dropped settle commit. */
 const DROPPED_LOOKUPS = 30;
@@ -161,15 +163,20 @@ export async function settleCmd(argv: string[], run: CommandRunner = spawnRunner
     return b === undefined ? null : scanBlob(b.sha);
   };
   /**
-   * The highest count of fix rounds that any version of the record held since the old tip (all of the change when that
-   * is not known): a later commit of the agent cannot take a round back. Too many versions to read: all rounds are spent.
+   * The blobs of every version of a record since the old tip (all of the change when that is not known): a later commit
+   * of the agent cannot take a count back. null: too many to read.
    */
-  const roundsSince = async (): Promise<number> => {
-    const raw = await out(['log', '--full-history', '-m', '--format=', '--raw', '--no-abbrev', '--no-renames', `${old ?? base}..${tip}`, '--', path(SCAN)]);
+  const versionsSince = async (file: string): Promise<string[] | null> => {
+    const raw = await out(['log', '--full-history', '-m', '--format=', '--raw', '--no-abbrev', '--no-renames', `${old ?? base}..${tip}`, '--', path(file)]);
     // ":<mode> <mode> <blob> <blob> <status>\t<path>"
     const blobs = [...new Set(raw.split('\n').flatMap((l) => (/^:\d+ 100(?:644|755) [0-9a-f]{40} ([0-9a-f]{40}) /.exec(l)?.slice(1) ?? [])))];
+    return blobs.length > VERSIONS_MAX ? null : blobs;
+  };
+  /** The highest count of fix rounds of any version. Too many versions to read: all rounds are spent. */
+  const roundsSince = async (): Promise<number> => {
+    const blobs = await versionsSince(SCAN);
     let most = (await scanRecord(tip))?.fixRounds ?? 0;
-    if (blobs.length > VERSIONS_MAX) return Math.max(most, SCAN_FIX_ROUNDS);
+    if (blobs === null) return Math.max(most, SCAN_FIX_ROUNDS);
     for (const b of blobs) most = Math.max(most, (await scanBlob(b))?.fixRounds ?? 0);
     return most;
   };
@@ -184,6 +191,30 @@ export async function settleCmd(argv: string[], run: CommandRunner = spawnRunner
     if (before === undefined) return { version: 1, scannedTip: from, base: from, commits: 0, failed: 'not finished', fixRounds: rounds, keys: [], readTo: 0 };
     const was = await scanBlob(before.sha);
     return was === null || was.fixRounds >= rounds ? null : { ...was, fixRounds: rounds };
+  };
+
+  const checksBlob = async (sha: string): Promise<ChecksRecord | null> =>
+    Number(await out(['cat-file', '-s', sha])) > CHECKS_RECORD_MAX ? null : parseChecksRecord(await out(['cat-file', 'blob', sha]));
+  /**
+   * As scanWithRounds, for the fix rounds and the restarts of the checks. With no record before: one that is for no code,
+   * so the checks run again.
+   */
+  const checksWithCounts = async (before: { sha: string } | undefined): Promise<ChecksRecord | null> => {
+    const at = blob(await entry(tip, CHECKS));
+    const last = at === undefined ? null : await checksBlob(at.sha);
+    const versions = await versionsSince(CHECKS);
+    const seen = [last];
+    for (const b of versions ?? []) seen.push(await checksBlob(b));
+    const most = (count: 'fixRounds' | 'restarts', all: number): number => Math.max(versions === null ? all : 0, ...seen.map((r) => r?.[count] ?? 0));
+    const counts = { fixRounds: most('fixRounds', CHECKS_FIX_ROUNDS), restarts: most('restarts', CHECKS_RESTARTS) };
+    if (counts.fixRounds === 0 && counts.restarts === 0) return null;
+    if (before === undefined) {
+      return { version: 1, codeSig: '', tip, base: last?.base ?? base, ...counts, readTo: 0, parts: {}, bases: {}, switched: { comments: [], more: 0, rules: [] } };
+    }
+    const was = await checksBlob(before.sha);
+    return was === null || (was.fixRounds >= counts.fixRounds && was.restarts >= counts.restarts)
+      ? null
+      : { ...was, fixRounds: Math.max(was.fixRounds, counts.fixRounds), restarts: Math.max(was.restarts, counts.restarts) };
   };
 
   const tmp = mkdtempSync(join(tmpdir(), 'zforge-settle-'));
@@ -212,10 +243,17 @@ export async function settleCmd(argv: string[], run: CommandRunner = spawnRunner
           want = { mode: '100644', sha: (await out(['hash-object', '-w', '--no-filters', join(tmp, file)])).trim() };
         }
       }
-      if (file === SCAN) {
-        const record = await scanWithRounds(want);
-        if (record !== null) {
-          writeFileSync(join(tmp, file), recordText(record));
+      if (file === SCAN || file === CHECKS) {
+        let text: string | undefined;
+        if (file === SCAN) {
+          const record = await scanWithRounds(want);
+          if (record !== null) text = recordText(record);
+        } else {
+          const record = await checksWithCounts(want);
+          if (record !== null) text = checksText(record);
+        }
+        if (text !== undefined) {
+          writeFileSync(join(tmp, file), text);
           want = { mode: '100644', sha: (await out(['hash-object', '-w', '--no-filters', join(tmp, file)])).trim() };
         }
       }

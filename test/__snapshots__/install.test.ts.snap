@@ -15,6 +15,8 @@ stack:
   testCommand: npm test  # found from package.json; check it
   # formatCommand: <your command>   # optional: zforge formats the agent's changes with it
   buildCommand: npm run build  # found from package.json; check it
+  # lintCommand: <your command>   # optional: zforge runs your linter on every change; new problems stop a change
+  # typeCommand: <your command>   # optional: zforge runs your type checker on every change; new problems stop a change
   # Dependency install, run by the workflow's trusted deps step with NO secrets (install scripts run repo code).
   installCommand: npm install  # found from package.json; check it
   tools:
@@ -75,6 +77,8 @@ stack:
   testCommand: zforge-test-command-not-set  # TODO: the command that runs the full test suite
   # formatCommand: <your command>   # optional: zforge formats the agent's changes with it
   # buildCommand: <your command>   # TODO: optional build command
+  # lintCommand: <your command>   # optional: zforge runs your linter on every change; new problems stop a change
+  # typeCommand: <your command>   # optional: zforge runs your type checker on every change; new problems stop a change
   # Dependency install, run by the workflow's trusted deps step with NO secrets (install scripts run repo code).
 codeHost:
   kind: github

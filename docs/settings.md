@@ -136,6 +136,8 @@ The install finds a solution or project file at the root, or else the one soluti
 | `stack.installCommand` | The command that installs dependencies before the agent starts, run without any secret; whatever it writes in the repository must be in `.gitignore` or committed, or the deploy refuses. Example: `npm ci`. | not set | yes |
 | `stack.buildCommand` | A build command zforge runs after the tests. Example: `npm run build`. | not set | yes |
 | `stack.formatCommand` | Your formatter, which zforge runs on the files a change touches (the agent never runs it). Example: `npm run format`. | not set | yes |
+| `stack.lintCommand` | Your linter, which zforge runs on every change: a problem the change brings in stops it, and problems the project already had are only counted. Example: `npm run lint`. | not set | yes |
+| `stack.typeCommand` | Your type checker, which zforge runs on every change in the same way as the linter. Example: `npm run typecheck`. | not set | yes |
 | `stack.tools.python` | The Python version to install, in quotes. Example: `"3.12"`. | not set (the runner image's version) | yes |
 | `stack.tools.java` | The Java version to install (Temurin), in quotes. Example: `"21"`. | not set (the runner image's version) | yes |
 | `stack.tools.go` | The Go version to install, in quotes. Example: `"1.24"`. | not set (the runner image's version) | yes |

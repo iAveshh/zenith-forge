@@ -82,6 +82,8 @@ export const SETTINGS: readonly Setting[] = [
     ['stack.installCommand', 'not set', 'The command that installs dependencies before the agent starts, run without any secret; whatever it writes in the repository must be in `.gitignore` or committed, or the deploy refuses.', { ...R, example: 'npm ci' }],
     ['stack.buildCommand', 'not set', 'A build command zforge runs after the tests.', { ...R, example: 'npm run build' }],
     ['stack.formatCommand', 'not set', 'Your formatter, which zforge runs on the files a change touches (the agent never runs it).', { ...R, example: 'npm run format' }],
+    ['stack.lintCommand', 'not set', 'Your linter, which zforge runs on every change: a problem the change brings in stops it, and problems the project already had are only counted.', { ...R, example: 'npm run lint' }],
+    ['stack.typeCommand', 'not set', 'Your type checker, which zforge runs on every change in the same way as the linter.', { ...R, example: 'npm run typecheck' }],
     ['stack.tools.python', 'not set (the runner image\'s version)', 'The Python version to install, in quotes.', { ...R, example: '"3.12"' }],
     ['stack.tools.java', 'not set (the runner image\'s version)', 'The Java version to install (Temurin), in quotes.', { ...R, example: '"21"' }],
     ['stack.tools.go', 'not set (the runner image\'s version)', 'The Go version to install, in quotes.', { ...R, example: '"1.24"' }],

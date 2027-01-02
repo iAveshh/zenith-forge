@@ -35,8 +35,11 @@ const reason = (e: unknown): string => {
 
 export type Git = (args: string[], input?: string) => Promise<Buffer>;
 
-/** No configuration, hooks, attributes, replace refs, grafts or commit graph of anyone. */
-export function hardenedGit(gitDir: string): Git {
+/**
+ * No configuration, hooks, attributes, replace refs, grafts or commit graph of anyone. `deadline` (ms since 1970): git is
+ * stopped there and the call fails.
+ */
+export function hardenedGit(gitDir: string, deadline?: number): Git {
   const env: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(process.env)) if (!k.startsWith('GIT_')) env[k] = v;
   Object.assign(env, {
@@ -49,7 +52,7 @@ export function hardenedGit(gitDir: string): Git {
   ];
   return async (args, input) => {
     try {
-      const run = promisify(execFile)(toolPath('git', env), [...options, ...args], { env, encoding: 'buffer', maxBuffer: 4 * MAX_BLOB });
+      const run = promisify(execFile)(toolPath('git', env), [...options, ...args], { env, encoding: 'buffer', maxBuffer: 4 * MAX_BLOB, ...(deadline === undefined ? {} : { timeout: Math.max(1, deadline - Date.now()) }) });
       if (input !== undefined) run.child.stdin?.end(input);
       const { stdout } = await run;
       return stdout;

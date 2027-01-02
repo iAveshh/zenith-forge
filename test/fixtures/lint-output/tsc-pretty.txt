@@ -1,0 +1,58 @@
+[96msrc/a.ts[0m:[93m4[0m:[93m9[0m - [91merror[0m[90m TS2322: [0mType 'string' is not assignable to type 'number'.
+
+[7m4[0m   const n: number = 'nope';
+[7m [0m [91m        ~[0m
+
+[96msrc/b.ts[0m:[93m3[0m:[93m14[0m - [91merror[0m[90m TS2322: [0mType 'number' is not assignable to type 'string'.
+
+[7m3[0m export const z: string = y;
+[7m [0m [91m             ~[0m
+
+[96msrc/b.ts[0m:[93m4[0m:[93m27[0m - [91merror[0m[90m TS2339: [0mProperty 'b' does not exist on type '{ a: number; }'.
+
+[7m4[0m export const o = { a: 1 }.b;
+[7m [0m [91m                          ~[0m
+
+[96msrc/b.ts[0m:[93m5[0m:[93m46[0m - [91merror[0m[90m TS2322: [0mType 'string' is not assignable to type 'number'.
+
+[7m5[0m export const m: { a: number; b: string } = { a: 'x', b: 2 };
+[7m [0m [91m                                             ~[0m
+
+  [96msrc/b.ts[0m:[93m5[0m:[93m19[0m
+    [7m5[0m export const m: { a: number; b: string } = { a: 'x', b: 2 };
+    [7m [0m [96m                  ~[0m
+    The expected type comes from property 'a' which is declared here on type '{ a: number; b: string; }'
+
+[96msrc/b.ts[0m:[93m5[0m:[93m54[0m - [91merror[0m[90m TS2322: [0mType 'number' is not assignable to type 'string'.
+
+[7m5[0m export const m: { a: number; b: string } = { a: 'x', b: 2 };
+[7m [0m [91m                                                     ~[0m
+
+  [96msrc/b.ts[0m:[93m5[0m:[93m30[0m
+    [7m5[0m export const m: { a: number; b: string } = { a: 'x', b: 2 };
+    [7m [0m [96m                             ~[0m
+    The expected type comes from property 'b' which is declared here on type '{ a: number; b: string; }'
+
+[96msrc/b.ts[0m:[93m6[0m:[93m47[0m - [91merror[0m[90m TS2322: [0mType 'string' is not assignable to type 'number'.
+
+[7m6[0m export const p: { q: { r: number } } = { q: { r: 'no' } };
+[7m [0m [91m                                              ~[0m
+
+  [96msrc/b.ts[0m:[93m6[0m:[93m24[0m
+    [7m6[0m export const p: { q: { r: number } } = { q: { r: 'no' } };
+    [7m [0m [96m                       ~[0m
+    The expected type comes from property 'r' which is declared here on type '{ r: number; }'
+
+[96msrc/b.ts[0m:[93m7[0m:[93m14[0m - [91merror[0m[90m TS2322: [0mType '(a: string) => string' is not assignable to type '(a: number) => void'.
+  Types of parameters 'a' and 'a' are incompatible.
+    Type 'number' is not assignable to type 'string'.
+
+[7m7[0m export const s: (a: number) => void = (a: string) => a;
+[7m [0m [91m             ~[0m
+
+
+Found 7 errors in 2 files.
+
+Errors  Files
+     1  src/a.ts[90m:4[0m
+     6  src/b.ts[90m:3[0m

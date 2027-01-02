@@ -719,10 +719,10 @@ for d in $R; do gh pr edit "$PR" --remove-label "zforge:$d-approved" || echo "::
  * shouldRestart from the run job's outcome and outputs, and starts the next run with gh workflow run when it says so.
  * env: GH_TOKEN, DEFAULT_BRANCH (the dispatch ref), CHANGE, AI_STAGE, ITERATIONS, OUT_OF_TIME, JOB_OUTCOME (from needs.run).
  */
-export const restartScript = (line: boolean): string => `set -euo pipefail
+export const restartScript = (line: boolean, ai = true, checks = false): string => `set -euo pipefail
 ${TRUSTED_TOOLS}export GH_REPO="$GITHUB_REPOSITORY"
 export GH_CONFIG_DIR="$(mktemp -d "$RUNNER_TEMP/gh.XXXXXX")"
-${CLI} review restart --change "$CHANGE" --stage "$AI_STAGE" --outcome "$JOB_OUTCOME" --iterations-used "$ITERATIONS" --max-iterations ${MAX_ITERATIONS} --out-of-time "$OUT_OF_TIME" --ref "$DEFAULT_BRANCH" --config "$RUNNER_TEMP/zforge.yaml"${line ? ' --turn="${ZFORGE_TURN:-}" --output "$GITHUB_OUTPUT" --verified="${ZFORGE_VERIFIED_SIG:-}"' : ''}
+${CLI} review restart --change "$CHANGE"${ai ? ' --stage "$AI_STAGE"' : ''} --outcome "$JOB_OUTCOME"${ai ? ` --iterations-used "$ITERATIONS" --max-iterations ${MAX_ITERATIONS} --out-of-time "$OUT_OF_TIME"` : ''}${checks ? ' --checks-more "$CHECKS_MORE"' : ''} --ref "$DEFAULT_BRANCH" --config "$RUNNER_TEMP/zforge.yaml"${line ? ' --turn="${ZFORGE_TURN:-}" --output "$GITHUB_OUTPUT" --verified="${ZFORGE_VERIFIED_SIG:-}"' : ''}
 `;
 
 /**
@@ -1275,8 +1275,11 @@ const tierArg = (ai: AiReviewRender | null): string => (ai?.tierLevel === true ?
  * Accepted race: a member's first local cost.json, pushed while a CI job of a change that is not local has none and
  * persists, is removed by that persist (a local change follows the pushed branch first: ev_follow).
  */
-/** The number of passes of the run loop: the cap, one more for the AI review's wait, two more for the client's CI. */
-const lastIteration = (ai: AiReviewRender | null, ci = true): number => MAX_ITERATIONS + (ai === null ? 0 : 1) + (ci ? 2 : 0);
+/**
+ * The number of passes of the run loop: the cap, one more for the AI review's wait, two more for the client's CI. With a
+ * lint or type command and neither of those, one more too: the pass past the cap.
+ */
+const lastIteration = (ai: AiReviewRender | null, ci = true, checks = false): number => MAX_ITERATIONS + (ai === null ? 0 : 1) + (ci ? 2 : 0) + (checks && ai === null && !ci ? 1 : 0);
 
 const trustedRecords = (ai: boolean, net = false): string => `TRUSTED_RECORDS=(ticket.md baseline.json cost.json${ai ? ' ai-review.json ai-review-replies.json ai-review-decisions.json ai-review-posted.json' : ''}${net ? ' network.json' : ''})
 `;
@@ -1570,7 +1573,7 @@ settled_record() {
   [ -n "$list" ] || return 0
   if [ -z "$SETTLE_SINCE" ] || [ "$(wc -l <<< "$list")" -gt 5 ]; then list=all; fi
   for s in $list; do
-    for n in ai-review.json ai-review-replies.json ai-review-decisions.json ai-review-posted.json baseline.json network.json security-scan.json checkpoints.json; do
+    for n in ai-review.json ai-review-replies.json ai-review-decisions.json ai-review-posted.json baseline.json network.json security-scan.json checks.json checkpoints.json; do
       f="$EV/$n"
       [ -f "$f" ] && [ ! -L "$f" ] || continue
       was="$RUNS/settle-was/$n"
@@ -1580,8 +1583,8 @@ settled_record() {
       if [ "$s" = all ]; then
         cp -- "$f" "$was" || return 1
       else
-        # A scan record that is new in this job is still not one a scan of the settled tip may rest on.
-        fgit cat-file blob "$SETTLE_SINCE:$f" > "$was" 2> /dev/null || { [ "$n" = security-scan.json ] && echo '{}' > "$was"; } || continue
+        # A record of a scan or of the checks that is new in this job is still not one the settled tip may rest on.
+        fgit cat-file blob "$SETTLE_SINCE:$f" > "$was" 2> /dev/null || { [[ "$n" == @(security-scan|checks).json ]] && echo '{}' > "$was"; } || continue
         fgit cat-file blob "$s:$f" > "$left" 2> /dev/null || rm -f -- "$left"
       fi
       tcli settle --held "$f" --was "$was" --left "$left" || return 1
@@ -2154,7 +2157,7 @@ prot_sig() {
 # zforge-evidence/<this change id>/. Everything else under zforge-evidence/ (other names, subfolders, other change
 # ids, symlinks, mode changes) is part of the signature, so content verified code could reach there cannot change
 # after verification without moving the signature, while evidence-only zforge commits keep it.
-RECORD_NAMES='meta\\.json|spec\\.md|plan\\.md|review\\.md|security\\.md|test-output\\.txt|test-result\\.json|cost\\.json|checkpoints\\.json|deploy\\.json|pr\\.md|ticket\\.md|baseline\\.json|ai-review\\.json|ai-review-replies\\.json|ai-review-decisions\\.json|ai-review-posted\\.json|review-findings\\.json|review-e2e\\.md|review-e2e\\.json|review-e2e-log\\.jsonl|review-replies-input\\.json|review-fix-empty\\.json|network\\.json|security-scan\\.json|review-e2e-[0-9]+\\.png'
+RECORD_NAMES='meta\\.json|spec\\.md|plan\\.md|review\\.md|security\\.md|test-output\\.txt|test-result\\.json|cost\\.json|checkpoints\\.json|deploy\\.json|pr\\.md|ticket\\.md|baseline\\.json|ai-review\\.json|ai-review-replies\\.json|ai-review-decisions\\.json|ai-review-posted\\.json|review-findings\\.json|review-e2e\\.md|review-e2e\\.json|review-e2e-log\\.jsonl|review-replies-input\\.json|review-fix-empty\\.json|network\\.json|security-scan\\.json|checks\\.json|review-e2e-[0-9]+\\.png'
 code_sig() {
   local idre="\${ID//./\\\\.}"
   fgit cat-file -e "$1^{commit}" 2> /dev/null || return 1
@@ -2442,6 +2445,11 @@ compute_facts() {
     [ "$(tcli scan covered --change "$ID" --record "\${SCAN_AT:-$EV/security-scan.json}" --git-dir "$FR" --tip "$TIP_SHA" 2> /dev/null)" != yes ] || covered=yes
   fi
   args+=(--scan --scan-record "\${SCAN_AT:-$EV/security-scan.json}" --scan-covered "$covered")
+  # The lint and type checks (FX_CHECKS: a command is set). Without the tip's CODE SIG nothing counts as checked.
+  if [ -n "\${FX_CHECKS:-}" ]; then
+    args+=(--checks --checks-record "$EV/checks.json")
+    [[ ! "$TIP_CODE" =~ ^[0-9a-f]{64}$ ]] || args+=(--checks-code "$TIP_CODE")
+  fi
   FACTS="$(tcli facts "\${args[@]}")" || { facts_failed; exit 1; }
   ZFORGE_ROAD="$(node -e 'const r=JSON.parse(process.argv[1]).road?.road;process.stdout.write(["short","over","full"].includes(r)?r:"normal")' "$FACTS")" || exit 1
   export ZFORGE_ROAD
@@ -2463,7 +2471,7 @@ ev_follow() {
   fgit cat-file -e "$EV_AT^{commit}" 2> /dev/null || fgit fetch -q --no-tags "$ORIGIN_URL" "$EV_AT" || return 1
   list="$(fgit ls-tree --name-only "$EV_AT" -- "$EV/" && fgit ls-tree --name-only "$to" -- "$EV/")" || return 1
   while IFS= read -r f; do
-    case "\${f##*/}" in ticket.md | baseline.json | network.json | security-scan.json | ai-review*.json | test-output.txt | test-result.json | deploy.json) continue ;; esac
+    case "\${f##*/}" in ticket.md | baseline.json | network.json | security-scan.json | checks.json | ai-review*.json | test-output.txt | test-result.json | deploy.json) continue ;; esac
     was="$(fgit rev-parse -q --verify "$EV_AT:$f" || true)"
     have=""
     [ ! -f "$f" ] || have="$(fgit hash-object --no-filters --stdin < "$f")" || return 1
@@ -3375,7 +3383,7 @@ scan_persist() {
   local a own TESTS_RAN=""
   for a in 1 2 3; do
     PERSIST_SENT="\${PERSIST_SENT:--}"
-    if own="$(own_sha)" && persist_evidence scan "$own"; then
+    if own="$(own_sha)" && persist_evidence "\${1:-scan}" "$own"; then
       PERSIST_SENT=""
       evidence_times
       return
@@ -3466,11 +3474,123 @@ scan_arm() {
   CMD_IN="$(mktemp -d "$RUNNER_TEMP/scan.XXXXXX")" && tcli scan start-fix --change "$ID" --record "$EV/security-scan.json" --out "$CMD_IN" --config "$ZFORGE_CONFIG" && scan_persist || { FAILED=1; return 1; }
   STAGE=ai-fix HUMAN_FIX=1 CMD_NOTE=${shellQuote(COMMAND_NOTES['scan-fix'])} CI_FIX_RUN=scan-fix LAST="" SKILL=zforge-build
 }
-# After the fix round of ci-fix or scan-fix, which ran as ai-fix with a person's fix settings (so no review replies and no
+# After the fix round of ci-fix, scan-fix or checks-fix, which ran as ai-fix with a person's fix settings (so no review replies and no
 # no-op check): the settings are reset, and the stage goes back, so it is no AI round (AI_RAN) either.
 round_done() {
   [ -n "\${CI_FIX_RUN:-}" ] || return 0
   STAGE="$CI_FIX_RUN" HUMAN_FIX="" CMD_IN="" CMD_NOTE="" CI_FIX_RUN=""
+}
+# THE LINT AND TYPE CHECKS (zforge checks, stack.lintCommand and stack.typeCommand). The record is written by trusted
+# code only. CHECKS_TRIED: a check without a result is run again once in each job. CHECKS_RAN: this job ran commands.
+# CHECKS_MORE: a new run goes on (the restart job): the job has no time for what is left. CHECKS_ROUND: this job ran a
+# fix round. CHECKS_FRESH: the count of restarts was looked at (ZFORGE_RESTARTED: the restart job started this run).
+TRUSTED_RECORDS+=(checks.json)
+CHECKS_TRIED=""
+CHECKS_RAN=""
+CHECKS_MORE=""
+CHECKS_ROUND=""
+CHECKS_FRESH=""
+# Runs the commands when the change is built, the scan does not hold it and the record does not say it is clean. They run
+# repository code, as trusted_tests: no token, the evidence folder hidden, under the tests' network list. A person's
+# /zforge allow is read afterwards, by a call of its own with the token. Never in the deploy job or a merge command's run.
+checks_branch() {
+  local d main age left end first="" second=same rc=0 _zforge_n
+  [ -z "\${DEPLOY_JOB:-}\${MERGE_RUN:-}$CHECKS_MORE" ] && [ -n "\${TIP_SHA:-}" ] && [[ "$TIP_CODE" =~ ^[0-9a-f]{64}$ ]] && [ -d "$EV" ] && [ ! -L "$EV" ] || return 0
+  # A run that a person or a push started begins its count of restarts at zero. Written in the work folder only: a commit
+  # for that alone would leave a finished change on code the client's checks have not run on. The next one carries it.
+  if [ -z "$CHECKS_FRESH" ] && [ "\${ZFORGE_RESTARTED:-}" != yes ] && [ -f "$EV/checks.json" ] && [ ! -L "$EV/checks.json" ]; then
+    tcli checks run --reset-restarts --record "$EV/checks.json" --config "$ZFORGE_CONFIG" > /dev/null || return 1
+  fi
+  CHECKS_FRESH=1
+  compute_facts
+  compute_stage
+  case "$STAGE" in checks-fix | await-checks) ;; *) return 0 ;; esac
+  main="$(fgit fetch -q --no-tags "$ORIGIN_URL" "+refs/heads/$DEFAULT_BRANCH:refs/remotes/main" && fgit rev-parse refs/remotes/main)" \\
+    && d="$(mktemp -d "$RUNNER_TEMP/checked.XXXXXX")" || { echo "::error::the lint and type checks could not be run"; return 1; }
+  [ ! -f "$EV/checks.json" ] || [ -L "$EV/checks.json" ] || cp -- "$EV/checks.json" "$d/checks.json" || return 1
+  # What is left until 15 minutes before the job's end. Without the job's start, the step's time.
+  age="$(cat -- "$RUNNER_TEMP/zforge-job-start" 2> /dev/null || true)"
+  if [[ "$age" =~ ^[0-9]{9,12}$ ]]; then age=$(( $(date +%s) - age )); else age=$SECONDS; fi
+  end=2700
+  [ -z "$FX_AI" ] || end=4500
+  left=$(( end > age ? end - age : 0 ))
+  hide_evidence || { unhide_evidence || exit 1; echo "::error::could not hide the evidence folder; the checks were not run"; return 1; }
+  rf_snap
+  net_begin checks
+  first="$(for _zforge_n in GH_TOKEN GITHUB_TOKEN \${UNSET_FOR_TESTS:-}; do printf '%s\\0' "\${!_zforge_n:-}"; done |
+    ( unset GH_TOKEN GITHUB_TOKEN \${UNSET_FOR_TESTS:-}; tcli checks run "\${NET_ARGS[@]}" --change "$ID" --git-dir "$FR" --base "$main" --tip "$TIP_SHA" --code "$TIP_CODE" --record "$d/checks.json" --seconds "$left" \${CHECKS_TRIED:+--no-retry} --config "$ZFORGE_CONFIG" --redact-fd 3 3<&0 < /dev/null ))" || rc=1
+  net_end
+  tools_dirty
+  rf_restore || true
+  unhide_evidence || { echo "::error::could not put the evidence folder back"; exit 1; }
+  net_report "\${STAGE:-run}" checks proxy
+  [ "$rc" -eq 0 ] || { echo "::error::the lint and type checks could not be run"; return 1; }
+  CHECKS_TRIED=1
+  [ "$first" != off ] || return 0
+  if [ -f "$d/checks.json" ] && [ ! -L "$d/checks.json" ]; then rm -f -- "$EV/checks.json" && cp -- "$d/checks.json" "$EV/checks.json" || return 1; fi
+  # The commands could have rewritten the trusted copy.
+  extract_trusted || return 1
+  if [ -n "$PR" ]; then
+    second="$(tcli checks run --allows-only --record "$EV/checks.json" --repo "$GITHUB_REPOSITORY" --pr "$PR" --config "$ZFORGE_CONFIG")" || second=same
+  fi
+  if [ "$first" != same ] || [ "$second" = changed ]; then
+    scan_persist checks || { echo "::error::the record of the lint and type checks could not be saved"; return 1; }
+  fi
+  evidence_times || return 1
+  [ "$first" = same ] || CHECKS_RAN=1
+  [ "$first" != more ] || CHECKS_MORE=1
+}
+# Not through gate(): the deploy job has only the prelude.
+checks_wait() {
+  local asked="\${ZFORGE_ASKED:-}"
+  [ -n "$PR" ] || return 0
+  # A restarted run that ends unfinished is at the limit: said every time, also for code the comment was posted on before.
+  [ "\${ZFORGE_RESTARTED:-}" != yes ] || ! grep -Eq '"unfinished": ?true' "$EV/checks.json" 2> /dev/null || asked=1
+  tcli gate --repo "$GITHUB_REPOSITORY" --pr "$PR" --requesters "\${REQUESTERS:-}" --id "$ID" --tier "$TIER" --config "$ZFORGE_CONFIG" --kind checks --record "$EV/checks.json" --facts "$FACTS" \${asked:+--asked} || echo "::warning::the checks comment could not be posted"
+}
+checks_holds() {
+  case "$STAGE" in checks-fix | await-checks) checks_wait; ${stopCall('the lint and type checks hold this change, so nothing was deployed', 'comment `/zforge`.', 'That run checks the newest commits and says what is left to do.')} ;; esac
+}
+# A fix round that a usage limit stopped is given back, as the scan's.
+checks_round_back() {
+  tcli checks start-fix --undo --record "$EV/checks.json" && scan_persist checks || return 1
+  LIMIT_FREED=1
+}
+# A new run goes on with what this one has no time or pass left for. It is counted in the record, so that a default branch
+# that keeps moving cannot restart without end: at the limit the change waits for a person.
+checks_again() {
+  local r
+  r="$(tcli checks run --count-restart --record "$EV/checks.json" --config "$ZFORGE_CONFIG")" && [[ "$r" == @(more|limit) ]] && scan_persist checks || { echo "::error::the restart for the lint and type checks could not be counted"; return 1; }
+  DONE=1
+  if [ "$r" = more ]; then CHECKS_MORE=1 PR_AT=checks-fix; return 0; fi
+  compute_facts
+  compute_stage
+  checks_wait
+}
+# The stages checks-fix and await-checks, as scan_arm. 1: the loop ends here (DONE or FAILED). While a new run follows
+# (CHECKS_MORE) nothing is said.
+checks_arm() {
+  if [ -n "$CHECKS_MORE" ]; then PR_AT=checks-fix DONE=1; return 1; fi
+  if [ "$STAGE" = await-checks ]; then
+    checks_wait
+    DONE=1
+    return 1
+  fi
+  [ -z "$LOCAL_MODE" ] || return 0
+  # No round starts that the job has no time for, and none is counted: a new run does it.
+  local at=2100
+  [ -z "$FX_AI" ] || at=3900
+  if [ "$SECONDS" -ge "$at" ]; then checks_again || FAILED=1; return 1; fi
+  CMD_IN="$(mktemp -d "$RUNNER_TEMP/checks.XXXXXX")" && tcli checks start-fix --change "$ID" --record "$EV/checks.json" --out "$CMD_IN" --config "$ZFORGE_CONFIG" && scan_persist checks || { FAILED=1; return 1; }
+  STAGE=ai-fix HUMAN_FIX=1 CMD_NOTE=${shellQuote(COMMAND_NOTES['checks-fix'])} CI_FIX_RUN=checks-fix LAST="" SKILL=zforge-build CHECKS_ROUND=1
+}
+# True when the checks took the time the verify of this job would need: a new run verifies. A local change counts too:
+# CI runs its tests.
+checks_late() {
+  local at=2100
+  [ -z "$FX_AI" ] || at=3900
+  [ -n "$CHECKS_RAN" ] && [ "$SECONDS" -ge "$at" ] || return 1
+  checks_again || FAILED=1
 }
 # zforge-work/ is the agent's place inside the repository: the ticket copy and its drafts. Git ignores it, and it
 # exists only while the agent runs, so tests and deploy never see it. In the prelude: the workflow file has a size limit.
@@ -3487,7 +3607,8 @@ work_open() {
   # Item 5: a part of a feature gets the feature's context (the ticket step wrote it, under its UNTRUSTED header).
   if ! { work_close && mkdir zforge-work && printf '*\\n' > zforge-work/.gitignore && cp -- "$ZFORGE_TICKET" zforge-work/ticket.md \\
     && { [ ! -f "$RUNNER_TEMP/feature.md" ] || cp -- "$RUNNER_TEMP/feature.md" zforge-work/feature.md; } \\
-    && { [ ! -f "\${CMD_IN:-}/security-scan.md" ] || cp -- "$CMD_IN/security-scan.md" zforge-work/; }; }; then
+    && { [ ! -f "\${CMD_IN:-}/security-scan.md" ] || cp -- "$CMD_IN/security-scan.md" zforge-work/; } \\
+    && { [ ! -f "\${CMD_IN:-}/checks.md" ] || cp -- "$CMD_IN/checks.md" zforge-work/; }; }; then
     ${stopCall('it could not prepare its work folder `zforge-work/`', TRY, 'The agent was not run.')}
     return 1
   fi
@@ -3529,7 +3650,7 @@ const STACK_ENV = 'env PATH="${ZFORGE_STACK_PATH:-$PATH}"';
  * `agent`: the script runs an agent (the run job's loop, the deploy job's harness step), so it gets run_harness and the
  * functions only it uses; the deploy job's other steps run none and leave them out (the workflow size limit).
  */
-function prelude(command: string, head = '', projectCommands: string[] = [], format = false, ai: AiReviewRender | null = null, loop = false, agent = false, envNames: readonly string[] = [], ci = false, net = false, line = false): string {
+function prelude(command: string, head = '', projectCommands: string[] = [], format = false, ai: AiReviewRender | null = null, loop = false, agent = false, envNames: readonly string[] = [], ci = false, net = false, line = false, checks = false): string {
   // For the agent's prompt only. Single-quoted into a variable, so a quote or backslash in a command stays text.
   const commands = shellQuote(projectCommandsText(projectCommands));
   const rv = ai !== null && loop ? ai : null;
@@ -3543,7 +3664,7 @@ function prelude(command: string, head = '', projectCommands: string[] = [], for
 PROJECT_COMMANDS=${commands}
 ${head}FORMAT_NOTE=${shellQuote((format ? FORMAT_NOTE : '') + envNote(envNames))}
 FX_AI=${ai === null ? '""' : '1'}
-${net ? 'FX_NET=1\n' : ''}${trustedRecords(ai !== null, net)}${TRUSTED_TOOLS}${PRELUDE_CORE}${format ? `${trustedFormat(net)}ROAD_FORMAT=trusted_format\n` : ''}${agent ? `# The agent program comes from the trusted PATH, never the stack PATH (a package install can plant one there); a node
+${net ? 'FX_NET=1\n' : ''}${checks ? 'FX_CHECKS=1\n' : ''}${trustedRecords(ai !== null, net)}${TRUSTED_TOOLS}${PRELUDE_CORE}${format ? `${trustedFormat(net)}ROAD_FORMAT=trusted_format\n` : ''}${agent ? `# The agent program comes from the trusted PATH, never the stack PATH (a package install can plant one there); a node
 # script is started with the trusted node, not with the first node of the stack PATH.
 agent_program() {
   local p l=""
@@ -3581,7 +3702,7 @@ side_comment() {
 limit_free() {
   local line
   [ "\${CI_FIX_RUN:-}" != scan-fix ] || { scan_round_back; return; }
-  if [ "\${CI_FIX_RUN:-}" = ci-fix ]; then
+${checks ? '  [ "${CI_FIX_RUN:-}" != checks-fix ] || { checks_round_back; return; }\n' : ''}  if [ "\${CI_FIX_RUN:-}" = ci-fix ]; then
     [[ "\${CI_CLAIM:-}" =~ ^[0-9a-f]{40}$ ]] || return 1
     line="ci-fix $CI_CLAIM"
   elif [[ "\${CMD:-}" =~ ^(revise-spec|revise-plan|fix)\\ ([0-9]{1,19})$ ]]; then
@@ -4050,7 +4171,7 @@ local_pushed() {
   local c b
   LOCAL_COMMIT=""
   base_full || true
-  c="$({ fgit log --topo-order --format='%H %s' refs/remotes/tip --not "$BASE_SHA" 2> /dev/null || true; } | awk -v t="zforge: evidence for $ID (" '{ s = $0; sub(/^[0-9a-f]+ /, "", s); if (index(s, "zforge: evidence for ") == 1 && index(s, t "ticket") != 1 && s != t "baseline)" && s != t "scan)" && s != t "await-decision)") { print $1; exit } }')"
+  c="$({ fgit log --topo-order --format='%H %s' refs/remotes/tip --not "$BASE_SHA" 2> /dev/null || true; } | awk -v t="zforge: evidence for $ID (" '{ s = $0; sub(/^[0-9a-f]+ /, "", s); if (index(s, "zforge: evidence for ") == 1 && index(s, t "ticket") != 1 && s != t "baseline)" && s != t "scan)" && s != t "checks)" && s != t "await-decision)") { print $1; exit } }')"
   [[ "$c" =~ ^[0-9a-f]{40}$ ]] || return 0
   [ "$(fgit log -1 --format=%s "$c" 2> /dev/null || true)" = "zforge: evidence for $ID ($1)" ] || return 0
   b="$(fgit log -1 --format=%B "$c" 2> /dev/null || true)"
@@ -4475,10 +4596,10 @@ fi
 `;
 
 
-export function runHarnessScript(command: string, head = '', credential: string | null = null, projectCommands: string[] = [], mode: LoopMode = 'agent', format = false, ai: AiReviewRender | null = null, envNames: readonly string[] = [], ci = false, net = false, jiraId = false, line = false, dispatch: { jiraStart: boolean } | null = null): string {
+export function runHarnessScript(command: string, head = '', credential: string | null = null, projectCommands: string[] = [], mode: LoopMode = 'agent', format = false, ai: AiReviewRender | null = null, envNames: readonly string[] = [], ci = false, net = false, jiraId = false, line = false, dispatch: { jiraStart: boolean } | null = null, checks = false): string {
   if (credential !== null && !ENV_NAME.test(credential)) throw new Error(`invalid credential env name ${JSON.stringify(credential)}`);
   if (mode === 'local' && credential !== null) throw new Error('the local-mode loop holds no credential');
-  return `${prelude(command, head, projectCommands, format, ai, true, true, envNames, ci, net, line)}
+  return `${prelude(command, head, projectCommands, format, ai, true, true, envNames, ci, net, line, checks)}
 # LOCAL_MODE: the loop of a locally run change (zforge:local) or of an install with no CI agent; no agent runs.
 ${loopModeHead(mode, credential)}${mode === 'agent' ? '' : localFunctions(format, ai, line)}${SIGN_IN_CHECK}# The trusted tests run in this step: the agent credential is removed from the process that runs them.
 UNSET_FOR_TESTS="${credential ?? ''}"
@@ -4861,7 +4982,7 @@ if [ -n "$LOCAL_MODE" ] && ! local_records; then
   revoke_comment "${dq('it could not record the date of the spec, plan or verification of `zforge/$ID`, so its approvals cannot be trusted')}"
   exit 1
 fi
-for i in ${Array.from({ length: lastIteration(ai, ci) }, (_, k) => k + 1).join(' ')}; do
+for i in ${Array.from({ length: lastIteration(ai, ci, checks) }, (_, k) => k + 1).join(' ')}; do
   ITER="$i"
   extract_trusted
   if [ -z "$PR" ]; then
@@ -4870,7 +4991,7 @@ for i in ${Array.from({ length: lastIteration(ai, ci) }, (_, k) => k + 1).join('
   effective_tier
   evidence_times
   scan_branch || { FAILED=1; break; }
-${line ? LINE_HEAD : ''}${ai === null ? '' : `  # A member's replies to low findings are recorded before the facts, whatever stage comes next.
+${line ? lineHead(checks) : ''}${ai === null ? '' : `  # A member's replies to low findings are recorded before the facts, whatever stage comes next.
   if [ -n "$LOCAL_MODE" ]; then local_replies; fi
   # A run started by a /dismiss comment, with a CI agent: it reads and records the dismissals (ai_answers persists and
   # posts). It goes on only when answers nobody has reviewed yet wait, or its dismissals left nothing blocking or only a
@@ -4924,11 +5045,11 @@ ${line ? LINE_HEAD : ''}${ai === null ? '' : `  # A member's replies to low find
       break
     fi
   fi
-  if [ -n "$PR" ]; then ai_answers || { FAILED=1; break; }; fi
-`}  compute_facts
+${checks ? CHECKS_CALL : ''}  if [ -n "$PR" ]; then ai_answers || { FAILED=1; break; }; fi
+`}${checks && ai === null ? CHECKS_CALL : ''}  compute_facts
   compute_stage
   echo "iteration $i: tier $TIER stage $STAGE"
-${ai === null && !ci ? '' : `  # One pass past the cap: a stage that runs no agent (${ci ? 'the CI wait, ' : ''}a wait, deploy, done) still acts; any other ends the loop.
+${ai === null && !ci && !checks ? '' : `  # One pass past the cap: a stage that runs no agent (${ci ? 'the CI wait, ' : ''}a wait, deploy, done) still acts; any other ends the loop.
   if [ "$i" -gt ${MAX_ITERATIONS} ]; then
     case "$STAGE" in
       ${ci ? 'ci | ' : ''}await-* | deploy | done) ;;
@@ -5027,7 +5148,7 @@ ${ai === null ? '' : `    ai-review) SKILL=zforge-review ;;
       break
       ;;
 `}${ci ? ciArms(ai) : ''}    scan-fix | await-scan) scan_arm || break ;;
-    await-review)
+${checks ? '    checks-fix | await-checks) checks_arm || break ;;\n' : ''}    await-review)
       gate await-review --code "\${TIP_CODE:-unknown}" --facts "$FACTS" \${ZFORGE_ASKED:+--asked}
       DONE=1
       break
@@ -5078,7 +5199,7 @@ ${ai === null ? '' : `    ai-review) SKILL=zforge-review ;;
       break
       ;;
   esac
-  # Item 5: a blocked ticket, or a feature labelled instead of its parts, runs no agent (the ticket step commented), and is not
+${checks ? '  if [ "$STAGE" = verify ] && checks_late; then break; fi\n' : ''}  # Item 5: a blocked ticket, or a feature labelled instead of its parts, runs no agent (the ticket step commented), and is not
   # announced as ready for a local run either (zforge run refuses it too).
   if [ -n "$ISSUE" ] && [[ "\${ZFORGE_TICKET_STOP:-}" =~ ^(blocked|parts)$ ]]; then
     echo "::notice::ticket #$ISSUE: $ZFORGE_TICKET_STOP (see the comment on the issue); the agent was not run"
@@ -5179,7 +5300,9 @@ ${ai === null ? '' : `  if [ "$STAGE" = ai-review ] || [ "$STAGE" = ai-fix ]; th
   esac
 done
 scan_end
-if [ "$DONE" -eq 0 ] && [ "$FAILED" -eq 0 ]; then
+${checks ? `# The cap of passes at a fix round of the checks, or after one: not a failure, a new run goes on.
+if [ "$DONE" -eq 0 ] && [ "$FAILED" -eq 0 ] && [ -n "\${AT_CAP:-}" ] && { [ "$STAGE" = checks-fix ] || [ -n "$CHECKS_ROUND" ]; }; then checks_again || FAILED=1; fi
+` : ''}if [ "$DONE" -eq 0 ] && [ "$FAILED" -eq 0 ]; then
 ${ai === null ? `  echo "::error::iteration cap reached"
   ${stopCall('this run used all its rounds before the change was finished', 'comment `/zforge` to start another run.', `If it keeps happening, open the ${RUN_LOG}.`)}
   FAILED=1
@@ -5191,7 +5314,7 @@ ${ai === null ? `  echo "::error::iteration cap reached"
     effective_tier
     evidence_times
     scan_branch
-    compute_facts
+${checks ? '    checks_branch\n' : ''}    compute_facts
     compute_stage
   fi
   if ai_round_open; then
@@ -5217,7 +5340,7 @@ ${ci ? `# The run ended at the client's CI with no fix round running: its commen
 [ -z "$CI_END" ] || PR_STAGE=await-ci
 ` : ''}[ -z "$PR" ] || [ -n "$PR_QUIET" ] || pr_state
 ${line ? '# A /zforge merge run starts no agent: an unfinished change keeps its description.\n[[ -z "$MERGE_RUN" || -n "$PR_AT" || "$PR_STAGE" == done || "$PR_STAGE" == await-* || "$PR_STAGE" == stopped-* ]] || PR_QUIET=merge\n[ -z "$PR" ] || [ -n "$PR_QUIET" ] || ! in_line "$PR_STAGE" || PR_FLAGS+=(--in-turn)\n' : ''}[ -z "$PR" ] || [ -n "$PR_QUIET" ] || pr_edit "$PR_STAGE" "\${PR_FLAGS[@]}" \${LOCAL_MODE:+--local}
-${line ? 'line_out\n' : ''}exit "$FAILED"
+${checks ? '# The restart job goes on with what the checks left.\n[ -z "$CHECKS_MORE" ] || [ "$FAILED" -ne 0 ] || { echo "checks_more=yes"; echo "change=$ID"; } >> "$GITHUB_OUTPUT"\n' : ''}${line ? 'line_out\n' : ''}exit "$FAILED"
 `;
 }
 
@@ -5432,14 +5555,16 @@ line_out() {
   echo "line_verified=$verified" >> "$GITHUB_OUTPUT"
 }
 `;
+/** The run loop's call of the checks: after the blocks that end an answer or dismiss run before it reads anything. */
+const CHECKS_CALL = '  checks_branch || { FAILED=1; break; }\n';
 /** Before anything that may push: a merge command's run only reads the stage; a turn run asks whether it has the turn. */
-const LINE_HEAD = `  if [ "$i" = 1 ] && [ -n "$MERGE_RUN" ]; then
+const lineHead = (checks: boolean): string => `  if [ "$i" = 1 ] && [ -n "$MERGE_RUN" ]; then
     compute_facts
     compute_stage
     # A ticket edited since the spec makes its approval stale at the next run: not finished.
     if [ "$STAGE" = done ] && [ -n "$TICKET_DIFF" ]; then STAGE=await-spec-approval; fi
     if [ "$STAGE" = done ] && [ -n "$UNSTAMPED" ]; then STAGE="$UNSTAMPED"; fi
-    case "$STAGE" in scan-fix | await-scan) STAGE=await-scan; scan_wait ;; esac
+    case "$STAGE" in scan-fix | await-scan) STAGE=await-scan; scan_wait ;;${checks ? ' checks-fix | await-checks) STAGE=await-checks; checks_wait ;;' : ''} esac
     echo "iteration $i: a /zforge merge run at stage $STAGE: no agent, no update, no push"
     DONE=1
     break
@@ -5725,7 +5850,7 @@ function ciArms(ai: AiReviewRender | null): string {
 }
 
 /** Trusted pre-deploy checks shared by the deploy job's steps: the stage must be deploy and the evidence complete. */
-const deployChecks = (ci: boolean): string => `${ci ? '# The deploy job never waits for the client\'s CI: a required check that is not green refuses the deploy below.\nCI_WAITED=yes\n' : ''}[ -n "$PR" ] || { echo "::error::no pull request for $ID; refusing to deploy"; exit 1; }
+const deployChecks = (ci: boolean, checks: boolean): string => `${ci ? '# The deploy job never waits for the client\'s CI: a required check that is not green refuses the deploy below.\nCI_WAITED=yes\n' : ''}[ -n "$PR" ] || { echo "::error::no pull request for $ID; refusing to deploy"; exit 1; }
 DEPLOY_JOB=1
 extract_trusted
 effective_tier
@@ -5756,7 +5881,7 @@ ${ci ? `  # The client's CI is the reason: say so on the pull request, once per 
   # starts no fix round, so a failure gets the "failed" comment (--rounds 2).
   case "$STAGE" in ci-fix | await-ci) tcli gate --repo "$GITHUB_REPOSITORY" --pr "$PR" --requesters "" --id "$ID" --tier "$TIER" --config "$ZFORGE_CONFIG" --kind ci --code "\${TIP_CODE:-unknown}" --commits "$CI_COMMITS" --rounds 2 --waited yes \${LOCAL_MODE:+--local} || echo "::warning::the CI comment could not be posted" ;; esac
 ` : ''}  scan_holds
-  exit 1
+${checks ? '  checks_holds\n' : ''}  exit 1
 fi
 if ckpt_blocked done; then pr_edit "\${PR_AT:-}"; exit 1; fi
 tcli evidence verify --change "$ID" --exclude deploy.json --config "$ZFORGE_CONFIG"
@@ -5766,8 +5891,8 @@ tcli evidence verify --change "$ID" --exclude deploy.json --config "$ZFORGE_CONF
  * Step `predeploy` of the deploy job (trusted, no secrets): stage and evidence checks first; sets the step output
  * need_agent=1 when the pre-deploy checkpoint is missing, so the agent step runs only to record it.
  */
-export function predeployScript(noCiAgent = false, ai: AiReviewRender | null = null, ci = false, net = false): string {
-  return `${prelude('false', '', [], false, ai, false, false, [], false, net)}
+export function predeployScript(noCiAgent = false, ai: AiReviewRender | null = null, ci = false, net = false, checks = false): string {
+  return `${prelude('false', '', [], false, ai, false, false, [], false, net, false, checks)}
 NO_CI_AGENT=${noCiAgent ? '1' : '""'}
 # FIRST: with deploy.approval: environment, an environment without required reviewers approves nothing, so refuse.
 if ! tcli deploy-gate --repo "$GITHUB_REPOSITORY" --config "$ZFORGE_CONFIG" --environment="\${ZFORGE_JOB_ENVIRONMENT:-}"; then
@@ -5775,7 +5900,7 @@ if ! tcli deploy-gate --repo "$GITHUB_REPOSITORY" --config "$ZFORGE_CONFIG" --en
   exit 1
 fi
 PREDEPLOY=1
-${deployChecks(ci)}# The code these checks passed on must be the code the run job verified (needs.run.outputs.code): a push between the
+${deployChecks(ci, checks)}# The code these checks passed on must be the code the run job verified (needs.run.outputs.code): a push between the
 # run job and this job (e.g. while the environment approval was pending) is refused even with a forged trailer.
 if ! [[ "\${ZFORGE_VERIFIED_CODE:-}" =~ ^[0-9a-f]{64}$ ]] || [ "$TIP_CODE" != "$ZFORGE_VERIFIED_CODE" ]; then
   echo "::error::the code on the remote tip is not the code the run job verified; refusing"
@@ -5823,8 +5948,8 @@ fi
 }
 
 /** Step `harness` of the deploy job: one zforge-deploy run that only records the pre-deploy checkpoint. */
-export function deployHarnessScript(command: string, head = '', _credential: string | null = null, projectCommands: string[] = [], _mode: LoopMode = 'agent', _format = false, ai: AiReviewRender | null = null, envNames: readonly string[] = [], ci = false, net = false): string {
-  return `${prelude(command, head, projectCommands, false, ai, false, true, envNames, ci, net)}
+export function deployHarnessScript(command: string, head = '', _credential: string | null = null, projectCommands: string[] = [], _mode: LoopMode = 'agent', _format = false, ai: AiReviewRender | null = null, envNames: readonly string[] = [], ci = false, net = false, _jiraId = false, _line = false, _dispatch: { jiraStart: boolean } | null = null, checks = false): string {
+  return `${prelude(command, head, projectCommands, false, ai, false, true, envNames, ci, net, false, checks)}
 ${SIGN_IN_CHECK}[ -n "$PR" ] || { echo "::error::no pull request for $ID; refusing to deploy"; exit 1; }
 effective_tier
 evidence_times
@@ -5847,10 +5972,10 @@ fi
  * Step \`deploy\` of the deploy job (trusted): re-checks, then runs the trusted \`deploy\` with ZFORGE_DEPLOY_ALLOWED=1
  * and without GH_TOKEN (the deploy command sees only the deploy.secrets environment secrets), then persists deploy.json.
  */
-export function deployStepScript(secretNames: string[] = [], ai: AiReviewRender | null = null, ci = false, net = false, install = false, line = false): string {
+export function deployStepScript(secretNames: string[] = [], ai: AiReviewRender | null = null, ci = false, net = false, install = false, line = false, checks = false): string {
   const unset = secretNames.filter((n) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(n)).join(' ');
-  return `${prelude('false', '', [], false, ai, false, false, [], false, net)}
-${deployChecks(ci)}[ "\${ZFORGE_LOCAL:-0}" != 1 ] || EV_AT="$(tgit rev-parse -q --verify HEAD)"
+  return `${prelude('false', '', [], false, ai, false, false, [], false, net, false, checks)}
+${deployChecks(ci, checks)}[ "\${ZFORGE_LOCAL:-0}" != 1 ] || EV_AT="$(tgit rev-parse -q --verify HEAD)"
 small_saved || exit 1
 tcli checkpoint check --change "$ID" --before deploy --config "$ZFORGE_CONFIG"
 if ! deploy_tree_ok; then

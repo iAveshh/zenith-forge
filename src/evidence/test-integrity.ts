@@ -108,36 +108,35 @@ function headerPath(rest: string): string | null {
   return rest === `a/${p} b/${p}` ? p : null;
 }
 
+/** One file of a unified diff. `new` is null for a deleted file; `binary` is the path of a file shown without lines. */
+export interface DiffFile { old: string | null; new: string | null; deleted: boolean; from: string | null; to: string | null; binary: string | null }
+
 /**
- * The facts of a unified diff (`git diff`, any context size, with or without rename detection). Hunk lines are read by
- * their counts, so an added line that starts with `++` is content. `null` in (the diff could not be read): `null` out.
- * `isTest`: which paths are test files; the pull-request body judges by the path alone (isTestPath).
+ * Reads a unified diff (`git diff`, any context size, with or without rename detection). Hunk lines are read by their
+ * counts, so an added line that starts with `++` is content. `line` gets each removed and added line with the number of
+ * its hunk (counted over the whole diff) and, for an added one, its line in the new file; `end` gets each file once,
+ * after its lines.
  */
-export function testIntegrity(patch: string | null, isTest: (path: string) => boolean = isTestPath): TestIntegrity | null {
-  if (patch === null) return null;
-  const out: TestIntegrity = { deleted: [], renamed: [], skips: [], binary: [] };
-  let file: { old: string | null; new: string | null; deleted: boolean; from: string | null; to: string | null; binary: string | null } | null = null;
-  const done = (): void => {
-    if (file === null) return;
-    if (file.deleted && file.old !== null && isTest(file.old)) out.deleted.push(file.old);
-    if (file.from !== null && file.to !== null && isTest(file.from)) out.renamed.push({ from: file.from, to: file.to });
-    if (file.binary !== null && !file.deleted && isTest(file.binary)) out.binary.push(file.binary);
-  };
+export function readDiff(patch: string, on: {
+  line: (file: DiffFile, sign: '+' | '-', text: string, line: number, hunk: number) => void;
+  end: (file: DiffFile) => void;
+}): void {
+  let file: DiffFile | null = null;
   let oldLeft = 0;
   let newLeft = 0;
   let line = 0;
+  let hunk = 0;
   for (const l of patch.split('\n')) {
     if (oldLeft > 0 || newLeft > 0) {
       const c = l[0];
       if (c === '+') {
-        if (file?.new != null && isTest(file.new)) {
-          const m = MARKER.exec(l.slice(1));
-          if (m !== null) out.skips.push({ file: file.new, line, marker: m[0] });
-        }
+        if (file !== null) on.line(file, '+', l.slice(1), line, hunk);
         line++;
         newLeft--;
-      } else if (c === '-') oldLeft--;
-      else if (c === ' ' || l === '') {
+      } else if (c === '-') {
+        if (file !== null) on.line(file, '-', l.slice(1), line, hunk);
+        oldLeft--;
+      } else if (c === ' ' || l === '') {
         line++;
         oldLeft--;
         newLeft--;
@@ -145,7 +144,7 @@ export function testIntegrity(patch: string | null, isTest: (path: string) => bo
       continue;
     }
     if (l.startsWith('diff --git ')) {
-      done();
+      if (file !== null) on.end(file);
       const p = headerPath(l.slice('diff --git '.length));
       file = { old: p, new: p, deleted: false, from: null, to: null, binary: null };
     } else if (file === null) continue;
@@ -169,10 +168,32 @@ export function testIntegrity(patch: string | null, isTest: (path: string) => bo
         oldLeft = h[1] === undefined ? 1 : Number(h[1]);
         line = Number(h[2]);
         newLeft = h[3] === undefined ? 1 : Number(h[3]);
+        hunk++;
       }
     }
   }
-  done();
+  if (file !== null) on.end(file);
+}
+
+/**
+ * The facts of a unified diff (see readDiff). `null` in (the diff could not be read): `null` out.
+ * `isTest`: which paths are test files; the pull-request body judges by the path alone (isTestPath).
+ */
+export function testIntegrity(patch: string | null, isTest: (path: string) => boolean = isTestPath): TestIntegrity | null {
+  if (patch === null) return null;
+  const out: TestIntegrity = { deleted: [], renamed: [], skips: [], binary: [] };
+  readDiff(patch, {
+    line: (file, sign, text, line) => {
+      if (sign !== '+' || file.new === null || !isTest(file.new)) return;
+      const m = MARKER.exec(text);
+      if (m !== null) out.skips.push({ file: file.new, line, marker: m[0] });
+    },
+    end: (file) => {
+      if (file.deleted && file.old !== null && isTest(file.old)) out.deleted.push(file.old);
+      if (file.from !== null && file.to !== null && isTest(file.from)) out.renamed.push({ from: file.from, to: file.to });
+      if (file.binary !== null && !file.deleted && isTest(file.binary)) out.binary.push(file.binary);
+    },
+  });
   return out;
 }
 

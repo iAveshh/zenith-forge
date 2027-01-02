@@ -15,7 +15,7 @@ export async function signInCheckCmd(argv: string[]): Promise<number> {
     if (v['commands'] !== commandsFingerprint(cfg)) {
       const m =
         'this workflow was not installed for the stack commands zforge.yaml configures now (testCommand, buildCommand, ' +
-        'installCommand or formatCommand, stack.tools, aiReview: on, e2e start, command, browser, secondLook or levelByTier, environments, network, or ci.enabled), or zforge was updated since; ' +
+        'installCommand, formatCommand, lintCommand or typeCommand, stack.tools, aiReview: on, e2e start, command, browser, secondLook or levelByTier, environments, network, or ci.enabled), or zforge was updated since; ' +
         're-run the zforge install and commit the workflow';
       throw new Blocked(m, [m]);
     }

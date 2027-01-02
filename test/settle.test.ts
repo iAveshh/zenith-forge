@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { checksText, parseChecksRecord, type ChecksRecord } from '../src/checks/record.js';
 import { spawnRunner } from '../src/cli/runner.js';
 import { settleCmd } from '../src/cli/settle.js';
 import { RECORD_FUNCTIONS } from '../src/ci/script.js';
@@ -718,5 +719,37 @@ describe('what src/review makes of a record settle --held changed', () => {
     rmSync(dir, { recursive: true, force: true });
     expect(now).toMatchObject({ round: 2, restarts: 1 });
     expect(aiReviewFactsOf(now, {}, {}, 'abc')).toMatchObject({ reviewedCode: false, green: false, paused: false });
+  });
+});
+
+describe('zforge settle and the record of the checks', () => {
+  const record = (o: Partial<ChecksRecord>): string => checksText({
+    version: 1, codeSig: 'c', tip: 'b'.repeat(40), base: 'a'.repeat(40), fixRounds: 0, restarts: 0, readTo: 7, parts: {}, bases: {}, switched: { comments: [], more: 0, rules: [] }, ...o,
+  });
+  const after = async (): Promise<ChecksRecord | null> => {
+    const text = show(await settle(), 'checks.json');
+    return text === null ? null : parseChecksRecord(text);
+  };
+
+  it('puts it back as it was, and removes one that spent nothing', async () => {
+    before({ [`${EV}/checks.json`]: 'old checks' });
+    commit({ [`${EV}/checks.json`]: 'forged' });
+    push(150);
+    expect(show(await settle(), 'checks.json')).toBe('old checks');
+  });
+
+  it('keeps the higher count of fix rounds and of restarts', async () => {
+    before({ [`${EV}/checks.json`]: record({ fixRounds: 1 }) });
+    commit({ [`${EV}/checks.json`]: record({ fixRounds: 2, readTo: 99 }) });
+    commit({ [`${EV}/checks.json`]: record({ restarts: 2 }) });
+    push(150);
+    expect(await after()).toEqual(JSON.parse(record({ fixRounds: 2, restarts: 2 })));
+  });
+
+  it('with no record before, leaves one that is for no code and holds the counts', async () => {
+    before();
+    commit({ [`${EV}/checks.json`]: record({ fixRounds: 1, restarts: 1 }) });
+    push(150);
+    expect(await after()).toMatchObject({ codeSig: '', fixRounds: 1, restarts: 1, readTo: 0, parts: {} });
   });
 });

@@ -91,7 +91,7 @@ describe('RECORD_NAMES', () => {
     expect([...RECORD_NAMES]).toEqual([
       'meta.json', 'spec.md', 'plan.md', 'review.md', 'security.md', 'test-output.txt', 'test-result.json', 'cost.json', 'checkpoints.json',
       'deploy.json', 'pr.md', 'ticket.md', 'baseline.json', 'ai-review.json', 'ai-review-replies.json', 'ai-review-decisions.json', 'ai-review-posted.json', 'review-findings.json', 'review-e2e.md', 'review-e2e.json', 'review-e2e-log.jsonl',
-      'review-replies-input.json', 'review-fix-empty.json', 'network.json', 'security-scan.json',
+      'review-replies-input.json', 'review-fix-empty.json', 'network.json', 'security-scan.json', 'checks.json',
     ]);
     expect([...RECORD_PATTERNS]).toEqual(['review-e2e-[0-9]+\\.png']);
   });

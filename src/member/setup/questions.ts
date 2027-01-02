@@ -61,8 +61,10 @@ export function hasPassword(command: string): boolean {
 const passwordIn = (what: string): string => `${what} holds what looks like a password or token. zforge.yaml is kept in git, where everyone with the code can read it`;
 export const DEPLOY_PASSWORD = `${passwordIn('the deploy command')}: add --deploy-secret <NAME> and write $NAME in the command in its place`;
 
+type CommandKey = 'testCommand' | 'installCommand' | 'buildCommand' | 'lintCommand' | 'typeCommand';
+
 /** Why a command cannot be used, or undefined. The password check comes first, so that none is printed. */
-export function notPlain(name: 'testCommand' | 'installCommand' | 'buildCommand', command: string): string | undefined {
+export function notPlain(name: CommandKey, command: string): string | undefined {
   if (hasPassword(command)) return `${passwordIn(`stack.${name}`)}: leave it out, and have your script read it from the environment`;
   try {
     stackCommandPrefixes({ stack: { testCommand: 'x', [name]: command } } as unknown as ZforgeConfig);
@@ -73,7 +75,7 @@ export function notPlain(name: 'testCommand' | 'installCommand' | 'buildCommand'
 }
 
 /** A command typed at a question: empty takes `suggestion`, `-` is none. Asked again until it can be used. */
-async function typedCommand(x: Context, label: string, name: 'testCommand' | 'installCommand' | 'buildCommand', suggestion: string | undefined, flag: string): Promise<string | undefined> {
+async function typedCommand(x: Context, label: string, name: CommandKey, suggestion: string | undefined, flag: string): Promise<string | undefined> {
   const optional = name !== 'testCommand';
   for (;;) {
     const hint = suggestion === undefined ? (optional ? ' (press Enter for none)' : '') : ` [${plain(suggestion)}]${optional ? ' (- for none)' : ''}`;
@@ -100,12 +102,40 @@ function sayAlso(found: DetectedStack | null): void {
   if (found !== null && found.also.length > 0) say(`Also found: ${plain(found.also.join(', '))}. If that part has tests, give one command that runs everything.`);
 }
 
+const CHECKS = [['lintCommand', 'Command that checks lint'], ['typeCommand', 'Command that checks types']] as const;
+
+/**
+ * The lint and type check commands: each that was found is asked, with it as the default; `none` leaves it out. Nobody
+ * is asked with `--yes`, and with `otherInstall` (an install command that is not the found one) the found tools may not
+ * be there: they are left out and named.
+ */
+async function checkCommands(x: Context, found: DetectedStack | null, otherInstall = false): Promise<Pick<Stack, 'lintCommand' | 'typeCommand'>> {
+  if (found?.checksNote !== undefined) say(`  ! ${plain(found.checksNote)}`);
+  const out: Pick<Stack, 'lintCommand' | 'typeCommand'> = {};
+  const by = taken(x);
+  if (by !== undefined && otherInstall) {
+    const left = CHECKS.flatMap(([key]) => (found?.[key] === undefined ? [] : [`stack.${key} (${plain(found[key])})`]));
+    if (left.length > 0) say(`  ! ${left.join(' and ')} ${left.length === 1 ? 'was' : 'were'} not set: found with another install command than yours. Set ${left.length === 1 ? 'it' : 'them'} in zforge.yaml if yours brings the tools.`);
+    return out;
+  }
+  for (const [key, label] of CHECKS) {
+    const command = found?.[key];
+    if (command === undefined) continue;
+    if (by !== undefined) say(`${label} [${plain(command)}] (${by})`);
+    const chosen = by !== undefined ? command : await typedCommand(x, label, key, command, '--yes');
+    if (chosen !== undefined) out[key] = chosen;
+  }
+  return out;
+}
+
 /** The commands: the flags, else what was detected and the member accepted or typed. undefined: the detected ones as they are. */
 export async function commands(x: Context, found: DetectedStack | null): Promise<Stack | undefined> {
   const detected = found === null || found.testCommand === TEST_COMMAND_UNSET ? undefined : found;
   const { test, install, build } = x.flags;
   const flagged = test !== undefined || install !== undefined || build !== undefined;
   const given = (flag: string | undefined, other: string | undefined): string | undefined => (flag === undefined ? other : flag === '' || NONE.test(flag) ? undefined : flag);
+  /** `--install` names another command than the one the checks were found with. */
+  const otherInstall = install !== undefined && given(install, found?.installCommand) !== found?.installCommand;
   const stack = (testCommand: string, installCommand: string | undefined, buildCommand: string | undefined): Stack => (
     { testCommand, ...(installCommand === undefined ? {} : { installCommand }), ...(buildCommand === undefined ? {} : { buildCommand }) });
   if (detected === undefined) {
@@ -124,7 +154,8 @@ export async function commands(x: Context, found: DetectedStack | null): Promise
     }
     const asked = test === undefined && install === undefined && taken(x) === undefined;
     // A project whose test script is missing still has its install and build commands.
-    return stack(command, asked ? await askInstall(x, found?.installCommand) : given(install, found?.installCommand), given(build, found?.buildCommand));
+    const installCommand = asked ? await askInstall(x, found?.installCommand) : given(install, found?.installCommand);
+    return { ...stack(command, installCommand, given(build, found?.buildCommand)), ...await checkCommands(x, found, otherInstall) };
   }
   const rows: [string, string | undefined][] = [['Install', given(install, detected.installCommand)], ['Tests', given(test, detected.testCommand)], ['Build', given(build, detected.buildCommand)]];
   say(`Commands for this project, guessed from ${plain(detected.from)}. Check them:`);
@@ -133,16 +164,18 @@ export async function commands(x: Context, found: DetectedStack | null): Promise
   const why = lacks(detected);
   if (why !== undefined) say(`  ! ${plain(why)}`);
   if (detected.unrun !== undefined && given(test, detected.testCommand) === detected.testCommand) say(`  ! ${plain(detected.unrun)}`);
-  if (flagged) return stack(given(test, detected.testCommand)!, given(install, detected.installCommand), given(build, detected.buildCommand));
+  if (flagged) return { ...stack(given(test, detected.testCommand)!, given(install, detected.installCommand), given(build, detected.buildCommand)), ...await checkCommands(x, detected, otherInstall) };
   if (await yesNo(x, 'Use these commands?', 'y', '--test <command>')) {
-    if (detected.installCommand !== undefined || taken(x) !== undefined) return undefined;
-    const added = await askInstall(x);
-    return added === undefined ? undefined : stack(detected.testCommand, added, detected.buildCommand);
+    const added = detected.installCommand !== undefined || taken(x) !== undefined ? undefined : await askInstall(x);
+    const checked = await checkCommands(x, detected);
+    // undefined: all of it as detected.
+    if (added === undefined && CHECKS.every(([key]) => checked[key] === detected[key])) return undefined;
+    return { ...stack(detected.testCommand, added ?? detected.installCommand, detected.buildCommand), ...checked };
   }
   const testCommand = await typedCommand(x, 'Command that runs all the tests', 'testCommand', detected.testCommand, '--test <command>');
   const installCommand = await typedCommand(x, 'Command that installs dependencies first', 'installCommand', detected.installCommand, '--install <command>');
   const buildCommand = await typedCommand(x, 'Command that builds the project', 'buildCommand', detected.buildCommand, '--build <command>');
-  return stack(testCommand!, installCommand, buildCommand);
+  return { ...stack(testCommand!, installCommand, buildCommand), ...await checkCommands(x, detected) };
 }
 
 export const RUNS: Runs[] = ['key', 'licence', 'local'];

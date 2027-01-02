@@ -1,0 +1,5 @@
+pkg/a.py:7: error: Incompatible return value type (got "int", expected "str")  [return-value]
+pkg/b.py:3: error: Incompatible types in assignment (expression has type "str", variable has type "int")  [assignment]
+pkg/b.py:3: error: Argument 1 to "f" has incompatible type "str"; expected "int"  [arg-type]
+pkg/b.py:5: error: Name "undefined" is not defined  [name-defined]
+Found 4 errors in 2 files (checked 3 source files)

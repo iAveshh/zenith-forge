@@ -1,0 +1,16 @@
+
+> app@1.0.0 lint
+> eslint src
+
+
+/tmp/lintfx.nVbKI3/js/src/a.ts
+  1:22  error    Unexpected any. Specify a different type     @typescript-eslint/no-explicit-any
+  2:3   warning  Unexpected console statement                 no-console
+  3:9   error    'unused' is assigned a value but never used  @typescript-eslint/no-unused-vars
+
+/tmp/lintfx.nVbKI3/js/src/b.ts
+  2:5  error  'y' is never reassigned. Use 'const' instead  prefer-const
+
+✖ 4 problems (3 errors, 1 warning)
+  1 error and 0 warnings potentially fixable with the `--fix` option.
+

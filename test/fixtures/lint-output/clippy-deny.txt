@@ -1,0 +1,64 @@
+    Checking app v0.1.0 (/tmp/lintfx.nVbKI3/rs)
+error: unused variable: `unused`
+ --> src/lib.rs:5:9
+  |
+5 |     let unused = 3;
+  |         ^^^^^^ help: if this is intentional, prefix it with an underscore: `_unused`
+  |
+  = note: `-D unused-variables` implied by `-D warnings`
+  = help: to override `-D warnings` add `#[allow(unused_variables)]`
+
+error: unneeded `return` statement
+ --> src/lib.rs:2:5
+  |
+2 |     return 1;
+  |     ^^^^^^^^
+  |
+  = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_return
+  = note: `-D clippy::needless-return` implied by `-D warnings`
+  = help: to override `-D warnings` add `#[allow(clippy::needless_return)]`
+help: remove `return`
+  |
+2 -     return 1;
+2 +     1
+  |
+
+error: writing `&Vec` instead of `&[_]` involves a new object where a slice will do
+ --> src/lib.rs:4:15
+  |
+4 | pub fn two(v: &Vec<i32>) -> bool {
+  |               ^^^^^^^^^
+  |
+  = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#ptr_arg
+  = note: `-D clippy::ptr-arg` implied by `-D warnings`
+  = help: to override `-D warnings` add `#[allow(clippy::ptr_arg)]`
+help: change this to
+  |
+4 - pub fn two(v: &Vec<i32>) -> bool {
+4 + pub fn two(v: &[i32]) -> bool {
+  |
+
+error: length comparison to zero
+ --> src/lib.rs:6:5
+  |
+6 |     v.len() == 0
+  |     ^^^^^^^^^^^^ help: using `is_empty` is clearer and more explicit: `v.is_empty()`
+  |
+  = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#len_zero
+  = note: `-D clippy::len-zero` implied by `-D warnings`
+  = help: to override `-D warnings` add `#[allow(clippy::len_zero)]`
+
+error: unneeded `return` statement
+ --> src/lib.rs:9:5
+  |
+9 |     return 3;
+  |     ^^^^^^^^
+  |
+  = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#needless_return
+help: remove `return`
+  |
+9 -     return 3;
+9 +     3
+  |
+
+error: could not compile `app` (lib) due to 5 previous errors

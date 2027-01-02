@@ -1,0 +1,8 @@
+unformatted: File would be reformatted
+ --> b.py:1:2
+  |
+  - x=( 1 )
+1 + x = 1
+  |
+
+1 file would be reformatted

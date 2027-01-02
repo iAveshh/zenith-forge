@@ -25,6 +25,8 @@ export const ROW_OF_STAGE: Record<ChangeView['stage'], Row | null> = {
   build: 'build',
   'scan-fix': 'verify',
   'await-scan': 'verify',
+  'checks-fix': 'verify',
+  'await-checks': 'verify',
   verify: 'verify',
   // A copy of ROW_OF_STAGE in ../timeline.ts: keep the two in step.
   'ai-review': 'review',
@@ -63,6 +65,7 @@ const WAITING_ON: Partial<Record<ChangeView['stage'], string>> = {
   ci: 'waiting on your CI',
   'await-ci': 'waiting on your CI',
   'await-scan': 'waiting on a person: the security scan',
+  'await-checks': 'waiting on a person: the lint or type check',
   'pending-deployment': 'waiting on deploy approval',
 };
 

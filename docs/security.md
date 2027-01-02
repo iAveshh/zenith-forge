@@ -20,6 +20,7 @@ Each layer has a hole. Read the last column.
 | The verified-code check at deploy | code other than the verified code being deployed | a forged "verified" record, by someone with push access or code that holds a job token |
 | The trusted test run | honest mistakes | code that makes itself pass. It is quality control, not security |
 | The [security scan](#keys-and-passwords) | keys and listed package problems that got in by mistake | a key hidden on purpose, a new or unknown package problem |
+| The [lint and type checks](#lint-and-type-checks) | new problems that your tools report | a changed rule file, script or ignore comment that hides them |
 | [Network limits](#network-limits), in `enforce` | calls to hosts you did not list | leaks through listed hosts, the deploy command, the AI reviewer. No project starts in `enforce` |
 
 ## What is trusted
@@ -63,6 +64,16 @@ New Claude Code projects in TypeScript or JavaScript start with `network.mode: r
 With network limits on, `/usr` and `/opt` are read-only, so neither limited account can change anything there, not even through a permission that zforge's search of the disk does not know. Where the mount fails, the folder is searched as before. One exception: a named pipe takes writes on a read-only mount too. In the deploy job both folders are open again for the deploy command, after every process of the two accounts has ended.
 
 The `gate` job may write to issues and pull requests, only to react to a comment. It checks out nothing and runs no code of the change.
+
+## Lint and type checks
+
+These are quality checks, like the tests, not a security gate.
+
+- **Clean copy.** The commands run in a fresh copy of the commit, with its own home and package folders. Only committed files count. A tool that an agent changed in `node_modules` of the work folder has no effect.
+- **No secrets.** The commands get the environment of the test run, without the GitHub token. The evidence folder is hidden. The base copy runs the default branch's install scripts, as a normal install does.
+- **What can still hide a problem.** The change can edit a rule file, the script behind the command, or add an ignore comment. zforge names these on the pull request and gives them to the AI reviewer. It does not stop the change for them.
+- **With network limits,** each command runs as a limited account with the `network.tests` hosts, in namespaces of its own: the work tree is read-only, and `/tmp`, shared memory, locks, mail, message queues and the home folder are private. Its processes die with it. Other folders that anyone may write stay shared.
+- **Without network limits,** the commands run as the runner's own user, as the tests do. Code written to cheat can then do what test code can, and could tamper with the check.
 
 ## What you must set on GitHub
 

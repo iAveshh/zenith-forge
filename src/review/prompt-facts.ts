@@ -6,6 +6,8 @@ import type { SpecQuestions } from '../gates/gates.js';
 import { LOGIN_RE } from '../github/ticket.js';
 import type { IntegrityCounts } from '../evidence/test-integrity.js';
 import type { ReviewLevel } from './level.js';
+import { switchedFact } from '../checks/table.js';
+import type { Switched } from '../checks/switched-off.js';
 
 /** Ids of findings zforge computes itself: the reviewer cannot act on them, so the prompt does not list them. */
 export const TRUSTED_FINDING_IDS: readonly string[] = ['e2e-none-ran', 'e2e-app-start', 'e2e-port-in-use', 'e2e-install-failed', 'reviewer-changed-files',
@@ -14,7 +16,8 @@ export const TRUSTED_FINDING_IDS: readonly string[] = ['e2e-none-ran', 'e2e-app-
 /**
  * The "Review facts" the reviewer's run prompt carries, computed from trusted data only (the config, whether the app
  * started this round, the previous review record). Only ids and severities of previous findings are named, never their
- * titles or text, which the reviewer (an agent) wrote. Findings a person dismissed, and lows a builder reply closed, are named by id only (at most 20 each). The one text for CI and for a local run; no quote, dollar sign,
+ * titles or text, which the reviewer (an agent) wrote. With `switched`, file and script names of the change are named too,
+ * reduced to safe characters. Findings a person dismissed, and lows a builder reply closed, are named by id only (at most 20 each). The one text for CI and for a local run; no quote, dollar sign,
  * backtick or backslash (the workflow renders prompts inside double quotes). '' when there is nothing to say.
  */
 export function reviewFactsText(o: {
@@ -23,6 +26,8 @@ export function reviewFactsText(o: {
   e2e: { start?: string | undefined; ready?: string | undefined; use: readonly string[] } | undefined; appStarted: boolean; previous: ReviewRecord | null;
   /** The test-integrity counts of the trusted review diff (null: unknown; absent: no sentence). Counts only, never a path. */
   integrity?: IntegrityCounts | null | undefined;
+  /** What the change switches off of the lint and type rules, from checks.json (absent: no command, or no record). */
+  switched?: Switched | undefined;
   /** Packages that the package scan did not look at because their version is not known. */
   unchecked?: number | undefined;
   /** The review level (config only). Only `max` adds a sentence. */
@@ -70,6 +75,7 @@ export function reviewFactsText(o: {
   } else if (t !== undefined && t.deleted + t.renamed + t.skips + t.binary > 0) {
     parts.push(`Trusted check: this change deletes ${t.deleted} test files, renames ${t.renamed}, adds ${t.skips} skip or focus markers and changes ${t.binary} test files as binary; find them in changed-files.txt and diff.patch and judge each: a test removed or skipped without a reason given in pr.md is a finding.`);
   }
+  if (o.switched !== undefined) parts.push(...switchedFact(o.switched));
   const missing = o.unchecked ?? 0;
   if (missing > 0) {
     parts.push(`Trusted check: ${missing} ${missing === 1 ? 'package of this change was' : 'packages of this change were'} not checked for known problems: no exact version for ${missing === 1 ? 'it' : 'them'} is in the package files. Nothing the security scan says covers ${missing === 1 ? 'it' : 'them'}.`);

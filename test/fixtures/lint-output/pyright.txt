@@ -1,0 +1,10 @@
+/tmp/lintfx.nVbKI3/py/pkg/a.py
+  /tmp/lintfx.nVbKI3/py/pkg/a.py:7:12 - error: Type "int" is not assignable to return type "str"
+    "int" is not assignable to "str" (reportReturnType)
+/tmp/lintfx.nVbKI3/py/pkg/b.py
+  /tmp/lintfx.nVbKI3/py/pkg/b.py:3:14 - error: Type "str" is not assignable to declared type "int"
+    "str" is not assignable to "int" (reportAssignmentType)
+  /tmp/lintfx.nVbKI3/py/pkg/b.py:3:16 - error: Argument of type "Literal['a']" cannot be assigned to parameter "x" of type "int" in function "f"
+    "Literal['a']" is not assignable to "int" (reportArgumentType)
+  /tmp/lintfx.nVbKI3/py/pkg/b.py:5:7 - error: "undefined" is not defined (reportUndefinedVariable)
+4 errors, 0 warnings, 0 informations

@@ -1535,6 +1535,53 @@ describe('zforge setup, a package.json without a test script that works', () => 
   });
 });
 
+describe('zforge setup, the lint and type check commands', () => {
+  const LINTED = { ...NODE, 'package.json': JSON.stringify({ scripts: { test: 'node --test', build: 'tsc', lint: 'eslint .', typecheck: 'tsc --noEmit' } }) };
+  const stack = (s: Scene): Record<string, unknown> => (parse(s.show(BRANCH, 'zforge.yaml')) as Record<string, Record<string, unknown>>)['stack']!;
+
+  it('asks for each with the found command as the default', async () => {
+    const s = scene(LINTED);
+    const r = await setup(s, [], { say: ['', '', '', '', '', 'y'] });
+    expect(r, r.err).toMatchObject({ code: 0 });
+    expect(r.asked.slice(1, 3)).toEqual(['Command that checks lint [npm run lint] (- for none): ', 'Command that checks types [npm run typecheck] (- for none): ']);
+    expect(stack(s)).toMatchObject({ lintCommand: 'npm run lint', typeCommand: 'npm run typecheck' });
+    expect(s.posted().body).toContain('- Lint: `npm run lint`\n- Types: `npm run typecheck`\n');
+  });
+
+  it('accepts none, and another command', async () => {
+    const s = scene(LINTED);
+    const r = await setup(s, [], { say: ['', 'none', 'make types', '', '', 'y'] });
+    expect(r, r.err).toMatchObject({ code: 0 });
+    expect(stack(s)['lintCommand']).toBeUndefined();
+    expect(stack(s)).toMatchObject({ testCommand: 'npm test', installCommand: 'npm ci', buildCommand: 'npm run build', typeCommand: 'make types' });
+  });
+
+  it('--yes takes the found commands and says so', async () => {
+    const s = scene(LINTED);
+    const r = await setup(s, ['--yes', '--yes-github']);
+    expect(r, r.err).toMatchObject({ code: 0, asked: [] });
+    expect(r.out).toContain('Command that checks lint [npm run lint] (--yes)');
+    expect(stack(s)).toMatchObject({ lintCommand: 'npm run lint', typeCommand: 'npm run typecheck' });
+  });
+
+  it('--install by hand with --yes: the checks were found with another command, so they are left out and named', async () => {
+    const s = scene(LINTED);
+    const r = await setup(s, ['--install', 'make deps', '--yes', '--yes-github']);
+    expect(r, r.err).toMatchObject({ code: 0, asked: [] });
+    expect(r.out).toContain('stack.lintCommand (npm run lint) and stack.typeCommand (npm run typecheck) were not set');
+    expect(stack(s)).toMatchObject({ installCommand: 'make deps' });
+    expect(stack(s)['lintCommand']).toBeUndefined();
+    expect(stack(s)['typeCommand']).toBeUndefined();
+  });
+
+  it('says what keeps a check from being set up', async () => {
+    const s = scene({ ...NODE, 'package.json': JSON.stringify({ scripts: { test: 'node --test', lint: 'eslint . --fix' } }) });
+    const r = await setup(s, [], { say: ENTER });
+    expect(r, r.err).toMatchObject({ code: 0 });
+    expect(r.out).toContain('changes files (--fix)');
+  });
+});
+
 describe('zforge setup --dry-run without a terminal on both sides', () => {
   it.each(['none', 'piped'] as const)('%s: takes the suggested answers, says so first and marks each', async (how) => {
     const s = scene(WITH_AUTH);

@@ -26,6 +26,8 @@ import { ROAD_IGNORED, ROAD_TAKEN, roadAcceptedText, roadIgnoredText, roadLine, 
 import { isGateRecord, isZforge, type Identity } from './identity.js';
 import type { ScanModes, ScanRecord } from '../scan/record.js';
 import { waitComment } from '../scan/text.js';
+import type { ChecksRecord } from '../checks/record.js';
+import { checksWaitText } from '../checks/text.js';
 import { acceptedText } from '../review/accepted.js';
 
 export interface GateClient {
@@ -36,8 +38,8 @@ export interface GateClient {
   prAuthor(pr: number): Promise<string>;
 }
 
-export type GateKind = 'spec-ready' | 'spec-question' | 'plan-ready' | 'review-ready' | 'await-review' | 'deploy-approval' | 'deploy-wait' | 'ticket-changed' | 'ci' | 'road-stop' | 'road-ignored' | 'road-accepted' | 'scan';
-export const GATE_KINDS: readonly GateKind[] = ['spec-ready', 'spec-question', 'plan-ready', 'review-ready', 'await-review', 'deploy-approval', 'deploy-wait', 'ticket-changed', 'ci', 'road-stop', 'road-ignored', 'road-accepted', 'scan'];
+export type GateKind = 'spec-ready' | 'spec-question' | 'plan-ready' | 'review-ready' | 'await-review' | 'deploy-approval' | 'deploy-wait' | 'ticket-changed' | 'ci' | 'road-stop' | 'road-ignored' | 'road-accepted' | 'scan' | 'checks';
+export const GATE_KINDS: readonly GateKind[] = ['spec-ready', 'spec-question', 'plan-ready', 'review-ready', 'await-review', 'deploy-approval', 'deploy-wait', 'ticket-changed', 'ci', 'road-stop', 'road-ignored', 'road-accepted', 'scan', 'checks'];
 
 export interface GateInput {
   kind: GateKind;
@@ -114,6 +116,10 @@ export interface GateInput {
   scanModes?: ScanModes;
   /** scan: the facts say that the newest commits were not scanned. */
   unscanned?: boolean;
+  /** checks: the record of the lint and type checks. */
+  checks?: ChecksRecord;
+  /** checks: the facts say that the newest code was not checked. */
+  unchecked?: boolean;
   /** ci: what the trusted shell read again just now (`readCi`), the fix rounds used, the config's wait, and local mode. */
   ci?: { state: CiState; checks: CiCheck[]; rounds: number; waitMinutes: number; local: boolean; /** The run has too little job time left to start a fix round: the next run fixes. */ noTime?: boolean; /** No commit of the pull request carries the verified code: no check can count. */ noCommits?: boolean };
 }
@@ -696,6 +702,13 @@ export async function postGate(gh: GateClient, g: GateInput, warn: (m: string) =
       const failed = g.scan?.failed != null || g.scan?.packages?.failed != null;
       // A scan that could not run, or is missing, is said again to a person who asks.
       return has(mark) && !(g.asked === true && (g.unscanned === true || failed)) ? 'skipped' : post(text);
+    }
+    case 'checks': {
+      if (g.checks === undefined && g.unchecked !== true) return 'skipped';
+      const { mark, text, again } = checksWaitText(g.checks ?? null, { secrets: g.secrets ?? [], unchecked: g.unchecked === true });
+      // Only the newest one counts: after lists A, B and A again, the comment with B's id must not be the last word.
+      const newest = own().filter((b) => b.startsWith('<!-- zforge:await-checks ')).at(-1);
+      return newest?.startsWith(mark) === true && !(g.asked === true && again) ? 'skipped' : post(text);
     }
     case 'ci': {
       const ci = g.ci;

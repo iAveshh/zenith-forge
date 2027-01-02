@@ -289,7 +289,7 @@ if (a[0] === 'api' && a[1] === '-X' && a[2] === 'PUT' && /^repos\\/o\\/r\\/pulls
 }
 if (a[0] === 'workflow' && a[1] === 'run') {
   const M = JSON.parse(fs.readFileSync(MAIN, 'utf8'));
-  (M.dispatched = M.dispatched || []).push(Object.fromEntries(a.filter((x) => /^(change|turn|verified)=/.test(x)).map((x) => x.split('='))));
+  (M.dispatched = M.dispatched || []).push(Object.fromEntries(a.filter((x) => /^(change|turn|verified|restarted)=/.test(x)).map((x) => x.split('='))));
   fs.writeFileSync(MAIN, JSON.stringify(M, null, 1));
   process.exit(0);
 }
@@ -961,13 +961,14 @@ function pipeline(name: string, opts: { format?: boolean; noAgent?: boolean; fai
         for (const [k, v] of Object.entries((step['env'] ?? {}) as Record<string, string>)) {
           const m = /^\$\{\{ steps\.([\w-]+)\.outputs\.([\w-]+) \}\}$/.exec(String(v));
           if (m) cur[k] = outputs[m[1]!]?.[m[2]!] ?? '';
-          if (k === 'ZFORGE_JOB_ENVIRONMENT' || k === 'ZFORGE_SIGN_IN' || k === 'ZFORGE_COMMANDS' || k === 'ZFORGE_CI') cur[k] = String(v);
+          if (k === 'ZFORGE_JOB_ENVIRONMENT' || k === 'ZFORGE_SIGN_IN' || k === 'ZFORGE_COMMANDS' || k === 'ZFORGE_CI' || k === 'ZFORGE_CHECKS_RESTART') cur[k] = String(v);
           // The local resources' variables are literal text in the step's env, with the list of their names.
           if (k === 'ZFORGE_ENV_NAMES' || String((step['env'] ?? {})['ZFORGE_ENV_NAMES'] ?? '').split(' ').includes(k)) cur[k] = String(v);
           if (v === '${{ needs.gate.outputs.change }}') cur[k] = p.gateChange;
           // The merge line: the turn input, and what the job `line` reads of the jobs before it.
           if (v === '${{ github.event.inputs.turn }}') cur[k] = event['INPUT_TURN'] ?? '';
           if (v === '${{ github.event.inputs.verified }}') cur[k] = event['INPUT_VERIFIED'] ?? '';
+          if (v === '${{ github.event.inputs.restarted }}') cur[k] = event['INPUT_RESTARTED'] ?? '';
           if (v === '${{ needs.gate.outputs.change || github.event.inputs.change }}') cur[k] = p.gateChange || (event['DISPATCH_CHANGE'] ?? '');
           if (v === '${{ needs.run.result }}') cur[k] = p.runResult;
           if (v === '${{ needs.restart.outputs.restarted }}') cur[k] = p.restarted;

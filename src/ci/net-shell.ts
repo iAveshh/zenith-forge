@@ -68,12 +68,14 @@ net_stop() {
   if [ "\${1:-}" = late ]; then ${NET_LATE_STOP}; else ${NET_STOP}; fi
   exit 1
 }
-# Kills every process of an account (by effective and by real user, so one that left its session goes too), then checks that
-# it left no crontab and no at job behind (they would run later, outside this step). Fails closed.
+# Kills every process of an account: first as the account, with kill -1, which no fork slips past (the test of the user
+# name keeps a sudo that does not change the user from ever reaching it); then by effective and by real user, so one that
+# left its session goes too. Then checks that it left no crontab and no at job behind (they would run later, outside this step). Fails closed.
 net_kill() {
   net_active || return 0
   local n at
   for n in 1 2 3; do
+    sudo -n -u "$1" -- timeout -k 10 300 sh -c 'test "$(id -un)" = "$1" && test "$(id -u)" != 0 && kill -KILL -1' sh "$1" 2> /dev/null || true
     sudo -n pkill -KILL -u "$1" 2> /dev/null || true
     sudo -n pkill -KILL -U "$1" 2> /dev/null || true
     sleep 0.2
@@ -207,13 +209,13 @@ net_list_write() {
   printf '{"phase":"%s","mode":"%s","hosts":[%s]}\\n' "$1" "$(cat -- "$NETD/mode")" "$list" > "$out.tmp" || return 1
   mv -f -- "$out.tmp" "$out"
 }
-# net_phase <deps|tests|build|format|baseline|review>: the proxy's list for this kind of run, replaced as a whole.
+# net_phase <deps|tests|build|format|baseline|checks|review>: the proxy's list for this kind of run, replaced as a whole.
 net_phase() {
   net_active || return 0
   local f
   case "$1" in
     deps) f="$NETD/deps" ;;
-    tests | build | format | baseline) f="$NETD/tests" ;;
+    tests | build | format | baseline | checks) f="$NETD/tests" ;;
     review | none) f="" ;;
     *) return 1 ;;
   esac

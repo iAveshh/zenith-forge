@@ -1,0 +1,26 @@
+packages/a lint$ eslint src; tsc --noEmit --pretty false
+packages/b lint$ eslint src; tsc --noEmit --pretty false
+packages/a lint: 
+packages/a lint: /tmp/lintfx2.UeobIQ/ws/packages/a/src/i.js
+packages/a lint:   1:1  error  Unexpected var, use let or const instead  no-var
+packages/a lint: 
+packages/a lint: ✖ 1 problem (1 error, 0 warnings)
+packages/a lint:   1 error and 0 warnings potentially fixable with the `--fix` option.
+packages/a lint: 
+packages/b lint: 
+packages/b lint: /tmp/lintfx2.UeobIQ/ws/packages/b/src/i.js
+packages/b lint:   1:1  error  Unexpected var, use let or const instead  no-var
+packages/b lint: 
+packages/b lint: ✖ 1 problem (1 error, 0 warnings)
+packages/b lint:   1 error and 0 warnings potentially fixable with the `--fix` option.
+packages/b lint: 
+packages/a lint: src/t.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.
+packages/a lint: Failed
+[ELIFECYCLE] Command failed with exit code 2.
+packages/b lint: src/t.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.
+packages/b lint: Failed
+[ELIFECYCLE] Command failed with exit code 2.
+Error: ERR_PNPM_RECURSIVE_FAIL
+
+  × "pnpm recursive run" failed in 2 packages
+

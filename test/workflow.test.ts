@@ -1512,6 +1512,11 @@ describe('AI review in the workflow', () => {
   const sha = (s: string): string => execFileSync('sha256sum', { input: s, encoding: 'utf8' }).split(' ')[0]!;
 
   it('on, default: the render is the one before round 2, byte for byte', () => {
+    // Re-pinned 2027-01-02 (net_kill's kill as the account has a time limit): only the prelude's sha256 (all pins of this file pass with that line put back).
+    // Re-pinned 2027-01-02 (net_kill first has the account kill its own processes): only the prelude's sha256 (the prelude diffed: that line and its comment;
+    // with the old sha256 put back, every pin of this file passes).
+    // Re-pinned 2027-01-02 (lint and type checks): checks.json is in RECORD_NAMES and step_words names checks-fix, so only the prelude's sha256
+    // moved (the prelude diffed: those two lines).
     // Re-pinned 2026-12-31 (key scan record): security-scan.json is in RECORD_NAMES, so only the prelude's sha256 moved (render diff checked).
     // Re-pinned 2026-12-30 (small repairs without asking): the run makes the missing proof before stage done; with the line off only one line of review_open and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-30 (W128): the settle jobs, the needs of restart and line, and the prelude's sha256 (settled_record, settle_only); render diff checked: nothing else.
@@ -1641,9 +1646,10 @@ describe('AI review in the workflow', () => {
     // Re-pinned the same day (a comment on the package folders): only the prelude's sha256.
     // Re-pinned the same day (remote_tip keeps the fresh repository of its caller): only remote_tip and the prelude's sha256 (render diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '84d2e97cc101fc72e7adc176a1d5e6f5c70a44d152c38f80281e51bd9cf5c278'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', 'd25bd7d9787560180194fa2dc843a63cdb322225c479014e0021a4f6f1c0441d'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '044943b9a120f9722eef4074bb14cdd4bb09f3baf91333595475329a616c113c'],
+      // Re-pinned 2027-01-02 (lint and type checks: checks.json and (checks) in the shared lists): only those lines and the prelude's sha256 (render diff checked).
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '4694d28ec5d7166eca56ea35c0b2a76eef82c67ab21352a5e9f54309d79eb938'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', 'e6203d6c8324cd74a468e6f58c18ba9ff9f8dfeb93b07424d3c19b720b7d9807'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '7a5f0ee85810803fdb64a6595ae5b4b391bb50120d1dc93177fcae9f8ba23639'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -1653,6 +1659,11 @@ describe('AI review in the workflow', () => {
   // The same day: the recorded answers (Zforge-Fix-Answer) in fix_done and in the refused trailers (render diff checked).
   // Re-pinned 2026-12-26 (a retried /zforge fix is compared with the code before its first try): earlier_fix and cmd_done.
   it('off: equals the workflow rendered before the AI reviewer, byte for byte', () => {
+    // Re-pinned 2027-01-02 (net_kill's kill as the account has a time limit): only the prelude's sha256 (all pins of this file pass with that line put back).
+    // Re-pinned 2027-01-02 (net_kill first has the account kill its own processes): only the prelude's sha256 (the prelude diffed: that line and its comment;
+    // with the old sha256 put back, every pin of this file passes).
+    // Re-pinned 2027-01-02 (lint and type checks): checks.json is in RECORD_NAMES and step_words names checks-fix, so only the prelude's sha256
+    // moved (the prelude diffed: those two lines).
     // Re-pinned 2026-12-31 (key scan record): security-scan.json is in RECORD_NAMES, so only the prelude's sha256 moved (render diff checked).
     // Re-pinned 2026-12-30 (small repairs without asking): the run makes the missing proof before stage done; with the line off only one line of review_open and the prelude's sha256 (render diff checked).
     // Re-pinned 2026-12-30 (W128): the settle jobs, the needs of restart and line, and the prelude's sha256 (settled_record, settle_only); render diff checked: nothing else.
@@ -1831,9 +1842,10 @@ describe('AI review in the workflow', () => {
     // Re-pinned the same day (a comment on the package folders): only the prelude's sha256.
     // Re-pinned the same day (remote_tip keeps the fresh repository of its caller): only remote_tip and the prelude's sha256 (render diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', 'bf5dcaf48464e242a872bf90da4ab91f34bfc781208a07ba5b7272a87c72a43e'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', 'a852433e21066ef07aaf4604e09bf4d0d5d50acdec639a27ae87324339f5da0a'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '0963340eb3c7fa5e03193a07539520e0be5e4e2dc6100d24cad57e5e76444d0e'],
+      // Re-pinned 2027-01-02 (lint and type checks: checks.json and (checks) in the shared lists): only those lines and the prelude's sha256 (render diff checked).
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', 'b58e8f9a085bd5865f7ec14702613b1643b447e5a85eb6ee664be7c2a4819e10'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', 'cc81538cfafa0adaef77a17635d9dee2170fe79485eb73eac1715a86a0c6099b'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '6c7bfe5a2f2c3d4438f05176942f13bbc4b5fcbc8d6b1f1f2388a15935995b6f'],
     ];
     for (const [c, h, want] of cases) {
       const a = getAdapter(h as never);
@@ -2298,8 +2310,9 @@ describe('shared prelude: loaded from .zforge/prelude.sh by its sha256, not carr
   // Raised from 280,000 on 2026-12-30: the two settle jobs (W128) add about 26,000 bytes, most of it their config step.
   // Raised from 310,000 on 2026-12-31: the key scan's calls in the run loop and its install step.
   it('frees room: with everything on, the workflow is under 315,000 bytes', () => {
+    const checked = { ...FULL_ON, stack: { ...FULL_ON.stack, lintCommand: 'npm run lint', typeCommand: 'npm run typecheck' } };
     for (const a of [adapter, getAdapter('copilot')]) {
-      const c = a === adapter ? FULL_ON : zforgeConfigSchema.parse({ ...FULL_ON, agents: undefined, harness: 'copilot', harnessVersion: '1.2.3' });
+      const c = a === adapter ? checked : zforgeConfigSchema.parse({ ...checked, agents: undefined, harness: 'copilot', harnessVersion: '1.2.3' });
       expect(Buffer.byteLength(renderWorkflow(c, a))).toBeLessThan(315_000);
     }
   });
@@ -2381,10 +2394,11 @@ describe('off render pin (Batch B, network limits)', () => {
   // branch_update and of the loop, and the prelude's sha256 (render diff checked: only those lines).
   // Re-pinned 2026-12-30 (numbered files before a deploy): numbers_begin in the deploy step, --config for deploy-check, the loop looks again at await-deploy-approval, and the prelude's sha256 (render diff checked: only those lines).
   const PINNED: Record<string, string> = {
-    'anthropic-key': 'b987fe06af9bfb692d9b5cdf073129c83a858a2a33f8c7b69e86595e4d5754b6',
-    'claude-licence': '1617b1c27a2e13f081ea305ea12ef2048e7cea1eed0738ac9676e95a17db738c',
-    'openrouter-key': '2892ae22a4d8345bc4a3cd5f106912c3b2a35b503050b78154de9ab32e38ebab',
-    'copilot-licence': 'f70f6336ef0e00c91d7c56b250ea11d5465e0acf783d061e7321b736e9494ac8',
+    // Re-pinned 2027-01-02 (lint and type checks: checks.json and (checks) in the shared lists): only those lines and the prelude's sha256 (render diff checked).
+    'anthropic-key': '8d28c346f805111a6789f9fd3e17aa0cd46b690487abbd6533d44f326f4c700d',
+    'claude-licence': 'be83ee2e1be3b1ef7d942a3080fe92b2639b9a53dbc063fd01481eeb13c5b6ff',
+    'openrouter-key': '40bc25aedafe5184eb56c024b205032b4d2067ffce947a1b86e2a2124eea0815',
+    'copilot-licence': 'c408aa87b71ef2fc7d8004e09bde64d28f7a924cb1e38f435e0e8bcee3e20f5d',
   };
   // Re-pinned 2026-12-24 (the builder's runs get 120 steps), here and above: only `--max-turns 60` became 120 on the builder's
   // command line in the claude-code renders (render diff against the commit before checked). copilot-licence did not move.
@@ -3481,7 +3495,8 @@ esac
     // Re-pinned 2026-12-30 (numbered files before a deploy): numbers_begin in the deploy step, --config for deploy-check, the loop looks again at await-deploy-approval, and the prelude's sha256 (render diff checked: only those lines).
     // Re-pinned 2026-12-31 (approved tests in conflicts): resolve_keep and the shared resolve_* helpers, in_line for --in-turn, and RESOLVE_NOTE.
     const text = renderWorkflow(zforgeConfigSchema.parse({ client: 'c', harness: 'claude-code', stack: { language: 'ts', testCommand: 'npm test' }, codeHost: { kind: 'github', defaultBranch: 'main' }, deploy: { adapter: 'command', command: 'echo', environment: 'staging' } }), adapter);
-    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('5d010f3dc63df0f9a4ba2b8198df42c206eee7c52eb231654243e49f7c8179c3');
+    // Re-pinned 2027-01-02 (lint and type checks: checks.json and (checks) in the shared lists): only those lines and the prelude's sha256 (render diff checked).
+    expect(createHash('sha256').update(text.split(PRELUDE_SHA256).join('PRELUDE')).digest('hex')).toBe('f06b8957e4d1ea8437ed6d843b46c71ca14d7471e2897ea5a055122153da7f44');
   });
 
   /** A shell function of the merge line as the run step carries it. */
@@ -3674,5 +3689,117 @@ describe('the "made no progress" stop: how to answer', () => {
     expect(how('verify', reviewed)).toContain('`/zforge fix <answer>`');
     expect(how('verify', reviewed)).not.toContain('answer in a comment on the pull request');
     for (const stage of ['draft-spec', 'draft-plan', 'ai-review', 'ai-fix']) expect(how(stage, reviewed), stage).toBe('');
+  });
+});
+
+describe('the lint and type checks in the workflow', () => {
+  const stack = { language: 'ts', testCommand: 'npm test' };
+  const render = (commands: boolean, over: Record<string, unknown> = {}): { text: string; w: Obj } => {
+    const text = renderWorkflow(mk({ aiReview: { enabled: false }, mergeLine: { enabled: false }, stack: { ...stack, ...(commands ? { lintCommand: 'npm run lint' } : {}) }, ...over }), adapter, { inlinePrelude: true });
+    return { text, w: parse(text) as Obj };
+  };
+  const runOf = (w: Obj, job: string, id: string): string => (w['jobs'][job].steps as Obj[]).find((s) => s['id'] === id)!['run'];
+
+  it('renders no call, no restart job and no dispatch while no command is set', () => {
+    const { text, w } = render(false);
+    expect(w['jobs']['restart']).toBeUndefined();
+    expect(w['on']['workflow_dispatch']).toBeUndefined();
+    // The functions are in the shared prelude; nothing calls them.
+    for (const call of ['FX_CHECKS=1', 'checks_branch || ', 'checks_arm || ', 'checks_late; ', 'checks_more=yes', '\n  checks_holds\n']) expect(text, call).not.toContain(call);
+    expect(runOf(w, 'run', 'config')).not.toContain('zforge-job-start');
+  });
+
+  it('with a command: the loop runs them after the scan, and the deploy job only reads the record', () => {
+    const { w } = render(true);
+    const run = runOf(w, 'run', 'harness');
+    expect(run).toContain('\nFX_CHECKS=1\n');
+    expect(run).toContain('  scan_branch || { FAILED=1; break; }\n  checks_branch || { FAILED=1; break; }\n');
+    expect(run).toContain('    checks-fix | await-checks) checks_arm || break ;;\n');
+    expect(runOf(w, 'run', 'config')).toContain('zforge-job-start');
+    for (const id of ['predeploy', 'deploy']) expect(runOf(w, 'deploy', id)).toContain('  scan_holds\n  checks_holds\n');
+  });
+
+  it('with a command and no reviewer: the restart job goes on with what the checks left', () => {
+    const { w } = render(true);
+    const restart = w['jobs']['restart'];
+    expect(restart['if']).toBe("always() && needs.run.outputs.checks_more == 'yes' && (needs.settle.result == 'success' || needs.settle.result == 'skipped')");
+    expect(restart['permissions']).toEqual({ contents: 'read', actions: 'write' });
+    expect(w['jobs']['run']['outputs']).toMatchObject({ checks_more: '${{ steps.harness.outputs.checks_more }}', change: '${{ steps.harness.outputs.change }}' });
+    expect(w['on']['workflow_dispatch']['inputs']['change']['description']).toContain('the restart job');
+    expect(w['jobs']['gate']['if']).toContain('workflow_dispatch');
+    const step = (restart['steps'] as Obj[]).at(-1)!;
+    expect(step['name']).toBe('Start the next run of the change (trusted)');
+    expect(step['env']).not.toHaveProperty('AI_STAGE');
+    expect(step['env']['CHECKS_MORE']).toBe('${{ needs.run.outputs.checks_more }}');
+    expect(step['run']).toContain('review restart --change "$CHANGE" --outcome "$JOB_OUTCOME" --checks-more "$CHECKS_MORE" --ref "$DEFAULT_BRANCH"');
+  });
+
+  it('with the reviewer and the merge line: one restart job for both, which carries the turn', () => {
+    const { w } = render(true, { aiReview: { enabled: true }, mergeLine: { enabled: true } });
+    const restart = w['jobs']['restart'];
+    expect(restart['if']).toContain("(needs.run.outputs.ai_stage != '' || needs.run.outputs.checks_more == 'yes')");
+    const step = (restart['steps'] as Obj[]).at(-1)!;
+    expect(step['env']).toMatchObject({ AI_STAGE: '${{ needs.run.outputs.ai_stage }}', CHECKS_MORE: '${{ needs.run.outputs.checks_more }}', ZFORGE_TURN: '${{ github.event.inputs.turn }}', ZFORGE_VERIFIED_SIG: '${{ needs.run.outputs.line_verified }}' });
+    expect(step['run']).toContain('--checks-more "$CHECKS_MORE"');
+    expect(step['run']).toContain('--turn="${ZFORGE_TURN:-}"');
+    expect(w['jobs']['line']['needs']).toContain('restart');
+    const alone = render(true, { mergeLine: { enabled: true } }).w;
+    expect(alone['jobs']['line']['needs']).toContain('restart');
+    expect((alone['jobs']['restart']['steps'] as Obj[]).at(-1)!['env']).not.toHaveProperty('ZFORGE_VERIFIED_SIG');
+    expect(alone['on']['workflow_dispatch']['inputs']).not.toHaveProperty('verified');
+  });
+
+  it('a run the restart job starts is marked, and a run a person started is not', () => {
+    const { w } = render(true, { mergeLine: { enabled: true } });
+    expect(w['on']['workflow_dispatch']['inputs']).toHaveProperty('restarted');
+    expect((w['jobs']['restart']['steps'] as Obj[]).at(-1)!['env']).toMatchObject({ ZFORGE_CHECKS_RESTART: 'yes' });
+    expect((w['jobs']['run']['steps'] as Obj[]).find((x) => x['id'] === 'harness')!['env']).toMatchObject({ ZFORGE_RESTARTED: '${{ github.event.inputs.restarted }}' });
+    // No other job starts a run that counts as a restart, and nothing of it is there without a command.
+    expect(JSON.stringify(w['jobs']['line'])).not.toContain('ZFORGE_CHECKS_RESTART');
+    // (The shared prelude names the variable; no step or input sets it.)
+    const none = render(false, { aiReview: { enabled: true }, mergeLine: { enabled: true } }).text;
+    for (const word of ['ZFORGE_CHECKS_RESTART', 'ZFORGE_RESTARTED: ', 'inputs.restarted']) expect(none, word).not.toContain(word);
+  });
+
+  it('with a command and neither reviewer nor CI the loop has the one pass past the cap, as the other renders', () => {
+    const run = runOf(render(true).w, 'run', 'harness');
+    expect(run).toContain('\nfor i in 1 2 3 4 5 6 7; do\n');
+    expect(run).toContain('  if [ "$i" -gt 6 ]; then\n');
+    const none = runOf(render(false).w, 'run', 'harness');
+    expect(none).toContain('\nfor i in 1 2 3 4 5 6; do\n');
+    expect(none).not.toContain('-gt 6 ]');
+  });
+
+  it('an answer or dismiss run runs no command before it knows that it goes on', () => {
+    const run = runOf(render(true, { aiReview: { enabled: true } }).w, 'run', 'harness');
+    const call = run.indexOf('  checks_branch || { FAILED=1; break; }\n');
+    expect(call).toBeGreaterThan(run.indexOf('is not a wait for answers: this answer run ends'));
+    expect(call).toBeLessThan(run.indexOf('  compute_facts\n  compute_stage\n  echo "iteration $i: tier'));
+  });
+
+  it('a record whose times cannot be read fails the run', () => {
+    expect(PRELUDE_CORE).toContain('  evidence_times || return 1\n  [ "$first" = same ] || CHECKS_RAN=1\n');
+  });
+
+  it("no fix round starts after 2100 seconds, with the reviewer's longer job after 3900", () => {
+    const fn = /\nchecks_arm\(\) \{\n[\s\S]*?\n\}\n/.exec(PRELUDE_CORE)![0];
+    // tcli is the first thing a round that starts calls.
+    const arm = (seconds: number, ai: string): string => execFileSync('bash', ['-uc', `checks_again() { echo again; }\ntcli() { echo round; return 1; }\n${fn}\nCHECKS_MORE= LOCAL_MODE= STAGE=checks-fix RUNNER_TEMP="$T" ID=c1 EV=e ZFORGE_CONFIG=c\nSECONDS=${seconds}\nchecks_arm || true`], { encoding: 'utf8', env: { PATH: process.env['PATH']!, T: tmpdir(), FX_AI: ai } }).trim();
+    expect(arm(2099, '')).toBe('round');
+    expect(arm(2100, '')).toBe('again');
+    expect(arm(2100, '1')).toBe('round');
+    expect(arm(3899, '1')).toBe('round');
+    expect(arm(3900, '1')).toBe('again');
+  });
+
+  it("a verify is left to a new run after 2100 seconds, with the reviewer's longer job after 3900, and for a local change too", () => {
+    const fn = /\nchecks_late\(\) \{\n[\s\S]*?\n\}\n/.exec(PRELUDE_CORE)![0];
+    const late = (seconds: number, env: Record<string, string>): string => execFileSync('bash', ['-uc', `checks_again() { echo again; }\n${fn}\nSECONDS=${seconds}\nchecks_late && echo left || echo here`], { encoding: 'utf8', env: { PATH: process.env['PATH']!, CHECKS_RAN: '1', FX_AI: '', LOCAL_MODE: '', ...env } }).trim();
+    expect(late(2099, {})).toBe('here');
+    expect(late(2100, {})).toBe('again\nleft');
+    expect(late(3899, { FX_AI: '1' })).toBe('here');
+    expect(late(3900, { FX_AI: '1' })).toBe('again\nleft');
+    expect(late(2100, { LOCAL_MODE: '1' })).toBe('again\nleft');
+    expect(late(9000, { CHECKS_RAN: '' })).toBe('here');
   });
 });

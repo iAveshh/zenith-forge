@@ -36,7 +36,7 @@ export interface Spend {
 /** Stage to agent, in the order of the stages. */
 const AGENTS: readonly (readonly [string, string])[] = [
   ['draft-spec', 'Spec'], ['draft-plan', 'Plan'], ['build', 'Build'], ['verify', 'Verify'], ['ai-review', 'AI review'], ['second-look', 'Second look'],
-  ['ai-fix', 'AI review fixes'], ['human-fix', 'Requested fixes'], ['ci-fix', 'CI fixes'], ['scan-fix', 'Key fixes'], ['resolve', 'Conflicts'], ['deploy', 'Deploy check'],
+  ['ai-fix', 'AI review fixes'], ['human-fix', 'Requested fixes'], ['ci-fix', 'CI fixes'], ['scan-fix', 'Key fixes'], ['checks-fix', 'Lint and type fixes'], ['resolve', 'Conflicts'], ['deploy', 'Deploy check'],
 ];
 const OTHER = 'Other';
 const EARLIER = 'Earlier runs';

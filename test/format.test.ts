@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { zforgeConfigSchema } from '../src/config/schema.js';
+import { stackCommandPrefixes } from '../src/ci/prefixes.js';
 import { commandsFingerprint } from '../src/ci/sign-in.js';
 import { fsProbe, gitBlobId, logLines, parseLsTree, parseZList, selectFormatted, type Probe, type TreeEntry } from '../src/cli/run-format.js';
 import { freshFixture } from './helpers/fresh-fixture.js';
@@ -156,6 +157,24 @@ describe('format: config and fingerprint', () => {
     expect(commandsFingerprint(plain)).toBe(createHash('sha256').update(JSON.stringify(['npm test', null, null])).digest('hex'));
     expect(commandsFingerprint(mk({ formatCommand: 'pnpm fmt' }))).not.toBe(commandsFingerprint(plain));
     expect(commandsFingerprint(mk({ formatCommand: 'pnpm fmt' }))).not.toBe(commandsFingerprint(mk({ formatCommand: 'npm run format' })));
+  });
+
+  it('stack.lintCommand and stack.typeCommand are optional, non-empty and one line', () => {
+    for (const key of ['lintCommand', 'typeCommand'] as const) {
+      expect(mk({}).stack[key]).toBeUndefined();
+      expect(mk({ [key]: 'npm run x' }).stack[key]).toBe('npm run x');
+      expect(() => mk({ [key]: '' })).toThrow();
+      expect(() => mk({ [key]: 'a\nb' })).toThrow();
+    }
+  });
+
+  it('each check command is part of the installed commands when set, and may be run by the agent', () => {
+    const plain = commandsFingerprint(mk({}));
+    const prints = [mk({ lintCommand: 'x' }), mk({ typeCommand: 'x' }), mk({ lintCommand: 'x', typeCommand: 'x' }), mk({ lintCommand: 'y' }), mk({ formatCommand: 'x' })].map((c) => commandsFingerprint(c));
+    expect(new Set([plain, ...prints]).size).toBe(6);
+    expect(stackCommandPrefixes(mk({}))).toEqual(['npm test']);
+    expect(stackCommandPrefixes(mk({ lintCommand: 'npm run  lint', typeCommand: 'npx tsc --noEmit' }))).toEqual(['npm test', 'npm run lint', 'npx tsc --noEmit']);
+    for (const key of ['lintCommand', 'typeCommand'] as const) expect(() => stackCommandPrefixes(mk({ [key]: 'a; b' }))).toThrow(`stack.${key}`);
   });
 
   it('Claude Code without aiReview.enabled: the fingerprint of explicit on, not of explicit off (the default moves it)', () => {

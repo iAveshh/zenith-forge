@@ -15,7 +15,7 @@ import { resolve } from 'node:path';
 const FLAT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 const RESERVED = new Set([
   'meta.json', 'checkpoints.json', 'deploy.json', 'test-result.json', 'ai-review.json', 'ai-review-replies.json', 'ai-review-decisions.json',
-  'ai-review-posted.json', 'ticket.md', 'baseline.json', 'network.json', 'security-scan.json',
+  'ai-review-posted.json', 'ticket.md', 'baseline.json', 'network.json', 'security-scan.json', 'checks.json',
 ]);
 
 /** Evidence names are flat file names; reserved trust-anchor files are written only by their own commands. */

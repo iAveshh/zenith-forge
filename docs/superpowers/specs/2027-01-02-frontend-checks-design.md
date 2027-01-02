@@ -1,6 +1,6 @@
 # Frontend checks
 
-Status: the owner chose all three parts on 2027-01-02 ("Tests, page checks and AI clicking"). This text waits for their yes. Nothing is built.
+Status: the owner chose all three parts on 2027-01-02 ("Tests, page checks and AI clicking"). They approved this text the same day. Nothing is built; it comes after lint and types.
 Short version for the owner: https://claude.ai/artifact/U7f8o6opwsRsmDSXQCD9Sd. Comes after `2027-01-02-lint-and-type-checks-design.md` and uses its machinery.
 
 ## Why

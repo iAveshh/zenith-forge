@@ -170,6 +170,7 @@ const SHORT_WAIT: Partial<Record<ChangeView['stage'], string>> = {
   ci: 'your CI',
   'await-ci': 'your CI',
   'await-scan': 'the security scan',
+  'await-checks': 'the lint or type check',
 };
 
 /** A row's state in a few words; `rowStatus` has the full ones. */

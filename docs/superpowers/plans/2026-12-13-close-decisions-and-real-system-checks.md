@@ -161,7 +161,7 @@ In the trial of the key scan (zforge-trial-pastebin PR 185) the agent was stuck 
 
 ## Lint and type checks (started 2027-01-02)
 
-The owner put this off on 2026-12-30 and took it up on 2027-01-02. They chose: only new problems stop a change. Design: `../specs/2027-01-02-lint-and-type-checks-design.md`, waiting for their yes. Nothing is built.
+The owner put this off on 2026-12-30 and took it up on 2027-01-02. They chose: only new problems stop a change. Design: `../specs/2027-01-02-lint-and-type-checks-design.md`, approved the same day. Being built: `2027-01-02-lint-and-type-checks.md`.
 
 **Today (read from the code on 2026-12-30):**
 
@@ -172,7 +172,7 @@ The owner put this off on 2026-12-30 and took it up on 2027-01-02. They chose: o
 
 ## Frontend checks (started 2027-01-02, after lint)
 
-The owner chose browser tests that decide, page checks and an AI reviewer that clicks, in three steps. Design: `../specs/2027-01-02-frontend-checks-design.md`, waiting for their yes. Nothing is built.
+The owner chose browser tests that decide, page checks and an AI reviewer that clicks, in three steps. Design: `../specs/2027-01-02-frontend-checks-design.md`, approved the same day. Built after lint and types.
 
 **Today (read from the code and the acceptance records on 2026-12-30):**
 
@@ -751,6 +751,15 @@ The owner asked for the docs to be redone in zforge's logo and colors, with a te
 - [x] Pictures, technical overview, best practices, docs front page, README, `daily-use.md` split into guides, every page checked against the code.
 - [x] Independent check and its repairs.
 - [x] Merge, with the owner's yes (PR 131, 2027-01-02).
+
+## Lint, type and frontend checks (owner, 2027-01-02: "Only new problems stop it")
+
+Designs: `docs/superpowers/specs/2027-01-02-lint-and-type-checks-design.md` and `docs/superpowers/specs/2027-01-02-frontend-checks-design.md`.
+
+- [x] Lint and types built, with tests (plan `docs/superpowers/plans/2027-01-02-lint-and-type-checks.md`).
+- [ ] Merge its pull request: waits for the owner's yes.
+- [ ] Try it on real GitHub: waits for the owner's yes.
+- [ ] Next: the frontend part, in three pull requests.
 
 ## Team trial, round 2, with two real developers (owner, 2027-01-02: "Full week, API key")
 

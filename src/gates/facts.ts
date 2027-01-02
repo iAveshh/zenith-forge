@@ -1,9 +1,10 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { specPlanApprovers, type ZforgeConfig, type Tier } from '../config/schema.js';
 import { checkDocument, docOpts, questionFacts } from '../evidence/document.js';
 import { folderDocStandard, type EvidenceFolder } from '../evidence/folder.js';
 import { verifyEvidence } from '../evidence/verify.js';
+import { CHECKS_RECORD_MAX, checksFact, parseChecksRecord, type ChecksRecord } from '../checks/record.js';
 import { readCi } from '../checks/read.js';
 import type { CiCommit } from '../checks/state.js';
 import { approvalsFromEvents, approverCheck, reviewApproved, WORKFLOW_BOT, type BranchPush, type ChecksClient, type GithubClient, type IssueComment, type LabelEvent, type Review, type ReviewClient } from '../github/client.js';
@@ -76,6 +77,8 @@ export interface FactsInput {
   ticketChangedAt?: string | undefined;
   /** The client's CI: the commits whose CODE SIG is the verified one (newest first), the fix rounds spent, and whether the wait ran. */
   ci?: { gh: ChecksClient; commits: readonly (string | CiCommit)[]; rounds: number; waited: boolean } | undefined;
+  /** The lint and type checks: the record file and the CODE SIG of the tip ('' when unknown); absent: no `checks` fact. */
+  checks?: { record: string | undefined; code: string } | undefined;
   /**
    * The key scan record file and whether it covers the tip; absent: no `scan` fact, so that a workflow rendered by an
    * older zforge, which scans nothing, keeps working.
@@ -162,6 +165,17 @@ export async function ciFacts(config: ZforgeConfig, input: FactsInput['ci']): Pr
   if (input === undefined || input.commits.length === 0) return { enabled: true, state: 'unknown', fixRounds: input?.rounds ?? 0, waited: input?.waited ?? false };
   const report = await readCi(input.gh, config, input.commits);
   return { enabled: true, state: report.state, fixRounds: input.rounds, waited: input.waited };
+}
+
+/** The checks record of a file; null for none and for anything that is not a plain, readable record. */
+function checksRecord(path: string | undefined): ChecksRecord | null {
+  if (path === undefined) return null;
+  try {
+    const st = lstatSync(path);
+    return st.isFile() && st.size <= CHECKS_RECORD_MAX ? parseChecksRecord(readFileSync(path, 'utf8')) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The key scan record; null when there is none that can be used. */
@@ -416,6 +430,14 @@ export async function deriveFacts(o: FactsInput): Promise<RunFacts> {
     const modes = o.scan.presentOnly ? presentModes(record, o.config.securityScan) : o.config.securityScan;
     const scan = scanFact(record, { modes, covered: o.scan.covered, change: o.folder.changeId });
     if (scan !== undefined) facts.scan = scan;
+  }
+  if (o.checks !== undefined) {
+    const { lintCommand: lint, typeCommand: types } = o.config.stack;
+    const checks = checksFact(checksRecord(o.checks.record), {
+      commands: { ...(lint === undefined ? {} : { lint }), ...(types === undefined ? {} : { types }) },
+      codeSig: o.checks.code,
+    });
+    if (checks !== undefined) facts.checks = checks;
   }
   return facts;
 }

@@ -295,6 +295,13 @@ export const zforgeConfigSchema = z.strictObject({
      */
     formatCommand: z.string().min(1).regex(/^[^\r\n]*$/, 'must be a single line').optional(),
     buildCommand: z.string().min(1).optional(),
+    /**
+     * The project's own linter and type checker, run on every change: a problem the change brings in stops it, and
+     * problems the project already had are only counted. Not set: no such check. One line each: they are quoted in
+     * comments.
+     */
+    lintCommand: z.string().min(1).regex(/^[^\r\n]*$/, 'must be a single line').optional(),
+    typeCommand: z.string().min(1).regex(/^[^\r\n]*$/, 'must be a single line').optional(),
     /** Dependency install, run by the trusted `deps` workflow step with NO secrets in its env (e.g. `npm ci`). */
     installCommand: z.string().min(1).optional(),
     /**

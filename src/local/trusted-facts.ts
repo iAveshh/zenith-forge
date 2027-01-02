@@ -532,6 +532,8 @@ export async function localStage(o: {
     gitDir: resolve(dirname(o.evidenceDir), (await o.git(['rev-parse', '--git-common-dir'])).trim()), tip: (await o.git(['rev-parse', `${o.tip}^{commit}`])).trim(), change: o.changeId,
   });
   const facts = await deriveFacts({
+    // CI runs the lint and type checks, never this computer: its record counts for the code it names. Else the change waits.
+    checks: { record: join(folder.root, 'checks.json'), code: tipSig ?? '' },
     ...(scanned ? { scan: { record, covered: true, presentOnly: true } } : {}),
     road: {
       lines: road.lines, stopAt: road.stopAt, fullStopAt: road.fullStopAt, planned: road.planned, diff: road.diff,

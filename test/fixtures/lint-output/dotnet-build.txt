@@ -1,0 +1,15 @@
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+/src/App/Program.cs(5,13): warning CS0168: The variable 'x' is declared but never used [/src/App/App.csproj]
+/src/App/Program.cs(7,9): error CS0103: The name 'y' does not exist in the current context [/src/App/App.csproj]
+/src/App/Mail.cs(12,20): error CS0029: Cannot implicitly convert type 'string' to 'int' [/src/App/App.csproj]
+
+Build FAILED.
+
+/src/App/Program.cs(5,13): warning CS0168: The variable 'x' is declared but never used [/src/App/App.csproj]
+/src/App/Program.cs(7,9): error CS0103: The name 'y' does not exist in the current context [/src/App/App.csproj]
+/src/App/Mail.cs(12,20): error CS0029: Cannot implicitly convert type 'string' to 'int' [/src/App/App.csproj]
+    1 Warning(s)
+    2 Error(s)
+
+Time Elapsed 00:00:02.41

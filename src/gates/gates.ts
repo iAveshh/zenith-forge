@@ -1,5 +1,6 @@
 import type { ZforgeConfig, Gate, Tier } from '../config/schema.js';
 import { CI_FIX_ROUNDS, type CiState } from '../checks/state.js';
+import { CHECKS_FIX_ROUNDS, type ChecksFact } from '../checks/record.js';
 import { SCAN_FIX_ROUNDS, type ScanFact } from '../scan/record.js';
 import type { RoadFacts } from '../road/road.js';
 
@@ -49,6 +50,8 @@ export interface RunFacts {
   ci?: CiFacts;
   /** The key scan (trusted, scanFact); absent: warn, off, or a workflow without it. */
   scan?: ScanFact;
+  /** The lint and type checks (trusted, checksFact); absent: no command is set, or a workflow without them. */
+  checks?: ChecksFact;
   /** The road of a small ticket (trusted, decideRoad); absent: the normal road. */
   road?: RoadFacts;
   /** The spec's open questions (trusted: numbers, never their words); absent under standards 0 to 2 and without a spec. */
@@ -137,6 +140,9 @@ export const STAGES = [
   // A found key: the builder takes it out, then a person settles it.
   'scan-fix',
   'await-scan',
+  // A new lint or type problem: the builder repairs it, then a person decides.
+  'checks-fix',
+  'await-checks',
   'verify',
   'ai-review',
   'ai-fix',
@@ -214,6 +220,8 @@ export function nextStage(
   if (!facts.built) return 'build';
   const scan = facts.scan;
   if (scan !== undefined && scan.state !== 'clean') return scan.state === 'fix' && scan.rounds < SCAN_FIX_ROUNDS ? 'scan-fix' : 'await-scan';
+  const checks = facts.checks;
+  if (checks !== undefined && checks.state !== 'clean') return checks.state === 'fix' && checks.rounds < CHECKS_FIX_ROUNDS ? 'checks-fix' : 'await-checks';
   if (!facts.verified) return 'verify';
   if (ai !== undefined && !ai.overridden && !ai.green) {
     // A pushed fix, or a reply or answer, resumes a paused review.
