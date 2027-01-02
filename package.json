@@ -15,6 +15,7 @@
     "bench:review:set": "vitest run --config vitest.bench.config.ts test/bench/review/set-runs.bench.ts",
     "bench:review:confirm": "tsx test/bench/review/confirm-cli.ts",
     "bench:drafts:write": "vitest run --config vitest.bench.config.ts test/bench/drafts/write.bench.ts",
+    "bench:drafts": "tsx test/bench/drafts/cli.ts",
     "check:third-party": "node dist/zforge.mjs third-party check",
     "typecheck": "tsc --noEmit"
   },
