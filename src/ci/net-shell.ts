@@ -75,7 +75,7 @@ net_kill() {
   net_active || return 0
   local n at
   for n in 1 2 3; do
-    sudo -n -u "$1" -- sh -c 'test "$(id -un)" = "$1" && test "$(id -u)" != 0 && kill -KILL -1' sh "$1" 2> /dev/null || true
+    sudo -n -u "$1" -- timeout -k 10 300 sh -c 'test "$(id -un)" = "$1" && test "$(id -u)" != 0 && kill -KILL -1' sh "$1" 2> /dev/null || true
     sudo -n pkill -KILL -u "$1" 2> /dev/null || true
     sudo -n pkill -KILL -U "$1" 2> /dev/null || true
     sleep 0.2

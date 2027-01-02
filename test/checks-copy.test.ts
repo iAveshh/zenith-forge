@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { accessSync, chmodSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -104,6 +104,11 @@ describe('copyOf', () => {
     expect(statSync(own).mode & 0o7777).toBe(0o711);
     expect(git(c.root, 'rev-parse', 'HEAD')).toBe(commit);
     expect(existsSync(join(c.root, 'zforge-evidence'))).toBe(false);
+    // Each command sees a folder of the copy in every place that is there and the account could write.
+    const wrap = c.namespace!.wrap.join('\n');
+    for (const [folder, place] of [['tmp', '/tmp'], ['vartmp', '/var/tmp'], ['shm', '/dev/shm'], ['lock', '/run/lock'], ['mail', '/var/mail']] as const) {
+      expect(wrap, place).toContain(`${join(own, folder)}\n${realpathSync(place)}\n`);
+    }
     await c.done();
     expect(existsSync(own)).toBe(false);
     const calls = readFileSync(log, 'utf8');
@@ -156,18 +161,30 @@ describe('copyOf', () => {
     execFileSync('sh', ['-c', NEW_HOME, 'sh', join(dir, 'none'), to]);
   });
 
-  it.each(['/tmp', '/var/tmp', '/dev/shm', '/run/lock', '/var/mail'])('refuses a RUNNER_TEMP below %s, which each command covers', async (place) => {
-    account();
-    const below = mkdtempSync(join(place, 'zforge-rt-'));
+  const writable = (place: string): boolean => {
     try {
-      mkdirSync(join(below, 'home-zforge-code'));
-      vi.stubEnv('RUNNER_TEMP', below);
-      await expect(copyOf({ gitDir: bare, commit, as: AS })).rejects.toThrow(`RUNNER_TEMP (${below}) lies below ${place}`);
-      expect(readdirSync(below)).toEqual(['home-zforge-code']);
-    } finally {
-      rmSync(below, { recursive: true, force: true });
+      accessSync(place, constants.W_OK);
+      return true;
+    } catch {
+      return false;
     }
-  });
+  };
+  // The runner's user may not write every covered place (/var/mail). The refusal is the same for each, and the layout test
+  // shows that each is covered.
+  for (const place of ['/tmp', '/var/tmp', '/dev/shm', '/run/lock', '/var/mail']) {
+    it.skipIf(!writable(place))(`refuses a RUNNER_TEMP below ${place}, which each command covers`, async () => {
+      account();
+      const below = mkdtempSync(join(place, 'zforge-rt-'));
+      try {
+        mkdirSync(join(below, 'home-zforge-code'));
+        vi.stubEnv('RUNNER_TEMP', below);
+        await expect(copyOf({ gitDir: bare, commit, as: AS })).rejects.toThrow(`RUNNER_TEMP (${below}) lies below ${place}`);
+        expect(readdirSync(below)).toEqual(['home-zforge-code']);
+      } finally {
+        rmSync(below, { recursive: true, force: true });
+      }
+    });
+  }
 
   it('throws when a copy of an account cannot be removed', async () => {
     const { rt } = account();

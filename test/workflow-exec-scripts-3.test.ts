@@ -886,7 +886,7 @@ exit 0
       const b = box(`killown-${u}`);
       expect(b.run(`export ZFORGE_NET=on\nnet_kill ${u}`).status).toBe(0);
       const c = b.calls();
-      const own = c.findIndex((l) => l.includes(` -n -u ${u} -- sh -c `) && l.includes('test "$(id -un)" = "$1" && test "$(id -u)" != 0 && kill -KILL -1') && l.endsWith(` sh ${u}`));
+      const own = c.findIndex((l) => l.includes(` -n -u ${u} -- timeout -k 10 300 sh -c `) && l.includes('test "$(id -un)" = "$1" && test "$(id -u)" != 0 && kill -KILL -1') && l.endsWith(` sh ${u}`));
       expect(own, u).toBeGreaterThanOrEqual(0);
       expect(own, u).toBeLessThan(c.findIndex((l) => l.endsWith(` -n pkill -KILL -u ${u}`)));
     }

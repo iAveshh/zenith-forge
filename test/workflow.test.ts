@@ -1512,6 +1512,7 @@ describe('AI review in the workflow', () => {
   const sha = (s: string): string => execFileSync('sha256sum', { input: s, encoding: 'utf8' }).split(' ')[0]!;
 
   it('on, default: the render is the one before round 2, byte for byte', () => {
+    // Re-pinned 2027-01-02 (net_kill's kill as the account has a time limit): only the prelude's sha256 (all pins of this file pass with that line put back).
     // Re-pinned 2027-01-02 (net_kill first has the account kill its own processes): only the prelude's sha256 (the prelude diffed: that line and its comment;
     // with the old sha256 put back, every pin of this file passes).
     // Re-pinned 2027-01-02 (lint and type checks): checks.json is in RECORD_NAMES and step_words names checks-fix, so only the prelude's sha256
@@ -1646,9 +1647,9 @@ describe('AI review in the workflow', () => {
     // Re-pinned the same day (remote_tip keeps the fresh repository of its caller): only remote_tip and the prelude's sha256 (render diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
       // Re-pinned 2027-01-02 (lint and type checks: checks.json and (checks) in the shared lists): only those lines and the prelude's sha256 (render diff checked).
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', 'a1795456fd19f406768db55254257ae33c0f38af18e99c3134334d4ffbbd3388'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', '4ffba4c6effb8e780fde940fc75336bac4506e54c94fe7f125d89971a02b489d'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '926862417517644374fa6976c2294fa39641ae3d900fe2fe12c7090b4d85e68d'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: true } }, 'claude-code', '4694d28ec5d7166eca56ea35c0b2a76eef82c67ab21352a5e9f54309d79eb938'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3', aiReview: { enabled: true } }, 'copilot', 'e6203d6c8324cd74a468e6f58c18ba9ff9f8dfeb93b07424d3c19b720b7d9807'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: true } }, 'claude-code', '7a5f0ee85810803fdb64a6595ae5b4b391bb50120d1dc93177fcae9f8ba23639'],
     ];
     for (const [c, h, want] of cases) expect(sha(renderWorkflow(zforgeConfigSchema.parse(c), getAdapter(h as never))), JSON.stringify(c)).toBe(want);
   });
@@ -1658,6 +1659,7 @@ describe('AI review in the workflow', () => {
   // The same day: the recorded answers (Zforge-Fix-Answer) in fix_done and in the refused trailers (render diff checked).
   // Re-pinned 2026-12-26 (a retried /zforge fix is compared with the code before its first try): earlier_fix and cmd_done.
   it('off: equals the workflow rendered before the AI reviewer, byte for byte', () => {
+    // Re-pinned 2027-01-02 (net_kill's kill as the account has a time limit): only the prelude's sha256 (all pins of this file pass with that line put back).
     // Re-pinned 2027-01-02 (net_kill first has the account kill its own processes): only the prelude's sha256 (the prelude diffed: that line and its comment;
     // with the old sha256 put back, every pin of this file passes).
     // Re-pinned 2027-01-02 (lint and type checks): checks.json is in RECORD_NAMES and step_words names checks-fix, so only the prelude's sha256
@@ -1841,9 +1843,9 @@ describe('AI review in the workflow', () => {
     // Re-pinned the same day (remote_tip keeps the fresh repository of its caller): only remote_tip and the prelude's sha256 (render diff checked).
     const cases: [Record<string, unknown>, string, string][] = [
       // Re-pinned 2027-01-02 (lint and type checks: checks.json and (checks) in the shared lists): only those lines and the prelude's sha256 (render diff checked).
-      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', 'fd92159a6451c57e39ef0bc3517260516d039f96e8a62720ff4029da54bef709'],
-      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', 'a328b6b94da6cc084a4d6adb6e28f159265a70b37838ec4aeedb261d1d675000'],
-      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '9e0304e38c1dbd6a701a3bf8a08d6a1750cb967b840c406b4163069dc353cb04'],
+      [{ ...base, harness: 'claude-code', aiReview: { enabled: false } }, 'claude-code', 'b58e8f9a085bd5865f7ec14702613b1643b447e5a85eb6ee664be7c2a4819e10'],
+      [{ ...base, harness: 'copilot', harnessVersion: '1.2.3' }, 'copilot', 'cc81538cfafa0adaef77a17635d9dee2170fe79485eb73eac1715a86a0c6099b'],
+      [{ ...base, agents: [], localHarnesses: ['claude-code'], aiReview: { enabled: false } }, 'claude-code', '6c7bfe5a2f2c3d4438f05176942f13bbc4b5fcbc8d6b1f1f2388a15935995b6f'],
     ];
     for (const [c, h, want] of cases) {
       const a = getAdapter(h as never);
