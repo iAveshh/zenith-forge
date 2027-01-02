@@ -377,7 +377,8 @@ describe('parseLint, second review', () => {
   });
 
   it('reads a bare file name with a space beside other findings', () => {
-    expect(problems(`${one}src/my file.ts\n`).map((x) => x.file)).toEqual(['src/a.ts', 'src/my file.ts']);
+    expect(problems('src/a.ts\nsrc/my file.ts\n').map((x) => x.file)).toEqual(['src/a.ts', 'src/my file.ts']);
+    expect(problems('src/my file.ts\nsrc/your file.ts\nsrc/a.ts\n')).toHaveLength(3);
     expect(problems(`${one}> eslint src/x.ts\n$ prettier -l src/x.ts\n`)).toHaveLength(1);
   });
 
@@ -390,5 +391,23 @@ describe('parseLint, second review', () => {
 
   it("leaves npm-run-all's closing line alone", () => {
     expect(problems(`${one}ERROR: "lint:ts" exited with 2.\n`)).toHaveLength(1);
+  });
+});
+
+describe('parseLint, sentences and crashes', () => {
+  const one = 'src/a.ts(4,9): error TS2322: Nope.\n';
+
+  it('drops a line with spaces that stands beside no bare file name', () => {
+    expect(problems(`Loaded config from config/eslint.config.js\n${one}`)).toHaveLength(1);
+    expect(problems(`${one}src/my file.ts\n`)).toHaveLength(1);
+    expect(unreadable('Loaded config from config/eslint.config.js\n')).toMatch(/no problem/);
+    expect(unreadable('Loaded config from config/eslint.config.js\nUsing the rules in config/rules.json\n')).toMatch(/no problem/);
+  });
+
+  it.each([
+    'Killed', 'Segmentation fault (core dumped)', 'Aborted (core dumped)', 'Invalid option \'--x\' - perhaps you meant \'-c\'?',
+    'Unknown option: --x', 'out of memory', 'JavaScript heap out of memory',
+  ])('is not readable after a crash: %s', (crash) => {
+    expect(unreadable(`${one}${crash}\n`)).toMatch(/not understood/);
   });
 });

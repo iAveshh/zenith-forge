@@ -44,7 +44,10 @@ const WOULD_REFORMAT = /^[Ww]ould reformat:? (\S.*)$/;
 
 /** A line of `prettier -l` or `gofmt -l`: nothing but a file name. */
 const BARE_FILE = /^(?:[A-Za-z]:)?[^\s:]*\.[A-Za-z]\w*$/;
-/** The same name with a space in it: only a folder in front tells it from a sentence. */
+/**
+ * The same name with a space in it. A sentence can look alike ("Loaded config from config/x.js"), so such a line counts
+ * only in one run of lines with a bare name, as in a real list. Alone it is dropped, also beside other tools' findings.
+ */
 const SPACED_FILE = /^(?:[A-Za-z]:)?(?=\S)[^:]*\.[A-Za-z]\w*$/;
 
 const CLIPPY_WARNINGS = /^warning: .+ generated (\d+) warnings?(?: \((\d+) duplicates?\))?/;
@@ -85,6 +88,8 @@ const SUSPECT = [
   /^\s*\[(?:warn|warning|error)\]/i,
   /^\s*(?:\w*error|error\[\w+\]|fatal(?: error)?|panic):/i,
   /would reformat|Traceback|Something went wrong/i,
+  // A crash or a wrong call, often the only thing a tool prints then.
+  /^\s*(?:Killed|Segmentation fault|Aborted|Invalid option|Unknown option|out of memory)\b|JavaScript heap out of memory/i,
 ];
 const suspect = (line: string): boolean => {
   const bare = line.replace(/\b\w+:\/\/\S+/g, '');
@@ -203,6 +208,27 @@ function colonProblem(lines: string[], i: number, m: RegExpExecArray): { p: Prob
 /** What stands below a problem and is only its source or its explanation. */
 type Quoting = null | 'snippet' | 'indented' | 'tsc' | 'table' | 'golangci';
 
+/** The lines that are a file of a list: a run of names next to each other, at least one of them without a space. */
+function listedFiles(lines: string[]): Set<number> {
+  const listed = new Set<number>();
+  let run: number[] = [];
+  let bare = false;
+  for (let i = 0; i <= lines.length; i++) {
+    const l = lines[i] ?? '';
+    const next = lines[i + 1] ?? '';
+    const plain = BARE_FILE.test(l);
+    const spaced = !plain && l.includes('/') && SPACED_FILE.test(l) && !suspect(l) && !HARMLESS.some((h) => h.test(l));
+    if ((plain || spaced) && !ESLINT.test(next) && !PYRIGHT.test(next)) {
+      run.push(i);
+      bare ||= plain;
+      continue;
+    }
+    if (bare) for (const at of run) listed.add(at);
+    [run, bare] = [[], false];
+  }
+  return listed;
+}
+
 /** The problems of one block of output, or why it can't be read. */
 function readBlock(lines: string[]): { problems: Problem[]; wrong: string | null } {
   const found: Problem[] = [];
@@ -215,6 +241,7 @@ function readBlock(lines: string[]): { problems: Problem[]; wrong: string | null
   const clippy = { error: 0, warning: 0 };
   const clippySaid: Partial<Record<Level, number>> = {};
   const lastGolangciTotal = lines.reduce((at, l, i) => (GOLANGCI_TOTAL.test(l) ? i : at), -1);
+  const listed = listedFiles(lines);
   let eslintFile = '';
   let quoting: Quoting = null;
   let used = -1;
@@ -357,8 +384,7 @@ function readBlock(lines: string[]): { problems: Problem[]; wrong: string | null
       // The message above a place that ruff or clippy names below it.
       if (ARROW.test(lines[i + 1] ?? '') && (RUFF_HEAD.test(l) || CLIPPY_HEAD.test(l) || NOTE_HEAD.test(l))) continue;
       const next = lines[i + 1] ?? '';
-      const name = BARE_FILE.test(l) || (l.includes('/') && SPACED_FILE.test(l) && !suspect(l) && !HARMLESS.some((h) => h.test(l)));
-      if (name && !ESLINT.test(next) && !PYRIGHT.test(next)) add(problem(l, null, 'error', 'not formatted', null), 'other');
+      if (listed.has(i)) add(problem(l, null, 'error', 'not formatted', null), 'other');
       else if (ARROW.test(next) || suspect(l)) wrong = notUnderstood(l);
     }
   }

@@ -152,3 +152,18 @@ describe('errors and warnings', () => {
     expect(news(run(warn('b.js', 1)), passed)).toEqual(['warning b.js']);
   });
 });
+
+describe('compare with lines that only look like file names', () => {
+  const old = line('a.py', 1);
+
+  it('gives no result when the change prints a banner and is killed', () => {
+    const banner = 'Loaded config from config/eslint.config.js';
+    const base = failed(banner, old);
+    expect(compare(run(`${banner}\nKilled`, 1), base, NO_RENAMES).state).toBe('none');
+  });
+
+  it('reads nothing new when only a time in a banner differs', () => {
+    const out = (s: string) => `Scanned 12 files in ${s} with config/eslint.json\n${old}`;
+    expect(compare(run(out('1.2s')), readBase(run(out('3.4s'))), NO_RENAMES)).toMatchObject({ state: 'compared', new: [] });
+  });
+});
