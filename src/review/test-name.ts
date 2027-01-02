@@ -733,7 +733,9 @@ const SKIP_HEADER: Record<Family, RegExp> = {
   python: /\b(?:skip|skipif|skipIf|skipUnless|xfail|expectedFailure)\b/,
   go: /(?!)/,
   rust: /#\[\s*ignore\b/,
-  java: /@(?:Disabled|Ignore)|\benabled\s*=\s*false\b/,
+  // The name ends here, as in test-integrity.ts. So unlike a conditional skip elsewhere, JUnit's @DisabledIf..., @DisabledOnOs
+  // and @DisabledIn...Mode count as running: Spring puts the last on classes that every ordinary test run does run.
+  java: /@(?:Disabled|Ignore)(?![A-Za-z])|\benabled\s*=\s*false\b/,
   csharp: /\[\s*(?:Ignore|Explicit)\b|,\s*(?:Ignore|Explicit)\b|\bSkip\s*=/,
   swift: /\.disabled\b/,
   php: /@group\s+skip/,
@@ -741,7 +743,7 @@ const SKIP_HEADER: Record<Family, RegExp> = {
   elixir: /@(?:module)?tag\s+:?skip/,
   other: /(?!)/,
 };
-const SKIP_BODY = /pytest\.(?:skip|xfail)\s*\(|self\.skipTest\s*\(|raise\s+(?:unittest\.)?SkipTest|\b[tbf]\.(?:Skip|Skipf|SkipNow)\s*\(|Assert\.(?:Ignore|Skip|Inconclusive)\s*\(|XCTSkip|markTest(?:Skipped|Incomplete)|assumeTrue\s*\(\s*false|(?:^|\n)[ \t]*(?:skip|pending)\b/;
+const SKIP_BODY = /pytest\.(?:skip|xfail)\s*\(|self\.skipTest\s*\(|raise\s+(?:unittest\.)?SkipTest|\b[tbf]\.(?:Skip|Skipf|SkipNow)\s*\(|Assert\.(?:Ignore|Skip|Inconclusive)\s*\(|XCTSkip|markTest(?:Skipped|Incomplete)|assumeTrue\s*\(\s*false(?![\w$])|(?:^|\n)[ \t]*(?:skip|pending)\b/;
 
 /** The declarations of a test function or method of this name, and whether the language takes it for a test. */
 function declarations(family: Family, name: string): { at: RegExp; isTest: (head: string) => boolean } | null {

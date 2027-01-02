@@ -182,6 +182,27 @@ describe('other languages', () => {
   });
 });
 
+describe('Java: an annotation that only starts like a skip', () => {
+  // The header of spring-petclinic's OwnerControllerTests.
+  const petclinic = (...on: string[]): string => src('@WebMvcTest(OwnerController.class)', ...on, 'class OwnerControllerTests {', '',
+    '\t@Test', '\tvoid processFindFormRequestsTenOwnersPerPage() throws Exception {', '\t}', '', '}');
+  const J = 'src/test/java/OwnerControllerTests.java';
+  const NAME = ['processFindFormRequestsTenOwnersPerPage'];
+  it('a class left out of native and AOT runs only still runs', () => {
+    look(petclinic('@DisabledInNativeImage', '@DisabledInAotMode'), NAME, 'runs', J);
+    look(petclinic('@DisabledOnOs(OS.WINDOWS)', '@DisabledIfSystemProperty(named = "a", matches = "b")', '@IgnoreExtraElements'), NAME, 'runs', J);
+  });
+  it('@Disabled and @Ignore still skip', () => {
+    for (const a of ['@Disabled', '@Disabled("why")', '@Ignore', '@Disabled // later']) look(petclinic('@DisabledInAotMode', a), NAME, 'skipped', J);
+  });
+  it('assumeTrue(false) skips, a value whose name starts with false does not', () => {
+    const t = (arg: string): string => src('class SumsTest {', '  @Test', '  void addsUp() {', `    assumeTrue(${arg});`, '  }', '}');
+    look(t('false'), ['addsUp'], 'skipped', 'SumsTest.java');
+    look(t('false, "later"'), ['addsUp'], 'skipped', 'SumsTest.java');
+    look(t('falsePositivesAllowed'), ['addsUp'], 'runs', 'SumsTest.java');
+  });
+});
+
 describe('a name the plain reading found before is still found, with the same answer', () => {
   it('go suites, packages and methods', () => {
     const go = src('package a', 'func TestSuite(t *testing.T) { suite.Run(t, new(S)) }', 'func (s *S) TestMethod() { s.True(true) }', 'func TestOff(t *testing.T) { t.Skip() }');
