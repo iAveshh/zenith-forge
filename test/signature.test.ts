@@ -17,17 +17,31 @@ import { bodyHash, findingText, postPaused, postReview, PostedLog } from '../src
 import { FakePr } from './helpers/fake-pr.js';
 
 describe('the zforge line', () => {
-  it('names the logo at a fixed commit and needs no quoting in a shell string', () => {
-    expect(SIGNATURE).toBe('<img width=16 alt=logo src=https://raw.githubusercontent.com/iAveshh/zenith-forge/aa61f6b5992bb7e13f5fe050567738d87adcada2/docs/images/zforge-logo.png> **zforge**');
-    expect(SIGNATURE).not.toMatch(/["'`$\\]/);
+  const raw = (at: string): string => `<img width=16 alt=logo src=https://raw.githubusercontent.com/iAveshh/zenith-forge/${at}/docs/images/zforge-logo.png> **zforge**`;
+  it('names a logo that GitHub serves to everyone, and needs no quoting in a shell string', () => {
+    // The picture of the owner's GitHub App: it loads also when the repository is private.
+    expect(SIGNATURE).toBe('<img width=16 alt=logo src=https://avatars.githubusercontent.com/in/6482198> **zforge**');
+    // Nothing a shell reads in a string, and no `?`, `*` or `[`, which are patterns where the text is not quoted.
+    expect(SIGNATURE.replace(/\*\*zforge\*\*$/, '')).not.toMatch(/["'`$\\?*[\]]/);
   });
-  const OLD = '<img width=16 alt=logo src=https://raw.githubusercontent.com/iAveshh/zenith-forge/v1.0.0/docs/images/zforge-logo.png> **zforge**';
+  const OLD = raw('v1.0.0');
+  const COMMIT = raw('aa61f6b5992bb7e13f5fe050567738d87adcada2');
   const MARK = '<!-- zforge:a -->\n<!-- zforge:b 1 -->\n';
 
-  it('knows only the commits the logo was ever named at', () => {
-    const other = SIGNATURE.replace(/[0-9a-f]{40}/, 'f'.repeat(40));
-    expect(unsigned(`${other}\n\na`)).toBe(`${other}\n\na`);
-    expect(signed(`a\n\n${other}`)).toBe(`${SIGNATURE}\n\na\n\n${other}`);
+  it('knows every line an older zforge wrote, with the logo in the repository', () => {
+    for (const had of [COMMIT, OLD, raw('v2.1.0')]) {
+      for (const body of [`${had}\n\ntext`, `${MARK}${had}\n\ntext`, `text\n\n${had}`]) {
+        expect(signed(body), body).toBe(body);
+        expect(unsigned(body), body).not.toContain('zforge-logo');
+      }
+    }
+  });
+
+  it('knows no other picture as its own', () => {
+    for (const other of [raw('f'.repeat(40)), SIGNATURE.replace('6482198', '64821980'), SIGNATURE.replace('6482198', '1'), SIGNATURE.replace('avatars.', 'avatarsx')]) {
+      expect(unsigned(`${other}\n\na`), other).toBe(`${other}\n\na`);
+      expect(signed(`a\n\n${other}`), other).toBe(`${SIGNATURE}\n\na\n\n${other}`);
+    }
   });
 
   it('is added once, first, after the lines that are only hidden comments', () => {
