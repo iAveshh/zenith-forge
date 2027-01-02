@@ -679,7 +679,7 @@ The waves:
 - [x] Wave 4 (16 tickets: unclear ones, planted bugs, faults on purpose): learnings W68 to W89 recorded.
 - [x] Wave 5 (11 tickets: a second real account, a real laptop, an update of zforge under open changes): learnings W90 to W121 recorded.
 - [ ] After the last wave, with the owner: go through the learnings that are still open and decide on the new features among them.
-- [ ] In the same talk: should zforge learn from its own runs? That is Phase 2 and the parked branch `lessons` (one lesson per change, read by later agents). It was parked because ticket text could influence later agents, and because no need was shown.
+- [x] In the same talk: should zforge learn from its own runs? That is Phase 2 and the parked branch `lessons` (one lesson per change, read by later agents). It was parked because ticket text could influence later agents, and because no need was shown. **Decided by the owner on 2027-01-02:** a guided loop, test first. Agents propose, a test compares old with new, a person merges; `lessons` stays parked. Design: `docs/superpowers/specs/2027-01-02-self-improvement-design.md`.
 
 Changed on 2026-12-25: the owner wants the serious bugs repaired at once ("fix these"); pull requests 76 to 79 and 81 to 83 are merged (2026-12-26). They ran in wave 4 on real GitHub; the State column says which of them were seen working. From wave 4 on Sonnet 5.6 builds and Opus 5.6 reviews; the ceiling of the whole test is 300 USD at API prices, on the owner's licence.
 
@@ -740,6 +740,14 @@ The owner asked for the docs to be redone in zforge's logo and colors, with a te
 - [x] Pictures, technical overview, best practices, docs front page, README, `daily-use.md` split into guides, every page checked against the code.
 - [x] Independent check and its repairs.
 - [x] Merge, with the owner's yes (PR 131, 2027-01-02).
+
+## Team trial, round 2, with two real developers (owner, 2027-01-02: "Full week, API key")
+
+One week, two developers who have never seen zforge, 9 zforge tickets, four of them also built the usual way. It tests first use, the limits between people and the time a person needs, and it is the rehearsal for a pilot. Plan of the preparation: `docs/superpowers/plans/2027-01-02-team-trial-round-2.md`.
+
+- [ ] Prepare the app, the kit and the practice run.
+- [ ] The owner finds two developers, stores an API key and sets the GitHub rule.
+- [ ] Run the week, and write `acceptance/team-trial-round-2.md`.
 
 ## Not in this plan
 
