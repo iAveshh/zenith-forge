@@ -143,7 +143,7 @@ When a release run fails: if only the green `ci` run on `main` was missing, get 
 
 ## When the repository is private
 
-Built in 2.4.1 for this, and not yet tried on a private repository.
+It is private since 2027-01-02. Seen right after the switch: releases stay immutable, the `v*` tag rule stays on, and the logo loads without a login. Not tried yet: a release from the private repository.
 
 - **Releases.** The signing is the same. GitHub's own proof is not stored, because a private repository needs Enterprise Cloud for it. The first release shows whether signing works from a private repository. If it does not, nothing is published.
 - **Users.** Their `gh` login must be able to read this repository: to install, to update and to open the documentation links in comments. `zforge update` of 2.4.0 and older does not work then; those computers install a newer zforge with the two commands of [updating](guides/updating.md#when-the-zenith-forge-repository-is-private). The logo in comments that those versions wrote is gone.

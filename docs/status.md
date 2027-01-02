@@ -26,7 +26,7 @@ For a private zenith-forge repository (`superpowers/specs/2027-01-02-private-rep
 - **Install with `gh release download`,** then `npm install -g` of the file. Both commands worked in Windows PowerShell 5.1 with releases 2.4.0 and 2.4.1 on 2027-01-02.
 - **The logo loads from the App's picture.** Not seen in a comment on real GitHub.
 - **The weekly test run** does nothing on a commit with a green run. Not seen yet.
-- **Nothing was tried on a private repository.**
+- **The repository is private since 2027-01-02.** The tag rule and the immutable releases stayed, and the new logo address answers without a login. No release was made from it yet.
 
 ## New in 2.4.0
 

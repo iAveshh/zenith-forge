@@ -716,7 +716,7 @@ A gap that stops a wave is brought to the owner at once and does not wait for th
 - [x] Merge and publish, each with the owner's yes (2.4.0 published 2027-01-02). The version in the install lines comes with the 2.4.1 pull request.
 - [ ] See on real GitHub: an answer that reaches a build, and an approved test that a conflict would have changed (ML-32).
 - [x] Before the repository goes private (owner, 2027-01-02; design `docs/superpowers/specs/2027-01-02-private-repository-design.md`): release 2.4.1 carries a signed proof from the public Sigstore service, the install goes through `gh release download`, the logo loads from the App's picture, and the weekly test run does nothing on a green commit. Published and checked on 2027-01-02 on Windows and Linux, with an update from 2.4.0.
-- [ ] The switch to private: 2.4.1 on the owner's computer, the trial's update merged, then the owner changes the visibility.
+- [x] The switch to private: the trial's update merged, then the owner changed the visibility (2027-01-02).
 - [ ] After the switch: see that a release can be signed and published, that `zforge update` checks a signed file, and how long a full test run takes on the slower runners (about 350 of 3,000 Actions minutes a month on public ones). Give `zforge-bench` a token that reads this repository and change its plain fetch.
 - [ ] Small faults seen on Windows: the four points under "On Windows" in `acceptance/security-scan.md`.
 
