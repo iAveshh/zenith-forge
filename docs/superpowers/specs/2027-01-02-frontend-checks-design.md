@@ -118,7 +118,7 @@ Below it the pictures. The posted review lists the steps the reviewer took, in w
 - Three pull requests, in this order. Each is useful alone.
 - Logic in the CLI, not in the shell. The workflow is close to its test limit of 315,000 bytes.
 - With network limits the app runs as its own account; the base's app uses a second copy of the tree in the same way (`src/ci/net-shell.ts`).
-- The base tree of step 2 is the one the checks of step 1 made, when there is one.
+- The base's app in step 2 runs in the tree that the checks made for the base, when there is one.
 - The time of a review grows. Measure it in the trial, and show it there.
 - Docs: as for lint, and `guides/local-runs.md`, `guides/` for the sign-in, `third-party.md`.
 

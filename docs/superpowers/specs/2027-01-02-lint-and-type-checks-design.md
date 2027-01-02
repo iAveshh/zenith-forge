@@ -59,16 +59,21 @@ Setup proposes only a tool that the project installs itself or that comes with t
 
 The checks have their own trusted record, `zforge-evidence/<id>/checks.json`, bound to the CODE SIG of the code they ran on. At the head of the run loop, next to `scan_branch`, zforge runs them when the change is built and the record is not for the tip's code. So a build, a fix of any kind, a person's push, a push from a local run and a turn of the merge line are all covered by one call.
 
-The order inside: `stack.buildCommand` when set, then lint, then types, on the code of the tip (`sync_to_pushed`). The build comes first because type checks often read generated files: in the pastebin trial `eslint` and `tsc` fail until the frontend is built. The tree is brought back to the pushed code afterwards.
+**In a tree of its own.** Each side, the change and the base, gets a fresh copy of its commit outside the work folder, with its own home and package folders (`PYTHONUSERBASE`, `CARGO_HOME` and the others of `stackEnv`; a home of its own under network limits). There zforge runs `stack.installCommand`, `stack.buildCommand` when set, then lint, then types. Two reasons:
 
-**The deploy job runs them again**, after its strict clean and new install, next to the tests. `sync_to_pushed` keeps ignored files, so an agent could have changed `node_modules/eslint` and made the first run clean. The deploy job refuses when it finds a problem that the record does not hold as old or allowed.
+- The work folder keeps ignored files (`sync_to_pushed`), so an agent could change `node_modules/eslint` there and make the check clean. In the fresh copy only committed files count.
+- With shared package folders `pip install -e .` of the base would make the tests of the change run the old code.
 
-**Time.** The run job has 60 minutes (90 with the reviewer). The record is saved after each check. When too little time is left for the next check, for the base or for a fix round, the run saves and goes on in a new run, as an unfinished review round does.
+It costs one more install and build for each version of the code. The build comes before the checks because type checks often read generated files: in the pastebin trial `eslint` and `tsc` fail until the frontend is built. An install or build that fails on the change gives no result.
+
+The deploy job does not run the checks again. It refuses when the record is not for the code it deploys, or is not clean or allowed. A tier without a deploy gate reaches `done` only past the same rule, since both new stages come before `verify`.
+
+**Time.** The run job has 60 minutes (90 with the reviewer). The record is saved after each check. When too little time is left for the next check, for the base or for a fix round, the run saves and goes on in a new run. The `restart` job that does this exists only with the AI reviewer today (`src/ci/workflow.ts`), so it must be rendered for the checks too. After two such restarts for the same code zforge stops and asks for `/zforge`.
 
 ### 2. Old or new
 
 1. Run the command on the change. Exit 0: nothing to do, and the other side is never run. This is the usual case, so a clean change pays for one run only.
-2. Otherwise run it on the **base**: the newest commit of the default branch that the change contains (`git merge-base`). In a separate tree **and with its own home and package folders** (`PYTHONUSERBASE`, `CARGO_HOME` and the others of `stackEnv`, and its own home under network limits): `stack.installCommand`, `stack.buildCommand`, then the check. With shared folders `pip install -e .` of the base would make the tests of the change run the old code. The result is kept in the record with the base commit and the command, and used again while both stay the same.
+2. Otherwise run it on the **base**: the newest commit of the default branch that the change contains (`git merge-base`). The result is kept in the record with the base commit and the command, and used again while both stay the same.
 3. Compare:
 
 | Base | Output readable | Result |
@@ -98,7 +103,7 @@ Two stages, made like `scan-fix` and `await-scan`, after them and before `verify
 | `checks-fix` | new problems and fewer than two rounds spent | one run of the builder with `zforge-work/checks.md`: file, line, message, under the header for untrusted data |
 | `await-checks` | two rounds spent, or a check gave no result | a comment with the problems and what to do; no agent runs |
 
-The comment ends with the line to send: `/zforge allow lint-3f9a2c <reason>` (or `types-…`). The id stands for the list shown: it is a hash of its problems. So one comment accepts all of them, and it does not count when a push has changed the list since. The rules are those of the existing `allow` (write access, unedited, handled once). A new problem after it stops again.
+The comment ends with the line to send: `/zforge allow lint-3f9a2c <reason>` (or `types-…`). The id stands for the list shown: it is a hash of its problems. So one comment accepts all of them, and it does not count when a push has changed the list since. The rules are those of the existing `allow` (write access, unedited, handled once). A new problem after it stops again. A check whose output can't be read on the change gets an id too, a hash of the code and the command, so that a person can accept a rightful change of the output.
 
 `readAllows` (`src/github/command.ts`) answers every id it does not know as an error, and refuses every `allow` while the security scan is off. The new ids must be told apart before both, and the record keeps its own `readTo`.
 
@@ -140,5 +145,5 @@ Other texts: `2 new, open`; `3 new, allowed by iAveshh: "generated code"`; `coul
 ## How it is tested
 
 1. Unit tests, each seen failing first: every row of the tables; real saved output of ESLint, tsc, ruff (both forms), mypy, flake8, golangci-lint, go vet, clippy and dotnet; moved lines, renamed files, a second problem of the same kind, a cut output, a wrong total.
-2. Pipeline tests: clean; new problem repaired; two rounds and then a person; `allow`, then a new problem; a push between the comment and the `allow`; a changed `lint` script; a changed tool in `node_modules`, found by the deploy job; an editable Python install after a base run; a person's push; an update from the default branch that brings problems in (they are not the change's); a turn of the merge line; the short road; no settings.
+2. Pipeline tests: clean; new problem repaired; two rounds and then a person; `allow`, then a new problem; a push between the comment and the `allow`; a changed `lint` script; a changed tool in `node_modules`, which must not count; an editable Python install on both sides; a restart for lack of time, with and without the reviewer; a person's push; an update from the default branch that brings problems in (they are not the change's); a turn of the merge line; the short road; no settings.
 3. Real GitHub: in `zforge-trial-pastebin` one ticket that leads the agent to write an `any`, and one on a copy of the default branch with old problems; one ticket in `zforge-trial-python` with ruff and mypy.
