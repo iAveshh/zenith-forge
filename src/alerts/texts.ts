@@ -91,6 +91,16 @@ export function readState(body: string): OverviewState | null {
   }
 }
 
+const failedLine = (failures: number): string => `Failed reads in a row: ${failures}.`;
+
+/** After a read that gave nothing: the lists of the last good read stay; only the status and the state change. */
+export function failedOverview(body: string, state: OverviewState): string {
+  const lines = body.split(/\r?\n/).filter((l) => !l.startsWith(OVERVIEW_MARK) && !/^Failed reads in a row: \d+\.$/.test(l));
+  const at = lines.findIndex((l) => l.startsWith('Last good read: '));
+  lines.splice(at < 0 ? lines.length : at + 1, 0, failedLine(state.failures));
+  return `${lines.join('\n').trimEnd()}\n\n${stateBlock(state)}`;
+}
+
 /** A heading and its lines, at most ROWS_MAX of them; nothing when there are none. */
 function section<T>(title: string, items: readonly T[], lines: (shownItems: T[]) => string[]): string[] {
   if (items.length === 0) return [];
@@ -105,7 +115,7 @@ export function overviewText(d: Decision, o: { full: boolean; now: Date; link?(r
     'zforge reads the alerts and lists here what got no ticket. To have one of these worked on, write a ticket for it.',
     '',
     `Last good read: ${state.lastGood === null ? 'none yet' : `${minute(state.lastGood)} UTC`}.`,
-    ...(state.failures === 0 ? [] : [`Failed reads in a row: ${state.failures}.`]),
+    ...(state.failures === 0 ? [] : [failedLine(state.failures)]),
     ...(o.full ? ['The list was full, so there were more errors than zforge read.'] : []),
     ...section('Held back by a limit', d.held, (held) => [
       '| Error | Times | Users | Limit | Full error |',

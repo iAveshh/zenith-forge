@@ -194,7 +194,7 @@ function httpStatus(stdout: string): number | undefined {
 /** After an unclear answer to the App's post, and no way to look for it: it may be there, so nothing posts it again. */
 export class PostUnclear extends Error {}
 
-async function withInput<T>(body: unknown, use: (file: string) => Promise<T>): Promise<T> {
+export async function withInput<T>(body: unknown, use: (file: string) => Promise<T>): Promise<T> {
   const dir = mkdtempSync(join(tmpdir(), 'zforge-api-'));
   try {
     const f = join(dir, 'input.json');

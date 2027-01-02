@@ -244,6 +244,7 @@ case "$*" in
   "api repos/"*"/events"*) echo '[[]]' ;;
   "api repos/o/r/commits?"*) echo "\${COMMITS_JSON:-[]}" ;;
   "api repos/"*"/comments"*) echo "\${COMMENTS_JSON:-[[]]}" ;;
+  "api repos/o/r/issues/1") printf '%s' "\${ISSUE_JSON:-}" ;;
   "api repos/o/r/activity?ref="*) ref="\${2#*ref=}"; printf '[[%s]]' "$(grep -F "\\"ref\\":\\"\${ref%%&*}\\"" "$ORIGIN_PATH.activity" 2> /dev/null | tac | paste -sd, -)" ;;
   "api -X GET repos/o/r/activity "*) cat "$LOG.activity" 2> /dev/null || exit 1 ;;
   "api repos/"*"/permission") if [ "\${PERM:-}" = fail ]; then exit 1; fi; echo '{"permission":"'"\${PERM:-write}"'"}' ;;
