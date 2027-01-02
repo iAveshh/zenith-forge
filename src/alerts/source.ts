@@ -4,10 +4,11 @@ import type { RawAlert } from './record.js';
 /**
  * A failed read. It carries the status code and never a word of the answer: anyone can send an error.
  * `github`: GitHub could not be read. `repository`: git could not read the project's files. `ended`: the run ended
- * before it could say what it read.
+ * before it could say what it read. `command`: the project's own command failed. `output`: none of its lines was in a
+ * form that zforge knows.
  */
 export class AlertReadError extends Error {
-  constructor(readonly reason: 'refused' | 'unreachable' | 'not-understood' | 'github' | 'repository' | 'ended', readonly status?: number) {
+  constructor(readonly reason: 'refused' | 'unreachable' | 'not-understood' | 'github' | 'repository' | 'ended' | 'command' | 'output', readonly status?: number) {
     super(`alert read failed: ${reason}${status === undefined ? '' : ` (HTTP ${status})`}`);
     this.name = 'AlertReadError';
   }

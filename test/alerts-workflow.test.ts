@@ -164,6 +164,36 @@ describe('zforge-alerts.yml', () => {
   });
 });
 
+describe('zforge-alerts.yml with a command', () => {
+  const doc = (over: Obj = {}): Obj => parse(renderAlertsWorkflow(parseConfig(stringify({
+    client: 'acme', agents: [{ harness: 'claude-code', auth: 'anthropic-key' }], codeHost: { kind: 'github', defaultBranch: 'main' },
+    stack: { language: 'typescript', testCommand: 'npm test' }, reviewers: ['alice'], deploy: { adapter: 'command', command: 'x', environment: 'staging' },
+    alerts: { source: 'command', command: 'node scripts/alerts.mjs "${{ secrets.NOPE }}"', secrets: ['MY_TOOL_TOKEN'], ...over },
+  }), 'zforge.yaml'), {})) as Obj;
+
+  it('runs it in a step of its own, before the check, with the named secrets and no token', () => {
+    const d = doc();
+    const steps = d['jobs']['alerts-fetch'].steps as Obj[];
+    expect(steps.slice(2).map((s) => s['id'])).toEqual(['config', 'gate', 'command', 'fetch']);
+    expect(step(d, 'alerts-fetch', 'command').env).toEqual({ MY_TOOL_TOKEN: '${{ secrets.MY_TOOL_TOKEN }}' });
+    expect(step(d, 'alerts-fetch', 'command').if).toBe("steps.gate.outputs.read == 'true'");
+    expect(Object.keys(step(d, 'alerts-fetch', 'fetch').env)).toEqual(['GH_TOKEN', 'SUMS']);
+    expect(JSON.stringify(d)).not.toContain('ALERTS_TOKEN');
+    // The command is read at run time: no text of it is in the file.
+    expect(JSON.stringify(d)).not.toContain('scripts/alerts.mjs');
+    expect(d['jobs']['alerts-fetch'].environment).toBe('zforge-alerts');
+    for (const s of steps.filter((s) => s['run'] !== undefined)) {
+      expect(s['run']).not.toContain('${{');
+      expect(s['shell']).toBe(STEP_SHELL);
+      expect(spawnSync('bash', ['-n'], { input: s['run'], encoding: 'utf8' }).status).toBe(0);
+    }
+  });
+
+  it('has no env on the command step without secrets', () => {
+    expect(step(doc({ secrets: [] }), 'alerts-fetch', 'command').env).toEqual({});
+  });
+});
+
 describe("zforge's own names", () => {
   it('counts the new file and both jobs as zforge, not as the CI of the project', () => {
     expect(ALERTS_WORKFLOW).toBe('.github/workflows/zforge-alerts.yml');

@@ -38,7 +38,8 @@ export interface AlertsRun {
   everything(): string;
 }
 
-export function alertsRun(root: string, bundle: string): AlertsRun {
+/** With `command`: the project's script and the secrets it gets, in place of Sentry. The script finds `$HOME` of the run. */
+export function alertsRun(root: string, bundle: string, command?: { script: string; secrets: Record<string, string> }): AlertsRun {
   const dir = mkdtempSync(join(root, 'alerts-'));
   const repo = join(dir, 'repo');
   const bin = join(dir, 'bin');
@@ -52,13 +53,16 @@ export function alertsRun(root: string, bundle: string): AlertsRun {
   const yaml = stringify({
     client: 'acme', agents: [{ harness: 'claude-code', auth: 'anthropic-key' }], codeHost: { kind: 'github', defaultBranch: 'main' },
     stack: { language: 'typescript', testCommand: 'npm test' }, deploy: { adapter: 'command', command: 'x', environment: 'staging' },
-    alerts: { source: 'sentry', url: 'https://sentry.io', organization: 'acme', project: 'shop' },
+    alerts: command === undefined
+      ? { source: 'sentry', url: 'https://sentry.io', organization: 'acme', project: 'shop' }
+      : { source: 'command', command: 'sh scripts/alerts.sh', secrets: Object.keys(command.secrets) },
   });
   git('init', '-q', '-b', 'main');
   put('zforge.yaml', yaml);
   mkdirSync(join(repo, '.zforge'));
   copyFileSync(bundle, join(repo, '.zforge/zforge.mjs'));
   put('src/cart/total.ts', 'export function cartTotal(cart) {\n  return cart.items.length;\n}\n');
+  if (command !== undefined) put('scripts/alerts.sh', command.script);
   git('add', '-A');
   git('commit', '-qm', 'one');
   git('tag', 'v1.2.3');
@@ -87,11 +91,19 @@ export function alertsRun(root: string, bundle: string): AlertsRun {
     const output = join(temp, 'output');
     writeFileSync(output, '');
     let status = 0;
+    const said: Record<string, Record<string, string>> = {};
+    const read = (): Record<string, string> => Object.fromEntries(readFileSync(output, 'utf8').split('\n').filter((l) => l !== '').map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
     for (const step of (doc['jobs'][name].steps as Obj[]).filter((s) => s['run'] !== undefined)) {
+      // The one `if:` of a step in this workflow.
+      const needs = /^steps\.(\w+)\.outputs\.(\w+) == 'true'$/.exec((step['if'] as string | undefined) ?? '');
+      if (needs !== null && said[needs[1]!]?.[needs[2]!] !== 'true') continue;
       const script = join(dir, `${name}.sh`);
       writeFileSync(script, step['run'] as string);
       const [cmd, ...args] = (step['shell'] as string).replace('{0}', script).split(' ');
-      const own = Object.fromEntries(Object.entries(step['env'] as Record<string, string>).map(([k]) => [k, env[k]!]));
+      const own = Object.fromEntries(Object.entries(step['env'] as Record<string, string>).map(([k, v]) => {
+        const from = /^\$\{\{ steps\.(\w+)\.outputs\.(\w+) \}\}$/.exec(v);
+        return [k, from === null ? env[k]! : said[from[1]!]![from[2]!]!];
+      }));
       const r = spawnSync(cmd!, args, {
         cwd: repo, encoding: 'utf8',
         env: {
@@ -102,10 +114,10 @@ export function alertsRun(root: string, bundle: string): AlertsRun {
       });
       logs.push(r.stdout, r.stderr);
       status = r.status ?? 99;
+      if (step['id'] !== undefined) said[step['id'] as string] = read();
       if (status !== 0) break;
     }
-    const outputs = Object.fromEntries(readFileSync(output, 'utf8').split('\n').filter((l) => l !== '').map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
-    return { status, outputs };
+    return { status, outputs: read() };
   }
 
   return {
@@ -117,7 +129,7 @@ export function alertsRun(root: string, bundle: string): AlertsRun {
     },
     run() {
       writeFileSync(join(dir, 'tool.json'), JSON.stringify(tool));
-      const fetched = job('alerts-fetch', { DEFAULT_BRANCH: 'main', ALERTS_TOKEN: 'key-1', GH_TOKEN: 'tok' });
+      const fetched = job('alerts-fetch', { DEFAULT_BRANCH: 'main', ALERTS_TOKEN: 'key-1', GH_TOKEN: 'tok', ...command?.secrets });
       if (fetched.status === 0 && fetched.outputs['write'] !== 'true') return { fetch: 0, write: null };
       const written = job('alerts-write', {
         DEFAULT_BRANCH: 'main', HANDOVER: fetched.outputs['handover'] ?? '', FETCH_RESULT: fetched.status === 0 ? 'success' : 'failure', GH_TOKEN: 'tok',

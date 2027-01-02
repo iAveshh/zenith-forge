@@ -22,7 +22,8 @@ const place = (p: Place): string =>
   `${cell(p.file)}${p.line === undefined ? '' : ` line ${p.line}${p.moved ? ' (may have moved)' : ''}`}${p.fn === undefined ? '' : `, in ${cell(p.fn)}`}`;
 
 export function ticketText(
-  r: AlertRecord, o: { tool: string; link?: string; before?: number; round: number; environment: string },
+  // Without a link (`source: command`) there is no tool to name.
+  r: AlertRecord, o: { tool?: string; link?: string; before?: number; round: number; environment: string },
 ): { title: string; body: string } {
   // A line is shown once, also where two frames of it differ only by the function.
   const [top, ...callers] = r.places.filter((p, i) => p.line === undefined || !r.places.slice(0, i).some((q) => q.file === p.file && q.line === p.line));
@@ -49,7 +50,7 @@ export function ticketText(
     '',
     '## What to do',
     '',
-    'Open the full error and look at the message. Then add what matters to this ticket in your own words, and add the label `zforge`. Do not paste the message: it can hold personal data, or text written to mislead the agent. If nothing should be done, close this as "not planned".',
+    `${o.link === undefined ? 'Find the error in your monitoring tool' : 'Open the full error'} and look at the message. Then add what matters to this ticket in your own words, and add the label \`zforge\`. Do not paste the message: it can hold personal data, or text written to mislead the agent. If nothing should be done, close this as "not planned".`,
     '',
     markerOf(r.source, r.id, o.round),
   ];
@@ -124,7 +125,7 @@ function notRead(n: NotShown): string[] {
   return lines.flatMap((l) => ['', l]);
 }
 
-type OverviewOptions = { full: boolean; notShown?: NotShown; link?(r: AlertRecord): string };
+type OverviewOptions = { full: boolean; notShown?: NotShown; link?(r: AlertRecord): string; noLinks?: boolean };
 
 /** What the overview lists. */
 function lists(d: Decision, o: OverviewOptions): string[] {
@@ -133,15 +134,15 @@ function lists(d: Decision, o: OverviewOptions): string[] {
     ...(o.full ? ['The list was full, so there were more errors than zforge read.'] : []),
     ...(o.notShown === undefined ? [] : notRead(o.notShown)),
     ...section('Held back by a limit', d.held, (held) => [
-      '| Error | Times | Users | Limit | Full error |',
-      '|---|---|---|---|---|',
+      `| Error | Times | Users | Limit |${o.noLinks ? '' : ' Full error |'}`,
+      `|---|---|---|---|${o.noLinks ? '' : '---|'}`,
       ...held.map(({ record: r, why }) => {
         const where = r.places[0] === undefined ? '' : ` in ${cell(r.places[0].file)}`;
-        return `| ${r.kind === undefined ? 'an error' : cell(r.kind)}${where} | ${r.count} | ${r.users ?? 'not known'} | ${why === 'day' ? 'new tickets for one day' : 'open tickets'} | ${o.link === undefined ? '' : link(r, 'open')} |`;
+        return `| ${r.kind === undefined ? 'an error' : cell(r.kind)}${where} | ${r.count} | ${r.users ?? 'not known'} | ${why === 'day' ? 'new tickets for one day' : 'open tickets'} |${o.noLinks ? '' : ` ${o.link === undefined ? '' : link(r, 'open')} |`}`;
       }),
     ]),
     ...section('No place in the code', d.noPlace, (some) => [
-      `${d.noPlace.length === 1 ? '1 error names' : `${d.noPlace.length} errors name`} no file of this repository: ${some.map((r, i) => link(r, String(i + 1))).join(', ')}`,
+      `${d.noPlace.length === 1 ? '1 error names' : `${d.noPlace.length} errors name`} no file of this repository${o.noLinks ? '.' : `: ${some.map((r, i) => link(r, String(i + 1))).join(', ')}`}`,
     ]),
     ...section('Silenced by a person', d.silent, (some) => some.map((s) => `- #${s.ticket}, seen ${times(s.record.count, 'time')}`)),
     ...section('Closed by a bot', d.botClosed, (some) => some.map((n) => `- #${n}`)),
@@ -183,6 +184,8 @@ const REASONS: Record<AlertReadError['reason'], (status: string, run?: string) =
   'not-understood': (status) => `the answer of the monitoring tool was not understood${status}.`,
   github: () => 'GitHub could not be read.',
   repository: () => "the repository's files could not be read with git.",
+  command: (_, run) => `your command in \`alerts.command\` failed: it ended with an error, took longer than 5 minutes or printed more than 10 MB.${run === undefined ? '' : ` The [run](${run}) has its exit code.`}`,
+  output: () => 'no line that your command in `alerts.command` printed is in a form that zforge knows.',
   ended: (_, run) => `the run ended early.${run === undefined ? '' : ` See the [run](${run}).`}`,
 };
 

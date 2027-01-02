@@ -1287,7 +1287,10 @@ export function installZforge(opts: InstallOptions): InstallResult {
   const removals: string[] = [];
   if (config.alerts !== undefined) {
     ops.push({ path: ALERTS_WORKFLOW, content: Buffer.from(renderAlertsWorkflow(config, { pins })), managed: true, prevHash: alertsPrev });
-    result.next.push(`alerts: set the key of your monitoring tool (it only needs to read events), in the environment ${ALERTS_ENVIRONMENT}, open to ${branch} only and with no reviewers: gh secret set ${ALERTS_SECRET} --env ${ALERTS_ENVIRONMENT} --repo <owner>/<repo>`);
+    const where = `in the environment ${ALERTS_ENVIRONMENT}, open to ${branch} only and with no reviewers`;
+    const set = (name: string): string => `gh secret set ${name} --env ${ALERTS_ENVIRONMENT} --repo <owner>/<repo>`;
+    if (config.alerts.source !== 'command') result.next.push(`alerts: set the key of your monitoring tool (it only needs to read events), ${where}: ${set(ALERTS_SECRET)}`);
+    else if (config.alerts.secrets?.length) result.next.push(`alerts: set the secrets of your command (alerts.secrets), ${where}: ${config.alerts.secrets.map(set).join(' && ')}`);
   } else if (alertsPrev !== undefined && alertsExisting !== undefined) {
     if (alertsUnedited || opts.force || opts.replace?.includes(ALERTS_WORKFLOW)) removals.push(ALERTS_WORKFLOW);
     else result.warnings.push(`${ALERTS_WORKFLOW}: alerts is not set any more, but the file was edited, so it was kept; delete it in a reviewed commit, or it goes on running on its schedule`);
