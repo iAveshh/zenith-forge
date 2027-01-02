@@ -159,9 +159,9 @@ In the trial of the key scan (zforge-trial-pastebin PR 185) the agent was stuck 
 
 - [x] A build, a verification and the AI review read what people with write access answer on the pull request, and agents name the way that works at each stage. Design: `../specs/2027-01-01-answers-reach-the-build-design.md`. In 2.4.0; shown by tests, not seen on real GitHub yet.
 
-## To do later: lint and type checks (owner, 2026-12-30: "Not now")
+## Lint and type checks (started 2027-01-02)
 
-Nothing is built, and nothing waits for it.
+The owner put this off on 2026-12-30 and took it up on 2027-01-02. They chose: only new problems stop a change. Design: `../specs/2027-01-02-lint-and-type-checks-design.md`, waiting for their yes. Nothing is built.
 
 **Today (read from the code on 2026-12-30):**
 
@@ -170,19 +170,15 @@ Nothing is built, and nothing waits for it.
 - In a mixed repository setup writes the commands of one language. It names the others it found and asks for one command that runs everything.
 - Setup accepts `true` as the test command. Every change then counts as tested, and setup and its pull request say so.
 
-**Idea:** a lint command of its own that blocks a change when it fails, proposed by setup.
+## Frontend checks (started 2027-01-02, after lint)
 
-## To do later: frontend checks (owner, 2026-12-30: "Not now")
-
-Nothing is built, and nothing waits for it.
+The owner chose browser tests that decide, page checks and an AI reviewer that clicks, in three steps. Design: `../specs/2027-01-02-frontend-checks-design.md`, waiting for their yes. Nothing is built.
 
 **Today (read from the code and the acceptance records on 2026-12-30):**
 
 - There is no record of a project's own click-through browser tests running in zforge. zforge runs whatever the test command says.
 - The AI reviewer's browser opens a page and takes a screenshot of it, at the browser's default width. It cannot click, fill in a form or sign in (team trial T13). The reviewer can also send plain requests to the app.
 - zforge has no built-in check for phone width, visual changes, accessibility, page speed, or the fit between a frontend and a backend in two repositories.
-
-**Idea:** a small browser test suite in the orders trial that blocks a change when it fails, and one ticket about the user interface run through it.
 
 ## Any project by configuration alone (2026-12-22)
 
