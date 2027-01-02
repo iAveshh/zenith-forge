@@ -90,7 +90,8 @@ export function decide(o: {
     else fresh.push({ record: r, round, ...(before === undefined ? {} : { before }) });
   };
   const numbers = (t: KnownTicket, record: AlertRecord | LightRecord): void => {
-    if (t.numbers !== null && now - Date.parse(t.numbers.at) < DAY_MS) return;
+    // The ticket itself holds the numbers of the day it was opened; and the same count again says nothing new.
+    if (now - Date.parse(t.numbers?.at ?? t.createdAt) < DAY_MS || t.numbers?.count === record.count) return;
     d.actions.push({ do: 'numbers', ticket: t.number, comment: t.numbers?.comment ?? null, record });
   };
   const seenLongAfter = (r: AlertRecord | LightRecord, since: string): boolean => Date.parse(r.lastSeen) > Date.parse(since) + WAIT_MS;
