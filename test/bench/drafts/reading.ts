@@ -80,7 +80,9 @@ export function prepareReading(o: { dir: string; seedDir: string; ticket: string
   writeFileSync(join(o.dir, 'ticket.md'), regular(o.ticket));
   for (const k of key) {
     const from = o.texts.find((t) => t.side === k.side && t.run === k.run)!.dir;
-    writeFileSync(join(o.dir, `${k.letter}.md`), PARTS.map(([title, file]) => `# ${title}\n\n${neutral(regular(join(from, file))).trimEnd()}\n`).join('\n'));
+    const parts = PARTS.map(([title, file]) => `# ${title}\n\n${neutral(regular(join(from, file))).trimEnd()}\n`);
+    // The letter stands in the file itself, so that a reader of many files does not swap two of them.
+    writeFileSync(join(o.dir, `${k.letter}.md`), [`# Text ${k.letter}\n`, ...parts].join('\n'));
   }
   closeForWriting(o.dir);
   return key;
@@ -103,14 +105,15 @@ export function readerTask(o: { letters: string[]; general: string; known: strin
 
 export interface Item { quote?: string; ticketQuote?: string; file?: string; why: string }
 export interface ReadText { counts: Record<Kind, number | null>; orderFollowed: boolean | null; tests: number; uncovered: number; refused: number; refusedBy: RefusedBy }
-export interface Checked { ok: boolean; texts: Record<string, ReadText>; refused: { letter: string; kind: Kind | 'uncovered'; item: Item; why: string }[]; problem: string | null }
+/** `accepted`: the items that passed, each as the reader gave it; those that overlap count once. */
+export interface Checked { ok: boolean; texts: Record<string, ReadText>; accepted: { letter: string; kind: Kind | 'uncovered'; item: Item }[]; refused: { letter: string; kind: Kind | 'uncovered'; item: Item; why: string }[]; problem: string | null }
 
 const plain = (s: string): string => s.replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const optional = (v: unknown): boolean => v === undefined || typeof v === 'string';
 const isItem = (v: unknown): v is Item => isObject(v) && typeof v.why === 'string' && optional(v.quote) && optional(v.ticketQuote) && optional(v.file);
 
-const ADDED_HEADING = new RegExp(`^# (?:${PARTS.map(([title]) => title).join('|')})$`, 'm');
+const ADDED_HEADING = new RegExp(`^# (?:Text [A-Z]|${PARTS.map(([title]) => title).join('|')})$`, 'm');
 
 interface Place { part: string; start: number; end: number }
 
@@ -199,16 +202,19 @@ function shape(answer: string, want: string[], hasOrder: boolean): string | Reco
 /** `answer` is the reader's final message. Refused items are not counted. ok: valid JSON with every letter and kind. */
 export function checkAnswer(answer: string, o: { dir: string; letters: string[]; hasOrder: boolean }): Checked {
   const v = shape(answer, o.letters, o.hasOrder);
-  if (typeof v === 'string') return { ok: false, texts: {}, refused: [], problem: v };
+  if (typeof v === 'string') return { ok: false, texts: {}, accepted: [], refused: [], problem: v };
   const texts: Record<string, ReadText> = {};
+  const accepted: Checked['accepted'] = [];
   const refused: Checked['refused'] = [];
   const read = (file: string): string => readFileSync(join(o.dir, file), 'utf8');
   const ticket = [plain(read('ticket.md'))];
-  for (const letter of o.letters) {
-    // The headings that prepareReading added are nobody's words, and no quote runs across them.
+  // The headings that prepareReading added are nobody's words, and no quote runs across them.
+  const lettered = new Map(o.letters.map((letter) => {
     const whole = read(`${letter}.md`);
-    const text = whole.split(ADDED_HEADING).map(plain);
-    const plainWhole = plain(whole);
+    return [letter, { parts: whole.split(ADDED_HEADING).map(plain), whole: plain(whole) }];
+  }));
+  for (const letter of o.letters) {
+    const { parts: text, whole: plainWhole } = lettered.get(letter)!;
     const refusedBy: RefusedBy = {};
     /** The items that pass, each once. `file`: something left out may name its file; `ticket`: may quote the ticket. */
     const passing = (kind: Kind | 'uncovered', items: Item[], may: { file: boolean; ticket: boolean }): number => {
@@ -224,11 +230,19 @@ export function checkAnswer(answer: string, o: { dir: string; letters: string[];
           ...(may.ticket ? [{ from: 'ticket', words: item.ticketQuote, in: ticket, where: 'ticket.md' }] : []),
         ].filter((q) => q.words !== undefined).map((q) => ({ ...q, words: plain(q.words!) }));
         const good = quotes.filter((q) => q.words.length >= 12).map((q) => placeOf(q.words, q.in, q.from)).find((p) => p !== null);
-        if (file !== null) files.add(file);
-        else if (good) places.push(good);
-        else {
+        if (file !== null) {
+          files.add(file);
+          accepted.push({ letter, kind, item: { file, why: item.why } });
+        } else if (good) {
+          places.push(good);
+          accepted.push({ letter, kind, item: good.part.startsWith('ticket') ? { ticketQuote: item.ticketQuote, why: item.why } : { quote: item.quote, why: item.why } });
+        } else {
+          // A reader of many texts can take one for another: say where the words do stand, and move nothing.
+          const words = plain(item.quote ?? '');
+          const holders = words.length >= 12 ? o.letters.filter((l) => l !== letter && placeOf(words, lettered.get(l)!.parts, 'quote') !== null) : [];
           const why =
             namedAnyway ? 'the text names that file'
+            : holders.length === 1 ? `This quote stands in text ${holders[0]}, not in ${letter}: move it or correct it`
             : quotes.length > 0 ? (quotes[0].words.length < 12 ? 'the quote has fewer than 12 characters' : `the quote does not stand in ${quotes[0].where}`)
             : may.file ? 'there is no such file in repo/'
             : 'a quote is needed';
@@ -249,7 +263,7 @@ export function checkAnswer(answer: string, o: { dir: string; letters: string[];
     const lost = Object.values(refusedBy).reduce((a, b) => a + b, 0);
     texts[letter] = { counts, orderFollowed: o.hasOrder ? v[letter].order === 'followed' : null, tests: v[letter].tests as number, uncovered, refused: lost, refusedBy };
   }
-  return { ok: true, texts, refused, problem: null };
+  return { ok: true, texts, accepted, refused, problem: null };
 }
 
 /** What to ask the second time: the refused items, or what is wrong with the JSON. null when nothing is to be asked. */

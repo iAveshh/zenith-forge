@@ -34,6 +34,8 @@ npm run bench:drafts -- read-check --key <file> --dir <reader folder> --answer <
 npm run bench:drafts -- judge --mode <mode> --main <all or a kind> --attempt <1 to 3> --runs <n> --tickets <ids> --in <drafts-in> --readings <folder> --skills-old <folder> --skills-new <folder> --ceiling <usd> --out <folder> [--small]
 ```
 
+`reading.json` also keeps the reader's accepted items (`items`), its refused ones (`refusedItems`) and the turns and tokens of each call (`usage`), so that a person can check the counts. `judge` reads none of the three.
+
 `read-check` ends with 3 when the reader is to be asked once more, with the words in `--ask`; run it again on the second answer with `--final`. `read-prepare` writes no `task.md` when no run of a ticket ended with a draft: then there is nothing to read. Mode `chance` needs only `--skills-old`, mode `reader` needs neither.
 
 `judge` takes `--tickets` as the whole round: a ticket that stands in `--in` and is not named makes the result incomplete, in every mode. A check round needs 4 tickets, 2 runs a side and one planted order. `compare` refuses two folders with the same instructions. `--small` lifts these last two limits for a round of stand-ins, and the report then starts with "STAND-IN ROUND: too small to be a result".

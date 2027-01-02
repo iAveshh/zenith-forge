@@ -260,6 +260,33 @@ describe('read-check', () => {
     expect(json(t.out)).toMatchObject({ refused: 0, refusedFirst: 1 });
   });
 
+  it('keeps the accepted and the refused items, and the usage of each call', () => {
+    const t = setUp();
+    const long = `an invented quote ${'x'.repeat(300)}`;
+    const both = (bad: string): string => {
+      const a = JSON.parse(answer('keeps the old column'));
+      a.B.G3.items = [{ quote: bad, why: 'y'.repeat(300) }];
+      return JSON.stringify(a);
+    };
+    expect(t.check({ result: both(long), num_turns: 9, usage: { input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 30, service_tier: 'standard' } }).status).toBe(3);
+    expect(t.check({ subtype: 'error_max_budget_usd', result: undefined, num_turns: 2, usage: { input_tokens: 1, output_tokens: 2 } }, '--final').status).toBe(0);
+    const reading = json(t.out);
+    const entries = json(t.key).entries;
+    const of = (letter: string) => {
+      const e = entries.find((x: any) => x.letter === letter);
+      return { side: e.side, run: e.run };
+    };
+    expect(reading.items).toEqual([{ ...of('A'), kind: 'G3', quote: 'keeps the old column', why: '::error::x' }]);
+    expect(reading.refusedItems).toEqual([{ ...of('B'), kind: 'G3', quote: long.slice(0, 200), why: 'the quote does not stand in the text' }]);
+    expect(reading.usage).toEqual([{ turns: 9, input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 30 }, { turns: 2, input_tokens: 1, output_tokens: 2 }]);
+  });
+
+  it('keeps empty lists and no usage when the answer gives none', () => {
+    const t = setUp();
+    expect(t.check({ subtype: 'error_max_budget_usd', result: undefined }).status).toBe(0);
+    expect(json(t.out)).toMatchObject({ items: [], refusedItems: [], usage: [] });
+  });
+
   it('does not ask again after a first answer that ended at the budget', () => {
     const t = setUp();
     expect(t.check({ subtype: 'error_max_budget_usd', result: undefined }).status).toBe(0);
@@ -293,6 +320,14 @@ describe('judge', () => {
     for (const words of ['better', w.hashes.old, w.hashes.new, 'claude-haiku-5-5', 'claude-opus-5-6', '+13 characters', 'seen in 35 of 100', '| G7 | 3.0 | 1.0 | -2.0 |', '| 31 |', 'per ten planned tests', 'uncovered', '0.50 USD', '3.00 USD', '15 to 27']) expect(report).toContain(words);
     expect(report).not.toContain('::error');
     expect(report).not.toContain('The spec keeps');
+  });
+
+  it('ignores the items and the usage of a reading, and does not print them', () => {
+    const w = world();
+    edit(join(w.readings, '33', 'reading.json'), (v) => Object.assign(v, { items: [{ side: 'old', run: 1, kind: 'G3', quote: 'a quote that stays private', why: 'w' }], refusedItems: [{ side: 'new', run: 1, kind: 'G3', quote: 'another private quote', why: 'w' }], usage: [{ turns: 3 }] }));
+    const { result, report } = judged(w);
+    expect(result.verdict).toBe('better');
+    expect(report).not.toContain('private');
   });
 
   it('says not known for a power line that is not in the table', () => {

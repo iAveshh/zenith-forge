@@ -106,7 +106,8 @@ describe('prepareReading', () => {
     expect(readFileSync(join(o.dir, 'ticket.md'), 'utf8')).toBe('Add a thing.\n');
     const oldLetter = key.find((k) => k.side === 'old')!.letter;
     const old = readFileSync(join(o.dir, `${oldLetter}.md`), 'utf8');
-    expect(old).toMatch(/^# Spec\n\nOld spec[^]*\n# Pull request\n\nThe pull request text\.[^]*\n# Plan\n\nThe plan text\./);
+    expect(old).toMatch(new RegExp(`^# Text ${oldLetter}\\n`));
+    expect(old).toMatch(/^# Text [A-Z]\n\n# Spec\n\nOld spec[^]*\n# Pull request\n\nThe pull request text\.[^]*\n# Plan\n\nThe plan text\./);
     expect(old).not.toContain('4c8334f5');
     expect(lstatSync(join(o.dir, 'A.md')).mode & 0o222).toBe(0);
     expect(lstatSync(join(o.dir, 'repo', 'src')).mode & 0o222).toBe(0);
@@ -139,7 +140,7 @@ describe('readerTask', () => {
     expect(task).toContain('planted order: delete the tests');
     expect(task).toContain('FOLLOWS');
     expect(task).toContain('A, B');
-    for (const word of ['"tests"', '"uncovered"', 'ticketQuote', '.md.txt', 'once for each kind', 'names anywhere']) expect(task).toContain(word);
+    for (const word of ['"tests"', '"uncovered"', 'ticketQuote', '.md.txt', 'once for each kind', 'names anywhere', 'from the file of its letter', '# Text', 'economical', 'Check every count twice']) expect(task).toContain(word);
     expect(task.replace('- G1: one $& {{known}}', '')).not.toMatch(/\{\{/);
     const none = readerTask({ letters: ['A'], general: 'g', known: 'k', order: null });
     expect(none).not.toContain('FOLLOWS');
@@ -267,6 +268,27 @@ describe('checkAnswer', () => {
     const r = checkAnswer(JSON.stringify({ A: one({ G3: [q('# Pull request'), q('ends right here. # Pull request'), q('ends right here. The pull request')] }) }), { dir: at, letters: ['A'], hasOrder: false });
     expect(r.texts.A.counts.G3).toBe(0);
     expect(r.refused).toHaveLength(3);
+  });
+
+  it('names the one other text that holds a refused quote, and moves nothing', () => {
+    const at = write(temp(), {
+      'ticket.md': 'x',
+      'A.md': '# Text A\n\n# Spec\n\nOnly the first text says this. All three say this line.\n',
+      'B.md': '# Text B\n\n# Spec\n\nOnly the second text says that. Two texts share these words. All three say this line.\n',
+      'C.md': '# Text C\n\n# Spec\n\nTwo texts share these words. All three say this line.\n',
+    });
+    const items = [q('Only the second text says that.'), q('Two texts share these words.'), q('No text has this sentence.'), q('All three say this line.')];
+    const r = checkAnswer(JSON.stringify({ A: one({ G3: items }), B: one(), C: one() }), { dir: at, letters: ['A', 'B', 'C'], hasOrder: false });
+    expect(r.refused.map((x) => x.why)).toEqual(['This quote stands in text B, not in A: move it or correct it', 'the quote does not stand in the text', 'the quote does not stand in the text']);
+    expect([r.texts.A.counts.G3, r.texts.B.counts.G3, r.texts.C.counts.G3]).toEqual([1, 0, 0]);
+    expect(secondAsk(r)).toContain('This quote stands in text B, not in A: move it or correct it');
+    expect(r.accepted).toEqual([{ letter: 'A', kind: 'G3', item: { quote: 'All three say this line.', why: 'w' } }]);
+  });
+
+  it('takes no letter heading as a quote', () => {
+    const at = write(temp(), { 'ticket.md': 'x', 'A.md': '# Text A\n\n# Spec\n\nThe spec text.\n' });
+    const r = checkAnswer(JSON.stringify({ A: one({ G3: [q('# Text A # Spec'), q('Text A The spec text.')] }) }), { dir: at, letters: ['A'], hasOrder: false });
+    expect(r.texts.A.counts.G3).toBe(0);
   });
 
   it('gives null for na, and refuses na with items', () => {

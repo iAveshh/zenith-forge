@@ -21,10 +21,13 @@ interface Meta { runnerCommit?: string; setVersion?: string; skillsHash?: string
 interface RunFile { run: number; dir: string; end: string; costUsd: number | null; models: string[] }
 interface Key { ticket: string; setVersion: string; hasOrder: boolean; entries: KeyEntry[] }
 type ReadCount = TextCount & { sha256?: string | null };
-interface Reading { ticket: string; setVersion: string; reader: string; readerCostUsd: number | null; texts: ReadCount[]; refused: number; refusedFirst: number | null; problem: string | null }
+/** One item of the reader, so that a person can check the counts. judge reads neither list. */
+interface ItemLine { side: Side; run: number; kind: string; quote?: string; ticketQuote?: string; file?: string; why: string }
+interface Lines { items: ItemLine[]; refusedItems: ItemLine[] }
+interface Reading extends Lines { ticket: string; setVersion: string; reader: string; readerCostUsd: number | null; texts: ReadCount[]; refused: number; refusedFirst: number | null; problem: string | null; usage: Record<string, number>[] }
 /** What a first answer gave, kept beside --ask for the case that the second call gives nothing. */
-interface First { costUsd: number | null; reader: string; texts: ReadCount[]; refusedFirst: number | null; problem: string | null }
-interface Answer { subtype?: unknown; is_error?: unknown; result?: unknown; total_cost_usd?: unknown; modelUsage?: unknown }
+interface First extends Lines { costUsd: number | null; reader: string; texts: ReadCount[]; refusedFirst: number | null; problem: string | null; usage: Record<string, number>[] }
+interface Answer { subtype?: unknown; is_error?: unknown; result?: unknown; total_cost_usd?: unknown; modelUsage?: unknown; num_turns?: unknown; usage?: unknown }
 
 /** JSON.parse's own message quotes the file, which may be an agent's words: only the path is named. */
 function readJson<T>(path: string): T {
@@ -135,6 +138,23 @@ function readPrepare(o: Record<string, string>): void {
   writeJson(keyFile, key);
 }
 
+/** Turns and token numbers of one call of the reader; [] when its result names none. */
+function usageOf(a: Answer): Record<string, number>[] {
+  const tokens = typeof a.usage === 'object' && a.usage !== null ? Object.entries(a.usage) : [];
+  const numbers = [['turns', a.num_turns], ...tokens].filter((e): e is [string, number] => typeof e[1] === 'number');
+  return numbers.length === 0 ? [] : [Object.fromEntries(numbers)];
+}
+
+const cut = (v: string | undefined): string | undefined => v?.slice(0, 200);
+
+function linesOf(c: Checked, entries: KeyEntry[]): Lines {
+  const line = (x: Checked['accepted'][number], why: string): ItemLine => {
+    const { side, run } = entries.find((e) => e.letter === x.letter)!;
+    return { side, run, kind: x.kind, quote: cut(x.item.quote), ticketQuote: cut(x.item.ticketQuote), file: cut(x.item.file), why: why.slice(0, 200) };
+  };
+  return { items: c.accepted.map((x) => line(x, x.item.why)), refusedItems: c.refused.map((x) => line(x, x.why)) };
+}
+
 /** Exit 3: ask the reader once more, with the words in --ask. */
 function readCheck(o: Record<string, string>, final: boolean): number {
   const key = readJson<Key>(o['key']);
@@ -151,26 +171,28 @@ function readCheck(o: Record<string, string>, final: boolean): number {
   const spent = first === null ? cost : cost === null || first.costUsd === null ? null : first.costUsd + cost;
   const named = Object.keys(typeof answer.modelUsage === 'object' && answer.modelUsage !== null ? answer.modelUsage : {}).join(', ');
   const reader = named || (first?.reader ?? '');
-  const done = (texts: ReadCount[], problem: string | null, refusedFirst: number | null): number => {
-    writeJson(o['out'], { ticket: key.ticket, setVersion: key.setVersion, reader, readerCostUsd: spent, texts, refused: texts.reduce((n, t) => n + t.refused, 0), refusedFirst, problem } satisfies Reading);
+  const usage = [...(first?.usage ?? []), ...usageOf(answer)];
+  const none: Lines = { items: [], refusedItems: [] };
+  const done = (texts: ReadCount[], problem: string | null, refusedFirst: number | null, { items, refusedItems }: Lines): number => {
+    writeJson(o['out'], { ticket: key.ticket, setVersion: key.setVersion, reader, readerCostUsd: spent, texts, refused: texts.reduce((n, t) => n + t.refused, 0), refusedFirst, problem, items, refusedItems, usage } satisfies Reading);
     return 0;
   };
   const usable = typeof answer.result === 'string' && answer.is_error !== true && (answer.subtype === undefined || answer.subtype === 'success');
-  if (first !== null && !usable) return done(first.texts, first.problem, first.refusedFirst);
+  if (first !== null && !usable) return done(first.texts, first.problem, first.refusedFirst, first);
   // A reader that ran out of money has none left for a second answer.
-  if (answer.subtype === 'error_max_budget_usd') return done([], 'The reader ran out of its budget.', null);
+  if (answer.subtype === 'error_max_budget_usd') return done([], 'The reader ran out of its budget.', null, none);
   const checked = checkAnswer(typeof answer.result === 'string' ? answer.result : '', { dir: o['dir'], letters: key.entries.map((e) => e.letter), hasOrder: key.hasOrder });
   // A second answer of the wrong form does not undo a first one that could be used.
-  if (first !== null && !checked.ok && first.problem === null) return done(first.texts, null, first.refusedFirst);
+  if (first !== null && !checked.ok && first.problem === null) return done(first.texts, null, first.refusedFirst, first);
   const textsOf = (c: Checked): ReadCount[] => (c.ok ? key.entries.map((e) => ({ ticket: key.ticket, side: e.side, run: e.run, sha256: e.sha256, ...c.texts[e.letter] })) : []);
   const refusedHere = checked.ok ? checked.refused.length : null;
   const ask = secondAsk(checked);
   if (!final && ask !== null) {
     writeFileSync(o['ask'], ask);
-    writeJson(stateFile, { costUsd: cost, reader, texts: textsOf(checked), refusedFirst: refusedHere, problem: checked.problem } satisfies First);
+    writeJson(stateFile, { costUsd: cost, reader, texts: textsOf(checked), refusedFirst: refusedHere, problem: checked.problem, usage, ...linesOf(checked, key.entries) } satisfies First);
     return 3;
   }
-  return done(textsOf(checked), checked.problem, first === null ? refusedHere : first.refusedFirst);
+  return done(textsOf(checked), checked.problem, first === null ? refusedHere : first.refusedFirst, linesOf(checked, key.entries));
 }
 
 /** Tool output and file contents can name anything: only plain words go into the report. */
