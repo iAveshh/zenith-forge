@@ -249,7 +249,8 @@ describe('reinstall', () => {
     ['jira.email', (o) => { delete o.jira.email; }, tickets()],
     ['jira.people.<name>', (o) => { o.jira.people = { '123': 'octocat' }; }, tickets()],
     ['jira.blocksLinkType', (o) => { o.jira.blocksLinkType = 'Depends'; }, tickets()],
-    ['alerts.source', (o) => { o.alerts.source = 'glitchtip'; }, alerts],
+    // From none: between sentry and glitchtip the file is the same, but setting and unsetting it writes and deletes the file.
+    ['alerts.source', alerts],
     ['alerts.url', (o) => { o.alerts.url = 'https://errors.example.com'; }, alerts],
     ['alerts.organization', (o) => { o.alerts.organization = 'other'; }, alerts],
     ['alerts.project', (o) => { o.alerts.project = 'other'; }, alerts],

@@ -31,6 +31,8 @@ export const JIRA_EMAIL_SECRET = 'JIRA_EMAIL';
 export const APP_KEY_SECRET = 'ZFORGE_GITHUB_APP_KEY';
 /** The secret that holds the key of the monitoring tool (`alerts`): only the alerts workflow has it. */
 export const ALERTS_SECRET = 'ALERTS_TOKEN';
+/** The GitHub environment of the alerts workflow, which holds that secret: open to the default branch only, no reviewers. */
+export const ALERTS_ENVIRONMENT = 'zforge-alerts';
 /** The Jira issue link type whose inward links block a ticket, when jira.blocksLinkType is not set. */
 export const JIRA_BLOCKS_DEFAULT = 'Blocks';
 
