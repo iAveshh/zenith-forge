@@ -28,7 +28,7 @@ const limits = (o: Pick<ReportInput, 'mode' | 'tickets'>): string[] => [
   'Small gains stay unseen. More runs help only partly, because the tickets stay the same.',
   'Spec and plan only. Build and verify are not measured.',
   'A G4 item is refused when the text names its file anywhere. A G5 item is not checked like that: a test file that the plan names somewhere can still be counted, because the program cannot tell which task names it.',
-  'The cost limit of 10 percent is noisy: with equal versions it can block "better" in about 15 to 27 of 100 comparisons. It is set again after part 2.',
+  'For a "better", the writing cost per run may rise by at most 15 percent. Failed runs on the two sides must not be more than 2 apart (up to 2 runs a side) or more than 5 apart (from 3 runs a side on), and questions not more than 2 apart. The cost and failure limits were set from part 2: a draft\'s cost varies by about 20 percent, and 4 of 51 runs failed.',
 ];
 
 /** Only for a first try of a comparison: a later try has a stricter limit, which the design's table does not cover. */

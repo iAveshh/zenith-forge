@@ -94,7 +94,7 @@ The program computes the verdict. No model does.
 | Verdict | When |
 |---|---|
 | **Worse** | all faults rose with `p` below 0.05, or wrong rollbacks (G2) rose with `p` below 0.05 in the same shuffle |
-| **Better** | not worse, the main measure fell with `p` below 0.05, and the writing cost rose by at most 10 percent |
+| **Better** | not worse, the main measure fell with `p` below 0.05, and the writing cost rose by at most 15 percent, and failed runs are at most 2 apart (5 from 3 runs a side on; both set from part 2's numbers, before part 3) |
 | **No clear difference** | everything else |
 
 "Worse" is dropped. With the other two the owner decides. A smaller rise of G2 is always shown. A second or third try for the same weak spot needs `p` below 0.017, because trying often enough finds a "gain" by chance.

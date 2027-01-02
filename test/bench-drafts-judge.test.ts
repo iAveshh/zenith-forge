@@ -63,26 +63,34 @@ describe('judge', () => {
     expect(run12(many(12, { G7: 1 }, { G7: 3 })).verdict).toBe('worse');
   });
 
-  it('allows a cost of 1.10 times old per run, and not 1.11', () => {
-    expect(run12(fewer, { facts: { old: facts({ costUsd: 24 }), new: facts({ costUsd: 24 * 1.1 }) } }).verdict).toBe('better');
+  it('allows a cost of 1.15 times old per run, and not 1.16', () => {
+    expect(run12(fewer, { facts: { old: facts({ costUsd: 24 }), new: facts({ costUsd: 24 * 1.15 }) } }).verdict).toBe('better');
     // Per run, not in sum: fewer runs for the same money cost more each.
-    const r = run12(fewer, { facts: { old: facts({ costUsd: 24 }), new: facts({ costUsd: 24 * 1.11 }) } });
+    const r = run12(fewer, { facts: { old: facts({ costUsd: 24 }), new: facts({ costUsd: 24 * 1.16 }) } });
     expect(r.verdict).toBe('no clear difference');
-    expect(r.reasons.join(' ')).toMatch(/cost/);
+    expect(r.reasons.join(' ')).toMatch(/cost.*15 percent/);
     expect(run12(fewer, { facts: { old: facts(), new: facts({ costUsd: 24, runs: 20 }) } }).verdict).toBe('no clear difference');
     expect(run12(fewer, { facts: { old: facts({ runs: 0, costUsd: 0 }), new: facts() } }).verdict).toBe('no clear difference');
   });
 
-  it('allows sums of questions and of failures 2 apart, and not 3', () => {
+  it('allows sums of questions 2 apart, and not 3, whatever the runs', () => {
     for (const side of ['old', 'new'] as const) {
       const asked = (n: number) => ({ old: facts(), new: facts(), [side]: facts({ questions: { t01: 1, t02: n - 1 } }) });
-      const failed = (n: number) => ({ old: facts(), new: facts(), [side]: facts({ failed: n }) });
       expect(run12(fewer, { facts: asked(2) }).verdict).toBe('better');
-      expect(run12(fewer, { facts: failed(2) }).verdict).toBe('better');
       expect(run12(fewer, { facts: asked(3) }).reasons.join(' ')).toMatch(/question/);
       expect(run12(fewer, { facts: asked(3) }).verdict).toBe('no clear difference');
-      expect(run12(fewer, { facts: failed(3) }).reasons.join(' ')).toMatch(/fail/);
-      expect(run12(fewer, { facts: failed(3) }).verdict).toBe('no clear difference');
+    }
+  });
+
+  it('allows failed runs 2 apart up to 2 runs a side, and 5 apart from 3 runs a side on', () => {
+    for (const [runsPerSide, allowed] of [[1, 2], [2, 2], [3, 5], [4, 5]]) {
+      const texts = ids(12).flatMap((id) => Array.from({ length: runsPerSide }, (_, i) => [t(id, 'old', i + 1, { G7: 3 }), t(id, 'new', i + 1, { G7: 1 })]).flat());
+      for (const side of ['old', 'new'] as const) {
+        const failed = (n: number) => run12(texts, { runsPerSide, facts: { old: facts(), new: facts(), [side]: facts({ failed: n }) } });
+        expect(failed(allowed).verdict).toBe('better');
+        expect(failed(allowed + 1).verdict).toBe('no clear difference');
+        expect(failed(allowed + 1).reasons.join(' ')).toMatch(new RegExp(`failed runs are more than ${allowed} apart`));
+      }
     }
   });
 

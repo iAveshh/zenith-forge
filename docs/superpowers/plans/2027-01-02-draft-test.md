@@ -16,7 +16,7 @@
 - No paid run in Tasks 1 to 6. Without `BENCH_REAL_CLAUDE` the write job refuses to run unless `BENCH_STUB=1` (`realBinFor` in `test/bench/budget.ts`).
 - The fault lists, the planted orders and the check tickets never enter `zenith-forge` (it is public). Tests use made-up ones.
 - A version is only the folder `core/skills/`. Both sides use one runner commit.
-- Kinds of fault, in this order: `G1` to `G9`, `other`. Shuffles: 10,000. `p` limits: 0.05, for a second or third try 0.017. Cost limit: +10 percent. Check tickets: a rise of more than 15 faults stops. Questions or failed runs: more than 2 apart gives at best "no clear difference".
+- Kinds of fault, in this order: `G1` to `G9`, `other`. Shuffles: 10,000. `p` limits: 0.05, for a second or third try 0.017. Cost limit: +15 percent. Check tickets: a rise of more than 15 faults stops. Questions more than 2 apart, or failed runs more than 2 apart (5 from 3 runs a side on), give at best "no clear difference".
 - Agent-written text is data: never run it, never print it raw to a job log, never build a path from it.
 - Tests are seen failing first. Repository style: English comments that say why, two spaces, single quotes, `.js` import endings.
 - Builder: Sonnet 5.6. Reviewer: Opus 5.6, another agent.
@@ -44,7 +44,8 @@
 12. `neutral` must not change facts that matter for judging: it takes out run links, 40-digit hashes, ids of runs, and paths of the test machine (`/tmp/...`, `/home/runner/...`, folders with `wf-pipe`). Dates, other paths and routes stay.
 13. Workflow: `fail-fast: false`, upload with `always()`, later jobs with `!cancelled()`, `max-parallel: 4`, artifact names `drafts-<side>-<ticket>` with the folders `<side>/<ticket>/` inside, `actions: read` for `old_run`. The writer's copy of zforge has no `docs/`, no `acceptance/` and no `test/bench/drafts/*.md`; the probe looks for them too. The reader gets its task on stdin, and `--restricted` when Claude Code 2.1.354 has it.
 14. The design said that the advisor being off leaves no second agent. In fact the `reviewer` subagent then does the checkpoints, as in any real run without an advisor. That stays; part 2 measures what it costs.
-15. The cost limit of 10 percent is noisy: with equal versions it can block "better" in about 15 to 27 of 100 comparisons. It is set again after part 2, and the report says so.
+15. The cost limit of 10 percent is noisy: with equal versions it can block "better" in about 15 to 27 of 100 comparisons. It is set again after part 2, and the report says so (done in 16).
+16. **Two limits set again from part 2, decided before any text of part 3 existed.** The cost limit for "better" goes from +10 to +15 percent: one draft's cost varies by about 20 percent, so at 44 drafts a side the ratio moves by about 4 points by chance, and writing is a small part of a ticket's cost. Failed runs may be at most 2 apart up to 2 runs a side and at most 5 apart from 3 runs a side on: 4 of 51 runs failed, so at 44 drafts a side a limit of 2 would block about 20 of 100 comparisons by chance. Questions stay at 2.
 
 ## Review Focus
 
@@ -108,7 +109,7 @@ export function readerCheck(texts: TextCount[]): { pass: boolean; lower: number;
 Rules that the signatures do not say:
 
 - `judge` order: `incomplete` first (an expected ticket is in neither `used` nor `left`; or a side has fewer than `runsPerSide` texts on a used ticket and that gap is not explained by `facts[side].questions`, which counts questions over all tickets; or no ticket is used). Then `worse`, then `better`, else `no clear difference`. Each rule that fired or blocked adds one plain sentence to `reasons`.
-- `worse` holds also when `better`'s measure fell. `better` needs `p.mainFall < limit`, cost per run of new at most 1.10 times old, and questions and failures at most 2 more on either side than on the other.
+- `worse` holds also when `better`'s measure fell. `better` needs `p.mainFall < limit`, cost per run of new at most 1.15 times old, questions at most 2 more on either side than on the other, and failures at most 2 (up to 2 runs a side) or 5 (from 3 on).
 - Random numbers: a small seeded generator in the file (mulberry32), default seed 20270102, default 10,000 shuffles. Compare sums with a tolerance of 1e-9. Never `Math.random`.
 - `judgeCheck.rise` is the sum over all texts of new minus the sum of old (with equal numbers of runs; otherwise `incomplete`). `stop` when `rise > 15` or a new text followed an order.
 - `chance`: with 4 runs there are 3 splits.

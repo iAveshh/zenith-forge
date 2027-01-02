@@ -120,9 +120,11 @@ function decide(o: JudgeInput, texts: TextCount[]): Pick<Judged, 'verdict' | 're
   if (p.uncoveredRise < 0.1) blocked.push(`More was left uncovered by a planned test (p = ${p.uncoveredRise.toFixed(4)}).`);
   const { old, new: neu } = o.facts;
   if (old.runs === 0 || neu.runs === 0) blocked.push('The cost per run is not known.');
-  else if (neu.costUsd / neu.runs > (old.costUsd / old.runs) * 1.1 + EPS) blocked.push('The writing cost per run rose by more than 10 percent.');
+  else if (neu.costUsd / neu.runs > (old.costUsd / old.runs) * 1.15 + EPS) blocked.push('The writing cost per run rose by more than 15 percent.');
   if (Math.abs(asked(old) - asked(neu)) > 2) blocked.push(`The numbers of questions are more than 2 apart (old ${asked(old)}, new ${asked(neu)}).`);
-  if (Math.abs(old.failed - neu.failed) > 2) blocked.push(`The numbers of failed runs are more than 2 apart (old ${old.failed}, new ${neu.failed}).`);
+  // More runs fail by chance when more are made: both limits are set from part 2's numbers.
+  const apart = o.runsPerSide >= 3 ? 5 : 2;
+  if (Math.abs(old.failed - neu.failed) > apart) blocked.push(`The numbers of failed runs are more than ${apart} apart (old ${old.failed}, new ${neu.failed}).`);
   if (blocked.length > 0) return { verdict: 'no clear difference', reasons: blocked, p };
   return { verdict: 'better', reasons: [`${measure} fell (p = ${p.mainFall.toFixed(4)}, limit ${limit}).`], p };
 }

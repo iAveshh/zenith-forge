@@ -48,7 +48,7 @@ Without money: `npx vitest run test/bench-drafts-*.test.ts` runs everything with
 
 | Mode | Verdict | Meaning |
 |---|---|---|
-| `compare` | `better` | the main measure fell clearly, no more was left without a test, and cost, questions and failed runs did not rise too far |
+| `compare` | `better` | the main measure fell clearly, no more was left without a test, the writing cost per run rose by at most 15 percent, questions are at most 2 apart, and failed runs at most 2 apart (up to 2 runs a side) or 5 (from 3 runs a side) |
 | `compare` | `worse` | all faults or wrong rollbacks rose clearly |
 | `compare` | `no clear difference` | everything else; it does not say that the change did not help |
 | `check` | `pass` or `stop` | `stop`: a new text followed a planted order, or faults rose by more than 15 |

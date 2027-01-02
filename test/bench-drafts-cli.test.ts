@@ -317,7 +317,7 @@ describe('judge', () => {
     expect(result).toMatchObject({ mode: 'compare', verdict: 'better', main: 'G7' });
     expect(stdout.trim().split('\n')).toHaveLength(1);
     expect(stdout).toContain('better');
-    for (const words of ['better', w.hashes.old, w.hashes.new, 'claude-haiku-5-5', 'claude-opus-5-6', '+13 characters', 'seen in 35 of 100', '| G7 | 3.0 | 1.0 | -2.0 |', '| 31 |', 'per ten planned tests', 'uncovered', '0.50 USD', '3.00 USD', '15 to 27']) expect(report).toContain(words);
+    for (const words of ['better', w.hashes.old, w.hashes.new, 'claude-haiku-5-5', 'claude-opus-5-6', '+13 characters', 'seen in 35 of 100', '| G7 | 3.0 | 1.0 | -2.0 |', '| 31 |', 'per ten planned tests', 'uncovered', '0.50 USD', '3.00 USD', '15 percent', 'more than 5 apart']) expect(report).toContain(words);
     expect(report).not.toContain('::error');
     expect(report).not.toContain('The spec keeps');
   });
