@@ -19,7 +19,8 @@ import { requiredGates, type Stage } from '../gates/gates.js';
 import { identityOf, isGateRecord, isZforgeAuthorEmail, WORKFLOW_BOT, type Identity } from '../github/identity.js';
 import { APPROVER_ROLES, approvalsFromEvents, isBotLogin, type ChecksClient, type CommandRunner, type LocalGithubClient } from '../github/client.js';
 import { folderDocStandard } from '../evidence/folder.js';
-import { changedComment, changeSummary, deliveredStop, parentUnreadStop, terminalStop, readTicket, recordHasParent, snapshotRecord, TICKET_HEADER, ticketFile, ticketName, type TicketSnapshot } from '../github/ticket.js';
+import { OVERVIEW_MARK } from '../alerts/texts.js';
+import { changedComment, changeSummary, deliveredStop, overviewStop, parentUnreadStop, terminalStop, readTicket, recordHasParent, snapshotRecord, TICKET_HEADER, ticketFile, ticketName, type TicketSnapshot } from '../github/ticket.js';
 import { compareVersions, getAdapter, localVersionOk, REVIEWER_HARNESSES } from '../harness/index.js';
 import { modelNeeds } from '../harness/model-needs.js';
 import { limitLine } from '../harness/usage-limit.js';
@@ -930,6 +931,9 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
     // 4a. A re-labelled ticket (item 10, as the workflow's resolve): delivered, or its pull request closed, and none open.
     const ticketNo = issueNumberOf(id);
     if (ticketNo !== null) {
+      // The alerts overview is no ticket (as the workflow's guard). A ticket that cannot be read is told further down.
+      const body = await d.gh.issueInfo(ticketNo).then((i) => i.body, () => '');
+      if (body.includes(OVERVIEW_MARK)) throw new Stop(terminalStop(overviewStop()));
       const evidenceOnDefault = (await g(['ls-tree', '-d', '--name-only', baseSha, '--', `zforge-evidence/${id}`]).catch(() => '')).trim() !== '';
       let prs: Awaited<ReturnType<typeof d.gh.pullsByHead>> = [];
       try {

@@ -13,7 +13,8 @@ export interface KnownTicket {
 }
 /** The count of a silenced error, and the close it was silenced by: a later close starts a new count. */
 export interface Silenced { count: number; closedAt: string }
-export interface OverviewState { v: 1; lastGood: string | null; failures: number; told: boolean; silenced: Record<string, Silenced> }
+/** `shown`: a hash of what the overview lists, to tell whether a read changes it. */
+export interface OverviewState { v: 1; lastGood: string | null; failures: number; told: boolean; silenced: Record<string, Silenced>; shown?: string }
 export type Action =
   | { do: 'open'; record: AlertRecord; round: number; before?: number }
   | { do: 'numbers'; ticket: number; comment: number | null; record: AlertRecord | LightRecord };
@@ -42,6 +43,14 @@ export function readMarker(body: string): { key: string; round: number } | null 
   const m = [...body.matchAll(/<!-- zforge:alert (sentry|glitchtip|command) ([0-9a-f]{1,64}) ([1-9]\d{0,5}) -->/g)].at(-1);
   return m === undefined ? null : { key: `${m[1]} ${m[2]}`, round: Number(m[3]) };
 }
+
+/**
+ * Whether a person closed the ticket as not planned or duplicate. With a merged repair only a close after the merge
+ * counts: then the person says that it should not come back.
+ */
+export const declined = (t: KnownTicket): boolean =>
+  t.closedByPerson && (t.stateReason === 'not_planned' || t.stateReason === 'duplicate') &&
+  (t.repair === null || Date.parse(t.closedAt!) > Date.parse(t.repair.mergedAt));
 
 /** Per error: the ticket of the highest round, within one round the oldest. */
 function deciding(tickets: KnownTicket[]): Map<string, KnownTicket> {
@@ -94,14 +103,14 @@ export function decide(o: {
     const t = byKey.get(key);
     if (t === undefined) candidate(r, 1);
     else if (t.state === 'open') numbers(t, r);
-    else if (t.repair !== null) {
+    else if (t.repair !== null && !declined(t)) {
       // A listed alert names no release yet: its event may name one that holds the repair.
       const held = 'light' in r || r.releaseCommit === undefined ? null : o.holds(r.releaseCommit, t.repair.commit);
       if ('light' in r || (held ?? seenLongAfter(r, t.repair.mergedAt))) candidate(r, t.round + 1, t.number);
     } else if (!t.closedByPerson) {
       numbers(t, r);
       d.botClosed.push(t.number);
-    } else if (t.stateReason === 'not_planned' || t.stateReason === 'duplicate') {
+    } else if (declined(t)) {
       const at = silenced[key]?.count ?? r.count;
       if (silenced[key] === undefined && Object.keys(silenced).length < SILENCED_MAX) silenced[key] = { count: r.count, closedAt: t.closedAt! };
       if (r.count >= 10 * Math.max(at, 1)) candidate(r, t.round + 1, t.number);

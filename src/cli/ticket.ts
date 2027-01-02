@@ -31,7 +31,7 @@ import { approvalsFromEvents, GhCliClient } from '../github/client.js';
 import { voiceFromEnv } from '../github/voice.js';
 import { stopText } from '../github/layout.js';
 import { blockedStop, featureContext, postOnce, relationLines } from '../github/relations.js';
-import { changedComment, changeSummary, deliveredStop, LOGIN_RE, recordStartedBy, parseSnapshot, PEOPLE_MAX, readTicket, requesters, snapshotRecord, starterCheck, ticketFile, TICKET_HEADER, type TicketParts } from '../github/ticket.js';
+import { changedComment, changeSummary, deliveredStop, LOGIN_RE, recordStartedBy, overviewStop, parseSnapshot, PEOPLE_MAX, readTicket, requesters, snapshotRecord, starterCheck, ticketFile, TICKET_HEADER, type TicketParts } from '../github/ticket.js';
 import { approverCheck } from '../github/client.js';
 import { Blocked, COMMON_OPTS, config, folderFor, identityFrom, parse, parsePr, required, requireInitialised, UsageError } from './context.js';
 import { parseScanRecord } from '../scan/record.js';
@@ -318,13 +318,6 @@ export async function ticketGuard(argv: string[]): Promise<number> {
   process.stdout.write('stop\n');
   return 0;
 }
-
-/** The first line tells it apart, so that it is posted once. */
-const overviewStop = (): string => `<!-- zforge:stopped -->\n${stopText({
-  why: 'this issue is the overview of the alerts, not a ticket',
-  todo: 'write a ticket for what should be done, and add the label `zforge` to that one.',
-  more: 'zforge keeps this issue up to date itself. The agent was not run.',
-})}`;
 
 export async function ticketStarter(argv: string[]): Promise<number> {
   const v = parse(argv, { repo: { type: 'string' }, login: { type: 'string' }, out: { type: 'string' } });

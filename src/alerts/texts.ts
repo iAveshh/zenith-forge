@@ -71,6 +71,7 @@ const stateSchema: z.ZodType<OverviewState> = z.strictObject({
   failures: z.number().int().nonnegative(),
   told: z.boolean(),
   silenced: z.record(z.string(), z.strictObject({ count: z.number().int().nonnegative(), closedAt: z.string() })),
+  shown: z.string().regex(/^[0-9a-f]{16}$/).optional(),
 });
 
 function stateBlock(state: OverviewState): string {
@@ -107,15 +108,30 @@ function section<T>(title: string, items: readonly T[], lines: (shownItems: T[])
   return ['', `### ${title}`, '', ...lines(items.slice(0, ROWS_MAX)), ...(more > 0 ? ['', `and ${more} more`] : [])];
 }
 
-export function overviewText(d: Decision, o: { full: boolean; now: Date; link?(r: AlertRecord): string }): string {
+/** What of a read got no record: an event that could not be read, a form that zforge does not know, or on purpose. */
+export interface NotShown { unread: number; unreadIds: string[]; dropped: number; droppedIds: string[]; leftOut: number }
+
+/** At most as many ids as the handover carries, and how many more there are. */
+const ids = (count: number, some: string[]): string =>
+  some.length === 0 ? '.' : `: ${some.map((id) => code(id)).join(', ')}${count > some.length ? ` and ${count - some.length} more` : ''}.`;
+
+function notRead(n: NotShown): string[] {
+  const lines = [
+    ...(n.unread === 0 ? [] : [`The newest event of ${times(n.unread, 'error')} could not be read${ids(n.unread, n.unreadIds)}`]),
+    ...(n.dropped === 0 ? [] : [`${n.dropped === 1 ? '1 alert of the tool is' : `${n.dropped} alerts of the tool are`} not in a form that zforge knows${ids(n.dropped, n.droppedIds)}`]),
+    ...(n.leftOut === 0 ? [] : [`Left out on purpose (another environment or another kind of issue): ${n.leftOut}.`]),
+  ];
+  return lines.flatMap((l) => ['', l]);
+}
+
+type OverviewOptions = { full: boolean; notShown?: NotShown; link?(r: AlertRecord): string };
+
+/** What the overview lists, without its times. */
+function lists(d: Decision, o: OverviewOptions): string[] {
   const link = (r: AlertRecord, text: string): string => (o.link === undefined ? text : `[${text}](${o.link(r)})`);
-  const { state } = d;
   return [
-    'zforge reads the alerts and lists here what got no ticket. To have one of these worked on, write a ticket for it.',
-    '',
-    `Last good read: ${state.lastGood === null ? 'none yet' : `${minute(state.lastGood)} UTC`}.`,
-    ...(state.failures === 0 ? [] : [failedLine(state.failures)]),
     ...(o.full ? ['The list was full, so there were more errors than zforge read.'] : []),
+    ...(o.notShown === undefined ? [] : notRead(o.notShown)),
     ...section('Held back by a limit', d.held, (held) => [
       '| Error | Times | Users | Limit | Full error |',
       '|---|---|---|---|---|',
@@ -129,6 +145,20 @@ export function overviewText(d: Decision, o: { full: boolean; now: Date; link?(r
     ]),
     ...section('Silenced by a person', d.silent, (some) => some.map((s) => `- #${s.ticket}, seen ${times(s.record.count, 'time')}`)),
     ...section('Closed by a bot', d.botClosed, (some) => some.map((n) => `- #${n}`)),
+  ];
+}
+
+/** Changes when the overview would show something else. */
+export const shownHash = (d: Decision, o: Omit<OverviewOptions, 'link'>): string => sum(lists(d, o).join('\n'));
+
+export function overviewText(d: Decision, o: OverviewOptions & { now: Date }): string {
+  const { state } = d;
+  return [
+    'zforge reads the alerts and lists here what got no ticket. To have one of these worked on, write a ticket for it.',
+    '',
+    `Last good read: ${state.lastGood === null ? 'none yet' : `${minute(state.lastGood)} UTC`}.`,
+    ...(state.failures === 0 ? [] : [failedLine(state.failures)]),
+    ...lists(d, o),
     '',
     stateBlock(state),
   ].join('\n');
@@ -139,6 +169,7 @@ const REASONS: Record<AlertReadError['reason'], (status: string, run?: string) =
   unreachable: (status) => `the monitoring tool could not be reached${status}.`,
   'not-understood': (status) => `the answer of the monitoring tool was not understood${status}.`,
   github: () => 'GitHub could not be read.',
+  repository: () => "the repository's files could not be read with git.",
   ended: (_, run) => `the run ended early.${run === undefined ? '' : ` See the [run](${run}).`}`,
 };
 

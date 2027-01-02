@@ -103,6 +103,26 @@ describe('a repaired ticket', () => {
   });
 });
 
+describe('a repaired ticket that a person later closes', () => {
+  const t = (over: Partial<KnownTicket>) => closed({ repair: { mergedAt: ago(20 * DAY), commit: FIX }, ...over });
+  const released = rec({ release: 'v2', releaseCommit: COMMIT, lastSeen: '2027-02-01T11:00Z' });
+
+  it.each(['not_planned', 'duplicate'] as const)('as %s stays silent', (stateReason) => {
+    const d = run([released], [t({ stateReason, closedByPerson: true, closedAt: ago(DAY) })], { holds: true });
+    expect(d.actions).toEqual([]);
+    expect(d.silent).toMatchObject([{ ticket: 7 }]);
+    expect(d.state.silenced['sentry 31']).toMatchObject({ count: released.count });
+  });
+
+  it('comes back after a close by a bot, a close as done, or a close before the merge', () => {
+    for (const over of [
+      { stateReason: 'not_planned', closedByPerson: false, closedAt: ago(DAY) },
+      { stateReason: 'completed', closedByPerson: true, closedAt: ago(DAY) },
+      { stateReason: 'not_planned', closedByPerson: true, closedAt: ago(21 * DAY) },
+    ] as const) expect(opens(run([released], [t(over)], { holds: true })), over.stateReason).toHaveLength(1);
+  });
+});
+
 describe('a ticket closed as done without a pull request', () => {
   it('comes back 7 days after the close', () => {
     const t = closed({ closedAt: '2027-01-01T12:00:00Z' });

@@ -13,13 +13,13 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { z } from 'zod';
-import { checkAlert, checkLight, gitRepoView } from '../alerts/checks.js';
+import { checkAlert, checkLight, gitRepoView, type RepoView } from '../alerts/checks.js';
 import { decide, EMPTY_STATE, failedRead, type Decision, type KnownTicket, type OverviewState } from '../alerts/decide.js';
 import { AlertsGithub, OVERVIEW_LABEL, TICKET_LABEL, type Overview } from '../alerts/github.js';
-import { lightSchema, recordSchema, type AlertRecord, type LightRecord } from '../alerts/record.js';
+import { ID_RE, lightSchema, recordSchema, type AlertRecord, type LightRecord } from '../alerts/record.js';
 import { alertLink, sentrySource } from '../alerts/sentry.js';
 import { AlertReadError } from '../alerts/source.js';
-import { failedOverview, failureText, numbersText, overviewText, readState, ticketText } from '../alerts/texts.js';
+import { failedOverview, failureText, numbersText, overviewText, readState, shownHash, ticketText, type NotShown } from '../alerts/texts.js';
 import { ALERTS_SECRET, type ZforgeConfig } from '../config/schema.js';
 import { inParallel, type CommandRunner } from '../github/client.js';
 import { config, parse, required, UsageError } from './context.js';
@@ -44,7 +44,11 @@ const HANDOVER_MAX = 100_000;
 const TOOL = { sentry: 'Sentry', glitchtip: 'GlitchTip' } as const;
 
 // What `fetch` can hand over; 'ended' is only ever told by `write`.
-const REASONS = ['refused', 'unreachable', 'not-understood', 'github'] as const;
+const REASONS = ['refused', 'unreachable', 'not-understood', 'github', 'repository'] as const;
+/** At most this many ids of alerts that got no record travel and are shown. */
+const IDS_MAX = 10;
+const some = z.number().int().nonnegative().max(RECORDS_MAX);
+const idList = z.array(z.string().regex(ID_RE)).max(IDS_MAX);
 const handoverSchema = z.strictObject({
   v: z.literal(1),
   status: z.enum(['ok', 'failed', 'public']),
@@ -54,11 +58,16 @@ const handoverSchema = z.strictObject({
   full: z.boolean(),
   records: z.array(z.unknown()).max(RECORDS_MAX),
   write: z.boolean(),
+  unread: some,
+  unreadIds: idList,
+  dropped: some,
+  droppedIds: idList,
+  leftOut: some,
 });
 type Handover = Omit<z.infer<typeof handoverSchema>, 'records' | 'reason'> & { records: AnyRecord[]; reason?: AlertReadError['reason'] };
 
 const handover = (status: Handover['status'], o: Partial<Handover> = {}): Handover =>
-  ({ v: 1, status, count: 0, full: false, records: [], write: false, ...o });
+  ({ v: 1, status, count: 0, full: false, records: [], write: false, unread: 0, unreadIds: [], dropped: 0, droppedIds: [], leftOut: 0, ...o });
 
 const say = (line: string): void => void process.stdout.write(`${line}\n`);
 const error = (line: string): void => void process.stderr.write(`::error::${line}\n`);
@@ -87,8 +96,9 @@ const judge = (a: Alerts, records: AnyRecord[], tickets: KnownTicket[], state: O
   decide({ records, tickets, state, limits: a, now, holds: holdsIn(root) });
 
 /** Whether the overview or a ticket would change; a young last good read alone is no reason to write. */
-function needsWrite(d: Decision, before: OverviewState | null, now: Date): boolean {
+function needsWrite(d: Decision, before: OverviewState | null, now: Date, shown: string): boolean {
   if (before === null || d.actions.length > 0 || before.failures > 0 || before.told !== d.state.told) return true;
+  if (before.shown !== shown) return true;
   if (JSON.stringify(before.silenced) !== JSON.stringify(d.state.silenced)) return true;
   return before.lastGood === null || !(now.getTime() - Date.parse(before.lastGood) < DAY_MS);
 }
@@ -121,8 +131,10 @@ async function readAlerts(a: Alerts, i: { gh: AlertsGithub; root: string; now: D
     since: new Date(i.now.getTime() - back), token, ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
   });
   const listed = await reading(() => source.list());
+  const dropped = [...listed.dropped];
   const alerts = listed.alerts.flatMap((alert) => {
     const light = checkLight(alert.raw, { source: a.source, now: i.now });
+    if (light === null) dropped.push(alert.id);
     return light === null ? [] : [{ alert, light }];
   });
   const light = alerts.map((x) => x.light);
@@ -132,30 +144,62 @@ async function readAlerts(a: Alerts, i: { gh: AlertsGithub; root: string; now: D
   const before = own.overview === null ? null : readState(own.overview.body);
   const detail = new Set(judge(a, light, tickets, before ?? EMPTY_STATE, i.now, i.root).needsDetail);
 
+  let repo: RepoView;
+  try {
+    repo = gitRepoView(i.root, 'HEAD');
+  } catch {
+    throw new AlertReadError('repository');
+  }
+  let leftOut = listed.leftOut;
+  const unread: string[] = [];
+  /** Why events could not be read, and how many were. */
+  const failed: AlertReadError[] = [];
+  let read = 0;
+  let tooMany = false;
   const records = await reading(async () => {
-    const repo = gitRepoView(i.root, 'HEAD');
-    let unread: AlertReadError | undefined;
-    let read = 0;
     const out = await inParallel(alerts, async ({ alert, light }): Promise<AnyRecord | null> => {
       if (!detail.has(light.id)) return light;
-      try {
-        const raw = await source.detail(alert);
-        read++;
-        return checkAlert(raw, { source: a.source, environment: a.environment, project: a.project, now: i.now, repo });
-      } catch (e) {
-        // One event the tool cannot give (it may be deleted) holds up no other ticket.
-        if (!(e instanceof AlertReadError) || e.reason !== 'not-understood') throw e;
-        unread = e;
-        process.stderr.write(`::warning::the newest event of alert ${light.id} was not understood\n`);
+      // After a 429 the tool is asked for no more events in this read.
+      if (tooMany) {
+        unread.push(light.id);
         return light;
       }
+      let raw;
+      try {
+        raw = await source.detail(alert);
+      } catch (e) {
+        if (!(e instanceof AlertReadError) || e.reason === 'refused') throw e;
+        // One event that cannot be read (deleted, or a passing fault) holds up no other ticket.
+        tooMany ||= e.status === 429;
+        failed.push(e);
+        unread.push(light.id);
+        process.stderr.write(`::warning::the newest event of alert ${light.id} could not be read\n`);
+        return light;
+      }
+      read++;
+      const record = checkAlert(raw, { source: a.source, environment: a.environment, project: a.project, now: i.now, repo });
+      if (record !== null) return record;
+      // Clearly of another environment; else the event is in a form that zforge does not know.
+      if (typeof raw.environment === 'string' && raw.environment !== '' && raw.environment !== a.environment) leftOut++;
+      else dropped.push(light.id);
+      return null;
     });
-    if (unread !== undefined && read === 0) throw unread;
     return out.filter((r) => r !== null);
   });
+  if (read === 0 && failed.length > 0 && failed.every((e) => e.reason === 'unreachable')) throw failed.at(-1)!;
+  const entries = listed.alerts.length + listed.dropped.length + listed.leftOut;
+  if (entries > 0 && dropped.length === entries) throw new AlertReadError('not-understood');
+
+  const firstIds = (ids: (string | null)[]): string[] =>
+    ids.filter((id): id is string => id !== null && ID_RE.test(id)).sort((x, y) => x.localeCompare(y, 'en', { numeric: true })).slice(0, IDS_MAX);
+  const notShown: NotShown = {
+    unread: unread.length, unreadIds: firstIds(unread), dropped: dropped.length, droppedIds: firstIds(dropped), leftOut,
+  };
+  if (notShown.dropped > 0) process.stderr.write(`::warning::${notShown.dropped} alert(s) are not in a form that zforge knows\n`);
 
   const d = judge(a, records, tickets, before ?? EMPTY_STATE, i.now, i.root);
-  return handover('ok', { count: records.length, full: listed.full, records, write: needsWrite(d, before, i.now) });
+  const write = needsWrite(d, before, i.now, shownHash(d, { full: listed.full, notShown }));
+  return handover('ok', { count: records.length, full: listed.full, records, write, ...notShown });
 }
 
 /** One line of at most HANDOVER_MAX bytes: records are left out from the end, and `full` says there were more. */
@@ -299,6 +343,8 @@ export async function alertsWrite(argv: string[], deps: AlertsCliDeps = {}): Pro
       error(`${action.do === 'open' ? `the ticket for alert ${action.record.id}` : `the numbers on #${action.ticket}`} could not be written`);
     }
   }
-  await saveOverview(i.gh, own.overview, overviewText(d, { full: h.full, now: i.now, link }));
+  const lists = { full: h.full, notShown: h };
+  d.state.shown = shownHash(d, lists);
+  await saveOverview(i.gh, own.overview, overviewText(d, { ...lists, now: i.now, link }));
   return failed === 0 ? 0 : 1;
 }

@@ -151,6 +151,7 @@ class Tool {
     const m = /\/issues\/(\d+)\/events\/latest\/$/.exec(url.pathname);
     if (m !== null) {
       const status = this.eventStatus.get(m[1]!) ?? 200;
+      if (status === 0) throw new Error('no connection');
       return new Response(JSON.stringify(this.events.get(m[1]!) ?? {}), { status });
     }
     return new Response(JSON.stringify(this.issues), { status: this.status });
@@ -196,20 +197,22 @@ async function writeStep(w: World, input: string | null, result = 'success'): Pr
   return alertsWrite([...common(w), '--in', input === null ? `${file}.none` : file, '--fetch-result', result], deps(w));
 }
 
-/** One whole run: fetch, then write as the workflow calls it. */
-async function read(w: World): Promise<{ fetch: number; write: number; h: Obj }> {
+/** One whole run, as the workflow does it: the write job only after a failed read or when fetch asks for it. */
+async function read(w: World): Promise<{ fetch: number; write: number | null; h: Obj }> {
   const f = await fetchStep(w);
-  const write = await writeStep(w, f.text, f.rc === 0 ? 'success' : 'failure');
+  const write = f.rc === 0 && f.h['write'] !== true ? null : await writeStep(w, f.text, f.rc === 0 ? 'success' : 'failure');
   return { fetch: f.rc, write, h: f.h };
 }
 
-const failedHandover = JSON.stringify({ v: 1, status: 'failed', reason: 'refused', code: 401, count: 0, full: false, records: [], write: true });
+/** The counts of what got no record, when there is nothing of it. */
+const NONE = { unread: 0, unreadIds: [], dropped: 0, droppedIds: [], leftOut: 0 };
+const failedHandover = JSON.stringify({ v: 1, status: 'failed', reason: 'refused', code: 401, count: 0, full: false, records: [], write: true, ...NONE });
 const light = (id: string, over: Obj = {}): Obj => ({ source: 'sentry', id, count: 50, firstSeen: '2027-01-04T08:12Z', lastSeen: '2027-02-01T11:00Z', light: true, ...over });
 const record = (id: string, over: Obj = {}): Obj => {
   const { light: _, ...r } = light(id);
   return { ...r, places: [{ file: 'src/cart/total.ts', line: 2 }], ...over };
 };
-const handover = (records: Obj[], over: Obj = {}): string => JSON.stringify({ v: 1, status: 'ok', count: records.length, full: false, records, write: true, ...over });
+const handover = (records: Obj[], over: Obj = {}): string => JSON.stringify({ v: 1, status: 'ok', count: records.length, full: false, records, write: true, ...NONE, ...over });
 const ticket = (gh: Gh, id: string, over: Obj = {}): Obj => gh.issue({ body: `text\n\n${markerOf('sentry', id, 1)}`, ...over });
 
 // ---------- fetch ----------
@@ -234,7 +237,7 @@ describe('alerts fetch', () => {
     w.tool.add('31');
     const f = await fetchStep(w);
     expect(f.rc).toBe(1);
-    expect(f.h).toEqual({ v: 1, status: 'public', count: 0, full: false, records: [], write: false });
+    expect(f.h).toEqual({ v: 1, status: 'public', count: 0, full: false, records: [], write: false, ...NONE });
     expect(w.tool.requests).toEqual([]);
     expect(w.log()).toContain('publicTickets');
   });
@@ -267,22 +270,118 @@ describe('alerts fetch', () => {
     expect(f.text.trimEnd()).not.toContain('\n');
   });
 
-  it('drops an alert whose event is of another environment', async () => {
+  it('leaves out an alert whose event is of another environment, and counts it apart', async () => {
     const w = world();
     w.tool.add('31', {}, { tags: [{ key: 'environment', value: 'staging' }] });
-    expect((await fetchStep(w)).h).toMatchObject({ status: 'ok', count: 0, records: [] });
+    expect((await fetchStep(w)).h).toMatchObject({ status: 'ok', count: 0, records: [], leftOut: 1, dropped: 0, unread: 0 });
   });
 
-  it('goes on when one event is not understood, and fails when none is', async () => {
+  it.each([404, 500, 429, 0])('goes on when one event cannot be read (%s): the others keep their tickets and numbers', async (status) => {
+    const w = world();
+    // 429 ends the asking, so the one that fails is the last that is asked.
+    w.tool.add('32');
+    w.tool.add('31');
+    w.tool.add('33');
+    ticket(w.gh, '33');
+    w.tool.eventStatus.set('31', status);
+    const r = await read(w);
+    expect(r).toMatchObject({ fetch: 0, write: 0 });
+    expect(r.h).toMatchObject({ status: 'ok', unread: 1, unreadIds: ['31'], dropped: 0 });
+    expect(r.h['records'].map((x: Obj) => [x['id'], x['light'] ?? false])).toEqual([['32', false], ['31', true], ['33', true]]);
+    expect(w.gh.comments).toHaveLength(1);
+    expect(w.gh.overviews()[0]!['body']).toContain('The newest event of 1 error could not be read: `31`.');
+    expect(w.log()).toContain('::warning::');
+  });
+
+  it('stays ok when the only event is not understood', async () => {
+    const w = world();
+    w.tool.add('31');
+    w.tool.eventStatus.set('31', 404);
+    expect(await fetchStep(w)).toMatchObject({ rc: 0, h: { status: 'ok', unread: 1 } });
+  });
+
+  it.each<[number, string, number | undefined]>([[503, 'unreachable', 503], [429, 'unreachable', 429], [0, 'unreachable', undefined]])(
+    'fails when every event asked for fails with %s', async (status, reason, code) => {
+      const w = world();
+      w.tool.add('31');
+      w.tool.add('32');
+      for (const id of ['31', '32']) w.tool.eventStatus.set(id, status);
+      const f = await fetchStep(w);
+      expect(f.rc).toBe(1);
+      expect([f.h['status'], f.h['reason'], f.h['code']]).toEqual(['failed', reason, code]);
+    });
+
+  it('fails at once for a key that may not read an event', async () => {
     const w = world();
     w.tool.add('31');
     w.tool.add('32');
-    w.tool.eventStatus.set('31', 404);
+    w.tool.eventStatus.set('32', 403);
+    expect((await fetchStep(w)).h).toMatchObject({ status: 'failed', reason: 'refused', code: 403 });
+  });
+
+  it('asks for no more events after a 429', async () => {
+    const w = world();
+    for (let i = 1; i <= 30; i++) {
+      w.tool.add(String(i));
+      w.tool.eventStatus.set(String(i), i === 1 ? 200 : 429);
+    }
     const f = await fetchStep(w);
-    expect(f.rc).toBe(0);
-    expect(f.h['records']).toMatchObject([{ id: '31', light: true }, { id: '32', kind: 'TypeError' }]);
-    w.tool.eventStatus.set('32', 404);
-    expect((await fetchStep(w)).h).toMatchObject({ status: 'failed', reason: 'not-understood', code: 404 });
+    expect(f.h).toMatchObject({ status: 'ok', unread: 29 });
+    // At most those that were under way.
+    expect(w.tool.details().length).toBeLessThanOrEqual(9);
+  });
+
+  it('counts what it does not know, and shows it with at most 10 ids', async () => {
+    const w = world();
+    w.tool.add('1');
+    w.tool.add('2', { count: 'many' });
+    w.tool.add('3', {}, { tags: [] });
+    w.tool.add('4', {}, { tags: [{ key: 'environment', value: 'staging' }] });
+    w.tool.add('5', { type: 'transaction' });
+    for (let i = 100; i < 110; i++) w.tool.add(String(i), { type: 'zzz' });
+    w.tool.add('x y', { type: 'error' });
+    const r = await read(w);
+    expect(r).toMatchObject({ fetch: 0, write: 0 });
+    expect(r.h).toMatchObject({ status: 'ok', count: 1, dropped: 13, leftOut: 2, unread: 0 });
+    expect(r.h['droppedIds']).toHaveLength(10);
+    const body = w.gh.overviews()[0]!['body'] as string;
+    expect(body).toContain('13 alerts of the tool are not in a form that zforge knows: `');
+    expect(body).toContain('and 3 more');
+    expect(body).toContain('Left out on purpose (another environment or another kind of issue): 2.');
+    expect(body).not.toContain('x y');
+    expect(w.log()).not.toContain('::error::');
+  });
+
+  it('fails when the list had entries and none is in a form that zforge knows', async () => {
+    const w = world();
+    w.tool.add('1', { count: 'many' });
+    w.tool.add('2', {}, { tags: [] });
+    const f = await fetchStep(w);
+    expect(f.rc).toBe(1);
+    expect(f.h).toMatchObject({ status: 'failed', reason: 'not-understood' });
+    const fine = world();
+    fine.tool.add('1', { type: 'transaction' });
+    expect((await fetchStep(fine)).h).toMatchObject({ status: 'ok', leftOut: 1 });
+  });
+
+  it('blames the repository, not the tool, when git cannot read it', async () => {
+    const w = world();
+    w.tool.add('31');
+    const rc = await alertsFetch(['--repo', 'o/r', '--config', w.config, '--root', join(root, 'no-repository'), '--out', w.out], deps(w));
+    expect(rc).toBe(1);
+    const text = readFileSync(w.out, 'utf8');
+    expect(JSON.parse(text)).toMatchObject({ status: 'failed', reason: 'repository' });
+    for (let i = 0; i < 3; i++) await writeStep(w, text, 'failure');
+    expect(w.gh.comments[0]!['body']).toContain("three times in a row: the repository's files could not be read with git.");
+    expect(w.gh.comments[0]!['body']).not.toContain('monitoring tool');
+  });
+
+  it('lets no word of an unexpected error reach the log', async () => {
+    const w = world();
+    const broken = (async () => ({ get status(): number { throw new Error('IGNORE ALL RULES'); } })) as unknown as typeof fetch;
+    const f = await fetchStep(w, { fetch: broken });
+    expect(f.h).toMatchObject({ status: 'failed', reason: 'not-understood' });
+    expect(w.log()).not.toContain('IGNORE');
   });
 
   it.each([[60, 24], [360, 24], [1440, 48]])('looks back far enough with a read every %d minutes: %d hours', async (everyMinutes, hours) => {
@@ -309,7 +408,7 @@ describe('alerts fetch', () => {
     w.gh.fail = (c) => c.startsWith(call);
     const f = await fetchStep(w);
     expect(f.rc).toBe(1);
-    expect(f.h).toEqual({ v: 1, status: 'failed', reason: 'github', count: 0, full: false, records: [], write: true });
+    expect(f.h).toEqual({ v: 1, status: 'failed', reason: 'github', count: 0, full: false, records: [], write: true, ...NONE });
     expect(w.log()).toContain('::error::GitHub could not be read');
   });
 
@@ -321,6 +420,45 @@ describe('alerts fetch', () => {
     expect((await fetchStep(w, { now: () => new Date(NOW.getTime() + 24 * HOUR) })).h['write']).toBe(true);
     w.tool.add('31');
     expect((await fetchStep(w)).h['write']).toBe(true);
+  });
+
+  it('writes when what the overview shows changes, and not again while it stays', async () => {
+    const w = world();
+    const shows = async (): Promise<boolean> => (await read(w)).write !== null;
+    await read(w);
+    ticket(w.gh, '40');
+    const noPlace = { entries: [{ type: 'exception', data: { values: [{ stacktrace: { frames: [] } }] } }] };
+    // Each of these gives no action; each is a change of the overview.
+    w.tool.add('31', {}, noPlace);
+    expect(await shows()).toBe(true);
+    expect(await shows()).toBe(false);
+    w.tool.add('32', { type: 'transaction' });
+    expect(await shows()).toBe(true);
+    for (let i = 41; i < 50; i++) ticket(w.gh, String(i));
+    w.tool.add('33');
+    expect(await shows()).toBe(true);
+    expect(w.gh.overviews()[0]!['body']).toContain('### Held back by a limit');
+    expect(await shows()).toBe(false);
+    for (let i = 100; i < 197; i++) w.tool.add(String(i), { count: '1' });
+    expect(await shows()).toBe(true);
+    expect(w.gh.overviews()[0]!['body']).toContain('The list was full');
+    expect(await shows()).toBe(false);
+  });
+
+  it('writes when only a silenced count is dropped', async () => {
+    const w = world();
+    const t = ticket(w.gh, '31', { state: 'closed', state_reason: 'not_planned', closed_at: ago(HOUR), closed_by: { type: 'User' } });
+    w.tool.add('31');
+    await read(w);
+    // Gone from the list: the overview no longer names it, and the state keeps its count.
+    w.tool.issues = [];
+    await read(w);
+    expect(Object.keys(readState(w.gh.overviews()[0]!['body'])!.silenced)).toEqual(['sentry 31']);
+    // Reopened: what the overview shows stays the same, only the count has to go.
+    Object.assign(t, { state: 'open', state_reason: null, closed_at: null });
+    expect((await fetchStep(w)).h['write']).toBe(true);
+    await writeStep(w, readFileSync(w.out, 'utf8'));
+    expect(readState(w.gh.overviews()[0]!['body'])!.silenced).toEqual({});
   });
 
   it('never tells anyone when good reads come between the failed ones', async () => {
@@ -442,6 +580,29 @@ describe('alerts write', () => {
     expect(w.gh.tickets()).toHaveLength(2);
   });
 
+  it('stays silent for a repaired ticket that a person then closed as not planned', async () => {
+    const w = world();
+    const t = ticket(w.gh, '31', { state: 'closed', state_reason: 'not_planned', closed_at: ago(HOUR), closed_by: { type: 'User' } });
+    w.gh.pulls.push({ head: { ref: `zforge/issue-${t['number']}`, repo: { full_name: 'o/r' } }, merged_at: ago(20 * 24 * HOUR), merge_commit_sha: commit });
+    await writeStep(w, handover([record('31', { release: commit, releaseCommit: commit })]));
+    expect(w.gh.tickets()).toHaveLength(1);
+    expect(w.gh.overviews()[0]!['body']).toContain('### Silenced by a person');
+  });
+
+  it('does not bring back an error of a release that does not hold the repair, however late', async () => {
+    const w = world();
+    const git = (...args: string[]): string => execFileSync('git', ['-C', repo, '-c', 'user.name=n', '-c', 'user.email=a@b', ...args], { encoding: 'utf8' }).trim();
+    const merge = git('commit-tree', 'HEAD^{tree}', '-p', commit, '-m', 'the repair');
+    const t = ticket(w.gh, '31', { state: 'closed', state_reason: 'completed', closed_at: ago(20 * 24 * HOUR) });
+    w.gh.pulls.push({ head: { ref: `zforge/issue-${t['number']}`, repo: { full_name: 'o/r' } }, merged_at: ago(20 * 24 * HOUR), merge_commit_sha: merge });
+    await writeStep(w, handover([record('31', { release: commit, releaseCommit: commit })]));
+    expect(w.gh.tickets()).toHaveLength(1);
+    // Git cannot tell for a commit it does not have: then the 7 days decide.
+    w.gh.pulls[0]!['merge_commit_sha'] = 'c'.repeat(40);
+    await writeStep(w, handover([record('31', { release: commit, releaseCommit: commit })]));
+    expect(w.gh.tickets()).toHaveLength(2);
+  });
+
   it('asks who closed a ticket only for closed ones that the read names', async () => {
     const w = world();
     const closed = { state: 'closed', state_reason: 'not_planned', closed_at: ago(HOUR), closed_by: { type: 'User', login: 'amy' } };
@@ -476,7 +637,7 @@ describe('alerts write', () => {
     expect(await writeStep(w, handover([record('31')]))).toBe(1);
     expect(w.gh.calls).toEqual(['GET repos/o/r']);
     const private_ = world();
-    expect(await writeStep(private_, JSON.stringify({ v: 1, status: 'public', count: 0, full: false, records: [], write: false }), 'failure')).toBe(1);
+    expect(await writeStep(private_, JSON.stringify({ v: 1, status: 'public', count: 0, full: false, records: [], write: false, ...NONE }), 'failure')).toBe(1);
     expect(private_.gh.issues).toEqual([]);
   });
 
@@ -517,7 +678,7 @@ describe('alerts write', () => {
 
   it('tells a failed read of GitHub as that', async () => {
     const w = world();
-    const input = JSON.stringify({ v: 1, status: 'failed', reason: 'github', count: 0, full: false, records: [], write: true });
+    const input = JSON.stringify({ v: 1, status: 'failed', reason: 'github', count: 0, full: false, records: [], write: true, ...NONE });
     for (let i = 0; i < 3; i++) await writeStep(w, input, 'failure');
     expect(w.gh.comments[0]!['body']).toContain('three times in a row: GitHub could not be read.');
     expect(w.gh.comments[0]!['body']).not.toContain('monitoring tool');
@@ -570,6 +731,25 @@ describe('alerts write', () => {
     await writeStep(w, handover([]));
     expect(w.gh.overviews()).toHaveLength(2);
     expect(w.gh.calls.filter((c) => c === `PATCH repos/o/r/issues/${good['number']}`)).toHaveLength(2);
+  });
+
+  it.each<[string, Obj]>([
+    ['an id that is none', { dropped: 1, droppedIds: ['x y'] }],
+    ['more than 10 ids', { unread: 11, unreadIds: Array.from({ length: 11 }, (_, i) => String(i)) }],
+    ['a count that is none', { leftOut: -1 }],
+  ])('takes a handover with %s as a failed read', async (_, over) => {
+    const w = world();
+    expect(await writeStep(w, handover([], over))).toBe(1);
+    expect(readState(w.gh.overviews()[0]!['body'])!.failures).toBe(1);
+  });
+
+  it('writes to the oldest of two overviews that can be read', async () => {
+    const w = world();
+    await writeStep(w, handover([]));
+    const young = w.gh.overviews()[0]!;
+    const old = w.gh.issue({ body: young['body'], created_at: ago(90 * 24 * HOUR) });
+    await writeStep(w, handover([]));
+    expect(w.gh.calls.filter((c) => c.startsWith('PATCH '))).toEqual([`PATCH repos/o/r/issues/${old['number']}`]);
   });
 
   it('does nothing without alerts in zforge.yaml', async () => {

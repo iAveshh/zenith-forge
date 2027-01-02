@@ -108,7 +108,21 @@ describe('the list', () => {
 
   it('leaves out an entry whose id is no number, since it goes into an address', async () => {
     answer = json(JSON.stringify([{ id: '../../x', type: 'error', status: 'unresolved' }, null, 7]));
-    expect((await source().list()).alerts).toEqual([]);
+    expect(await source().list()).toMatchObject({ alerts: [], leftOut: 0, dropped: [null, null, null] });
+  });
+
+  it('counts apart what is left out on purpose and what it does not know', async () => {
+    const entry = (id: string, over: object = {}) => ({ id, type: 'error', status: 'unresolved', ...over });
+    answer = json(JSON.stringify([
+      entry('1'),
+      // Other kinds of issue and other states that the tool has.
+      ...['default', 'csp', 'transaction', 'generic'].map((type, i) => entry(String(10 + i), { type })),
+      entry('20', { status: 'resolved' }), entry('21', { status: 'ignored' }),
+      entry('30', { type: 'zzz' }), entry('31', { type: undefined }), entry('32', { status: 'zzz' }),
+    ]));
+    const r = await source().list();
+    expect(r.alerts.map((a) => a.id)).toEqual(['1']);
+    expect([r.leftOut, r.dropped]).toEqual([6, ['30', '31', '32']]);
   });
 });
 

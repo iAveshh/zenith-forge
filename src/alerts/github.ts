@@ -5,7 +5,7 @@
 import { GhCliClient, inParallel, withInput, type CommandRunner } from '../github/client.js';
 import { WORKFLOW_BOT } from '../github/identity.js';
 import { signed } from '../github/signature.js';
-import { readMarker, type KnownTicket } from './decide.js';
+import { declined, readMarker, type KnownTicket } from './decide.js';
 import { OVERVIEW_MARK, readState } from './texts.js';
 
 export const TICKET_LABEL = 'zforge-alert';
@@ -91,9 +91,11 @@ export class AlertsGithub {
       if (!named.has(t.key)) return t;
       if (t.state === 'closed') {
         const repair = await this.repair(t.number);
-        if (repair !== null) return { ...t, repair };
+        // With a repair, who closed it matters only for a close that says "do not work on this" after the merge.
+        if (repair !== null && !declined({ ...t, repair, closedByPerson: true })) return { ...t, repair };
         const issue = parsed(await this.api([`repos/${this.repo}/issues/${t.number}`])) as Obj | null;
-        if ((issue?.['closed_by'] as Obj | null)?.['type'] === 'User') return { ...t, closedByPerson: true };
+        if ((issue?.['closed_by'] as Obj | null)?.['type'] === 'User') return { ...t, repair, closedByPerson: true };
+        if (repair !== null) return { ...t, repair };
       }
       return { ...t, numbers: await this.numbers(t.number) };
     });

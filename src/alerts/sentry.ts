@@ -9,6 +9,9 @@ const LIMIT = 100;
 const MAX_BYTES = 10 * 1024 * 1024;
 const TIMEOUT_MS = 30_000;
 const FRAMES_MAX = 100;
+/** What the tool can list beside an unresolved error. These are left out on purpose. */
+const OTHER_TYPES = new Set<unknown>(['default', 'csp', 'hpkp', 'expectct', 'expectstaple', 'nel', 'transaction', 'generic']);
+const OTHER_STATES = new Set<unknown>(['resolved', 'ignored', 'muted']);
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -98,9 +101,19 @@ export function sentrySource(o: {
           });
       if (!Array.isArray(answer)) throw new AlertReadError('not-understood');
       const alerts: ListedAlert[] = [];
-      for (const entry of answer.slice(0, LIMIT).filter(isObj)) {
+      let leftOut = 0;
+      const dropped: (string | null)[] = [];
+      for (const value of answer.slice(0, LIMIT)) {
+        const entry = obj(value);
         const id = String(plain(entry['id']));
-        if (entry['type'] !== 'error' || entry['status'] !== 'unresolved' || !ID_RE.test(id)) continue;
+        if (OTHER_TYPES.has(entry['type']) || (entry['type'] === 'error' && OTHER_STATES.has(entry['status']))) {
+          leftOut++;
+          continue;
+        }
+        if (entry['type'] !== 'error' || entry['status'] !== 'unresolved' || !ID_RE.test(id)) {
+          dropped.push(ID_RE.test(id) ? id : null);
+          continue;
+        }
         // Sentry's top numbers count the time asked for; `lifetime` counts since the error was first seen.
         const total = { ...entry, ...obj(entry['lifetime']) };
         alerts.push({
@@ -111,7 +124,7 @@ export function sentrySource(o: {
           },
         });
       }
-      return { alerts, full: answer.length >= LIMIT };
+      return { alerts, full: answer.length >= LIMIT, leftOut, dropped };
     },
 
     async detail(a) {
