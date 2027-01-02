@@ -34,12 +34,23 @@ export const TIMEOUT_WHY = 'the command did not finish in time';
 export const CHECK_FAILS_WHY = 'the command fails on this change and passes on the default branch';
 export const BUILD_FAILS_WHY = 'the build fails on this change and passes on the default branch';
 
+/**
+ * A script header of npm, pnpm or yarn 1, also with the package in front, over a chain of commands. Going into a folder
+ * first is no chain: `cd` does not stop over problems. No pattern here can backtrack far.
+ */
+const chained = (line: string): boolean => {
+  const header = /^(?:> |(?:[^\s:]+ \S+)?\$ )/.exec(line);
+  if (header === null) return false;
+  let script = line.slice(header[0].length).trimStart();
+  for (let cd = /^cd [^&;|]*&&/.exec(script); cd !== null; cd = /^cd [^&;|]*&&/.exec(script)) script = script.slice(cd[0].length).trimStart();
+  return script.includes('&&');
+};
+
 /** What a tool or a script prints when it stopped before every part of the command ran. */
-const STOPPED_EARLY: [RegExp, string][] = [
+const STOPPED_EARLY: [{ test: (printed: string) => boolean }, string][] = [
   [/could not compile/, 'cargo stops at the first crate with a problem'],
   [/ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL/, 'pnpm stops at the first package with a problem; add --no-bail'],
-  // The header npm, pnpm and yarn 1 print over a script, also with the package in front.
-  [/^(?:> |(?:[^\s:]+ \S+)?\$ ).*&&/m, 'the script stops at its first failing command'],
+  [{ test: (printed) => printed.split(/\r\n?|\n/).some(chained) }, 'the script stops at its first failing command'],
 ];
 
 /** Why a run says nothing about the code; null when it ran to its end. */

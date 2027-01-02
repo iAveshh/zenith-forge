@@ -161,7 +161,7 @@ A row `Rules switched off` lists new ignore comments, new `any` types and change
 
 **What the commands printed** is at the end of the log of the run that ran the checks. The comment links a run.
 
-**`could not be compared`** often means that a tool stopped early: cargo, a script with `&&`, or `pnpm -r` without `--no-bail`. Repair the old problems that stop it, or change the command so that every part runs ([best practices](best-practices.md#before-the-first-ticket)).
+**`could not be compared`** often means that a tool stopped early: cargo, a script with `&&`, or `pnpm -r` without `--no-bail`. Repair the old problems that stop it, or change the command so that every part runs ([best practices](best-practices.md#before-the-first-ticket)). Yarn 2 and later and `npm run -s` print no script header, so a chained script there can read `Nothing new`; separate lint and type settings avoid that. A `cd <folder> &&` in front of a command is fine.
 
 **Output zforge reads:** ESLint, tsc, ruff, mypy, flake8, pyright, pylint, go vet, golangci-lint, clippy, dotnet and prettier. Other tools work when they print `path:line:col: message`. Otherwise zforge cannot compare two runs: you get `no result` or `could not be compared`, or the agent gets the output when the default branch passes.
 

@@ -194,6 +194,20 @@ describe('a tool that stops early', () => {
     expect(r.new).toHaveLength(1);
   });
 
+  it.each(['> cd app && eslint .', '$ cd app && cd web && eslint .', 'web lint$ cd src && eslint .'])('going into a folder first is no early stop: %s', (header) => {
+    expect(compare(run(`${header}\n${old}`), base, NO_RENAMES)).toEqual({ state: 'compared', new: [], old: 1 });
+  });
+
+  it.each(['> cd app && eslint . && tsc', '> eslint . && cd app && tsc', '> cd app; eslint . && tsc'])('a chain after it still is one: %s', (header) => {
+    expect(compare(run(`${header}\n${old}`), base, NO_RENAMES).state).toBe('uncompared');
+  });
+
+  it('reads a very long script header in no time', () => {
+    const started = Date.now();
+    compare(run(`> ${'cd a && '.repeat(2000)}${' '.repeat(15_000)}x\n${old}`), base, NO_RENAMES);
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
   it('a script without && ran all of it', () => {
     expect(compare(run(`> eslint .\n${old}`), base, NO_RENAMES)).toEqual({ state: 'compared', new: [], old: 1 });
   });

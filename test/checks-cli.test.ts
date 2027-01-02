@@ -247,6 +247,27 @@ describe('checks run', () => {
     expect(err).toContain('checks: the change: stack.lintCommand failed (exit code 1)');
   });
 
+  it('a fixable result is run again for the same code only once the fix rounds are spent; another missing result always', async () => {
+    repo.write('tools/odd.sh', `echo ran >> '${log}'\ntest ! -f broken || { echo "Segmentation fault"; exit 1; }\n`);
+    base = repo.commit('odd');
+    change('broken', 'x\n');
+    setConfig({ lintCommand: 'sh tools/odd.sh' });
+    const again = (prev: ChecksRecord) => runChecks({
+      gitDir: join(repo.dir, '.git'), tip: repo.head(), base, codeSig: SIG, commands: { lint: 'sh tools/odd.sh' }, prev, retry: true,
+      deadline: Date.now() + 60_000, secrets: [], save: () => undefined,
+    });
+    await errors(run);
+    const fixable = rec();
+    expect(fixable.parts.lint).toMatchObject({ state: 'none', fixable: true });
+    await errors(async () => {
+      expect((await again(fixable)).ran).toBe(false);
+      expect((await again({ ...fixable, fixRounds: 1 })).ran).toBe(false);
+      expect((await again({ ...fixable, fixRounds: 2 })).ran).toBe(true);
+      const { fixable: _, output: __, ...plain } = fixable.parts.lint!;
+      expect((await again({ ...fixable, parts: { lint: plain } })).ran).toBe(true);
+    });
+  });
+
   it('a check of the default branch that finds the disk full is no result for the change', async () => {
     repo.write('tools/full.sh', `test -f ready || { echo "write error: No space left on device"; exit 1; }\necho "src/a.txt:1: bad"; exit 1\n`);
     base = repo.commit('full');

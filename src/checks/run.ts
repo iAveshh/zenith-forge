@@ -12,7 +12,7 @@ import { scrubSecrets } from '../evidence/scrub.js';
 import { BUILD_FAILS_WHY, compare, readBase, CHECKS_WHY_MAX, type Base, type Kind, type Result, type SideRun } from './compare.js';
 import { copyOf, killAll, type Copy } from './copy.js';
 import { ANSI } from './lint-output.js';
-import { CHECKS_OUTPUT_MAX, isOpen, mergePart, type ChecksCommands, type ChecksRecord } from './record.js';
+import { CHECKS_FIX_ROUNDS, CHECKS_OUTPUT_MAX, isOpen, mergePart, type ChecksCommands, type ChecksRecord } from './record.js';
 import { switchedOff, type Switched } from './switched-off.js';
 
 export const KINDS: readonly Kind[] = ['lint', 'types'];
@@ -159,8 +159,10 @@ const sideRun = (r: Ran, root: string): SideRun => ({ exit: r.exitCode, timedOut
 /** True while `p` is the part of an earlier run of this code that still stands. */
 const stands = (o: ChecksInput, kind: Kind): boolean => {
   const p = o.prev?.parts[kind];
-  // A missing result that a person allowed for this code is not open, and is not run again.
-  return o.prev?.codeSig === o.codeSig && p !== undefined && p.command === o.commands[kind] && !(o.retry && p.state === 'none' && isOpen(p));
+  if (o.prev?.codeSig !== o.codeSig || p === undefined || p.command !== o.commands[kind]) return false;
+  // A missing result that a person allowed for this code is not open, and is not run again. One the builder can repair
+  // stands like a list of problems while a fix round is left: else a slow project runs both sides again and again.
+  return !(o.retry && p.state === 'none' && isOpen(p) && (!p.fixable || o.prev.fixRounds >= CHECKS_FIX_ROUNDS));
 };
 
 /**
