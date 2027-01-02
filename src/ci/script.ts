@@ -3421,7 +3421,7 @@ scan_end() {
     pushed=1
   fi
   [ -n "$pushed" ] || [ "$told" != "$seen" ] || return 0
-  # A new fresh repository: a \$(remote_tip) earlier in the loop removed the one FR still names.
+  # Reads the trusted files anew and scans: both work in the fresh repository.
   SCAN_SAID=""
   extract_trusted && evidence_times && scan_branch || { FAILED=1; return 0; }
   [ -z "$SCAN_OFF" ] || { TIP_SHA="$told"; return 0; }
@@ -4354,9 +4354,12 @@ AI_REVIEWED=""
 # Seconds of this step after which no new review-loop run starts (the run job allows 90 minutes; a run and its tests
 # can take 40).
 AI_TIME_BUDGET=1800
+# In a repository of its own, removed again: the one FR names stays (the subshell of \$(remote_tip) keeps no new name).
 remote_tip() {
-  fresh_repo
-  own_sha
+  local FR="" rc=0
+  fresh_repo && own_sha || rc=$?
+  rm -rf -- "\${FR:?}"
+  return "$rc"
 }
 # The decision answers and builder replies as recorded now (a review round done since they changed is progress).
 ai_answers_sig() {
