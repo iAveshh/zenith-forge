@@ -712,11 +712,29 @@ describe('look and make: the environment of the alerts workflow', () => {
     expect(own(l.changes).filter((w) => w.startsWith('environment'))).toEqual([]);
   });
 
-  it('says the repository secret where GitHub makes no environment', async () => {
+  it('says the repository secret where GitHub makes no environment, and does not ask for one in it', async () => {
     const h = hub({}, [[/^PUT environments\/zforge-alerts$/, { status: 422, message: 'Failed' }]]);
     const l = await look(P, cfg(), h.run, { rule: false });
     const done = await make(l.changes, h.run, h.terminal);
-    expect(done.refused.map((r) => r.why)).toEqual([expect.stringContaining('gh secret set ALERTS_TOKEN --repo o/r')]);
+    expect(done.refused.map((r) => r.why)).toEqual([expect.stringContaining('every workflow of the repository can read it: gh secret set ALERTS_TOKEN --repo o/r')]);
+    expect(h.asked.flatMap((a) => a.args)).not.toContain('ALERTS_TOKEN');
+    expect(done.noSecret).not.toContain('ALERTS_TOKEN');
+    expect(done.notes).toContain('secret ALERTS_TOKEN was not asked for: environment zforge-alerts is not there');
+  });
+
+  it('asks for a repository secret where the plan of a private repository has no environments', async () => {
+    const h = hub();
+    const run: FullRunner = async (cmd, args, ...rest) => {
+      if (args[1] === 'repos/o/r') return { stdout: JSON.stringify({ private: true, owner: { type: 'User' }, default_branch: 'main', permissions: { admin: true } }), stderr: '', exitCode: 0 };
+      if (args[1] === 'user') return { stdout: JSON.stringify({ login: 'o', plan: { name: 'free' } }), stderr: '', exitCode: 0 };
+      return h.run(cmd, args, ...rest);
+    };
+    const l = await look(P, cfg(), run, { rule: false });
+    expect(own(l.changes)).toEqual(['secret ALERTS_TOKEN (gh asks you for its value). The plan of this private repository has no environments, so every workflow of the repository can read it']);
+    await make(l.changes, run, h.terminal);
+    expect(h.asked.map((a) => a.args)).toContainEqual(['secret', 'set', 'ALERTS_TOKEN', '--repo', 'o/r']);
+    expect(h.writes().filter((c) => c.path.includes('zforge-alerts'))).toEqual([]);
+    expect(l.differs.filter((d) => d.what.includes('zforge-alerts'))).toEqual([]);
   });
 
   it('asks for nothing of it without `alerts`', async () => {

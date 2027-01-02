@@ -205,7 +205,7 @@ export function needs(cfg: ZforgeConfig, repo: string, organisation: boolean): N
           if (!await gh.privateWithoutEnvironments()) return { status: 'missing' };
           return {
             status: 'missing',
-            note: ` (the plan of this private repository has no environments: make ${ALERTS_SECRET} a repository secret, which other workflows can read)`,
+            note: ` (the plan of this private repository has no environments: make ${ALERTS_SECRET} a repository secret, which every workflow of the repository can read)`,
             how: `gh secret set ${ALERTS_SECRET} --repo ${repo}`,
           };
         }
@@ -217,7 +217,15 @@ export function needs(cfg: ZforgeConfig, repo: string, organisation: boolean): N
       },
     });
     secret(ALERTS_SECRET, ALERTS_ENVIRONMENT, undefined, ALERTS_ENVIRONMENT);
-    out.at(-1)!.alerts = true;
+    const key = out.at(-1)!;
+    key.alerts = true;
+    const find = key.check;
+    // Where the plan has no environments, `--env` would fail: then `how` is the repository secret.
+    key.check = async (gh) => {
+      const found = await find(gh);
+      if (found.status !== 'missing' || (await gh.environmentState(ALERTS_ENVIRONMENT)).state !== 'missing' || !await gh.privateWithoutEnvironments()) return found;
+      return { status: 'missing', note: ' (as a repository secret: every workflow of the repository can read it)', how: `gh secret set ${ALERTS_SECRET} --repo ${repo}` };
+    };
   }
   const app = cfg.github?.app;
   if (app?.enabled === true) {

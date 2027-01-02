@@ -18,7 +18,7 @@ You need a key of your tool that may only read events, and the short names of yo
 
    `alerts.url` is the address of your tool. It must be https, and GitHub's machines must reach it.
 2. Merge the pull request. It adds the workflow `zforge-alerts.yml`.
-3. Run `zforge setup`. It makes the environment `zforge-alerts`, open to your default branch only, and asks for the key (`ALERTS_TOKEN`). If your plan has no environments for private repositories, the key is a repository secret, which other workflows can read.
+3. Run `zforge setup`. It makes the environment `zforge-alerts`, open to your default branch only, and asks for the key (`ALERTS_TOKEN`). A private repository on a free plan has no environments: then it asks for the key as a repository secret, and every workflow of the repository can read it.
 4. Start the first read: `gh workflow run zforge-alerts.yml`. Then run `zforge check`.
 
 ## What you see

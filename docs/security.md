@@ -194,7 +194,7 @@ On GitHub, a round that changed no code is the last one. Without a repaired vers
 With `alerts` set, a second workflow reads your monitoring tool and opens issues ([guide](guides/alerts.md)). No agent and no model runs in it.
 
 - **Untrusted text.** Anyone can send an error, and the key for sending is public in every website. So the message, user, request, tags and breadcrumbs are never read into a ticket or a log. Only words that already stand in your repository or settings pass, plus numbers and dates in their right form.
-- **The key.** `ALERTS_TOKEN` may only read events. It is in the environment `zforge-alerts`, open to your default branch only, and one step of one job holds it. Without environments it is a repository secret, which other workflows can read.
+- **The key.** `ALERTS_TOKEN` may only read events. It is in the environment `zforge-alerts`, open to your default branch only, and one step of one job holds it. Without environments it is a repository secret, and every workflow of the repository can read it.
 - **Rights.** The job that reads holds no right to write. The job that writes (`issues: write`) holds no key and runs no code of your project.
 - **Nothing starts.** An issue by a bot and the label `zforge-alert` start no change. A person adds `zforge`.
 - **Public repositories** get no ticket unless `alerts.publicTickets` is `true`.
