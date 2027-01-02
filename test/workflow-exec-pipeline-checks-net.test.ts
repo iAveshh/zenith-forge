@@ -3,13 +3,22 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PRELUDE_CORE, PRELUDE_LOADER } from '../src/ci/script.js';
 import { checked, deployed, lintRuns, ok, record, stages, BAD, REPAIR } from './helpers/checks.js';
 import { EV, LABELED, toVerified, usePipelineBundle, type Obj } from './helpers/workflow-exec-pipeline.js';
 
-usePipelineBundle();
+// RUNNER_TEMP may not lie below /tmp, which each command of the checks covers with a folder of its own. The helper makes
+// its folders below tmpdir(), so TMPDIR moves before its set-up.
 let outsideTmp = '';
+beforeAll(() => {
+  vi.stubEnv('TMPDIR', (outsideTmp = mkdtempSync(join(homedir(), '.zforge-test-'))));
+});
+usePipelineBundle();
+afterAll(() => {
+  vi.unstubAllEnvs();
+  rmSync(outsideTmp, { recursive: true, force: true });
+});
 
 const SUDO = `#!/bin/bash
 while :; do case "$1" in -n | --preserve-env=*) shift ;; -u) shift 2 ;; --) shift; break ;; *) break ;; esac; done
@@ -21,14 +30,7 @@ exit 0
 `;
 
 describe('the lint and type checks in the workflow with the network limit on', () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
-    rmSync(outsideTmp, { recursive: true, force: true });
-  });
-
   it('run as the code account under the list of the tests, and their refused calls are recorded', () => {
-    // RUNNER_TEMP may not lie below /tmp, which each command of the checks covers with a folder of its own.
-    vi.stubEnv('TMPDIR', (outsideTmp = mkdtempSync(join(homedir(), '.zforge-test-'))));
     const p = checked('checks-net', { yaml: (t) => `${t}network: { mode: report, deps: [], tests: [] }\n` });
     writeFileSync(join(p.dir, 'bin/sudo'), SUDO, { mode: 0o755 });
     const log = join(p.dir, 'NETLOG');
