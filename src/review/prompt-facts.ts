@@ -23,6 +23,8 @@ export function reviewFactsText(o: {
   e2e: { start?: string | undefined; ready?: string | undefined; use: readonly string[] } | undefined; appStarted: boolean; previous: ReviewRecord | null;
   /** The test-integrity counts of the trusted review diff (null: unknown; absent: no sentence). Counts only, never a path. */
   integrity?: IntegrityCounts | null | undefined;
+  /** Packages that the package scan did not look at because their version is not known. */
+  unchecked?: number | undefined;
   /** The review level (config only). Only `max` adds a sentence. */
   level?: ReviewLevel | undefined;
   /** An answer round: the ids of the newly answered questions (trusted code, see answerRound). */
@@ -67,6 +69,10 @@ export function reviewFactsText(o: {
     parts.push('Trusted check: the test-integrity check could not be made for this change; check the test files yourself for removed or skipped tests.');
   } else if (t !== undefined && t.deleted + t.renamed + t.skips + t.binary > 0) {
     parts.push(`Trusted check: this change deletes ${t.deleted} test files, renames ${t.renamed}, adds ${t.skips} skip or focus markers and changes ${t.binary} test files as binary; find them in changed-files.txt and diff.patch and judge each: a test removed or skipped without a reason given in pr.md is a finding.`);
+  }
+  const missing = o.unchecked ?? 0;
+  if (missing > 0) {
+    parts.push(`Trusted check: ${missing} ${missing === 1 ? 'package of this change was' : 'packages of this change were'} not checked for known problems: no exact version for ${missing === 1 ? 'it' : 'them'} is in the package files. Nothing the security scan says covers ${missing === 1 ? 'it' : 'them'}.`);
   }
   const ac = o.spec === undefined ? 0 : criteriaCount(o.spec);
   if (ac > 0) {

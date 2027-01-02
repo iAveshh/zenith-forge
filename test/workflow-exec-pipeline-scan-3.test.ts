@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { command, finish, onMain, onMainNow, read, say } from './helpers/merge-line.js';
 import { fakeToken } from './helpers/scan.js';
+import { comment as say5, toReview } from './helpers/answers.js';
 import { COMMENT, EV, git, ISSUE, LABELED, pipeline, sh, toVerified, usePipelineBundle, type Pipe } from './helpers/workflow-exec-pipeline.js';
 usePipelineBundle();
 
@@ -41,6 +42,21 @@ describe('a dismissed STOP with the key scan on', { timeout: 900_000 }, () => {
     else p.runOut['code'] = p.codeSig(p.tip());
     ok(p.job('deploy', LABELED));
     expect(existsSync(join(p.dir, 'deployed.json'))).toBe(true);
+  });
+});
+
+describe('a comment that only moves how far /dismiss was read, with the key scan on', { timeout: 900_000 }, () => {
+  // zforge's posts stay on the pull request, as on GitHub: a later post then has nothing to add.
+  const KEEP = { GH_KEEP_POSTS: '1', GH_KEEP_REVIEWS: '1' };
+
+  it('is no new commit that the scan has not seen', () => {
+    const p = pipeline('scan-dismiss-read', { scan: true, aiReview: true });
+    ok(p.job('run', ISSUE, KEEP));
+    expect(stages(toReview(p, { ...KEEP, AGENT_ASK: 'd1' }).out).at(-1)).toBe('await-decision');
+    // `/dismiss stop` is for a checkpoint, so the review only notes how far it read: zforge commits that and posts nothing.
+    const j = ok(say5(p, '/dismiss stop I checked it', KEEP));
+    expect(stages(j.out), j.out).not.toContain('await-scan');
+    expect(about(p, 'new commits were not scanned yet')).toEqual([]);
   });
 });
 

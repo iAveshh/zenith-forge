@@ -29,6 +29,15 @@ The changelog lists what is new. The trial before the release ran five tickets o
 - **Only tests show:** the repairs of the faults that these trials found (SR1 to SR4, RT1 and RT2), a plain `git rm` by an agent, the setting for the thinking effort, "Answered" lines in a spec. RT2 and SR4 change only the agents' instructions; no test shows that an agent follows them.
 - **Left open in `settle`:** a workflow that is force-cancelled (no further job runs), a settle job that fails (it says so on the pull request), a run of the same change that reads the branch before the settle job has pushed, and a run that started on a killed job's records whose agent force-pushes the settle commit away and ends with success. With `network.mode: off` an agent runs as the same user as the job's own scripts and can make the job end with success without its later checks, so `settle` does not run then; with the limit on, the agent has its own account. `deploy.json` is not yet one of the run job's trusted records: a successful run job keeps one its agent pushed.
 
+## On main, after 2.4.1
+
+- **The package scan names what it could not check.** In 2.4.0 and 2.4.1 it said "nothing open" for a package whose version stands in another file, as with Spring Boot and .NET central versions. Now .NET central versions are checked, and every package without an exact version is counted and named as not checked. Seen on real GitHub on 2027-01-02 in a Java and a .NET ticket (`acceptance/portability.md`); a held package there is shown by tests only.
+- **.NET:** test folders such as `Shop.UnitTests`, a solution in `src/`, and the names of failing tests, also with Microsoft.Testing.Platform, whose `--solution` form was run with .NET SDK 10.0.116 here and 11.0.101 on GitHub. The rest is shown by tests only.
+- **Two project types at the root:** the set-up says which tests its command does not run. Shown by tests only.
+- **Real runs:** with the limit on, `dotnet` works for the agent, and a Java test in a class marked `@DisabledInNativeImage` is no longer refused as skipped. Nor is a test with a variable named `skip` or `pending`.
+- **Network limit:** the agent gets the packages the install step downloaded. Before, with the limit on, a builder could run no test of a project whose packages are kept outside the work tree (seen on real GitHub with Rust). Seen on real GitHub with Rust on 2027-01-02; Go and .NET with real separate accounts only.
+- **After `/dismiss`** zforge no longer says that its own record was not scanned. Shown by a test.
+
 ## New in 2.4.1
 
 For a private zenith-forge repository (`superpowers/specs/2027-01-02-private-repository-design.md`). Published and checked on 2027-01-02 while the repository was public.
@@ -41,8 +50,8 @@ For a private zenith-forge repository (`superpowers/specs/2027-01-02-private-rep
 
 ## New in 2.4.0
 
-- **Your answer on a pull request reaches the agent that asked** ([daily use](daily-use.md#if-you-approve)): shown by tests, with the whole pipeline against stand-ins. Not seen on real GitHub yet.
-- **Approved tests in a merge conflict** (PR 127): shown by tests only (ML-32 to ML-34 of `acceptance/merge-line.md`).
+- **Your answer on a pull request reaches the agent that asked** ([daily use](daily-use.md#if-you-approve)): seen on real GitHub on 2027-01-02 for a build that was cancelled (Go ticket, `acceptance/portability.md`). The other stages are shown by tests, with the whole pipeline against stand-ins.
+- **Approved tests in a merge conflict** (PR 127): ML-32 half seen on real GitHub, ML-33 and ML-34 shown by tests only (`acceptance/merge-line.md`).
 
 - **The scan for leaked keys** ([security](security.md#keys-and-passwords)): built (PR 129), with tests against stand-ins and with the real program on Linux. Seen on real GitHub on 2027-01-01 on two tickets in the pastebin trial, with a made-up key that was found, taken out, held and allowed (`acceptance/security-scan.md`). Merged on 2027-01-01, after release 2.3.0. On Windows a local run that found a key and pushed nothing, a clean one and the hook with a real agent were seen on 2027-01-02. Typing the answer to the question before the push was not tried for real.
 - **The scan for vulnerable packages** ([security](security.md#packages-with-known-problems)): built (PR 130), with tests against stand-ins and with the real OSV-Scanner 2.8.1 on Linux. Seen on real GitHub on 2027-01-01 on two tickets in the pastebin trial: a vulnerable package was found, repaired by the agent in one ticket and allowed by a person in the other (`acceptance/security-scan.md`). Only npm packages were tried there. Merged with PR 130, after release 2.3.0. Nothing was run on Windows or macOS.
@@ -62,7 +71,7 @@ For a private zenith-forge repository (`superpowers/specs/2027-01-02-private-rep
 | Network limits | the rows on a real runner pass, except where noted below (`acceptance/network-limits.md`) |
 | Your CI in the loop | checks read and counted, fix rounds, the deploy refused after a check turned red, a required check from classic protection; one from a ruleset, read with a person's token only (`acceptance/cloud-local.md`) |
 | Outside services | Testcontainers, local service containers with `environments` and `needs`, a service in the project's own CI (`acceptance/cloud-local.md`) |
-| Languages | Python, Go, Rust, Java and .NET set up on GitHub's runner; one whole ticket on a Python project (`acceptance/portability.md`) |
+| Languages | Python, Go, Rust, Java and .NET set up on GitHub's runner; whole tickets from label to merge on Python, Java, .NET, Go and Rust projects (`acceptance/portability.md`) |
 | A project's own `.github` | a Conventional Commits title, the project's pull request template, Dependabot leaving `zforge.yml` alone |
 | Trusted format | `stack.formatCommand` formatted a change's files |
 | Jira | tickets started by dispatch and reported on, with a CI agent and in a local run (`acceptance/jira.md`) |

@@ -6,6 +6,8 @@ import { parseArgs } from 'node:util';
 import { holdsSecret, HTTP_METHODS, httpRequest, parseHeader, ReviewHttpRefused, reviewOrigin, reviewUrl, runScreenshot, screenshotPath, type FetchLike, type HttpMethod, type SpawnLike } from '../review/http.js';
 import { answerRoundIn, parseAnswers } from '../review/answer-round.js';
 import { readSpecText, reviewFactsText } from '../review/prompt-facts.js';
+import { scanRecord } from '../gates/facts.js';
+import { uncheckedPackages } from '../scan/record.js';
 import { depthOf, levelModel, levelsInUse, reviewLevel, secondLookLevel, type ReviewLevel } from '../review/level.js';
 import { ciReviewerHarness, modelId, type ZforgeConfig } from '../config/schema.js';
 import { countsText, integrityCounts, parseCounts, testIntegrity } from '../evidence/test-integrity.js';
@@ -674,7 +676,9 @@ export async function reviewFacts(argv: string[]): Promise<number> {
   if (typeof given === 'string' && counts === undefined) throw new UsageError('--integrity must be four non-negative integers d,r,s,b or unknown');
   const tier = tierFlag(v['tier']);
   const e2e = config(v).aiReview.e2e;
+  const unchecked = uncheckedPackages(scanRecord(join(folder.root, 'security-scan.json')), config(v).securityScan);
   const text = reviewFactsText({
+    unchecked,
     e2e, level: reviewLevel(config(v).aiReview, tier), appStarted: started === 'yes', previous: readReviewRecord(folder.root), spec: readSpecText(folder.root), answers: answerIds, questions,
     ...(typeof given === 'string' ? { integrity: counts ?? null } : {}),
   });

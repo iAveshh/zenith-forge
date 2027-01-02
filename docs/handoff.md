@@ -86,7 +86,7 @@ Everything here is merged into `main`.
 | AI reviewer | a read-only reviewer that can run the app; findings, decisions, `/dismiss`, levels, an optional second look | [AI review](guides/ai-review.md) |
 | Jira tickets | start by dispatch, report back on the ticket | [Jira](guides/jira.md) |
 | Your CI in the loop, outside services, network limits | checks of your own CI, service containers, limits on where agents can connect | [your CI](guides/your-ci.md), [services](guides/services.md), [network](guides/network.md) |
-| Any project by configuration | language detection, `stack.tools`, one `model` setting | [settings](settings.md) |
+| Any project by configuration | language detection, `stack.tools`, one `model` setting. Whole tickets seen on TypeScript, Python, Java, .NET, Go and Rust projects | [settings](settings.md) |
 | Status app | read-only cards: the changes in flight, spend for each pull request and each agent, 14-day figures; the board with spend (2026-12-24) is not yet seen in a host | [`status-app.md`](status-app.md) |
 | Merge line | finished changes land one after another, tested together; the builder solves text conflicts. Tested against stand-ins, partly seen on real GitHub on 2026-12-25 and 26 (`acceptance/merge-line.md`) | [merge line](daily-use.md#the-merge-line), design `superpowers/specs/2026-12-24-merge-line-design.md` |
 | zforge's own name | the zforge line on every post; optionally your own GitHub App as author (`zforge identity`). Seen on real GitHub on 2026-12-31 in the pastebin trial, on two tickets | [guide](guides/identity.md) |
@@ -214,6 +214,7 @@ From the owner. They still apply.
 | `iAveshh/zenith-forge` | public | zforge; default branch `main` |
 | `iAveshh/zforge-trial-pastebin` | public | the trial: a copy of a real app with branch protection and its own CI; default branch `goshujin` |
 | `iAveshh/zforge-trial-python` | private | a whole ticket on a Python project |
+| `iAveshh/zforge-trial-java`, `-dotnet`, `-go`, `-rust` | public | six whole tickets on copies of open source apps, 2027-01-02 (`acceptance/portability.md`) |
 | `iAveshh/zforge-bench` | private | the test-ticket set |
 | `iAveshh/zforge-trial-setup` | private | a project set up from nothing with `zforge setup` |
 | `iAveshh/factory-acceptance-env` | public | tests of the GitHub environment approval |

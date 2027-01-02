@@ -935,6 +935,19 @@ describe("installZforge: the client's own tools (trial findings)", () => {
     expect(installZforge(base(repo('no-eslint'))).warnings.join('\n')).not.toContain('.zforge/**');
   });
 
+  it('a client whose build runs the nohttp check is told to leave the zforge folders out of it', () => {
+    for (const [i, f] of ['pom.xml', 'build.gradle', 'build.gradle.kts'].entries()) {
+      const d = repo(`nohttp-${i}`);
+      writeFileSync(join(d, f), 'io.spring.nohttp:nohttp-checkstyle\n');
+      const said = installZforge(base(d)).warnings.join('\n');
+      expect(said, f).toContain('nohttp');
+      for (const folder of ['.zforge', '.claude', 'zforge-evidence', 'zforge-work']) expect(said, f).toContain(folder);
+    }
+    const plain = repo('no-nohttp');
+    writeFileSync(join(plain, 'pom.xml'), '<project/>\n');
+    expect(installZforge(base(plain)).warnings.join('\n')).not.toContain('nohttp');
+  });
+
   it("writes the repository's own default branch into a new zforge.yaml", () => {
     const d = repo('branch');
     spawnSync('git', ['-C', d, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/goshujin']);
@@ -1935,6 +1948,23 @@ describe('installZforge: stack commands come from the project', () => {
     expect(loadConfig(join(d, 'zforge.yaml')).stack.installCommand).toBeUndefined();
     expect(read(d, 'zforge.yaml')).not.toContain('installCommand');
     expect(read(d, '.github/workflows/zforge.yml')).not.toContain('id: deps');
+  });
+
+  it('says which tests do not run when there are two project types', () => {
+    const d = repo('detect-two-tested');
+    writeFileSync(join(d, 'pom.xml'), '<project/>');
+    writeFileSync(join(d, 'go.mod'), 'module x\n');
+    const r = installZforge(base(d));
+    expect(r.warnings).toContainEqual(expect.stringMatching(/^zforge\.yaml: only "go test \.\/\.\.\." runs, so the tests of "mvn -B test"/));
+  });
+
+  it('a solution in src/: the restore command names it, and obj/ must be ignored', () => {
+    const d = repo('detect-dotnet-src');
+    mkdirSync(join(d, 'src'), { recursive: true });
+    writeFileSync(join(d, 'src', 'Shop.sln'), '');
+    const r = installZforge(base(d));
+    expect(loadConfig(join(d, 'zforge.yaml')).stack).toMatchObject({ testCommand: 'dotnet test src/Shop.sln', installCommand: 'dotnet restore src/Shop.sln' });
+    expect(r.warnings).toContainEqual(expect.stringContaining('add obj/ to .gitignore'));
   });
 
   it('an unknown project gets a placeholder that validate-config refuses', async () => {

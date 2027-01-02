@@ -7,7 +7,8 @@ import { posix } from 'node:path';
 import picomatch from 'picomatch';
 import { parse as parseYaml, parseAllDocuments } from 'yaml';
 
-export interface OsvPackage { file: string; name: string; version: string }
+/** `local`: a package of the project itself, as a workspace member in a lock file, which has no version. */
+export interface OsvPackage { file: string; name: string; version: string; ecosystem?: string; local?: true }
 
 export interface StaleInput {
   /** The package files of the change. */

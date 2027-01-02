@@ -619,7 +619,8 @@ function stackWarnings(found: DetectedStack | null): string[] {
   const also = found.also.length > 0 ? ` (also seen: ${oneLine(found.also.join(', '))})` : '';
   const warning = found.warning === undefined ? undefined : oneLine(found.warning);
   if (found.testCommand === TEST_COMMAND_UNSET) return [`zforge.yaml: ${warning}${also}; set stack.testCommand; validate-config fails until you do`];
-  return [`zforge.yaml: stack commands were guessed from ${oneLine(found.from)}${also}; check them`, ...(warning === undefined ? [] : [`zforge.yaml: ${warning}`])];
+  const more = [warning, found.unrun === undefined ? undefined : oneLine(found.unrun)].flatMap((w) => (w === undefined ? [] : [`zforge.yaml: ${w}`]));
+  return [`zforge.yaml: stack commands were guessed from ${oneLine(found.from)}${also}; check them`, ...more];
 }
 
 /** git's own answer about one path; false also when it cannot answer (not a repository, no git). */
@@ -650,7 +651,7 @@ function installLeftovers(root: string, command: string | undefined): string[] {
     // `npm install` is guessed only without a lock file, and always writes one.
     return [...ignore('node_modules/', 'node_modules/x'), ...(command === 'npm install' ? [`commit package-lock.json: ${refuses}`] : [])];
   }
-  if (command === 'dotnet restore') return ignore('obj/', 'obj/x');
+  if (/^dotnet restore( [A-Za-z0-9._/-]+)?$/.test(command)) return ignore('obj/', 'obj/x', ...(command.includes(' src/') ? ['src/x/obj/x'] : []));
   if (command.startsWith('composer install')) return [...ignore('vendor/', 'vendor/x'), ...commit('composer.lock')];
   if (command === 'cargo fetch') return commit('Cargo.lock');
   return [];
@@ -1176,6 +1177,10 @@ export function installZforge(opts: InstallOptions): InstallResult {
   }
   if (ESLINT_CONFIGS.some((f) => existsSync(join(root, f)))) {
     result.warnings.push("ESLint is configured: add '.zforge/**' to its ignores (the installer does not edit your lint config), or your lint check fails on the zforge bundle");
+  }
+  // Spring's nohttp check reads every file of the repository, whatever .gitignore says.
+  if (['pom.xml', 'build.gradle', 'build.gradle.kts'].some((f) => existsSync(join(root, f)) && readFileSync(join(root, f), 'utf8').includes('nohttp'))) {
+    result.warnings.push('Your build runs the nohttp check, which reads every file: leave .zforge, .claude, zforge-evidence and zforge-work out of it (the installer does not edit your build files), or your build fails on zforge\'s files');
   }
 
   // 3b. ticket form (a managed file: a client's own file of this name is kept, with the local-edit warning)

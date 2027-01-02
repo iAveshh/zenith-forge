@@ -212,8 +212,9 @@ function readReport(path: string, within: (path: string) => string | null): { pr
         if (found === null) return null;
         problems.push(...found);
         // packageProblems has seen that both are texts.
-        const { name, version } = (entry as { package: OsvPackage }).package;
-        packages.push({ file, name, version });
+        const { name, version, ecosystem, purl } = (entry as { package: OsvPackage & { purl?: unknown } }).package;
+        const local = version === '' && typeof purl === 'string' && purl.includes('source=LOCAL');
+        packages.push({ file, name, version, ecosystem, ...(local ? { local: true as const } : {}) });
       }
     }
     return { problems, packages };

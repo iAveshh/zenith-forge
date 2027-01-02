@@ -182,6 +182,53 @@ describe('other languages', () => {
   });
 });
 
+describe('Java: an annotation that only starts like a skip', () => {
+  // The header of spring-petclinic's OwnerControllerTests.
+  const petclinic = (...on: string[]): string => src('@WebMvcTest(OwnerController.class)', ...on, 'class OwnerControllerTests {', '',
+    '\t@Test', '\tvoid processFindFormRequestsTenOwnersPerPage() throws Exception {', '\t}', '', '}');
+  const J = 'src/test/java/OwnerControllerTests.java';
+  const NAME = ['processFindFormRequestsTenOwnersPerPage'];
+  it('a class left out of native and AOT runs only still runs', () => {
+    look(petclinic('@DisabledInNativeImage', '@DisabledInAotMode'), NAME, 'runs', J);
+    look(petclinic('@org.springframework.test.context.aot.DisabledInAotMode', '@org.springframework.test.context.DisabledInNativeImage'), NAME, 'runs', J);
+  });
+  it('every other @Disabled... and @Ignore... skips, also beside the two', () => {
+    for (const a of ['@DisabledOnOs(OS.LINUX)', '@DisabledIfEnvironmentVariable(named = "CI", matches = "true")', '@DisabledIf("off")', '@DisabledForJreRange(min = JRE.JAVA_17)',
+      '@org.junit.jupiter.api.Disabled', '@DisabledInNativeImageToo', '@IgnoreIf({ true })']) look(petclinic('@DisabledInAotMode', a), NAME, 'skipped', J);
+    look(src('class SumsSpec {', '  @IgnoreIf({ true })', '  def testAddsUp() {', '  }', '}'), ['testAddsUp'], 'skipped', 'SumsSpec.groovy');
+  });
+  it('@Disabled and @Ignore still skip', () => {
+    for (const a of ['@Disabled', '@Disabled("why")', '@Ignore', '@Disabled // later']) look(petclinic('@DisabledInAotMode', a), NAME, 'skipped', J);
+  });
+  it('assumeTrue(false) skips, a value whose name starts with false does not', () => {
+    const t = (arg: string): string => src('class SumsTest {', '  @Test', '  void addsUp() {', `    assumeTrue(${arg});`, '  }', '}');
+    look(t('false'), ['addsUp'], 'skipped', 'SumsTest.java');
+    look(t('false, "later"'), ['addsUp'], 'skipped', 'SumsTest.java');
+    look(t('falsePositivesAllowed'), ['addsUp'], 'runs', 'SumsTest.java');
+  });
+});
+
+describe('a line that starts with skip or pending', () => {
+  const rb = (line: string): string => src('def test_adds', `  ${line}`, '  assert true', 'end');
+  it('skips a Ruby test when it is a call', () => {
+    for (const line of ["skip 'x'", 'skip("x")', 'skip', 'pending', 'skip if old?', "pending 'later'", 'skip :slow']) look(rb(line), ['test_adds'], 'skipped', 'a_test.rb');
+    look(src('check_it() {', '  skip "no server"', '}'), ['check_it'], 'skipped', 'test/run.sh');
+  });
+  it('skips in every language: a skip that was imported, ScalaTest pending', () => {
+    look(src('from pytest import skip', '', 'def test_adds():', '    skip("later")', '    assert True'), ['test_adds'], 'skipped', 'tests/test_a.py');
+    look(src('class SumsTest {', '  @Test', '  def addsUp(): Unit = {', '    pending', '  }', '}'), ['addsUp'], 'skipped', 'SumsTest.scala');
+    for (const line of ['skip == true', 'pending(1);', 'skip, take']) look(rb(line), ['test_adds'], 'skipped', 'a_test.rb');
+  });
+  it('is no skip as an assignment or a longer word', () => {
+    for (const line of ['skip = 10', 'skip := 10', 'pending = [1]', 'pending += 1', 'pending ||= []', 'skip, take = page', 'skip, take := page()', 'skip++', 'pending <- job',
+      'pending[0] = 1', 'skip: int = 0', 'skip: true,', 'pending.append(1)', 'skipped 1', 'skip_auth', 'pending?']) {
+      look(rb(line), ['test_adds'], 'runs', 'a_test.rb');
+    }
+    look(src('def test_adds():', '    pending = [1]', '    assert pending'), ['test_adds'], 'runs', 'tests/test_a.py');
+    look(src('package a', 'func TestPage(t *testing.T) {', '\tvar (', '\t\tskip int', '\t\tpending []string', '\t)', '\tskip = 10', '}'), ['TestPage'], 'runs', 'a_test.go');
+  });
+});
+
 describe('a name the plain reading found before is still found, with the same answer', () => {
   it('go suites, packages and methods', () => {
     const go = src('package a', 'func TestSuite(t *testing.T) { suite.Run(t, new(S)) }', 'func (s *S) TestMethod() { s.True(true) }', 'func TestOff(t *testing.T) { t.Skip() }');

@@ -15,6 +15,8 @@ export interface DetectedStack {
   also: string[];
   /** What the person must still do before these commands work. */
   warning?: string;
+  /** Said when another project type has tests that testCommand does not run. */
+  unrun?: string;
 }
 
 /** Scaffolded as the test command when no project type is found; validate-config refuses it. */
@@ -34,6 +36,14 @@ const BRINGS_PYTEST = new Set(['pytest', 'pytest-asyncio', 'pytest-cov', 'pytest
 const TEST_NAMES = ['test', 'tests', 'testing', 'dev'];
 /** A name that can go into a command as it is. */
 const SAFE_NAME = /^[A-Za-z0-9._-]+$/;
+const SOLUTION = /\.slnx?$/;
+/** MSBuild counts these beside a solution: a bare `dotnet test` fails when there is more than one (MSB1011). */
+const DOTNET_PROJECT = /\.[^.]+proj$/;
+/**
+ * The test runner of .NET in global.json, which may hold comments, so it is not read as JSON. With it the
+ * .NET 10 SDK takes a solution only after `--solution` and a project only after `--project`; .NET 11 takes both forms.
+ */
+const TESTING_PLATFORM = /"runner"\s*:\s*"Microsoft\.Testing\.Platform"/;
 /** Strings, comments, brackets, `=`, newlines and bare words; commas and blanks are skipped. */
 const TOML_TOKEN = /"""[\s\S]*?(?:"""|$)|\'\'\'[\s\S]*?(?:\'\'\'|$)|"[^"\\\n]*(?:\\.[^"\\\n]*)*"|"[^\n]*|'[^'\n]*'|#[^\n]*|[\[\]{}=\n]|[^\s"'#[\]{}=,]+/g;
 
@@ -101,7 +111,7 @@ function pytestIn(toml: string): { project: boolean; extra?: string; group?: str
   };
 }
 
-type Commands = Omit<DetectedStack, 'tools' | 'also'>;
+type Commands = Omit<DetectedStack, 'tools' | 'also' | 'unrun'>;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -112,7 +122,22 @@ function lacksTest(pkg: unknown): boolean {
   return typeof test !== 'string' || test.trim() === '' || test.includes('no test specified');
 }
 
-/** Root folder only. Symlinks are never followed: a marker is a regular file. */
+const andList = (items: string[]): string => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
+
+/**
+ * One test command is written. A type of another language with a command of its own is named (Maven beside Gradle are
+ * two ways to build one project). Both cannot be chained in zforge.yaml: stack commands take no shell characters.
+ */
+function unrunWarning(chosen: Commands, others: Commands[]): string | undefined {
+  if (chosen.testCommand === TEST_COMMAND_UNSET) return undefined;
+  const left = others.filter((c) => c.testCommand !== TEST_COMMAND_UNSET && c.language !== chosen.language);
+  if (left.length === 0) return undefined;
+  const installs = left.flatMap((c) => (c.installCommand === undefined ? [] : [`"${c.installCommand}"`]));
+  const install = installs.length === 0 ? '' : `; their installs (${installs.join(', ')}) belong in stack.installCommand the same way`;
+  return `only "${chosen.testCommand}" runs, so the tests of ${andList(left.map((c) => `"${c.testCommand}" (${c.from})`))} do not: to run them too, put the commands in one script of your project and set stack.testCommand to run it, for example "sh test.sh" (a command with && is refused)${install}`;
+}
+
+/** Root folder only, but for one solution in `src/`. Symlinks are never followed: a marker is a regular file. */
 export function detectStack(root: string): DetectedStack | null {
   const stat = (name: string): Stats | undefined => {
     try {
@@ -172,6 +197,42 @@ export function detectStack(root: string): DetectedStack | null {
     return simple(files.join(' and '), 'python', 'python3 -m pytest', `python3 -m pip install ${files.map((f) => `-r ${f}`).join(' ')}`);
   };
 
+  const dotnet = (): Commands | undefined => {
+    const solutions = names.filter((n) => SOLUTION.test(n) && has(n));
+    const projects = names.filter((n) => DOTNET_PROJECT.test(n) && has(n));
+    const count = solutions.length + projects.length;
+    const platform = TESTING_PLATFORM.test(text('global.json') ?? '');
+    const safe = (name: string): boolean => SAFE_NAME.test(name) && !name.startsWith('-');
+    // `from` is the solution or project; `target`: the commands name it.
+    const of = (from: string, target?: string, warning?: string): Commands => {
+      const to = target === undefined ? '' : ` ${target}`;
+      // A name that cannot go into a command is left out: a bare dotnet test finds the one there is.
+      const tested = platform && (target !== undefined || safe(from)) ? ` ${SOLUTION.test(from) ? '--solution' : '--project'} ${from}` : to;
+      return { language: 'csharp', testCommand: `dotnet test${tested}`, installCommand: `dotnet restore${to}`, from, ...(warning !== undefined && { warning }) };
+    };
+    const none = (from: string, warning: string): Commands => ({ language: 'csharp', testCommand: TEST_COMMAND_UNSET, from, warning });
+    // A command names `folder` + `name`; a name that starts with `-` would be read as an option.
+    const named = (folder: string, name: string, warning?: string): Commands =>
+      safe(name)
+        ? of(`${folder}${name}`, `${folder}${name}`, warning)
+        : none(`${folder}${name}`, `the name of ${folder}${name} cannot go into a command as it is: rename it, or give the command that runs your tests`);
+
+    if (count === 0) {
+      // A linked folder is not followed.
+      if (stat('src')?.isDirectory() !== true) return undefined;
+      const inSrc = readdirSync(join(root, 'src')).filter((n) => SOLUTION.test(n) && has(`src/${n}`));
+      return inSrc.length === 1 ? named('src/', inSrc[0]!) : undefined;
+    }
+    const [solution, ...more] = solutions;
+    const marker = solution ?? projects.find((n) => n.endsWith('.csproj'));
+    if (marker === undefined) return undefined;
+    if (count === 1) return of(marker);
+    if (solution === undefined) {
+      return none(marker, `several project files and no solution (${projects.join(', ')}), so a bare dotnet test fails: add a solution, or give the command that runs your tests`);
+    }
+    return named('', solution, more.length === 0 ? undefined : `several solutions at the root, and the commands name only ${solution}, not ${more.join(', ')}: check that it holds your tests`);
+  };
+
   // Editable: a plain `pip install .` copies the package, so the tests would still run the code from before the change.
   const editable = (): Commands | undefined => {
     const c = simple(first('pyproject.toml', 'setup.py'), 'python', 'python3 -m pytest', 'python3 -m pip install -e .');
@@ -199,13 +260,16 @@ export function detectStack(root: string): DetectedStack | null {
     simple(first('Cargo.toml'), 'rust', 'cargo test', 'cargo fetch', 'cargo build'),
     simple(first('mvnw'), 'java', 'sh mvnw -B test') ?? simple(first('pom.xml'), 'java', 'mvn -B test'),
     simple(first('gradlew'), 'java', 'sh gradlew test') ?? simple(first('build.gradle', 'build.gradle.kts'), 'java', 'gradle test'),
-    simple(names.find((n) => /\.(sln|slnx|csproj)$/.test(n) && has(n)), 'csharp', 'dotnet test', 'dotnet restore'),
+    dotnet(),
     has('Gemfile') ? { language: 'ruby', testCommand: TEST_COMMAND_UNSET, from: 'Gemfile', warning: RUBY_WARNING } : undefined,
     simple(first('composer.json'), 'php', 'composer test', 'composer install --no-interaction'),
   ].filter((c): c is Commands => c !== undefined);
   // A package.json without a test script, beside a type with a test command, is likely there for tooling only.
-  // A type with a warning of its own is no better: its command would not work as it is.
-  const tested = found[0]?.warning === NO_TEST_WARNING ? found.findIndex((c) => c.testCommand !== TEST_COMMAND_UNSET && c.warning === undefined) : -1;
+  // A type with a warning of its own is no better: its command would not work as it is. A .NET command with a
+  // warning does work.
+  const tested = found[0]?.warning === NO_TEST_WARNING
+    ? found.findIndex((c) => c.testCommand !== TEST_COMMAND_UNSET && (c.warning === undefined || c.language === 'csharp'))
+    : -1;
   if (tested > 0) found.unshift(...found.splice(tested, 1));
   const [chosen, ...others] = found;
   if (chosen === undefined) return null;
@@ -223,5 +287,6 @@ export function detectStack(root: string): DetectedStack | null {
     ...(nodeVersion !== undefined && Number(nodeVersion.split('.')[0]) >= MIN_NODE_TOOL && { node: nodeVersion }),
     ...(python !== undefined && { python }),
   };
-  return { ...chosen, ...(Object.keys(tools).length > 0 && { tools }), also: others.map((c) => c.from) };
+  const unrun = unrunWarning(chosen, others);
+  return { ...chosen, ...(unrun !== undefined && { unrun }), ...(Object.keys(tools).length > 0 && { tools }), also: others.map((c) => c.from) };
 }

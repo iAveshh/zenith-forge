@@ -1483,6 +1483,29 @@ describe('zforge setup, a package.json without a test script that works', () => 
     expect(r.out).toContain('Also found: package.json and package-lock.json.');
   });
 
+  it('two project types with tests: the terminal and the pull request say which do not run', async () => {
+    const s = scene({ ...NODE, 'pom.xml': '<project/>' });
+    const r = await setup(s, [], { say: ENTER });
+    expect(r, r.err).toMatchObject({ code: 0 });
+    expect(r.out).toContain('! only "npm test" runs, so the tests of "mvn -B test"');
+    expect(s.posted().body.match(/only "npm test" runs/g)).toHaveLength(1);
+  });
+
+  it('two project types and a test command of one\'s own: nothing is said in the pull request', async () => {
+    const s = scene({ ...NODE, 'pom.xml': '<project/>' });
+    const r = await setup(s, [...AGENT.slice(0, 2), '--test', 'sh test.sh', '--yes', '--yes-github']);
+    expect(r, r.err).toMatchObject({ code: 0 });
+    expect(r.out).not.toContain('only "npm test" runs');
+    expect(s.posted().body).not.toContain('only "npm test" runs');
+  });
+
+  it('two project types, only the install command changed: the pull request still says it', async () => {
+    const s = scene({ ...NODE, 'pom.xml': '<project/>' });
+    const r = await setup(s, [...AGENT.slice(0, 2), '--install', 'npm ci --ignore-scripts', '--yes', '--yes-github']);
+    expect(r, r.err).toMatchObject({ code: 0 });
+    expect(s.posted().body).toContain('only "npm test" runs');
+  });
+
   it('when no other project type has a test command, the other type is still named', async () => {
     const s = scene({ ...INIT, Gemfile: '' });
     const r = await setup(s, [], { say: ['make test', '', '', '', 'y'] });

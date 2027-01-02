@@ -54,6 +54,21 @@ describe('W83: the failing tests as the output shows them', () => {
     ['maven', '[ERROR] adds(com.x.MathTest)  Time elapsed: 0.1 s  <<< FAILURE!\n', ['adds(com.x.MathTest)']],
     ['gradle', 'MathTest > adds() FAILED\n', ['MathTest > adds()']],
     ['tap', 'not ok 3 - adds two\n', ['adds two']],
+    ['dotnet', '  Failed Shop.UnitTests.BasketTests.AddsItem [12 ms]\n  Error Message:\n', ['Shop.UnitTests.BasketTests.AddsItem']],
+    ['dotnet under a second, a minute', '  Failed Shop.Tests.A.Quick [< 1 ms]\n  Failed Shop.Tests.A.Slow [1 m 2 s]\n', ['Shop.Tests.A.Quick', 'Shop.Tests.A.Slow']],
+    ['xunit, each test once, with theory arguments', [
+      '[xUnit.net 00:00:00.50]     Shop.Tests.A.Many(n: 1, s: "a [b] 2 s") [FAIL]',
+      '[xUnit.net 00:00:00.51]     Shop.Tests.A.Adds [FAIL]',
+      '  Failed Shop.Tests.A.Many(n: 1, s: "a [b] 2 s") [3 ms]',
+      '  Failed Shop.Tests.A.Adds [12 ms]',
+      'Failed!  - Failed:     2, Passed:     0, Skipped:     0, Total:     2, Duration: 20 ms - Shop.Tests.dll (net8.0)',
+    ].join('\n'), ['Shop.Tests.A.Many(n: 1, s: "a [b] 2 s")', 'Shop.Tests.A.Adds']],
+    ['dotnet summary lines are no test', 'Failed!  - Failed:     1, Passed:     2, Skipped:     0, Total:     3, Duration: 20 ms - S.dll (net8.0)\nFailed to restore /a/b.csproj [/a/App.sln]\n', []],
+    ['dotnet with Microsoft.Testing.Platform', [
+      'failed Row (3,"a b") (27ms)', '  Assert.Fail failed. no', 'failed Adds_two (1s 027ms)', 'failed Shop.Tests.A.Slow (1m 02s 027ms)',
+      '/tmp/mtp/A.Tests/bin/Debug/net10.0/A.Tests.dll (net10.0|x64) failed with 2 error(s) (287ms)', '  failed: 2',
+    ].join('\n'), ['Row (3,"a b")', 'Adds_two', 'Shop.Tests.A.Slow']],
+    ['a failed step is no test', 'failed to restore (see above)\n  failed: 2\nA.dll (net10.0|x64) failed with 2 error(s) (287ms)\n', []],
     ['only a file', 'FAIL src/a.test.js\n', ['src/a.test.js']],
   ];
   it.each(cases)('%s', (_, out, names) => expect(failingTests(out)).toEqual(names));

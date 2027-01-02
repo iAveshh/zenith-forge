@@ -132,6 +132,7 @@ export async function commands(x: Context, found: DetectedStack | null): Promise
   sayAlso(detected);
   const why = lacks(detected);
   if (why !== undefined) say(`  ! ${plain(why)}`);
+  if (detected.unrun !== undefined && given(test, detected.testCommand) === detected.testCommand) say(`  ! ${plain(detected.unrun)}`);
   if (flagged) return stack(given(test, detected.testCommand)!, given(install, detected.installCommand), given(build, detected.buildCommand));
   if (await yesNo(x, 'Use these commands?', 'y', '--test <command>')) {
     if (detected.installCommand !== undefined || taken(x) !== undefined) return undefined;

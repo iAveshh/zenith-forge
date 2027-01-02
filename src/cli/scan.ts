@@ -65,6 +65,7 @@ const seen = (r: ScanRecord | null, modes: ScanModes): string =>
     modes.secrets === 'stop' && r !== null && r.failed !== null, r?.fixRounds ?? 0, r?.fixFrom ?? '', (r?.keys ?? []).map((k) => [k.id, k.state, k.inTip, k.confidence]), (r?.moreSerious ?? 0) > 0,
     modes.packages === 'stop' && (r?.packages?.failed ?? null) !== null,
     (r?.packages?.found ?? []).map((f) => [f.id, f.state, f.level]).sort(([a], [b]) => (a! < b! ? -1 : 1)), (r?.packages?.moreSerious ?? 0) > 0,
+    r?.packages?.unchecked ?? 0,
   ]);
 
 /** OSV-Scanner for one run: in the runner's own folder, or in one that is removed afterwards. */

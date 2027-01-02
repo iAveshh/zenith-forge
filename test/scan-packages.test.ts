@@ -8,8 +8,10 @@ import { runOsv, type OsvRun } from '../src/scan/osv.js';
 import { readRequirements } from '../src/scan/requirements.js';
 import { PACKAGE_FILE_FAMILIES, scanPackages, type PackageFinding } from '../src/scan/packages.js';
 import { mergePackages } from '../src/scan/record.js';
+import { centralVersions, pomVersions, projectVersions } from '../src/scan/manifests.js';
+import { noManifests, readManifest, unversionedOf } from '../src/scan/versions.js';
 import { PACKAGE_FILES } from '../src/config/schema.js';
-import type { ToolResult } from '../src/scan/tool.js';
+import { OSV_VERSION, type ToolResult } from '../src/scan/tool.js';
 import { lookingOsv, newRepo, osvStandIn, type Repo } from './helpers/scan.js';
 
 const posix = process.platform !== 'win32';
@@ -56,7 +58,7 @@ const vulnerability = (id: string, name: string, ranges: unknown[], over: object
 describe.skipIf(!posix)('runOsv', () => {
   it('ends with 0: the files that were read and no problem', async () => {
     const r = await good([log(scanned('a/package-lock.json', 2)), report({ results: [result('a/package-lock.json', [entry('x'), entry('y')])] }), 'exit 0'].join('\n'));
-    expect(r).toEqual({ ok: true, read: ['a/package-lock.json'], empty: [], broken: [], problems: [], packages: ['x', 'y'].map((name) => ({ file: 'a/package-lock.json', name, version: '1.0.0' })) });
+    expect(r).toEqual({ ok: true, read: ['a/package-lock.json'], empty: [], broken: [], problems: [], packages: ['x', 'y'].map((name) => ({ file: 'a/package-lock.json', name, version: '1.0.0', ecosystem: 'npm' })) });
   });
 
   it('ends with 1: the problems, with one name, a title, the severity and the repaired versions', async () => {
@@ -184,7 +186,7 @@ describe.skipIf(!posix)('runOsv', () => {
     );
     const outside = { source: { path: '/etc/other.lock' }, packages: [entry('y', [{ ids: ['A'], aliases: [], max_severity: '9' }], [])] };
     const r = await good([lines, report({ results: [result('a.lock', [entry('x')]), outside] }), 'exit 1'].join('\n'));
-    expect(r).toEqual({ ok: true, read: ['a.lock'], empty: [], broken: [], problems: [], packages: [{ file: 'a.lock', name: 'x', version: '1.0.0' }] });
+    expect(r).toEqual({ ok: true, read: ['a.lock'], empty: [], broken: [], problems: [], packages: [{ file: 'a.lock', name: 'x', version: '1.0.0', ecosystem: 'npm' }] });
   });
 
   it.each<[string, string]>([
@@ -968,8 +970,13 @@ describe.skipIf(real === '' && !required)('scanPackages with the real program (Z
     lines.forEach((line, i) => repo.write(`p${i}/requirements.txt`, `${line}\nrequests @ https://example.com/requests-2.0.tar.gz\n./local\n`));
     const r = await scanPackages({ program: async () => ({ ok: true, path: real }), gitDir: join(repo.dir, '.git'), base, tip: repo.commit('all') });
     if (!r.ok || r.state !== 'checked') throw new Error(JSON.stringify(r));
-    // The same finding in several files is listed once, with the first.
-    expect([...new Set(r.findings.map((f) => `${f.name} ${f.version} ${f.file}`))]).toEqual(['django 3.2 p2/requirements.txt']);
+    const of = (kind: string, level = false): string[] => r.findings.filter((f) => f.kind === kind).map((f) => `${level ? `${f.level} ` : ''}${f.name} ${f.version} ${f.file}`.replace('/requirements.txt', '')).sort();
+    // Only a pinned version gives a problem. The same finding in several files is listed once, with the first.
+    expect([...new Set(of('problem'))]).toEqual(['django 3.2 p2']);
+    // Every requirement without a pin is said to be not checked: a floor, a compatible release, a prefix and an address.
+    expect(of('unversioned', true)).toEqual(['warn django  p0', 'warn django  p5', 'warn jinja2  p1', ...lines.map((_, i) => `warn requests  p${i}`)]);
+    expect(r.findings.filter((f) => f.kind !== 'problem' && f.kind !== 'unversioned')).toEqual([]);
+    expect(r.unchecked).toBe(3);
     expect(r.files).toBe(lines.length);
   });
 
@@ -1012,5 +1019,310 @@ describe.skipIf(real === '' && !required)('scanPackages with the real program (Z
     const r = await scanPackages({ program: async () => ({ ok: true, path: real }), gitDir: join(repo.dir, '.git'), base, tip: repo.commit('change') });
     if (!r.ok || r.state !== 'checked') throw new Error(JSON.stringify(r));
     expect(r.findings.filter((f) => f.kind !== 'problem').map((f) => `${f.kind} ${f.file} ${f.name}`)).toEqual(['stale n/package.json is-number', 'stale p/package.json is-number', 'stale y/package.json is-number']);
+  });
+});
+
+describe.skipIf(!posix)('packages whose version is set in another file', () => {
+  let repo: Repo;
+  let base: string;
+  let program: () => Promise<ToolResult>;
+
+  beforeEach(() => {
+    repo = newRepo(join(root, 'repo'));
+    repo.write('README.md', 'start\n');
+    base = repo.commit('base');
+    repo.git('checkout', '-q', '-b', 'change');
+    const path = lookingOsv(join(root, 'bin'));
+    program = async () => ({ ok: true, path });
+  });
+
+  /** A commit on main with these files, and the change branch again on top of it. */
+  function onMain(files: () => void): void {
+    repo.git('checkout', '-q', 'main');
+    files();
+    base = repo.commit('on main');
+    repo.git('checkout', '-q', 'change');
+    repo.git('reset', '-q', '--hard', 'main');
+  }
+  async function done() {
+    const r = await scanPackages({ program, gitDir: join(repo.dir, '.git'), base, tip: repo.commit('change') });
+    if (!r.ok || r.state === 'unchanged' || r.state === 'same') throw new Error(JSON.stringify(r));
+    return r;
+  }
+  const found = (f: PackageFinding[]) => f.map((x) => [x.kind, x.level, x.name, x.version, x.file]);
+  const reference = (name: string, rest = ''): string => `<PackageReference Include="${name}"${rest} />`;
+  const project = (...items: string[]): string => `<Project><ItemGroup>${items.join('')}</ItemGroup></Project>`;
+  const central = (name: string, version: string): string => `<PackageVersion Include="${name}" Version="${version}" />`;
+  const props = 'Directory.Packages.props';
+
+  it('.NET: a central version is found, under the props file, and its reference is not unversioned', async () => {
+    onMain(() => { repo.write(props, project()); repo.write('src/a.csproj', project()); });
+    repo.write(props, project(central('Bad', '6.6.6')));
+    repo.write('src/a.csproj', project(reference('bad')));
+    const r = await done();
+    expect(found(r.findings)).toEqual([['problem', 'stop', 'Bad', '6.6.6', props]]);
+    expect(r).not.toHaveProperty('unchecked');
+  });
+
+  it('.NET: reads PackageVersion and GlobalPackageReference in each way XML writes them', async () => {
+    repo.write(`a/${props}`, `\ufeff<?xml version="1.0"?>
+<!-- <PackageVersion Include="Commented" Version="6.6.6" /> -->
+<Project><ItemGroup>
+  <packageversion version='6.6.6' include = 'Quoted' />
+  <PackageVersion Include="Child">\n    <Version> 6.6.6 </Version>\n  </PackageVersion>
+  <GlobalPackageReference Include="Global" Version="[6.6.6]" />
+  <PackageVersion Condition="'$(x)' &gt; '1'" Include="One;Two" Version="6.6.6" />
+  <PackageVersion Include="Floating" Version="6.*" />
+  <PackageVersion Include="$(Name)" Version="6.6.6" />
+  <PackageVersion Include="&quot;&lt;x" Version="6.6.6" />
+</ItemGroup></Project>`);
+    const r = await done();
+    expect(r.findings.map((f) => f.name).sort()).toEqual(['Child', 'Global', 'One', 'Quoted', 'Two']);
+    expect(new Set(r.findings.map((f) => f.file))).toEqual(new Set([`a/${props}`]));
+  });
+
+  it('.NET: a literal VersionOverride, or Version as a child element, is found under the project file', async () => {
+    repo.write(props, project(central('Over', '1.0.0')));
+    repo.write('a.csproj', project(reference('Over', ' VersionOverride="6.6.6"')));
+    repo.write('b.fsproj', project('<PackageReference Include="Child"><Version>6.6.6</Version></PackageReference>'));
+    const r = await done();
+    expect(found(r.findings)).toEqual([['problem', 'stop', 'Over', '6.6.6', 'a.csproj'], ['problem', 'stop', 'Child', '6.6.6', 'b.fsproj']]);
+    expect(r).not.toHaveProperty('unchecked');
+  });
+
+  it('.NET: only the nearest props file counts, and a version of the reference that is no version is not covered by it', async () => {
+    repo.write(props, project(central('Far', '1.0.0'), central('Own', '1.0.0'), central('Other', '1.0.0'), central('Prop', '$(V)')));
+    repo.write(`sub/${props}`, project());
+    repo.write('sub/a.csproj', project(reference('Far')));
+    repo.write('b/b.csproj', project(reference('Own', ' VersionOverride="$(V)"'), reference('Other', ' Version="$(V)"'), reference('Prop')));
+    const r = await done();
+    expect(r.findings.map((f) => [f.kind, f.level, f.name, f.file])).toEqual([
+      ['unversioned', 'warn', 'Other', 'b/b.csproj'], ['unversioned', 'warn', 'Own', 'b/b.csproj'], ['unversioned', 'warn', 'Prop', 'b/b.csproj'],
+      ['unversioned', 'warn', 'Far', 'sub/a.csproj'],
+    ]);
+    expect(r.unchecked).toBe(4);
+  });
+
+  it('.NET: a file of the change with the name of one of zforge\'s own is looked at as it is', async () => {
+    repo.write('zforge-versions-0.csproj', project(reference('Mine', ' Version="6.6.6"')));
+    repo.write(props, project(central('Bad', '6.6.6')));
+    const r = await done();
+    expect(found(r.findings)).toEqual([['problem', 'stop', 'Bad', '6.6.6', props], ['problem', 'stop', 'Mine', '6.6.6', 'zforge-versions-0.csproj']]);
+  });
+
+  it('.NET: a GlobalPackageReference without a literal version is said', async () => {
+    repo.write(props, project('<GlobalPackageReference Include="All" Version="$(V)" />'));
+    const r = await done();
+    expect(found(r.findings)).toEqual([['unversioned', 'warn', 'All', '', props]]);
+    expect(r.unchecked).toBe(1);
+  });
+
+  const pom = (...deps: [string, string?][]): string =>
+    `<project><dependencies>${deps.map(([a, v]) => `<dependency><groupId>g</groupId><artifactId>${a}</artifactId>${v === undefined ? '' : `<version>${v}</version>`}</dependency>`).join('')}</dependencies></project>`;
+
+  it('a package brought in without a version warns; one package in two files counts once', async () => {
+    repo.write('pom.xml', pom(['h2'], ['ok', '1.0']));
+    repo.write('m/pom.xml', pom(['h2']));
+    const r = await done();
+    expect(found(r.findings)).toEqual([['unversioned', 'warn', 'g:h2', '', 'm/pom.xml'], ['unversioned', 'warn', 'g:h2', '', 'pom.xml']]);
+    expect(r.findings[0]).toMatchObject({ ecosystem: 'Maven', severity: null, fixed: [], problem: '' });
+    expect(new Set(r.findings.map((f) => f.id)).size).toBe(2);
+    expect(r.unchecked).toBe(1);
+  });
+
+  it('one the file had without a version is counted and not listed; one that had a version before is listed', async () => {
+    onMain(() => repo.write('pom.xml', pom(['old'], ['pinned', '1.0'])));
+    repo.write('pom.xml', pom(['old'], ['pinned']));
+    const r = await done();
+    expect(found(r.findings)).toEqual([['unversioned', 'warn', 'g:pinned', '', 'pom.xml']]);
+    expect(r.unchecked).toBe(2);
+  });
+
+  it('.NET: a version that is a property is counted, and never called checked', async () => {
+    repo.write(props, `<Project><PropertyGroup><V>6.6.6</V></PropertyGroup><ItemGroup>${central('Bad', '$(V)')}</ItemGroup></Project>`);
+    repo.write('a.csproj', project(reference('Bad')));
+    const r = await done();
+    expect(found(r.findings)).toEqual([['unversioned', 'warn', 'Bad', '', 'a.csproj']]);
+    expect(r.unchecked).toBe(1);
+  });
+
+  it('Maven: a property the program cannot resolve, whose dependency it leaves out, is said', async () => {
+    repo.write('pom.xml', pom(['h2', '${h2.version}']));
+    const r = await done();
+    expect(found(r.findings)).toEqual([['unversioned', 'warn', 'g:h2', '', 'pom.xml']]);
+    expect(r.unchecked).toBe(1);
+  });
+
+  it('the project\'s own packages of a lock file are not unchecked ones', async () => {
+    repo.write('package-lock.json', '[["w", "LOCAL"], ["x", ""]]');
+    const r = await done();
+    expect(found(r.findings)).toEqual([['unversioned', 'warn', 'x', '', 'package-lock.json']]);
+    expect(r.unchecked).toBe(1);
+  });
+
+  const unknown = (f: PackageFinding[]) => f.filter((x) => x.kind === 'unversioned').map((x) => `${x.name} ${x.file}`);
+  const bad = (f: PackageFinding[]) => f.filter((x) => x.kind === 'problem').map((x) => `${x.name}@${x.version} ${x.file}`);
+
+  it('.NET: a reference counts wherever it stands and however it is written', async () => {
+    const group = (...items: string[]): string => `<ItemGroup>${items.join('')}</ItemGroup>`;
+    repo.write('a.csproj', `<Project><Choose><When Condition="x">${group(reference('Chosen', ' Version="6.6.6"'), reference('ChosenNone'))}</When></Choose>
+      <Target Name="t">${group(reference('InTarget', ' Version="6.6.6"'))}</Target>
+      ${group(reference('One;Two', ' Version="6.6.6"'), reference('None;Too'), '<packagereference update="Updated" version="6.6.6" />', '<PackageReference Update="Metadata" PrivateAssets="all" />', '<packageReference Include="Lower" />', reference('$(Which)', ' Version="1.0.0"'))}</Project>`);
+    const r = await done();
+    expect(bad(r.findings).sort()).toEqual(['Chosen@6.6.6 a.csproj', 'InTarget@6.6.6 a.csproj', 'One;Two@6.6.6 a.csproj', 'One@6.6.6 a.csproj', 'Two@6.6.6 a.csproj', 'Updated@6.6.6 a.csproj']);
+    // An item whose name is a property is nothing that can be looked up.
+    expect(unknown(r.findings).sort()).toEqual(['$(Which) a.csproj', 'ChosenNone a.csproj', 'Lower a.csproj', 'None a.csproj', 'Too a.csproj']);
+    expect(r.unchecked).toBe(5);
+  });
+
+  it('.NET: a name with a literal and another version is not taken for known', async () => {
+    repo.write(props, project(central('Twice', '6.6.6'), '<PackageVersion Update="Twice" Version="$(Old)" Condition="x" />', central('Over', '1.0.0').replace('1.0.0', '$(V)')));
+    repo.write('a.csproj', project(reference('Twice')));
+    repo.write('b.csproj', project('<PackageReference Include="Children"><Version>1.0.0</Version><Version Condition="x">6.6.6</Version></PackageReference>', '<PackageReference Include="Mixed"><Version>1.0.0</Version><Version Condition="x">$(V)</Version></PackageReference>'));
+    repo.write('c.csproj', project(reference('Over', ' VersionOverride="1.0.0" Condition="x"'), reference('Over')));
+    const r = await done();
+    expect(bad(r.findings).sort()).toEqual(['Children@6.6.6 b.csproj', `Twice@6.6.6 ${props}`]);
+    expect(unknown(r.findings).sort()).toEqual(['Mixed b.csproj', 'Over c.csproj', 'Twice a.csproj']);
+  });
+
+  it('.NET: without central version management a props file gives no version', async () => {
+    repo.write(props, project(central('Lib', '1.0.0')));
+    repo.write('a.csproj', '<Project><PropertyGroup><ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally></PropertyGroup><ItemGroup><PackageReference Include="Lib" /></ItemGroup></Project>');
+    repo.write('b.csproj', project(reference('Lib')));
+    expect(unknown((await done()).findings)).toEqual(['Lib a.csproj']);
+  });
+
+  it('.NET: a version that packages.lock.json holds is known', async () => {
+    repo.write('a/a.csproj', project(reference('Floating', ' Version="13.*"'), reference('Bare'), reference('New', ' Version="1.*"')));
+    repo.write('a/packages.lock.json', '[["floating", "13.0.3"], ["Bare", "1.0.0"]]');
+    const r = await done();
+    expect(unknown(r.findings)).toEqual(['New a/a.csproj']);
+    expect(r.unchecked).toBe(1);
+  });
+
+  it('.NET: a nested props file that imports the one above keeps its versions', async () => {
+    repo.write(props, project(central('Above', '1.0.0')));
+    repo.write(`sub/${props}`, `<Project><Import Project="$([MSBuild]::GetPathOfFileAbove(Directory.Packages.props, $(MSBuildThisFileDirectory)..))" /><ItemGroup>${central('Here', '1.0.0')}</ItemGroup></Project>`);
+    repo.write('sub/a.csproj', project(reference('Above'), reference('Here')));
+    expect(await done()).not.toHaveProperty('unchecked');
+  });
+
+  it('.NET: a folder of the change with the name of one of zforge\'s own does not stop the scan', async () => {
+    repo.write('zforge-versions-0.csproj/x.csproj', project());
+    repo.write(props, project(central('Bad', '6.6.6')));
+    expect(bad((await done()).findings)).toEqual([`Bad@6.6.6 ${props}`]);
+  });
+
+  it('a project file that cannot be read to its end is said to be unreadable', async () => {
+    repo.write('a.csproj', `${'<a>'.repeat(200)}<PackageReference Include="Deep" />`);
+    expect((await done()).findings.map((f) => [f.kind, f.file])).toContainEqual(['unreadable', 'a.csproj']);
+  });
+
+  const maven = (inner: string): string => `<project><groupId>own</groupId><artifactId>app</artifactId><version>1</version>${inner}</project>`;
+  const of = (g: string, a: string, v?: string): string => `<dependency><groupId>${g}</groupId><artifactId>${a}</artifactId>${v === undefined ? '' : `<version>${v}</version>`}</dependency>`;
+  const deps = (...d: string[]): string => `<dependencies>${d.join('')}</dependencies>`;
+
+  it('Maven: dependencies of profiles and plugins count', async () => {
+    repo.write('pom.xml', maven(`<profiles><profile>${deps(of('g', 'profiled', '6.6.6'), of('g', 'bare'), of('g', 'prop', '${zz}'))}</profile></profiles>
+      <build><plugins><plugin><artifactId>x</artifactId>${deps(of('g', 'plugged', '6.6.6'), of('g', 'range', '[1.0,2.0)'))}</plugin></plugins></build>`));
+    const r = await done();
+    expect(bad(r.findings).sort()).toEqual(['g:plugged@6.6.6 pom.xml', 'g:profiled@6.6.6 pom.xml']);
+    expect(unknown(r.findings).sort()).toEqual(['g:bare pom.xml', 'g:prop pom.xml', 'g:range pom.xml']);
+    expect(r.unchecked).toBe(3);
+  });
+
+  it('Maven: each dependency is judged, not its name', async () => {
+    repo.write('pom.xml', maven(deps(of('g', 'two', '1.10.0'), of('g', 'two', '${zz}'))));
+    const r = await done();
+    expect(unknown(r.findings)).toEqual(['g:two pom.xml']);
+  });
+
+  it('Maven: a version the pom gives itself, or the program finds, is known', async () => {
+    repo.write('pom.xml', maven(`<properties><g>g</g><v>6.6.6</v></properties>
+      <dependencyManagement>${deps(of('g', 'managed', '1.0'))}</dependencyManagement>${deps(of('${g}', 'named', '${v}'), of('g', 'managed'))}`));
+    repo.write('m/pom.xml', maven(`<!--report g:inherited 2.4-->${deps(of('g', 'inherited', '${t}'))}`));
+    const r = await done();
+    expect(bad(r.findings)).toEqual(['g:named@6.6.6 pom.xml']);
+    expect(r).not.toHaveProperty('unchecked');
+  });
+
+  it('Maven: the modules of the project itself are not packages that were not checked', async () => {
+    repo.write('pom.xml', maven(`<dependencyManagement>${deps(of('own', 'util', '${revision}'))}</dependencyManagement>`));
+    repo.write('core/pom.xml', '<project><parent><groupId>own</groupId></parent><artifactId>core</artifactId></project>');
+    repo.write('util/pom.xml', '<project><groupId>own</groupId><artifactId>util</artifactId></project>');
+    repo.write('web/pom.xml', maven(deps(of('own', 'core', '${project.version}'), of('${project.groupId}', 'util'), of('own', 'core', '${revision}'))));
+    const r = await done();
+    expect(r.findings).toEqual([]);
+    expect(r).not.toHaveProperty('unchecked');
+  });
+
+  it('lists at most 500 of the packages without a version, and counts all', async () => {
+    repo.write('a.csproj', project(reference(Array.from({ length: 700 }, (_, i) => `p${i}`).join(';'))));
+    const r = await done();
+    expect(r.findings).toHaveLength(500);
+    expect(r.unchecked).toBe(700);
+  });
+
+  it('does not reuse a result of the earlier rules', async () => {
+    repo.write('Gemfile.lock', '[]');
+    const blob = repo.git('hash-object', 'Gemfile.lock');
+    const old = createHash('sha256').update(JSON.stringify([OSV_VERSION, [], [['Gemfile.lock', { id: blob, size: 2 }]], []])).digest('hex');
+    expect((await done()).of).not.toBe(old);
+  });
+});
+
+describe('the reader of project files', () => {
+  const xml = (text: string): Buffer => Buffer.from(text);
+
+  // 3,000 names with 3,000 versions each are 9 million entries, from 100 KB of text.
+  it('gives a file up that names more entries than it takes, however small it is', { timeout: 30_000 }, () => {
+    const names = Array.from({ length: 3000 }, (_, i) => `p${i}`).join(';');
+    const versions = Array.from({ length: 3000 }, (_, i) => `<Version>1.${i}</Version>`).join('');
+    for (const [read, element] of [[projectVersions, 'PackageReference'], [centralVersions, 'PackageVersion']] as const) {
+      const found = read(xml(`<Project><ItemGroup><${element} Include="${names}">${versions}</${element}></ItemGroup></Project>`));
+      expect(found.whole).toBe(false);
+      expect(found.versions.length).toBeLessThanOrEqual(100_000);
+    }
+  });
+
+  // 500 dependencies that each take a property of 100 KB would be 50 MB of names.
+  it('leaves a group or artifact as written where its filled-in form is too long', { timeout: 30_000 }, () => {
+    const dependency = '<dependency><groupId>${big}</groupId><artifactId>${project.artifactId}${big}</artifactId><version>1</version></dependency>';
+    const pom = pomVersions(xml(`<project><groupId>g</groupId><artifactId>a</artifactId><properties><big>${'x'.repeat(100_000)}</big></properties><dependencies>${dependency.repeat(500)}</dependencies></project>`));
+    expect(Math.max(...pom.dependencies.map((d) => d.name.length))).toBeLessThanOrEqual(200);
+    expect(Math.max(0, ...pom.versions.map(([name]) => name.length))).toBeLessThanOrEqual(200);
+  });
+
+  it('Maven: a version that begins with a letter is a version, LATEST and RELEASE are none', () => {
+    const d = (a: string, v: string): string => `<dependency><groupId>g</groupId><artifactId>${a}</artifactId><version>${v}</version></dependency>`;
+    const pom = pomVersions(xml(`<project><properties><train>Hoxton.SR12</train></properties><dependencies>${d('old', 'r09')}${d('train', '${train}')}${d('new', 'LATEST')}${d('rel', 'release')}</dependencies></project>`));
+    expect(pom.versions).toEqual([['g:old', 'r09'], ['g:train', 'Hoxton.SR12']]);
+    expect(pom.dependencies.filter((x) => x.open.length > 0).map((x) => x.name)).toEqual(['g:new', 'g:rel']);
+  });
+
+  // A project file, an import or a nested props file can set the property again, and the last value wins.
+  it('.NET: a version that is a property is not taken for known, also where the props file itself sets it', () => {
+    const found = centralVersions(xml(`<Project><PropertyGroup><Plain>4.5.3</Plain></PropertyGroup>
+      <ItemGroup><PackageVersion Include="A" Version="$(Plain)" /><PackageVersion Include="B" Version="[$(Plain)]" /></ItemGroup></Project>`));
+    expect(found.versions).toEqual([]);
+    expect([...found.unclear]).toEqual(['a', 'b']);
+  });
+
+  // 3,000 project files beside a props file of 30,000 entries took seconds, and more of either would take the whole scan.
+  it('reads the names of a props file no more often for many project files than for one', () => {
+    const walks = (projects: number): number => {
+      const m = noManifests();
+      readManifest(m, 'Directory.Packages.props', xml('<Project><ItemGroup><PackageVersion Include="A" Version="1.0" /></ItemGroup></Project>'));
+      for (let i = 0; i < projects; i++) readManifest(m, `p${i}/a.csproj`, xml('<Project><ItemGroup><PackageReference Include="A" /><PackageReference Include="B" /></ItemGroup></Project>'));
+      const central = m.central.get('')!;
+      let count = 0;
+      for (const names of [central.named, central.unclear]) {
+        const walk = names[Symbol.iterator].bind(names);
+        names[Symbol.iterator] = () => (count++, walk());
+      }
+      expect(unversionedOf(m, [])).toHaveLength(projects);
+      return count;
+    };
+    expect(walks(50)).toBe(walks(1));
   });
 });

@@ -19,6 +19,16 @@ describe('isTestPath', () => {
       expect(isTestPath(p), p).toBe(false);
     }
   });
+  it('knows .NET and Swift test folders, for source files only', () => {
+    for (const p of [
+      'Tests/BasketAdd.cs', 'tests/UnitTests/Basket/AddItem.cs', 'UnitTests/Fake.fs', 'Shop.Tests/Helpers/Fake.cs', 'Shop.UnitTests/Basket/AddItem.vb',
+      'src/Shop.Test/Fake.cs', 'Tests/ShopTests/Fake.swift', 'Shop.IntegrationTests/Server.cs',
+    ]) expect(isTestPath(p), p).toBe(true);
+    for (const p of [
+      'Contests/Entry.cs', 'Latest/News.cs', 'TestData/Seed.cs', 'src/Shop/Basket.cs', 'Shop.Testing/Fake.cs', 'Shop.Tests/Shop.Tests.csproj',
+      'Shop.Tests/appsettings.json', 'Shop.Tests/README.md', 'UnitTests/run.sh', 'ABTests/index.ts',
+    ]) expect(isTestPath(p), p).toBe(false);
+  });
   it('knows spec and cypress folders for code files, and .cy.<ext> names', () => {
     for (const p of ['spec/models/user_spec.rb', 'app/spec/a.ts', 'cypress/e2e/login.js', 'cypress/support/commands.ts', 'src/login.cy.ts', 'login.cy.js']) expect(isTestPath(p), p).toBe(true);
     for (const p of ['spec/README.md', 'spec/notes.txt', 'cypress/fixtures/user.json', 'spec/ci.yml', 'cypress/config.yaml', 'docs/superpowers/specs/x.ts', 'src/cy.ts']) {

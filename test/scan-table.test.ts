@@ -226,6 +226,26 @@ describe('the packages on the pull request', () => {
     }
   });
 
+  it('says how many packages were not checked wherever it says what was checked', () => {
+    const missing = pkg({ id: 'pkg-000001', kind: 'unversioned', level: 'warn', ecosystem: 'Maven', name: 'com.h2database:h2', version: '', file: 'pom.xml', problem: '', severity: null, fixed: [] });
+    const { row, block } = both(record([], { packages: part([missing], { unchecked: 2 }) }));
+    expect(row[1]).toBe('nothing open, 2 packages not checked');
+    expect(block).toContain('6 commits and 2 package files checked · nothing open, 2 packages not checked\n');
+    const lines = shown(block).split('\n').filter((l) => l.startsWith('- '));
+    expect(lines).toEqual([
+      '- Warning: com.h2database:h2 in `pom.xml` was not checked: no exact version in the package files',
+      '- 2 packages not checked: no exact version in the package files.',
+    ]);
+  });
+
+  it('says it for one package, beside open ones, and without a readable lock file', () => {
+    const one = both(record([], { packages: part([pkg()], { unchecked: 1 }) }));
+    expect(one.row[1]).toBe('1 open, 1 package not checked');
+    expect(one.block).toContain('- 1 package not checked: no exact version in the package files.');
+    expect(both(record([], { packages: part([], { files: 0, unchecked: 1 }) })).row[1]).toBe('nothing open, 1 package not checked');
+    expect(both(record([], { packages: part([], { unchecked: 1 }) }), 'warn', 'warn').row[1]).toBe('nothing open, 1 package not checked (warn only)');
+  });
+
   it('an allowed finding that only warns now is a warning', () => {
     const allow = { by: 'amy', at: 'x', reason: 'not used', comment: 2 };
     const { block } = both(record([], { packages: part([pkg({ level: 'warn', state: 'allowed', allowed: allow })]) }));
