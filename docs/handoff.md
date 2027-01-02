@@ -151,9 +151,13 @@ The docs were redone in zforge's own style on 2027-01-02 (plan `superpowers/plan
 - **Cursor** support, a fallback to a second agent, and a required second approver.
 - The builder disputing a high or medium finding of the reviewer (`decisions.md`).
 
+### Designed, not built
+
+- **A production alert that opens a ticket** ([design](superpowers/specs/2027-01-02-alert-tickets-design.md), item 7 of the plan).
+
 ### Later, not designed
 
-A production alert that opens a ticket; deploys after merge behind feature flags; Phases 2 and 3.
+Feature flags, and deploys after the merge behind them (item 13 of the plan, after the alerts); Phases 2 and 3.
 
 ## 7. Decisions already made
 
