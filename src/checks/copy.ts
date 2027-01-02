@@ -5,7 +5,7 @@
 import { execFile, spawn, spawnSync, type ChildProcess, type SpawnSyncReturns } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { homeFor, sudoPath, type RunAs } from '../cli/run-tests.js';
 import { toolPath } from '../cli/runner.js';
@@ -122,11 +122,12 @@ function unpack(from: string, to: string, account: string, limit: number): Promi
 }
 
 /** The folders of a copy that the account owns: its tree and HOME, and what covers the places it may write. */
-const FOLDERS = ['tree', 'home', 'acct', 'tmp', 'vartmp', 'shm'] as const;
+const FOLDERS = ['tree', 'home', 'acct', 'tmp', 'vartmp', 'shm', 'lock', 'mail'] as const;
 
 /**
  * Removes the account's copy in `own`. First all the account still runs is killed, so that nothing of one side lives on to
- * change the other. The account empties its folders (read-only ones opened first); the runner removes them.
+ * change the other. The account empties its folders (read-only ones opened first); the runner removes them. Throws when
+ * the copy is still there: what is left takes space from the other side.
  */
 async function removeAs(account: string, own: string): Promise<void> {
   try {
@@ -145,6 +146,7 @@ async function removeAs(account: string, own: string): Promise<void> {
     }
     removeTree(own);
   }
+  if (existsSync(own)) throw new Error(`the copy of the checks could not be removed: ${own}`);
 }
 
 /** The account's template of a new home, as net_skel names it. */
@@ -153,14 +155,18 @@ const SKEL = '/etc/skel';
 export const NEW_HOME = '[ ! -d "$1" ] || { find "$1" -mindepth 1 -maxdepth 1 ! -name .rustup ! -name .dotnet -exec cp -a -t "$2" -- {} + && { [ ! -d "$1/.rustup" ] || ln -s "$1/.rustup" "$2/.rustup"; }; }';
 
 /**
- * Run by root in new mount and process namespaces: binds each folder over its place, says so in the marker `$1` (in a
- * folder the account cannot write), and runs the command as the account `$2`. The command is a child, not in this
- * shell's place: when it ends, this shell ends, and the kernel kills all that is left in the namespace.
+ * Run by root in new mount, IPC and process namespaces: makes the work tree `$3` read-only, binds each folder over its
+ * place, says so in the marker `$1` (in a folder the account cannot write), and runs the command as the account `$2`.
+ * The command is a child, not in this shell's place: when it ends, this shell ends, and the kernel kills all that is left
+ * in the namespace.
  */
 const ENTER = [
   'set -e',
-  'marker="$1" account="$2"',
-  'shift 2',
+  'marker="$1" account="$2" tree="$3"',
+  'shift 3',
+  // First, so that the folders of the copy cover what of it lies in the work tree.
+  'mount --no-canonicalize --bind "$tree" "$tree"',
+  'mount --no-canonicalize -o remount,bind,ro "$tree"',
   'while [ "$1" != -- ]; do mount --no-canonicalize --bind "$1" "$2"; shift 2; done',
   'shift',
   'uid="$(id -u "$account")"',
@@ -178,23 +184,39 @@ function passwdHome(account: string): string {
   return home !== '' && existsSync(home) && statSync(home).isDirectory() ? realpathSync(home) : '';
 }
 
+/** True when `path` is `dir` or lies in it. */
+const within = (path: string, dir: string): boolean => path === dir || path.startsWith(dir === '/' ? dir : `${dir}/`);
+
+/**
+ * The work tree, which the network limit hands to the account and which lies on the disk the copies are made on: the
+ * folder zforge runs in, or the one above it when that is the account's too. Only it, not every mount of the machine: on
+ * an unknown runner one of those may refuse, and no change would be checked. Throws when `parent` lies in it.
+ */
+function workTree(account: string, parent: string): string {
+  const here = realpathSync(process.cwd());
+  const uid = call('id', ['-u', account], 10_000).stdout?.trim() ?? '';
+  const tree = uid !== '' && String(statSync(dirname(here)).uid) === uid ? dirname(here) : here;
+  if (within(realpathSync(parent), tree)) throw new Error(`RUNNER_TEMP (${parent}) lies below ${tree}, the work tree, which the lint and type checks make read-only; set RUNNER_TEMP outside it`);
+  return tree;
+}
+
 /**
  * The places the account may write and could leave something in for the next run, each with the copy's folder that covers
  * it. Throws when `parent`, which holds the copies, lies below one of them and would be covered too.
  */
 function covered(account: string, parent: string): [(typeof FOLDERS)[number], string][] {
-  const places: [(typeof FOLDERS)[number], string][] = [['acct', passwdHome(account)], ['vartmp', '/var/tmp'], ['shm', '/dev/shm'], ['tmp', '/tmp']];
+  const places: [(typeof FOLDERS)[number], string][] = [['acct', passwdHome(account)], ['vartmp', '/var/tmp'], ['shm', '/dev/shm'], ['lock', '/run/lock'], ['mail', '/var/mail'], ['tmp', '/tmp']];
   const there = places.filter(([, place]) => place !== '' && existsSync(place)).map(([f, place]): [(typeof FOLDERS)[number], string] => [f, realpathSync(place)]);
   const real = realpathSync(parent);
-  const hiding = there.find(([, place]) => real === place || real.startsWith(place === '/' ? place : `${place}/`));
+  const hiding = there.find(([, place]) => within(real, place));
   if (hiding !== undefined) throw new Error(`RUNNER_TEMP (${parent}) lies below ${hiding[1]}, which the lint and type checks cover with a folder of their own; set RUNNER_TEMP outside it`);
   return there;
 }
 
-function namespaceIn(own: string, account: string, places: [(typeof FOLDERS)[number], string][]): NonNullable<Copy['namespace']> {
+function namespaceIn(own: string, account: string, tree: string, places: [(typeof FOLDERS)[number], string][]): NonNullable<Copy['namespace']> {
   const marker = join(own, 'ready');
   return {
-    wrap: ['unshare', '--mount', '--pid', '--fork', '--kill-child', '--mount-proc', '--', 'sh', '-c', ENTER, 'zforge-checks', marker, account, ...places.flatMap(([f, place]) => [join(own, f), place]), '--'],
+    wrap: ['unshare', '--mount', '--ipc', '--pid', '--fork', '--kill-child', '--mount-proc', '--', 'sh', '-c', ENTER, 'zforge-checks', marker, account, tree, ...places.flatMap(([f, place]) => [join(own, f), place]), '--'],
     started: () => {
       const yes = existsSync(marker);
       rmSync(marker, { force: true });
@@ -209,7 +231,8 @@ const ownFolder = (parent: string): string => realpathSync(mkdtempSync(join(pare
 /**
  * `gitDir`: a trusted copy of the repository that holds the commit. Each copy lies in a fresh folder of the runner's
  * (below RUNNER_TEMP), so that one side finds nothing of the other above its tree. `as`: its folders are the account's,
- * it can write no folder above them, and each command sees them in place of the account's home and of /tmp.
+ * it can write no folder above them, and each command sees them in place of the account's home, of /tmp and of the other
+ * places it could write, and the work tree read-only.
  */
 export async function copyOf(o: { gitDir: string; commit: string; as?: RunAs | undefined; unpackMs?: number }): Promise<Copy> {
   const parent = process.env['RUNNER_TEMP'] || tmpdir();
@@ -230,6 +253,7 @@ export async function copyOf(o: { gitDir: string; commit: string; as?: RunAs | u
   // Refuses to start without the network limit's set-up.
   homeFor(o.as, '');
   const places = covered(account, parent);
+  const frozen = workTree(account, parent);
   await killAll(account);
   // The runner's alone: the account gets a packed copy of it.
   const staging = ownFolder(tmpdir());
@@ -251,7 +275,7 @@ export async function copyOf(o: { gitDir: string; commit: string; as?: RunAs | u
       await done();
       throw e;
     }
-    return { root, home, done, namespace: namespaceIn(own, account, places) };
+    return { root, home, done, namespace: namespaceIn(own, account, frozen, places) };
   } finally {
     removeTree(staging);
   }

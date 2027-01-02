@@ -127,6 +127,21 @@ describe('checks run', () => {
     expect(rec().parts).toMatchObject({ lint: { state: 'compared', new: [] }, types: { state: 'compared', new: [] } });
   });
 
+  it.each([
+    ['installCommand', 'cp: error writing x: No space left on device'],
+    ['buildCommand', 'npm ERR! code ENOSPC'],
+  ])('a default branch whose %s finds the disk full is no result for the change', async (name, message) => {
+    repo.write('tools/step.sh', `test -f ready || { echo "${message}"; exit 1; }\n`);
+    base = repo.commit('step');
+    repo.write('ready', '');
+    change('src/b.txt', 'BAD new\n');
+    setConfig({ [name]: 'sh tools/step.sh', lintCommand: 'sh tools/lint.sh' });
+    await run();
+    expect(rec().parts.lint).toMatchObject({ state: 'none', new: [], old: null });
+    expect(rec().parts.lint!.why).toMatch(new RegExp(`no space left[\\s\\S]*stack\\.${name} failed[\\s\\S]*${message}`));
+    expect(rec().bases).toEqual({});
+  });
+
   it('a default branch that cannot be installed does not stop the change: it could not be compared', async () => {
     repo.write('tools/install.sh', `echo "install $(git rev-parse HEAD)" >> '${log}'\ntest -f ready || { echo "package gone from the registry"; exit 1; }\n`);
     base = repo.commit('install');
@@ -415,7 +430,7 @@ describe('checks run', () => {
     await run(AS);
     expect(rec().parts.lint).toMatchObject({ state: 'compared', new: [{ file: 'src/b.txt' }] });
     const log = readFileSync(calls, 'utf8');
-    expect(log).toMatch(/-n unshare --mount --pid --fork --kill-child --mount-proc -- sh -c /);
+    expect(log).toMatch(/-n unshare --mount --ipc --pid --fork --kill-child --mount-proc -- sh -c /);
     expect(log).toMatch(/\/zforge-checks-\S+\/tmp \/tmp /);
     expect(log).toMatch(/ -- env -i .*HTTPS_PROXY=http:\/\/127\.0\.0\.1:8899.* \/bin\/sh -c cd -- '.*\/zforge-checks-[^']+\/tree' &&/);
     expect(readdirSync(rt)).toEqual(['home-zforge-code']);

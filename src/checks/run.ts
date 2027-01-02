@@ -23,6 +23,9 @@ const RENAME_MAX = 1000;
 const EXACT_ONLY = 'too many files changed to follow renames: only files that moved unchanged keep their old problems';
 /** Room that `compare` needs in front of the reason why the base could not be run. */
 const BASE_WHY_MAX = CHECKS_WHY_MAX - 50;
+/** A disk the other side or the runner filled says nothing about the default branch. */
+const NO_SPACE = /No space left on device|ENOSPC/;
+const NO_SPACE_WHY = 'no space left while the default branch was checked: ';
 
 export interface Limits { checkMs?: number; stepMs?: number }
 
@@ -232,6 +235,12 @@ export async function runChecks(input: ChecksInput): Promise<{ record: ChecksRec
       const r = await base.run(command, stepMs, name === 'buildCommand' ? forwardedEnv() : {});
       if (r === undefined) return done(true);
       if (r.exitCode === 0) continue;
+      if (NO_SPACE.test(r.output)) {
+        // No result for the change, as when its own install fails: a later run tries again.
+        const why = NO_SPACE_WHY + failure(name, r, base.copy.root, CHECKS_WHY_MAX - NO_SPACE_WHY.length);
+        for (const w of waiting) put(w.kind, null, { state: 'none', new: [], old: null, why });
+        return done(false);
+      }
       const why = failure(name, r, base.copy.root, BASE_WHY_MAX);
       for (const w of waiting) compared(w.kind, w.run, { state: 'broken', why });
       return done(false);

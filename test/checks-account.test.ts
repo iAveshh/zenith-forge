@@ -151,6 +151,61 @@ describe.skipIf(!USABLE)('checks run with a real second account', () => {
     expect(await alive()).toBe(false);
   }, 60_000);
 
+  /** What `net_begin checks` does to the work tree, and a mail spool: both lie on the disk the copies are made on. */
+  it('cannot write the work tree or the folder above it, and what it puts in the mail and lock folders is gone with the copy', async () => {
+    const outer = join(dir, `outer-${Math.random().toString(36).slice(2)}`);
+    const work = join(outer, 'work');
+    mkdirSync(work, { recursive: true });
+    const mail = `/var/mail/${ACCOUNT}`;
+    expect(root('touch', mail)).toBe(true);
+    expect(root('chown', '-R', ACCOUNT, outer, mail)).toBe(true);
+    vi.spyOn(process, 'cwd').mockReturnValue(work);
+    const files = [join(work, 'big'), join(outer, 'big'), mail, `/run/lock/${LEFT}`];
+    repo.write('tools/lint.sh', [
+      `for f in ${files.slice(0, 2).join(' ')}; do head -c 8388608 /dev/zero 2> /dev/null > "$f" && echo "$f" >> '${log}'; done`,
+      // These two may be written: in folders of the copy, which are gone before the default branch runs.
+      `head -c 8388608 /dev/zero > ${mail}; echo x > /run/lock/${LEFT}`,
+      'exit 0',
+      '',
+    ].join('\n'));
+    repo.commit('base');
+    repo.write('new', '');
+    repo.commit('change');
+    try {
+      expect((await run('sh tools/lint.sh')).parts.lint).toMatchObject({ state: 'passed' });
+      expect(readFileSync(log, 'utf8')).toBe('');
+      expect(statSync(mail).size).toBe(0);
+      for (const f of [files[0]!, files[1]!, files[3]!]) expect(existsSync(f), f).toBe(false);
+    } finally {
+      root('rm', '-rf', '--', mail, `/run/lock/${LEFT}`);
+    }
+  }, 60_000);
+
+  it('System V shared memory the change left is not there for the default branch, or afterwards', async () => {
+    const key = 0x5a000000 + process.pid;
+    const hex = `0x${key.toString(16).padStart(8, '0')}`;
+    repo.write('tools/lint.sh', [
+      'if [ -f new ]; then',
+      `  perl -e 'defined shmget(${key}, 4096, 01600) or die' || echo no-shm >> '${log}'`,
+      'else',
+      `  ! ipcs -m | grep -q ${hex} || echo shm-seen >> '${log}'`,
+      'fi',
+      'echo "src/a.txt:1: bad"',
+      'exit 1',
+      '',
+    ].join('\n'));
+    repo.commit('base');
+    repo.write('new', '');
+    repo.commit('change');
+    try {
+      await run('sh tools/lint.sh');
+      expect(readFileSync(log, 'utf8')).toBe('');
+      expect(ran('ipcs', ['-m']).stdout).not.toContain(hex);
+    } finally {
+      root('ipcrm', '-M', hex);
+    }
+  }, 60_000);
+
   it('a time limit ends the command and all it started', async () => {
     repo.write('a', '1\n');
     repo.commit('base');

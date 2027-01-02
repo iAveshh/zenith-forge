@@ -6,6 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { copyOf, NEW_HOME } from '../src/checks/copy.js';
 import { newRepo, type Repo } from './helpers/scan.js';
 
+/** A folder that removeTree leaves: as root, the tests can remove anything, so what cannot be removed is said here. */
+const stuck = vi.hoisted(() => ({ under: '' }));
+vi.mock('../src/stack/remove-tree.js', async (original) => {
+  const real = await original<typeof import('../src/stack/remove-tree.js')>();
+  return { removeTree: (dir: string) => (stuck.under !== '' && dir.startsWith(stuck.under) ? undefined : real.removeTree(dir)) };
+});
+
 let dir: string;
 let repo: Repo;
 let bare: string;
@@ -30,6 +37,8 @@ beforeEach(() => {
 let outsideTmp = '';
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+  stuck.under = '';
   rmSync(dir, { recursive: true, force: true });
   if (outsideTmp !== '') rmSync(outsideTmp, { recursive: true, force: true });
 });
@@ -102,7 +111,7 @@ describe('copyOf', () => {
     // Before the folder is opened for the account, none of its processes run; they are killed as the account itself.
     expect(calls.startsWith('-n -u zforge-code -- sh -c test "$(id -un)" = "$1" && test "$(id -u)" != 0 && kill -KILL -1 sh zforge-code')).toBe(true);
     expect(calls.indexOf('pgrep -U zforge-code')).toBeLessThan(calls.indexOf('mkdir'));
-    expect(calls).toMatch(/-n -u zforge-code -- mkdir -m 700 -- \S+\/tree \S+\/home \S+\/acct \S+\/tmp \S+\/vartmp \S+\/shm/);
+    expect(calls).toMatch(/-n -u zforge-code -- mkdir -m 700 -- \S+\/tree \S+\/home \S+\/acct \S+\/tmp \S+\/vartmp \S+\/shm \S+\/lock \S+\/mail/);
   });
 
   it('the same layout without an account: a folder of its own above each copy', async () => {
@@ -147,7 +156,7 @@ describe('copyOf', () => {
     execFileSync('sh', ['-c', NEW_HOME, 'sh', join(dir, 'none'), to]);
   });
 
-  it.each(['/tmp', '/var/tmp', '/dev/shm'])('refuses a RUNNER_TEMP below %s, which each command covers', async (place) => {
+  it.each(['/tmp', '/var/tmp', '/dev/shm', '/run/lock', '/var/mail'])('refuses a RUNNER_TEMP below %s, which each command covers', async (place) => {
     account();
     const below = mkdtempSync(join(place, 'zforge-rt-'));
     try {
@@ -158,6 +167,22 @@ describe('copyOf', () => {
     } finally {
       rmSync(below, { recursive: true, force: true });
     }
+  });
+
+  it('throws when a copy of an account cannot be removed', async () => {
+    const { rt } = account();
+    const c = await copyOf({ gitDir: bare, commit, as: AS });
+    stuck.under = rt;
+    // Something in it that is not in a folder of the account, so the account does not empty it.
+    writeFileSync(join(c.root, '..', 'left'), 'x');
+    await expect(c.done()).rejects.toThrow(`the copy of the checks could not be removed: ${dirname(c.root)}`);
+  });
+
+  it('refuses a RUNNER_TEMP below the work tree, which the checks make read-only', async () => {
+    const { rt } = account();
+    vi.spyOn(process, 'cwd').mockReturnValue(dirname(rt));
+    await expect(copyOf({ gitDir: bare, commit, as: AS })).rejects.toThrow(`RUNNER_TEMP (${rt}) lies below ${dirname(rt)}, the work tree`);
+    expect(readdirSync(rt)).toEqual(['home-zforge-code']);
   });
 
   it('unpacking has a time limit', async () => {
