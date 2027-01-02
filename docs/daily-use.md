@@ -151,18 +151,29 @@ The table in the pull request description shows the result:
 | `2 new, open` | the change is held |
 | `3 new, allowed by <login>: "<reason>"` | a person accepted them |
 | `Nothing new, but the change edits the rules: <file>` | read that change: it can hide a problem |
-| `could not be compared with the default branch` | a warning, not a clean result: read the output yourself |
+| `could not be compared with the default branch: <why>` | a warning, not a clean result, and it does not stop the change. Read the output yourself |
+| `fails on this change, open` or `the build fails on this change, open` | it passes on the default branch. The agent repairs it first |
 | `no result: <why>` | the check did not run or its output could not be used. The change is held |
 
 A row `Rules switched off` lists new ignore comments, new `any` types and changed rule files. They do not stop the change. Check that each has a good reason.
 
-**New problems** go to the agent first, for at most two rounds. After that, zforge comments `zforge stopped: ...` with the problems. A check without a result goes to you at once. Then do one of these:
+**The agent repairs first, for at most two rounds:** new problems, a build that fails only with the change, and a command that fails only with the change in output zforge cannot read. Then zforge comments `zforge stopped: ...`. A failed install, a missing command, a time limit and other missing results go to you at once.
+
+**What the commands printed** is at the end of the log of the run that ran the checks. The comment links a run.
+
+**`could not be compared`** often means that a tool stopped early: cargo, a script with `&&`, or `pnpm -r` without `--no-bail`. Repair the old problems that stop it, or change the command so that every part runs ([best practices](best-practices.md#before-the-first-ticket)).
+
+**Output zforge reads:** ESLint, tsc, ruff, mypy, flake8, pyright, pylint, go vet, golangci-lint, clippy, dotnet and prettier. Other tools work when they print `path:line:col: message`. Otherwise zforge cannot compare two runs: you get `no result` or `could not be compared`, or the agent gets the output when the default branch passes.
+
+**A check has 10 minutes.** When it takes longer, make the command faster, take the setting out, or accept the missing result.
+
+Then do one of these:
 
 1. Repair the cause, push, and comment `/zforge`.
 2. Accept the list as it is: `/zforge allow lint-<id> <reason>` or `/zforge allow types-<id> <reason>`. Copy the line from the comment. Write one comment for each check. The reason is shown with your name.
 3. Comment `/zforge` to run the checks again, for example after a time limit.
 
-An allow covers the list you saw. One more problem stops the change again. If a push changed the list before your comment was read, use the new id.
+An allow covers the list you saw. One more problem stops the change again. An allow of a missing or failing result ends with the next version of the code. If a push changed the list before your comment was read, use the new id.
 
 A run that has no time left for the checks starts a new run. After 4 such runs zforge stops and asks for `/zforge`.
 
@@ -180,7 +191,7 @@ A comment that stops starts with `zforge stopped: ...` or a heading. It says why
 | `This change no longer fits the short road` | accept it as built, or have it made smaller | [small tickets](guides/small-tickets.md#when-the-change-turns-out-larger) |
 | `zforge stopped: this change contains a leaked key` | replace the key at its provider, then `/zforge allow` | [security scan](guides/security-scan.md#a-leaked-key) |
 | `zforge stopped: this change brings in a package with a known problem` | take another version or package, or `/zforge allow` | [security scan](guides/security-scan.md#a-package-with-a-known-problem) |
-| `zforge stopped: the lint check finds new problems in this change`, or `the ... check gave no result` (lint or type) | repair and push, or `/zforge allow` | [lint and type checks](#lint-and-type-checks) |
+| `zforge stopped: the lint check finds new problems in this change`, also `type check`, `gave no result`, `fails on this change` or `the build fails on this change` | repair and push, or `/zforge allow` | [lint and type checks](#lint-and-type-checks) |
 | `zforge stopped: a numbered file that was deployed to ... needs a person` | correct the database entry, then `/zforge update renumber` | [numbered files](guides/numbered-files.md#when-a-deployed-file-needs-a-new-number) |
 | `... was not merged` or `... gave up its turn in the merge line` | do what the comment says, often `/zforge merge` again | [merge line](guides/merge-line.md#when-zforge-needs-you) |
 | `zforge stopped: merging ... into this change conflicts in ...` | merge the default branch in (never a rebase), solve the conflicts and push | [troubleshooting](troubleshooting.md#zforge-merge-did-not-merge) |

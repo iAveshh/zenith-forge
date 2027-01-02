@@ -76,7 +76,7 @@ flowchart TD
 
 The picture leaves out waits and loops. A change without a deploy gate goes from review to merge. Small tickets have no separate plan, and no verify agent unless a test or a record fails.
 
-The stage names in the code are `draft-spec`, `await-spec-approval`, `await-spec-answer`, `draft-plan`, `await-plan-approval`, `build`, `scan-fix`, `await-scan`, `verify`, `ai-review`, `ai-fix`, `resolve`, `await-decision`, `await-ai-review-help`, `ci`, `ci-fix`, `await-ci`, `await-review`, `await-deploy-approval`, `deploy` and `done`. A stage starts one agent run at most. The second look adds one to the AI review. The agent never picks the stage.
+The stage names in the code are `draft-spec`, `await-spec-approval`, `await-spec-answer`, `draft-plan`, `await-plan-approval`, `build`, `scan-fix`, `await-scan`, `checks-fix`, `await-checks`, `verify`, `ai-review`, `ai-fix`, `resolve`, `await-decision`, `await-ai-review-help`, `ci`, `ci-fix`, `await-ci`, `await-review`, `await-deploy-approval`, `deploy` and `done`. A stage starts one agent run at most. The second look adds one to the AI review. The agent never picks the stage.
 
 ## Feature catalogue
 

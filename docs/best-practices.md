@@ -26,7 +26,8 @@ Give zforge a clear, small ticket and a test command you trust, and read what it
 **Set your linter and type checker.** Put them in `stack.lintCommand` and `stack.typeCommand`, not into the test or build command. zforge then stops a change only for problems it brings in, so old problems need no clean-up first ([lint and type checks](daily-use.md#lint-and-type-checks)). In an [early trial](../acceptance/workflow-gaps.md), a lint error passed and was deployed because no command ran the linter.
 
 - Use a command that only reports. A script with `--fix` or `--write` changes the code it should judge.
-- With golangci-lint, add `--max-same-issues 0 --max-issues-per-linter 0`. Without them it hides repeated problems. zforge then cannot compare, and stops the change.
+- With golangci-lint, add `--max-same-issues 0 --max-issues-per-linter 0`. Without them it hides repeated problems, and zforge cannot compare the result.
+- Let every part of the command run. A tool that stops early hides what comes after: a script with `&&`, `pnpm -r` without `--no-bail`, or cargo at its first crate with an error. With old problems there, zforge can only say `could not be compared`. Give lint and types one setting each, add `--no-bail`, or repair the old problems that stop the run.
 - Every other check you rely on, such as a format check, belongs in the test or build command.
 
 **Fix flaky and failing tests first.** zforge retries a failing test command once by default (`stack.testRetries`). While your default branch fails, new changes do not count as finished.

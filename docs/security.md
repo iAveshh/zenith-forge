@@ -72,7 +72,8 @@ These are quality checks, like the tests, not a security gate.
 - **Clean copy.** The commands run in a fresh copy of the commit, with its own home and package folders. Only committed files count. A tool that an agent changed in `node_modules` of the work folder has no effect.
 - **No secrets.** The commands get the environment of the test run, without the GitHub token. The evidence folder is hidden. The base copy runs the default branch's install scripts, as a normal install does.
 - **What can still hide a problem.** The change can edit a rule file, the script behind the command, or add an ignore comment. zforge names these on the pull request and gives them to the AI reviewer. It does not stop the change for them.
-- **Without network limits,** the commands run as the runner's own user, as the tests do. Code written to cheat can then do what test code can, and could tamper with the check. With network limits on, they run as a limited account with the `network.tests` hosts, and its processes are killed after each command.
+- **With network limits,** each command runs as a limited account with the `network.tests` hosts, in namespaces of its own: the work tree is read-only, and `/tmp`, shared memory, locks, mail, message queues and the home folder are private. Its processes die with it. Other folders that anyone may write stay shared.
+- **Without network limits,** the commands run as the runner's own user, as the tests do. Code written to cheat can then do what test code can, and could tamper with the check.
 
 ## What you must set on GitHub
 

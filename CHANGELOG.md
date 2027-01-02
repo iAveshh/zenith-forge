@@ -6,6 +6,7 @@ Each release has a section here. Read "Needs your attention" before you update a
 
 ### New
 
+- **Your linter and type checker run on every change.** With `stack.lintCommand` or `stack.typeCommand` set, only problems the change brings in stop it. The agent repairs them in at most two rounds, then a person decides or uses `/zforge allow`. Setup proposes the commands; `zforge update` names them to a project that has none and changes nothing. Off unless set. Not tried on real GitHub yet. See [lint and type checks](docs/daily-use.md#lint-and-type-checks).
 - **A serious error in production can become a ticket.** With `alerts` set, a second workflow reads Sentry, GlitchTip or a script of your own (`alerts.source: command`) on a schedule and opens a GitHub issue with the file, line, function and how often it happened. The error's message and user data stay out. Nothing starts until a person adds the label `zforge`. Off unless you set it. Not tried with Sentry itself or on real GitHub yet; the script source was only run against stand-ins. See [production errors that become tickets](docs/guides/alerts.md).
 
 ## 2.4.1 (2027-01-02)

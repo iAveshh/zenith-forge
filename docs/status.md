@@ -24,7 +24,7 @@ Production errors from Sentry, GlitchTip or a project's own script (`source: com
 
 `stack.lintCommand` and `stack.typeCommand` run on every change, and only new problems stop it ([daily use](daily-use.md#lint-and-type-checks)). The pull request is not merged yet.
 
-- **Tested:** unit tests and whole pipeline tests against stand-ins for GitHub and the agent. The output reader is tested on saved output of the real tools, except `dotnet build`, which was written by hand from its documented format.
+- **Tested:** unit tests and whole pipeline tests against stand-ins for GitHub and the agent. The output reader is tested on saved real output of ESLint, tsc, ruff (check and format), mypy, flake8, pyright, pylint, Prettier, golangci-lint, go vet, clippy and `pnpm -r`. The `dotnet build` sample was written by hand from its documented format.
 - **Not tried on real GitHub.** No real agent has repaired a finding, and the clean copy under network limits has not run on a real runner.
 
 ## New in 2.3.0

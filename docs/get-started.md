@@ -63,7 +63,7 @@ For answer `2`, run `claude setup-token` in another terminal first, signed in wi
 
 A test command must be one plain command, without `;`, `|`, `&`, `$` or redirects. If your project has no tests yet, type `true`. Every change then counts as tested, so zforge has no proof that the change works. Add a real test command soon: `zforge settings set stack.testCommand '<command>'`.
 
-**Lint and types.** With one of these commands set, zforge runs it on every change. Only problems the change brings in stop it: the agent gets two rounds to repair them, then a person decides. Problems your project already had are only counted. A line that starts with `!` says why zforge found no command. To add one later: `zforge settings set stack.lintCommand '<command>'` (or `stack.typeCommand`). More: [lint and type checks](daily-use.md#lint-and-type-checks).
+**Lint and types.** With one of these commands set, zforge runs it on every change. Only problems the change brings in stop it: the agent gets two rounds to repair them, then a person decides. Problems your project already had are only counted. A line that starts with `!` says why zforge found no command, or what to watch out for in one it found. To add one later: `zforge settings set stack.lintCommand '<command>'` (or `stack.typeCommand`). More: [lint and type checks](daily-use.md#lint-and-type-checks).
 
 5. Read the list under `I will change these GitHub settings with your login`. It holds labels, secrets and similar settings. zforge only adds.
 6. At `Make these changes and open the pull request with zforge's files? [y/N]`, type `y`.
