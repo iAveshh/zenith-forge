@@ -7,10 +7,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parse, stringify } from 'yaml';
 import { ALERTS_WORKFLOW, renderAlertsWorkflow } from '../src/ci/alerts-workflow.js';
 import { STEP_SHELL } from '../src/ci/script.js';
-import { PINNED_ACTIONS, ZFORGE_JOB_NAMES, ZFORGE_WORKFLOW_FILES } from '../src/ci/workflow.js';
+import { PINNED_ACTIONS, renderWorkflow, ZFORGE_JOB_NAMES, ZFORGE_WORKFLOW_FILES } from '../src/ci/workflow.js';
 import { ciSecretWarnings, ciWorkflowPermissionWarnings } from '../src/cli/stage.js';
 import { parseConfig } from '../src/config/load.js';
 import type { ZforgeConfig } from '../src/config/schema.js';
+import { claudeCodeAdapter } from '../src/harness/claude-code.js';
 
 type Obj = Record<string, any>;
 
@@ -172,5 +173,19 @@ describe("zforge's own names", () => {
     const workflows = [{ name: 'zforge-alerts.yml', text: 'on: pull_request\npermissions: write-all\n# secrets.X\nsteps: ${{ secrets.X }}\n' }];
     expect(ciSecretWarnings(cfg, workflows)).toEqual([]);
     expect(ciWorkflowPermissionWarnings(cfg, workflows)).toEqual([]);
+  });
+});
+
+describe('the main workflow and the alert issues', () => {
+  /** A job's `if:` as GitHub reads it, for the few forms these conditions use: a missing field is no match. */
+  const holds = (condition: string, github: Obj): boolean => new Function('github', 'startsWith', `return Boolean(${condition.replace(/\bgithub(\.[a-z_]+)+/g, (m) => m.replaceAll('.', '?.'))});`)(
+    github, (a: string | undefined, b: string) => (a ?? '').startsWith(b)) as boolean;
+  const gate = (): string => (parse(renderWorkflow(config(), claudeCodeAdapter)) as Obj)['jobs'].gate.if as string;
+  const labeled = (name: string, type: 'Bot' | 'User'): Obj => ({ event_name: 'issues', event: { label: { name }, sender: { type } } });
+
+  it('starts nothing for an issue by a bot or for an alert label', () => {
+    expect(holds(gate(), labeled('zforge', 'User'))).toBe(true);
+    for (const name of ['zforge', 'zforge-alert', 'zforge-alert-overview']) expect(holds(gate(), labeled(name, 'Bot')), name).toBe(false);
+    for (const name of ['zforge-alert', 'zforge-alert-overview']) expect(holds(gate(), labeled(name, 'User')), name).toBe(false);
   });
 });
