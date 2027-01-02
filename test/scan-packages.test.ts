@@ -8,6 +8,7 @@ import { runOsv, type OsvRun } from '../src/scan/osv.js';
 import { readRequirements } from '../src/scan/requirements.js';
 import { PACKAGE_FILE_FAMILIES, scanPackages, type PackageFinding } from '../src/scan/packages.js';
 import { mergePackages } from '../src/scan/record.js';
+import { centralVersions, pomVersions, projectVersions } from '../src/scan/manifests.js';
 import { PACKAGE_FILES } from '../src/config/schema.js';
 import { OSV_VERSION, type ToolResult } from '../src/scan/tool.js';
 import { lookingOsv, newRepo, osvStandIn, type Repo } from './helpers/scan.js';
@@ -1253,5 +1254,46 @@ describe.skipIf(!posix)('packages whose version is set in another file', () => {
     const blob = repo.git('hash-object', 'Gemfile.lock');
     const old = createHash('sha256').update(JSON.stringify([OSV_VERSION, [], [['Gemfile.lock', { id: blob, size: 2 }]], []])).digest('hex');
     expect((await done()).of).not.toBe(old);
+  });
+});
+
+describe('the reader of project files', () => {
+  const xml = (text: string): Buffer => Buffer.from(text);
+
+  // 3,000 names with 3,000 versions each are 9 million entries, from 100 KB of text.
+  it('gives a file up that names more entries than it takes, however small it is', { timeout: 30_000 }, () => {
+    const names = Array.from({ length: 3000 }, (_, i) => `p${i}`).join(';');
+    const versions = Array.from({ length: 3000 }, (_, i) => `<Version>1.${i}</Version>`).join('');
+    for (const [read, element] of [[projectVersions, 'PackageReference'], [centralVersions, 'PackageVersion']] as const) {
+      const found = read(xml(`<Project><ItemGroup><${element} Include="${names}">${versions}</${element}></ItemGroup></Project>`));
+      expect(found.whole).toBe(false);
+      expect(found.versions.length).toBeLessThanOrEqual(100_000);
+    }
+  });
+
+  // 500 dependencies that each take a property of 100 KB would be 50 MB of names.
+  it('leaves a group or artifact as written where its filled-in form is too long', { timeout: 30_000 }, () => {
+    const dependency = '<dependency><groupId>${big}</groupId><artifactId>${project.artifactId}${big}</artifactId><version>1</version></dependency>';
+    const pom = pomVersions(xml(`<project><groupId>g</groupId><artifactId>a</artifactId><properties><big>${'x'.repeat(100_000)}</big></properties><dependencies>${dependency.repeat(500)}</dependencies></project>`));
+    expect(Math.max(...pom.dependencies.map((d) => d.name.length))).toBeLessThanOrEqual(200);
+    expect(Math.max(0, ...pom.versions.map(([name]) => name.length))).toBeLessThanOrEqual(200);
+  });
+
+  it('Maven: a version that begins with a letter is a version, LATEST and RELEASE are none', () => {
+    const d = (a: string, v: string): string => `<dependency><groupId>g</groupId><artifactId>${a}</artifactId><version>${v}</version></dependency>`;
+    const pom = pomVersions(xml(`<project><properties><train>Hoxton.SR12</train></properties><dependencies>${d('old', 'r09')}${d('train', '${train}')}${d('new', 'LATEST')}${d('rel', 'release')}</dependencies></project>`));
+    expect(pom.versions).toEqual([['g:old', 'r09'], ['g:train', 'Hoxton.SR12']]);
+    expect(pom.dependencies.filter((x) => x.open.length > 0).map((x) => x.name)).toEqual(['g:new', 'g:rel']);
+  });
+
+  it('.NET: follows a property that the props file itself sets once and without a condition', () => {
+    const entry = (name: string, property: string): string => `<PackageVersion Include="${name}" Version="$(${property})" />`;
+    const found = centralVersions(xml(`<Project>
+      <PropertyGroup><Plain>4.5.3</Plain><Twice>1.0</Twice><Twice>2.0</Twice><Conditional Condition="'$(x)'==''">1.0</Conditional><Nested>$(Plain)</Nested></PropertyGroup>
+      <PropertyGroup Condition="'$(x)'=='1'"><Grouped>1.0</Grouped></PropertyGroup>
+      <Choose><When Condition="true"><PropertyGroup><Chosen>1.0</Chosen></PropertyGroup></When></Choose>
+      <ItemGroup>${entry('A', 'plain')}<PackageVersion Include="B" Version="[$(Plain)]" />${['Twice', 'Conditional', 'Nested', 'Grouped', 'Chosen', 'Absent'].map((p) => entry(p, p)).join('')}</ItemGroup></Project>`));
+    expect(found.versions).toEqual([['A', '4.5.3'], ['B', '4.5.3']]);
+    expect([...found.unclear]).toEqual(['twice', 'conditional', 'nested', 'grouped', 'chosen', 'absent']);
   });
 });

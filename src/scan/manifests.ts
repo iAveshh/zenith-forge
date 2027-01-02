@@ -4,7 +4,10 @@
  */
 
 const MAX_TEXT = 5 << 20;
+/** Elements of a file, and entries of its items: an element can name many packages, each with many versions. */
 const MAX_ELEMENTS = 100_000;
+/** A group or artifact that its properties make longer than this is left as it is written. */
+const MAX_NAME = 200;
 const MAX_DEPTH = 100;
 
 /** Element and attribute names are in lower case. */
@@ -112,23 +115,36 @@ const first = (e: Element | undefined, name: string): string | undefined => (e =
 // Only these are written into a file for the program, so nothing in them needs escaping.
 const ID = /^[A-Za-z0-9_.-]{1,200}$/;
 const VERSION = /^v?\d[0-9A-Za-z_.+-]{0,99}$/;
+/** Maven also has versions such as r09 and Hoxton.SR12; LATEST and RELEASE ask for whatever is newest. */
+const MAVEN_VERSION = /^(?!(?:latest|release)$)[0-9A-Za-z][0-9A-Za-z_.+-]{0,99}$/i;
+const unbracketed = (written: string): string => (written.startsWith('[') && written.endsWith(']') ? written.slice(1, -1).trim() : written);
 /** One version as it stands, also in the brackets that ask for exactly it; undefined for a property or a range. */
-const literalVersion = (written: string): string | undefined => {
-  const plain = written.startsWith('[') && written.endsWith(']') ? written.slice(1, -1).trim() : written;
-  return VERSION.test(plain) ? plain : undefined;
+const literalVersion = (written: string, pattern = VERSION): string | undefined => {
+  const plain = unbracketed(written);
+  return pattern.test(plain) ? plain : undefined;
 };
+const literals = (written: string[]): string[] => [...new Set(written.flatMap((v) => literalVersion(v) ?? []))];
 
 export type Versions = [name: string, version: string][];
 
-/** The items of these elements by their `Include` or `Update`, which can name several. */
-function items(all: Element[], elements: string[]): { element: Element; name: string; include: boolean }[] {
-  return all
-    .filter((e) => elements.includes(e.name))
-    .flatMap((element) => {
-      const include = element.attributes.get('include');
-      return (include ?? element.attributes.get('update') ?? '').split(';').map((name) => ({ element, name: name.trim(), include: include !== undefined }));
-    })
-    .filter(({ name }) => name !== '');
+/**
+ * Calls `each` for every name in the `Include` or `Update` of these elements, which can name several, with what `read`
+ * says of the element. False when there are more entries than a file may give: the rest are left.
+ */
+function eachItem<T extends { versions: string[] }>(all: Element[], elements: string[], read: (e: Element) => T, each: (element: Element, name: string, include: boolean, of: T) => void): boolean {
+  let entries = 0;
+  for (const element of all) {
+    if (!elements.includes(element.name)) continue;
+    const include = element.attributes.get('include');
+    const of = read(element);
+    for (const name of (include ?? element.attributes.get('update') ?? '').split(';').map((n) => n.trim())) {
+      if (name === '') continue;
+      entries += Math.max(1, of.versions.length);
+      if (entries > MAX_ELEMENTS) return false;
+      each(element, name, include !== undefined, of);
+    }
+  }
+  return true;
 }
 
 const centralOff = (all: Element[]): boolean => all.some((e) => e.name === 'managepackageversionscentrally' && e.text.trim().toLowerCase() === 'false');
@@ -148,6 +164,20 @@ export interface Central {
   whole: boolean;
 }
 
+/**
+ * The properties that a props file sets for sure: once, and in a PropertyGroup of the project, with no condition on
+ * either. By their names in lower case.
+ */
+function ownProperties(root: Element, all: Element[]): Map<string, string> {
+  const times = new Map<string, number>();
+  for (const group of all.filter((e) => e.name === 'propertygroup')) for (const p of group.children) times.set(p.name, (times.get(p.name) ?? 0) + 1);
+  const sure = root.children
+    .filter((e) => e.name === 'project')
+    .flatMap((project) => project.children.filter((e) => e.name === 'propertygroup' && !e.attributes.has('condition')))
+    .flatMap((group) => group.children.filter((p) => !p.attributes.has('condition') && times.get(p.name) === 1));
+  return new Map(sure.map((p) => [p.name, p.text.trim()]));
+}
+
 /** A `Directory.Packages.props`. */
 export function centralVersions(bytes: Buffer): Central {
   const { root, whole } = readXml(bytes);
@@ -156,21 +186,30 @@ export function centralVersions(bytes: Buffer): Central {
     versions: [], named: new Set(), unclear: new Set(), global: [], off: centralOff(all), whole,
     inherits: all.some((e) => e.name === 'import' && (e.attributes.get('project') ?? '').toLowerCase().includes('directory.packages.props')),
   };
-  for (const { element, name, include } of items(all, ['packageversion', 'globalpackagereference'])) {
-    const written = values(element, 'version');
-    if (written.length === 0 && !include) continue;
-    let clear = written.length > 0;
-    for (const version of written.map(literalVersion)) {
-      if (version === undefined || !ID.test(name)) clear = false;
-      else {
+  const properties = ownProperties(root, all);
+  /** `$(Name)`, also in brackets, as the file sets it; any other text as it is. */
+  const filled = (written: string): string => {
+    const name = /^\$\(([^()]*)\)$/.exec(unbracketed(written))?.[1]?.toLowerCase();
+    return (name === undefined ? undefined : properties.get(name)) ?? written;
+  };
+  const read = (element: Element): { versions: string[]; written: number; clear: boolean } => {
+    const written = values(element, 'version').map(filled);
+    return { versions: literals(written), written: written.length, clear: written.length > 0 && written.every((v) => literalVersion(v) !== undefined) };
+  };
+  const complete = eachItem(all, ['packageversion', 'globalpackagereference'], read, (element, name, include, of) => {
+    if (of.written === 0 && !include) return;
+    const usable = ID.test(name);
+    if (usable) {
+      for (const version of of.versions) {
         out.versions.push([name, version]);
         out.named.add(name.toLowerCase());
       }
     }
-    if (clear) continue;
+    if (usable && of.clear) return;
     out.unclear.add(name.toLowerCase());
     if (element.name === 'globalpackagereference') out.global.push(name);
-  }
+  });
+  out.whole &&= complete;
   return out;
 }
 
@@ -192,17 +231,22 @@ export function projectVersions(bytes: Buffer): Project {
   const { root, whole } = readXml(bytes);
   const all = below(root);
   const out: Project = { references: [], versions: [], seen: new Set(), off: centralOff(all), whole };
-  for (const { element, name, include } of items(all, ['packagereference'])) {
-    out.seen.add(name.toLowerCase());
+  const read = (element: Element): { versions: string[]; counted: number; clear: boolean } => {
     const [overrides, plain] = [values(element, 'versionoverride'), values(element, 'version')];
-    for (const version of [...overrides, ...plain].map(literalVersion)) if (version !== undefined && ID.test(name)) out.versions.push([name, version]);
     const counted = overrides.length > 0 ? overrides : plain;
-    if (counted.length === 0) {
+    return { versions: literals([...overrides, ...plain]), counted: counted.length, clear: counted.every((v) => literalVersion(v) !== undefined) };
+  };
+  const complete = eachItem(all, ['packagereference'], read, (_, name, include, of) => {
+    out.seen.add(name.toLowerCase());
+    const usable = ID.test(name);
+    if (usable) for (const version of of.versions) out.versions.push([name, version]);
+    if (of.counted === 0) {
       if (include) out.references.push({ name, written: 'none' });
     } else {
-      out.references.push({ name, written: ID.test(name) && counted.every((v) => literalVersion(v) !== undefined) ? 'literal' : 'unclear' });
+      out.references.push({ name, written: usable && of.clear ? 'literal' : 'unclear' });
     }
-  }
+  });
+  out.whole &&= complete;
   return out;
 }
 
@@ -262,7 +306,7 @@ export function pomVersions(bytes: Buffer): Pom {
   const resolve = (written: string, depth: number): { literal: string[]; open: boolean } => {
     const name = PROPERTY.exec(written)?.[1]?.toLowerCase();
     if (name === undefined) {
-      const literal = literalVersion(written);
+      const literal = literalVersion(written, MAVEN_VERSION);
       return literal === undefined ? { literal: [], open: true } : { literal: [literal], open: false };
     }
     const own = builtIn.get(name);
@@ -277,9 +321,20 @@ export function pomVersions(bytes: Buffer): Pom {
     memo.set(name, out);
     return out;
   };
-  /** A group or artifact with its properties filled in, where they are known. */
-  const filled = (written: string): string =>
-    written.replace(/\$\{([^{}]*)\}/g, (all, name: string) => builtIn.get(name.toLowerCase()) ?? [...(properties.get(name.toLowerCase()) ?? [])][0] ?? all);
+  /** A group or artifact with its properties filled in, where they are known and the result is not too long. */
+  const filled = (written: string): string => {
+    let length = written.length;
+    let long = false;
+    const out = written.replace(/\$\{([^{}]*)\}/g, (all, name: string) => {
+      const value = builtIn.get(name.toLowerCase()) ?? properties.get(name.toLowerCase())?.values().next().value;
+      if (value === undefined || long) return all;
+      length += value.length - all.length;
+      // Before it is put in: one long value in many names would not fit in memory.
+      long = length > MAX_NAME;
+      return long ? all : value;
+    });
+    return long ? written : out;
+  };
 
   const asWritten: string[] = [];
   const found: { name: string; written: string[]; managed: boolean; plugin: boolean }[] = [];
@@ -308,7 +363,10 @@ export function pomVersions(bytes: Buffer): Pom {
     const open: string[] = [];
     for (const written of d.written) {
       const r = resolve(written, 0);
-      if (usable) for (const v of r.literal) out.versions.push([d.name, v]);
+      for (const v of usable ? r.literal : []) {
+        if (out.versions.length < MAX_ELEMENTS) out.versions.push([d.name, v]);
+        else out.whole = false;
+      }
       if (r.open || !usable) open.push(written);
     }
     if (d.managed && d.written.length > 0) managedNames.set(d.name, (managedNames.get(d.name) ?? true) && open.length === 0);
