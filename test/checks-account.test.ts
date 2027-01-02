@@ -40,8 +40,11 @@ describe.skipIf(!USABLE)('checks run with a real second account', () => {
     rt = join(dir, 'rt');
     home = join(rt, `home-${ACCOUNT}`);
     mkdirSync(rt);
-    // As the network limit makes the accounts: the passwd home is home-<account> below RUNNER_TEMP.
-    expect(root('useradd', '-m', '-d', home, '-s', '/usr/sbin/nologin', ACCOUNT)).toBe(true);
+    // As the network limit makes the accounts: the passwd home is home-<account> below RUNNER_TEMP. With an empty
+    // skeleton: /etc/skel of a runner image of GitHub holds gigabytes.
+    const skel = join(dir, 'skel');
+    mkdirSync(skel);
+    expect(root('useradd', '-m', '-k', skel, '-d', home, '-s', '/usr/sbin/nologin', ACCOUNT)).toBe(true);
     server = createServer((s) => s.end());
     await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
     port = (server.address() as { port: number }).port;

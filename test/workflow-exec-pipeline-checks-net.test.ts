@@ -1,5 +1,6 @@
 // The lint and type checks with the network limit on, run for real. As in workflow-exec-pipeline-net.test.ts the fake sudo
 // runs everything as this same user and the set-up is stood in for: this proves the steps' own shell, not any right.
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -17,6 +18,8 @@ beforeAll(() => {
 usePipelineBundle();
 afterAll(() => {
   vi.unstubAllEnvs();
+  // Runs before the helper's own clean-up (hooks after a test run last first), and the jobs leave read-only folders.
+  spawnSync('chmod', ['-R', 'u+rwX', outsideTmp]);
   rmSync(outsideTmp, { recursive: true, force: true });
 });
 
