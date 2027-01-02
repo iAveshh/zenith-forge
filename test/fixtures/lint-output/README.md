@@ -1,6 +1,6 @@
 # Saved linter and type checker output
 
-Real output, saved with `2>&1` from small throwaway projects under `/tmp/lintfx.nVbKI3` (so absolute paths start there, in `js/`, `py/`, `go/` or `rs/`). One file is not real, see the end.
+Real output, saved with `2>&1` from small throwaway projects under `/tmp/lintfx.nVbKI3` (so absolute paths start there, in `js/`, `py/`, `go/` or `rs/`; the last four under `/tmp/lintfx2.UeobIQ`). One file is not real, see the end.
 
 | File | Tool and version | Command |
 |---|---|---|
@@ -13,6 +13,10 @@ Real output, saved with `2>&1` from small throwaway projects under `/tmp/lintfx.
 | `mypy-pretty.txt` | mypy 2.3.1 | `mypy --pretty pkg` |
 | `flake8.txt` | flake8 7.4.1 | `flake8 pkg` |
 | `pyright.txt` | pyright 1.1.414 | `pyright pkg` |
+| `pylint.txt` | pylint 4.2.1 | `pylint c.py` |
+| `ruff-format.txt` | ruff 0.16.9 | `ruff format --check b.py` |
+| `prettier.txt` | Prettier 3.10.3 | `prettier --check src/new.ts` |
+| `pnpm-recursive.txt` | pnpm 12.31.0, ESLint and `tsc` per package | `pnpm -r --no-bail lint` |
 | `golangci-lint.txt` | golangci-lint 2.14.0, go 1.27.5 | `golangci-lint run ./...` |
 | `golangci-lint-typecheck.txt` | the same, on code that does not compile | `golangci-lint run ./...` |
 | `go-vet.txt` | go 1.27.5 | `go vet ./...` |

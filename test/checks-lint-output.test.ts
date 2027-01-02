@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { parseLint, problemKey, type Problem } from '../src/checks/lint-output.js';
 
 const ROOT = '/tmp/lintfx.nVbKI3';
+const ROOT2 = '/tmp/lintfx2.UeobIQ';
 const fixture = (name: string): string => readFileSync(join(import.meta.dirname, 'fixtures/lint-output', `${name}.txt`), 'utf8');
 
 const problems = (output: string, root = '/work'): Problem[] => {
@@ -20,7 +21,7 @@ const p = (file: string, line: number | null, level: 'error' | 'warning', messag
 
 type Case = [fixture: string, folder: string, count: number, first: Problem, last: Problem];
 const CASES: Case[] = [
-  ['eslint', 'js', 3,
+  ['eslint', 'js', 4,
     p('src/a.ts', 1, 'error', 'Unexpected any. Specify a different type', '@typescript-eslint/no-explicit-any'),
     p('src/b.ts', 2, 'error', "'y' is never reassigned. Use 'const' instead", 'prefer-const')],
   ['tsc', 'js', 7,
@@ -68,12 +69,11 @@ const CASES: Case[] = [
   ['clippy-deny', 'rs', 5,
     p('src/lib.rs', 5, 'error', 'unused variable: `unused`', null),
     p('src/lib.rs', 9, 'error', 'unneeded `return` statement', 'clippy::needless_return')],
-  // One error, so the warning is left out.
-  ['clippy-compile-error', 'rs', 1,
+  ['clippy-compile-error', 'rs', 2,
     p('src/lib.rs', 11, 'error', 'mismatched types', 'E0308'),
-    p('src/lib.rs', 11, 'error', 'mismatched types', 'E0308')],
-  ['dotnet-build', '', 2,
-    p('/src/App/Program.cs', 7, 'error', "The name 'y' does not exist in the current context", 'CS0103'),
+    p('src/lib.rs', 5, 'warning', 'unused variable: `unused`', null)],
+  ['dotnet-build', '', 3,
+    p('/src/App/Program.cs', 5, 'warning', "The variable 'x' is declared but never used", 'CS0168'),
     p('/src/App/Mail.cs', 12, 'error', "Cannot implicitly convert type 'string' to 'int'", 'CS0029')],
 ];
 
@@ -110,7 +110,7 @@ describe('parseLint', () => {
   });
 
   it("reads go vet's prefix, and no indented line of quoted source", () => {
-    expect(problems('vet: ./a.go:3:2: undefined: y\n\t// see b.go:3: why\n')).toEqual([p('a.go', 3, 'error', 'undefined: y', null)]);
+    expect(problems('vet: ./a.go:3:2: undefined: y\n\t// see b.go:3: why\n\t^\n')).toEqual([p('a.go', 3, 'error', 'undefined: y', null)]);
   });
 
   it('takes the root out whatever the case of a Windows drive', () => {
@@ -121,7 +121,11 @@ describe('parseLint', () => {
     expect(problems("error TS5023: Unknown compiler option '--foo'.\n")).toEqual([p('', null, 'error', "Unknown compiler option '--foo'.", 'TS5023')]);
   });
 
-  it('gives the warnings when there is no error', () => {
+  it('gives warnings and errors alike', () => {
+    expect(problems('a.ts(1,1): error TS1: x\n\n/work/a.js\n  2:3  warning  y  r\n').map((x) => x.level)).toEqual(['error', 'warning']);
+  });
+
+  it('reads an ESLint warning', () => {
     expect(problems('\n/work/a.js\n  2:3  warning  Unexpected console statement  no-console\n\n✖ 1 problem (0 errors, 1 warning)\n'))
       .toEqual([p('a.js', 2, 'warning', 'Unexpected console statement', 'no-console')]);
   });
@@ -159,7 +163,7 @@ describe('parseLint', () => {
   });
 
   it.each(['', 'Oops! Something went wrong!\nError: Cannot find module\n    at Object.<anonymous> (/work/x.js:1:2)\n'])('is not readable with no problem: %j', (out) => {
-    expect(unreadable(out)).toMatch(/no problem/);
+    expect(unreadable(out)).toMatch(/no problem|not understood/);
   });
 });
 
@@ -180,5 +184,165 @@ describe('problemKey', () => {
   it('leaves a line number inside the message out', () => {
     const at = (n: number) => problemKey({ ...a, message: `Name "x" already defined on line ${n}` });
     expect(at(3)).toBe(at(8));
+  });
+
+  it.each([
+    ['too many lines (301)', 'too many lines (305)'],
+    ['block of 10-20 lines', 'block of 12-22 lines'],
+    ['copy of src/b.ts:12', 'copy of src/b.ts:40'],
+    ['copy of src/b.ts:12-30', 'copy of src/b.ts:14-32'],
+  ])('leaves a place inside the message out: %s', (a1, a2) => {
+    expect(problemKey({ ...a, message: a1 })).toBe(problemKey({ ...a, message: a2 }));
+  });
+
+  it('keeps other numbers', () => {
+    expect(problemKey({ ...a, message: 'expected 2 arguments' })).not.toBe(problemKey({ ...a, message: 'expected 3 arguments' }));
+  });
+});
+
+describe('parseLint on saved output of other tools', () => {
+  it('reads prettier --check', () => {
+    expect(problems(fixture('prettier'))).toEqual([p('src/new.ts', null, 'error', 'not formatted', null)]);
+  });
+
+  it('reads ruff format --check, with its diff', () => {
+    expect(problems(fixture('ruff-format'))).toEqual([p('b.py', 1, 'error', 'File would be reformatted', 'unformatted')]);
+  });
+
+  it('reads pylint, with the rule apart from the message', () => {
+    const found = problems(fixture('pylint'));
+    expect(found).toHaveLength(6);
+    expect(found[0]).toEqual(p('c.py', 1, 'error', 'Missing module docstring', 'missing-module-docstring'));
+    expect(problems('c.py:4: [E0602(undefined-variable), F] Undefined variable\n')).toEqual([p('c.py', 4, 'error', 'Undefined variable', 'undefined-variable')]);
+  });
+
+  it('reads pnpm -r, and puts the package before its files', () => {
+    const found = problems(fixture('pnpm-recursive'), `${ROOT2}/ws`);
+    expect(found.map((x) => `${x.file}:${x.line} ${x.rule}`).sort()).toEqual([
+      'packages/a/src/i.js:1 no-var', 'packages/a/src/t.ts:1 TS2322', 'packages/b/src/i.js:1 no-var', 'packages/b/src/t.ts:1 TS2322',
+    ]);
+  });
+
+  it('checks the total of a package against that package', () => {
+    const out = 'p/a lint$ eslint .\np/a lint: \np/a lint: /work/p/a/x.js\np/a lint:   1:1  error  new  no-var\np/a lint: \np/a lint: ✖ 2 problems (2 errors, 0 warnings)\n';
+    expect(unreadable(out)).toMatch(/total/);
+  });
+});
+
+describe('parseLint never reads fewer', () => {
+  const one = 'src/a.ts(4,9): error TS2322: Nope.\n';
+
+  it('reads a flake8 path without an extension or with a quote', () => {
+    expect(problems("tool:2:1: F401 'os' imported but unused\nit's.py:1:1: E1 x\n")).toEqual([
+      p('tool', 2, 'error', "'os' imported but unused", 'F401'), p("it's.py", 1, 'error', 'x', 'E1'),
+    ]);
+  });
+
+  it('reads the lines flake8 and ruff write beside their problems', () => {
+    expect(problems('a.py:1:1: F401 x\nraise Error("see b.py:3")\n^\n1 file would be reformatted\n')).toHaveLength(1);
+    expect(problems('Would reformat: b.py\n1 file would be reformatted\n')).toEqual([p('b.py', null, 'error', 'not formatted', null)]);
+  });
+
+  it('keeps tsc, then eslint, each with its own total', () => {
+    const out = `${one}\n/work/a.js\n  1:1  error  x  r\n\n✖ 1 problem (1 error, 0 warnings)\n\nFound 1 error in src/a.ts:4\n`;
+    expect(problems(out)).toHaveLength(2);
+    expect(problems('src/a.ts:4:9 - error TS1: x\n\nFound 1 error in src/a.ts:4\n\n/work/a.js\n  1:1  error  x  r\n\n✖ 1 problem (1 error, 0 warnings)\n')).toHaveLength(2);
+    expect(problems('a.py:1: error: y  [misc]\nFound 1 error in 1 file (checked 1 source file)\nb.py:1:1: F401 x\nFound 1 error.\n')).toHaveLength(2);
+  });
+
+  it.each([
+    ['an unknown place', `${one}weird.thing:12 something bad\n`],
+    ['a place in brackets', `${one}at lib/x.c(3,4) bad\n`],
+    ['a place without column and extension', `${one}tool:2: bad\n`],
+    ['an unknown head over an arrow', 'strange head\n --> b.py:1:3\n'],
+    ['a [warn] line that is no file', `${one}[warn] something odd happened\n`],
+    ['a prettier error', '[error] src/bad.ts: SyntaxError: x (1:7)\n'],
+    ['a count of errors', `${one}svelte-check found 1 error and 0 warnings in 1 file\n`],
+    ['svelte-check', `${one}/work/a.svelte:3:5\nError: Type x\n`],
+    ['a traceback', 'a.py:1:1: F401 x\nTraceback (most recent call last):\n  File "x", line 3\n'],
+    ['a crash', `${one}TypeError: boom\n`],
+    ['a stack trace', `${one}    at load (/work/x.js:1:2)\n`],
+    ['a finding behind a prefix', `${one}[lint]   1:1  error  new  no-var\n`],
+    ['a coded finding behind a prefix', `${one}web | error TS1: x\n`],
+    ['an error with no place', `${one}error: linker cc not found\n`],
+  ])('is not readable: %s, quoted in why', (_, out) => {
+    expect(unreadable(out)).toMatch(/not understood/);
+  });
+
+  it('quotes at most 80 characters', () => {
+    const why = unreadable(`${one}weird.thing:12 ${'x'.repeat(300)}\n`);
+    expect(why).toContain('weird.thing:12');
+    expect(why.length).toBeLessThan(140);
+  });
+
+  it('leaves the usual end of a failed script alone', () => {
+    const out = `${one}npm error Lifecycle script \`lint\` failed with error:\nnpm error path /work/a\n ELIFECYCLE  Command failed with exit code 2.\nerror Command failed with exit code 2.\nerror: script "lint" exited with code 2\nmake: *** [Makefile:3: lint] Error 2\nexit status 1\nDone in 1.2s.\ninfo Visit https://yarnpkg.com/en/docs/cli/run\n`;
+    expect(problems(out)).toHaveLength(1);
+  });
+
+  it.each([
+    'a.go:1:1: x\na.go:2:1: too many errors\n',
+    `${one}too many errors emitted, stopping now\n`,
+  ])('takes "too many errors" as a cut: %j', (out) => {
+    expect(unreadable(out)).toMatch(/cut|too many errors/);
+  });
+
+  it('is not readable with a line over 20,000 characters', () => {
+    expect(unreadable(`${one}${'x'.repeat(20_001)}\n`)).toMatch(/line/);
+  });
+
+  const golangci = (texts: string[], linter = 'errcheck') => texts.map((t, i) => `a.go:${i + 1}:1: ${t} (${linter})\n`).join('') + `${texts.length} issues:\n`;
+  const distinct = (n: number) => Array.from({ length: n }, (_, i) => `t${i}`);
+
+  it.each([
+    ['one text 3 times', golangci(['x', 'x', 'x'])],
+    ['one linter 50 times', golangci(distinct(50))],
+  ])('is not readable when golangci-lint may hide problems: %s', (_, out) => {
+    expect(unreadable(out)).toContain('golangci-lint hides repeated problems; add `--max-same-issues 0 --max-issues-per-linter 0` to the command');
+  });
+
+  it('reads golangci-lint output that is past its limits, so they are off', () => {
+    expect(problems(golangci(['x', 'x', 'x', 'x']))).toHaveLength(4);
+    expect(problems(golangci(distinct(51)))).toHaveLength(51);
+    expect(problems(golangci(['x', 'x']))).toHaveLength(2);
+  });
+});
+
+describe('parseLint on hostile output', () => {
+  const fill = (unit: string, line = 19_000): string => `${unit.repeat(Math.ceil(line / unit.length)).slice(0, line)}\n`.repeat(Math.ceil((4 << 20) / line));
+
+  it.each([
+    ['projects', 'a.cs(1,1): error CS1: ', ' ['],
+    ['codes', 'a.py:1: error: ', ' ['],
+    ['coded codes', 'a.py:1: error: x ', '[a'],
+    ['words', '', 'a'],
+    ['addresses', '', 'a://'],
+    ['digits', '', '1'],
+    ['times', '', '1:'],
+    ['spaces', 'a', ' '],
+    ['spaced words', '  1:1  error  ', 'a  '],
+    ['dots', '', 'a.'],
+    ['slashes', '', '/a'],
+    ['brackets', '', '(1,'],
+    ['places', '', 'a.b:1:'],
+    ['arrows', '--> ', 'a:1:1 '],
+    ['lint links', 'error: x\n --> a:1:1\n', 'rust-clippy/'],
+    ['counts', '', '1 '],
+    ['pyright rules', '  a.py:1:1 - error: x ', ' (report'],
+    ['line counts', 'a.py:1:1: E1 ', '1-1'],
+  ])('is quick on long lines of %s', (_, head, unit) => {
+    const out = `${head}${fill(unit)}`;
+    const t = Date.now();
+    const r = parseLint(out, { root: '/work', cut: false });
+    if (r.readable) for (const x of r.problems) problemKey(x);
+    expect(Date.now() - t).toBeLessThan(2000);
+  });
+
+  it.each([
+    'a.py:1:1: E1 x\n', 'Found 1 error.\n', '  1:1  error  x\n', 'error: x\n --> a:1:1\n', '/work/a.js\n\n', 'a.ts(1,1): error TS1: x\n',
+  ])('is quick on 4 MB of %j', (unit) => {
+    const t = Date.now();
+    parseLint(unit.repeat(Math.ceil((4 << 20) / unit.length)), { root: '/work', cut: false });
+    expect(Date.now() - t).toBeLessThan(2000);
   });
 });
