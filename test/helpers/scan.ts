@@ -211,9 +211,14 @@ const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => {
   const xml = project ? [...text.matchAll(/<PackageReference Include="([^"]*)"(?: Version="([^"]*)")?/g)].map((m) => [m[1], m[2] || ''])
     : e.name === 'pom.xml' ? [...text.matchAll(/<dependency><groupId>([^<]*)<[/]groupId><artifactId>([^<]*)<[/]artifactId>(?:<version>([^<]*)<[/]version>)?/g)]
       .filter((m) => !(m[3] || '').includes('$')).map((m) => [m[1] + ':' + m[2], m[3] || '']) : undefined;
-  const ecosystem = project ? 'NuGet' : e.name === 'pom.xml' ? 'Maven' : 'RubyGems';
+  // "<!--report group:artifact 1.0-->" in a pom.xml: a version the program finds elsewhere, as in a parent.
+  if (e.name === 'pom.xml') for (const m of text.matchAll(/<!--report (\\S+) (\\S+)-->/g)) xml.push([m[1], m[2]]);
+  // A Gradle lock file: "group:artifact:version=configurations" lines.
+  const gradle = e.name === 'gradle.lockfile' && !text.startsWith('[') && text !== 'BROKEN'
+    ? text.split('\\n').filter((l) => l.includes(':')).map((l) => { const [g, a, v] = l.split('=')[0].split(':'); return [g + ':' + a, v]; }) : undefined;
+  const ecosystem = project || e.name === 'packages.lock.json' ? 'NuGet' : e.name === 'pom.xml' || gradle ? 'Maven' : 'RubyGems';
   const serious = ([name, version]) => [name, version].concat(version === '6.6.6' ? [['GHSA-' + name, '9.8', '7.0.0']] : []);
-  const list = xml ? xml.map(serious) : /^zforge-requirements-/.test(e.name) ? text.split('\\n').filter((l) => l.includes('==')).map(pinned)
+  const list = xml || gradle ? (xml || gradle).map(serious) : /^zforge-requirements-/.test(e.name) ? text.split('\\n').filter((l) => l.includes('==')).map(pinned)
     : text.startsWith('[') ? JSON.parse(text) : [];
   read++;
   console.error('Scanned ' + p + ' file and found ' + list.length + ' packages');

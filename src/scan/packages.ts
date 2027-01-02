@@ -15,11 +15,11 @@ import { dirname, join, resolve } from 'node:path';
 import picomatch from 'picomatch';
 import { removeQuietly } from './betterleaks.js';
 import { findingIds, hardenedGit, type Git } from './keys.js';
-import { centralVersions, projectFile, projectVersions, propertyDependencies, type Declared } from './manifests.js';
 import { packageName, runOsv, TOTAL_MS, type OsvProblem, type OsvRun } from './osv.js';
 import { readRequirements, type Requirements } from './requirements.js';
 import { isStaleSource, isStaleHelper, staleEntries, type OsvPackage } from './stale.js';
 import { OSV_VERSION, type ToolResult } from './tool.js';
+import { folderOf, noManifests, packageKey, readManifest, unversionedOf, type Manifests, type Unversioned } from './versions.js';
 
 export interface PackageFinding { id: string; kind: 'problem' | 'unreadable' | 'stale' | 'unversioned'; level: 'stop' | 'warn'; ecosystem: string; name: string; version: string; file: string; problem: string; title: string; severity: number | null; fixed: string[]; first?: true; partial?: true }
 export type PackageScan =
@@ -32,6 +32,8 @@ const MAX_FILE = 50 << 20;
 const MAX_FILES = 5000;
 const MAX_BATCH = 64 << 20;
 const STOP_FROM = 7;
+/** More warnings than this say nothing more, and very many would take very long to number. The count holds them all. */
+const MAX_UNVERSIONED = 500;
 /** Raised when the same package files can give another result, so that an earlier result is not reused. */
 const SCAN_RULES = 2;
 
@@ -182,17 +184,15 @@ interface Written {
   names: Map<string, string>;
   /** zforge's own files with versions, with the path of the file that the versions are of. */
   added: Map<string, string>;
-  /** The names with a literal version of each Directory.Packages.props, by its folder, in lower case. */
-  central: Map<string, Set<string>>;
-  /** What each project file says of versions in its references, by its path, in lower case. */
-  projects: Map<string, { known: Set<string>; unclear: Set<string> }>;
-  /** Packages whose version is not known, and that the program may not list. */
-  unlisted: Pick<OsvPackage, 'file' | 'name' | 'ecosystem'>[];
+  manifests: Manifests;
 }
 
-const isCentral = (path: string): boolean => path.split('/').at(-1) === 'Directory.Packages.props';
-const isProject = (path: string): boolean => /\.(cs|fs)proj$/.test(path);
-const lower = (names: string[]): Set<string> => new Set(names.map((n) => n.toLowerCase()));
+/** The paths of these files and of their folders, in lower case. */
+function takenBy(files: Listed[]): Set<string> {
+  const out = new Set<string>();
+  for (const [path] of files) for (let at = path.toLowerCase(); at !== '' && !out.has(at); at = folderOf(at)) out.add(at);
+  return out;
+}
 
 /** Writes one side. */
 async function writeSide(git: Git, dir: string, { files, requirements }: Listing): Promise<Written> {
@@ -202,44 +202,33 @@ async function writeSide(git: Git, dir: string, { files, requirements }: Listing
     mkdirSync(dirname(to), { recursive: true });
     writeFileSync(to, bytes);
   };
-  const out: Written = { names: new Map(), added: new Map(), central: new Map(), projects: new Map(), unlisted: [] };
-  /** A name the program surely reads, in the folder of the file. */
-  const beside = (path: string, name: string): string => `${path.slice(0, path.lastIndexOf('/') + 1)}${name}`;
-  /** So that no file of the change is written over, whatever its name is. */
-  const taken = new Set(files.map(([path]) => path.toLowerCase()));
+  const out: Written = { names: new Map(), added: new Map(), manifests: noManifests() };
+  /** So that no file of the change is written over, and no folder of it is in the way, whatever their names are. */
+  const taken = takenBy(files);
   let number = 0;
-  const give = (path: string, versions: Declared['versions']): void => {
-    if (versions.length === 0) return;
+  /** A name the program surely reads, in the folder of the file; `#` stands for a number. */
+  const beside = (path: string, pattern: string): string => {
+    const folder = path.slice(0, path.lastIndexOf('/') + 1);
     let name: string;
-    do name = beside(path, `zforge-versions-${number++}.csproj`);
-    while (taken.has(name.toLowerCase()));
-    write(name, projectFile(versions));
-    out.added.set(name, path);
-  };
-  const read = (path: string, bytes: Buffer): void => {
-    if (isCentral(path)) {
-      const { versions, global } = centralVersions(bytes);
-      out.central.set(folderOf(path), lower(versions.map(([name]) => name)));
-      out.unlisted.push(...global.map((name) => ({ file: path, name, ecosystem: 'NuGet' })));
-      give(path, versions);
-    } else if (isProject(path)) {
-      const { versions, unclear } = projectVersions(bytes);
-      out.projects.set(path, { known: lower(versions.map(([name]) => name)), unclear: new Set(unclear) });
-      give(path, versions);
-    } else if (path.split('/').at(-1) === 'pom.xml') {
-      out.unlisted.push(...propertyDependencies(bytes).map((name) => ({ file: path, name, ecosystem: 'Maven' })));
-    }
+    do name = pattern.replace('#', String(number++));
+    while (taken.has(`${folder}${name.split('/')[0]}`.toLowerCase()));
+    return `${folder}${name}`;
   };
   // As they are: all but the requirements files by their name, which the program would take for such.
   // Left: the program follows the relativePath of a pom.xml parent out of this folder; that only adds packages.
   const asTheyAre = files.filter(([path]) => writable(path) && !isRequirements(path));
   await eachBlob(git, asTheyAre.map(([, blob]) => blob), (bytes, i) => {
-    write(asTheyAre[i]![0], bytes);
-    read(asTheyAre[i]![0], bytes);
+    const path = asTheyAre[i]![0];
+    write(path, bytes);
+    const given = readManifest(out.manifests, path, bytes);
+    if (given === undefined) return;
+    const name = beside(path, given.name);
+    write(name, given.text);
+    out.added.set(name, path);
   });
   for (const [path, { text }] of requirements) {
     if (text === null || !writable(path)) continue;
-    const name = beside(path, `zforge-requirements-${out.names.size}.txt`);
+    const name = beside(path, 'zforge-requirements-#.txt');
     write(name, text);
     out.names.set(name, path);
   }
@@ -264,36 +253,6 @@ async function runOnBoth(program: string, git: Git, before: Listing, change: Lis
  */
 interface Side { paths: string[]; other: Set<string>; read: Set<string>; full: Set<string>; broken: Set<string>; partial: Set<string>; requirements: Listing['requirements']; problems: OsvProblem[]; packages: OsvPackage[]; unversioned: Unversioned[] }
 
-/** A package of a file whose version is not known, so that it was not looked at. */
-interface Unversioned { file: string; ecosystem: string; name: string }
-
-/** Empty, or a property or an item of the build in the place of the version. */
-const NO_VERSION = /^$|\$[({]|[%@]\(/;
-/** One package under its spellings: NuGet takes no notice of case. */
-const known = (p: Unversioned): string => JSON.stringify([p.ecosystem, p.ecosystem === 'NuGet' ? p.name.toLowerCase() : packageName(p.name, p.ecosystem)]);
-
-/** Whether the project file itself, or the nearest Directory.Packages.props, gives this reference its version. */
-function givenElsewhere(p: Unversioned, { central, projects }: Written): boolean {
-  const own = projects.get(p.file);
-  const name = p.name.toLowerCase();
-  if (own === undefined || own.unclear.has(name)) return false;
-  if (own.known.has(name)) return true;
-  for (let folder = folderOf(p.file); ; folder = folderOf(folder)) {
-    const names = central.get(folder);
-    if (names !== undefined || folder === '') return names?.has(name) ?? false;
-  }
-}
-
-/** The packages without a known version, each once for a file. */
-function unversionedOf(packages: OsvPackage[], written: Written): Unversioned[] {
-  const listed = new Set(packages.map((p) => JSON.stringify([p.file, p.name])));
-  const found = [
-    ...packages.filter((p) => !p.local && NO_VERSION.test(p.version) && !givenElsewhere(p as Unversioned, written)),
-    ...written.unlisted.filter((p) => !listed.has(JSON.stringify([p.file, p.name]))),
-  ].map((p): Unversioned => ({ file: p.file, ecosystem: p.ecosystem ?? '', name: p.name }));
-  return [...new Map(found.map((p) => [JSON.stringify([p.file, known(p)]), p])).values()];
-}
-
 /** What the run says about the files below `name`, with paths of the repository. */
 function side(run: Extract<OsvRun, { ok: true }>, name: 'before' | 'change', listing: Listing, written: Written): Side {
   const { names, added } = written;
@@ -315,13 +274,13 @@ function side(run: Extract<OsvRun, { ok: true }>, name: 'before' | 'change', lis
   // One of zforge's own files that was not read holds versions that were not looked at.
   const readAll = new Set(run.read);
   for (const [name, path] of added) if (!readAll.has(`${prefix}${name}`)) broken.add(path);
+  for (const path of written.manifests.cut) broken.add(path);
   for (const file of broken) read.delete(file);
   const full = new Set(own(run.read.filter((p) => !empty.has(p))).filter((p) => read.has(p)));
   const partial = new Set(requirements.filter(([path, r]) => r.broken && read.has(path)).map(([path]) => path));
-  return { paths: listing.files.map(([path]) => path), other: listing.other, read, full, broken, partial, requirements: listing.requirements, problems, packages: ofSide(run.packages), unversioned: unversionedOf(ofSide(run.packages), written) };
+  return { paths: listing.files.map(([path]) => path), other: listing.other, read, full, broken, partial, requirements: listing.requirements, problems, packages: ofSide(run.packages), unversioned: unversionedOf(written.manifests, ofSide(run.packages)) };
 }
 
-const folderOf = (path: string): string => path.slice(0, Math.max(path.lastIndexOf('/'), 0));
 const isAbove = (folder: string, other: string): boolean => folder !== other && (folder === '' || other.startsWith(`${folder}/`));
 
 /** The files of the language of `file` whose folder, seen from the folder of `file`, is as `where` asks. */
@@ -380,9 +339,10 @@ function unreadableFiles(before: Side, change: Side): Draft[] {
 
 /** The packages that the change brings in without a known version: they only warn. */
 function newUnversioned(before: Side, change: Side): Draft[] {
-  const there = new Set(before.unversioned.map((p) => JSON.stringify([p.file, known(p)])));
+  const there = new Set(before.unversioned.map((p) => JSON.stringify([p.file, packageKey(p)])));
   return change.unversioned
-    .filter((p) => !there.has(JSON.stringify([p.file, known(p)])))
+    .filter((p) => !there.has(JSON.stringify([p.file, packageKey(p)])))
+    .slice(0, MAX_UNVERSIONED)
     .map((p) => ({ kind: 'unversioned', level: 'warn', ...p, version: '', problem: '', title: 'its version is not known', severity: null, fixed: [] }));
 }
 
@@ -427,7 +387,7 @@ async function compare(git: Git, run: Extract<OsvRun, { ok: true }>, written: Wr
   const existing = new Set(before.problems.map((p) => JSON.stringify([p.ecosystem, p.name, p.version]))).size;
   const stale = await stalePackages(git, listings.before, listings.change, change);
   const findings = withIds([...newProblems(before, change.problems), ...unreadableFiles(before, change), ...stale, ...newUnversioned(before, change)]);
-  const unchecked = new Set(change.unversioned.map(known)).size;
+  const unchecked = new Set(change.unversioned.map(packageKey)).size;
   return { ok: true, state, of, files: change.read.size, existing, ...(unchecked === 0 ? {} : { unchecked }), findings };
 }
 
