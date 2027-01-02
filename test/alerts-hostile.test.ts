@@ -83,12 +83,14 @@ describe('hostile alerts', { timeout: 120_000 }, () => {
     add(listed('39'), event({ environment: `production ${W}` }));
 
     expect(a.run()).toEqual({ fetch: 0, write: 0 });
-    // A second read writes the numbers on the tickets.
+    expect((a.state()['issues'] as Obj[]).filter((i) => /zforge:alert sentry/.test(i['body']))).toHaveLength(3); // the limit of one day
+    // A read a day later writes the numbers on the tickets, and opens what the day held back.
+    a.change((x) => (x['issues'] as Obj[]).forEach((i) => (i['created_at'] = ago(25))));
     expect(a.run()).toEqual({ fetch: 0, write: 0 });
 
     const s = a.state();
     const tickets = (s['issues'] as Obj[]).filter((i) => /zforge:alert sentry/.test(i['body']));
-    expect(tickets).toHaveLength(3); // the limit of one day
+    expect(tickets).toHaveLength(5);
     expect(tickets[0]!['title']).toBe('Production error: an error in `src/cart/total.ts`');
     expect(tickets[0]!['body']).toContain('happened 214 times in production and reached 37 users.');
     expect(tickets[0]!['body']).toContain('| Where | `src/cart/total.ts` line 2 (may have moved) |');
@@ -145,8 +147,10 @@ exit "$(cat "$HOME/rc")"
       line(`${W}-8`, { environment: { [W]: 1 } }), `${W} is no JSON`,
     ], 0);
     expect(a.run()).toEqual({ fetch: 0, write: 0 });
+    a.change((x) => (x['issues'] as Obj[]).forEach((i) => (i['created_at'] = ago(25))));
     expect(a.run()).toEqual({ fetch: 0, write: 0 });
     const s = a.state();
+    expect(s['comments']).toHaveLength(3);
     const tickets = (s['issues'] as Obj[]).filter((i) => /zforge:alert command/.test(i['body']));
     expect(tickets).toHaveLength(3); // the limit of one day
     expect(new Set(tickets.map((t) => /zforge:alert command ([0-9a-f]{64})/.exec(t['body'])![1])).size).toBe(3);

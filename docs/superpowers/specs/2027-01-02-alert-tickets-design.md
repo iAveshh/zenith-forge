@@ -1,6 +1,6 @@
 # Production alerts that open tickets
 
-Status: approach chosen by the owner on 2027-01-02 ("Alerts first, zforge fetches them"). Text approved and merged (PR 137). Part 1 (`sentry` and `glitchtip`) and part 2 (`command`) are built. Feature flags are a separate project and come after this one.
+Status: approach chosen by the owner on 2027-01-02 ("Alerts first, zforge fetches them"). Text approved and merged (PR 137). Part 1 (`sentry` and `glitchtip`) and part 2 (`command`) are built. `command` was tried on real GitHub on 2027-01-02 (`acceptance/alerts.md`); Sentry itself was not. Feature flags are a separate project and come after this one.
 
 ## Why
 
@@ -130,7 +130,7 @@ Each ticket carries a hidden line with the source and the tool's own id. Only is
 
 | The ticket is | Seen again means |
 |---|---|
-| open | one comment with the new numbers, edited in place at most once a day. The title and description never change, since that would make an approved ticket count as changed |
+| open | one comment with the new numbers, from a day after the ticket on, edited in place at most once a day and only when the count changed. The title and description never change, since that would make an approved ticket count as changed |
 | repaired: a merged pull request from its branch `zforge/issue-<n>` exists | a new ticket "Came back", with the old number, when the error comes from a release that holds the merge commit, or, where the release is not known, later than 7 days after the merge |
 | closed as done without such a pull request | the same, 7 days after the close |
 | closed by a person as "not planned" or "duplicate", also after a merged repair when the close is later than the merge | silent, and named in the overview. A new ticket when the total count is ten times what it was at the first read after the close |

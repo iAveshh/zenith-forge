@@ -576,6 +576,11 @@ describe('alerts write', () => {
     expect(w.gh.bodies.every((b) => b.mode === 0o600)).toBe(true);
     expect(() => statSync(w.gh.bodies[0]!.file)).toThrow();
 
+    // Minutes later the ticket's own numbers are new enough: nothing to write.
+    expect(await read(w)).toMatchObject({ fetch: 0, write: null });
+    expect(w.gh.comments).toEqual([]);
+
+    w.gh.tickets()[0]!['created_at'] = ago(25 * HOUR);
     await read(w);
     expect(w.gh.tickets()).toHaveLength(1);
     expect(w.gh.overviews()).toHaveLength(1);
