@@ -52,6 +52,20 @@ describe('the ticket', () => {
     expect(body).not.toMatch(/undefined|Called from|Full error \||reached/);
   });
 
+  it('shows one file and line once, also where only the function differs', () => {
+    const at = (line: number | undefined, fn: string) => ({ file: 'src/a.ts', ...(line === undefined ? {} : { line }), fn });
+    const { body } = ticketText(
+      { ...record, places: [at(2, 'one'), at(2, 'two'), at(3, 'three'), at(3, 'four'), at(undefined, 'five'), at(undefined, 'six')] },
+      { tool: 'Sentry', round: 1, environment: 'production' },
+    );
+    expect(body).toContain('| Where | `src/a.ts` line 2, in `one` |\n| Called from | `src/a.ts` line 3, in `three`, `src/a.ts`, in `five`, `src/a.ts`, in `six` |');
+  });
+
+  it('has no Called from row when only Where is left', () => {
+    const { body } = ticketText({ ...record, places: [{ file: 'src/a.ts', line: 2 }, { file: 'src/a.ts', line: 2, fn: 'f' }] }, { tool: 'Sentry', round: 1, environment: 'production' });
+    expect(body).not.toContain('Called from');
+  });
+
   it('says when a line may have moved, which ticket came before, and another environment', () => {
     const { title, body } = ticketText({ ...record, places: [{ file: 'src/a.ts', line: 4, moved: true }], users: 1 }, { tool: 'GlitchTip', link: LINK, before: 12, round: 2, environment: 'prod' });
     expect(title).toBe('Came back: TypeError in `src/a.ts`');

@@ -24,7 +24,8 @@ const place = (p: Place): string =>
 export function ticketText(
   r: AlertRecord, o: { tool: string; link?: string; before?: number; round: number; environment: string },
 ): { title: string; body: string } {
-  const [top, ...callers] = r.places;
+  // A line is shown once, also where two frames of it differ only by the function.
+  const [top, ...callers] = r.places.filter((p, i) => p.line === undefined || !r.places.slice(0, i).some((q) => q.file === p.file && q.line === p.line));
   const head = `${o.before === undefined ? 'Production error' : 'Came back'}: ${r.kind ?? 'an error'}`;
   const full = top === undefined ? head : `${head} in ${shown(top.file)}`;
   const environment = o.environment === 'production' ? 'production' : shown(o.environment);
