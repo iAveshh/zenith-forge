@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import type { FullRunner } from '../cli/runner.js';
 import { plain } from '../cli/settings.js';
 import { ProjectError, WrongUse } from './project.js';
-import { git, type Clone } from './propose.js';
+import { git, stage, type Clone } from './propose.js';
 
 export interface Preview { digest: string; repo: string; title: string; changes: { name: string; old: string; new: string }[]; lowers: string[]; reach: string[] }
 
@@ -25,7 +25,7 @@ export function checkExpected(expected: string | undefined, digest: string): voi
 
 /** git's id of the tree that the commit of these files would have: it covers content, file modes and links. */
 export async function treeOf(c: Clone, files: string[], run: FullRunner): Promise<string> {
-  const added = await git(run, c.dir, ['add', '-f', '--', ...files]);
+  const added = await stage(c, files, run);
   const tree = added.exitCode === 0 ? await git(run, c.dir, ['write-tree']) : added;
   if (tree.exitCode !== 0) throw new ProjectError(`could not add the files: ${plain(tree.stderr.trim().split('\n').pop() ?? '')}`);
   return tree.stdout.trim();

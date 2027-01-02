@@ -75,6 +75,8 @@ export const SUBCOMMANDS = [
   'line proof',
   'jira report',
   'jira check',
+  'alerts fetch',
+  'alerts write',
   'ci wait',
   'ci results',
   'net proxy',

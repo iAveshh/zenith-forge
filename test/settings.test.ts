@@ -168,6 +168,7 @@ describe('reinstall', () => {
 
   type Change = (o: Obj) => void;
   const numbered = (o: Obj): void => { o['numberedFiles'] = [{ files: ['migrations/*.sql'] }]; };
+  const alerts = (o: Obj): void => { o['alerts'] = { source: 'sentry', url: 'https://sentry.io', organization: 'acme', project: 'shop' }; };
   const app = (o: Obj): void => { o['github'] = { app: { slug: 'zforge-acme', clientId: 'Iv23liAbCdEf', botId: 1 } }; };
 
   /** [path, the change to that setting, what the config has before it] */
@@ -248,6 +249,17 @@ describe('reinstall', () => {
     ['jira.email', (o) => { delete o.jira.email; }, tickets()],
     ['jira.people.<name>', (o) => { o.jira.people = { '123': 'octocat' }; }, tickets()],
     ['jira.blocksLinkType', (o) => { o.jira.blocksLinkType = 'Depends'; }, tickets()],
+    // From none: between sentry and glitchtip the file is the same, but setting and unsetting it writes and deletes the file.
+    ['alerts.source', alerts],
+    ['alerts.url', (o) => { o.alerts.url = 'https://errors.example.com'; }, alerts],
+    ['alerts.organization', (o) => { o.alerts.organization = 'other'; }, alerts],
+    ['alerts.project', (o) => { o.alerts.project = 'other'; }, alerts],
+    ['alerts.environment', (o) => { o.alerts.environment = 'live'; }, alerts],
+    ['alerts.everyMinutes', (o) => { o.alerts.everyMinutes = 15; }, alerts],
+    ['alerts.minEvents', (o) => { o.alerts.minEvents = 20; }, alerts],
+    ['alerts.maxNewPerDay', (o) => { o.alerts.maxNewPerDay = 5; }, alerts],
+    ['alerts.maxOpen', (o) => { o.alerts.maxOpen = 20; }, alerts],
+    ['alerts.publicTickets', (o) => { o.alerts.publicTickets = true; }, alerts],
     ['aiReview.enabled', (o) => { o.aiReview.enabled = false; }],
     ['aiReview.depth', (o) => { o.aiReview.depth = 'thorough'; }],
     ['aiReview.model', (o) => { o.aiReview.model = 'claude-opus-5-5'; }],

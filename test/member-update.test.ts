@@ -1168,3 +1168,44 @@ describe('needWorkflowScope', () => {
     await expect(needWorkflowScope(answering('X-Oauth-Scopes: repo, read:org\r\n'))).rejects.toThrow(WORKFLOW_ADVICE);
   });
 });
+
+describe('zforge update and the alerts workflow', () => {
+  const ALERTS_WF = '.github/workflows/zforge-alerts.yml';
+  const BLOCK = '\nalerts:\n  source: sentry\n  url: https://sentry.io\n  organization: acme\n  project: shop\n';
+  /** A project that has the workflow, as an install with `alerts` left it. */
+  const alerts: Edit = (d) => {
+    append('zforge.yaml', BLOCK)(d);
+    installZforge({ target: d, harness: 'claude-code', client: 'acme', cliPath: cli, registryPath: registry, defaultBranch: 'main' });
+  };
+  const files = (s: Scene): string[] => git(s.origin, 'diff', '--name-status', 'main', BRANCH).split('\n');
+
+  it('brings the file along in its pull request', async () => {
+    const s = scene(older('1.1.0'), append('zforge.yaml', BLOCK));
+    const r = await update(s);
+    expect(r.code, r.err).toBe(0);
+    expect(files(s)).toContain(`A\t${ALERTS_WF}`);
+    expect(s.posted().body).toContain(`- \`${ALERTS_WF}\``);
+  });
+
+  it('brings its deletion, and --preview with --expect covers it', async () => {
+    const s = scene(alerts, swap('zforge.yaml', BLOCK, ''));
+    const preview = await update(s, ['--preview']);
+    expect(preview.code, preview.err).toBe(0);
+    const r = await update(s, ['--expect', previewOf(preview.out).digest]);
+    expect(r.code, r.err).toBe(0);
+    expect(files(s)).toContain(`D\t${ALERTS_WF}`);
+    expect(s.posted().body).toContain(`- \`${ALERTS_WF}\` (deleted)`);
+  });
+
+  it('takes --replace for an edited file that goes', async () => {
+    const s = scene(alerts, swap('zforge.yaml', BLOCK, ''), append(ALERTS_WF, '# mine\n'));
+    const r = await update(s, ['--replace', ALERTS_WF]);
+    expect(r.code, r.err).toBe(0);
+    expect(files(s)).toContain(`D\t${ALERTS_WF}`);
+  });
+
+  it('refuses an edited file that would be written, as zforge.yml', async () => {
+    const s = scene(alerts, append(ALERTS_WF, '# mine\n'), swap('zforge.yaml', 'project: shop', 'project: shop\n  everyMinutes: 30'));
+    refused(s, await update(s), 1, /zforge-alerts\.yml: edited by hand/);
+  });
+});

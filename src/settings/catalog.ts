@@ -6,10 +6,10 @@
 
 export type SettingGroup =
   | 'Project' | 'Agent and sign-in' | 'Commands' | 'Risk and approvals' | 'Deploy'
-  | 'AI review' | 'Your CI' | 'Jira' | 'Services' | 'Network' | 'Other';
+  | 'AI review' | 'Your CI' | 'Jira' | 'Alerts' | 'Services' | 'Network' | 'Other';
 
 export const SETTING_GROUPS: readonly SettingGroup[] = [
-  'Project', 'Agent and sign-in', 'Commands', 'Risk and approvals', 'Deploy', 'AI review', 'Your CI', 'Jira', 'Services', 'Network', 'Other',
+  'Project', 'Agent and sign-in', 'Commands', 'Risk and approvals', 'Deploy', 'AI review', 'Your CI', 'Jira', 'Alerts', 'Services', 'Network', 'Other',
 ];
 
 export interface Setting {
@@ -152,6 +152,18 @@ export const SETTINGS: readonly Setting[] = [
     ['jira.people.<name>', 'not set', 'Maps a Jira account id to a GitHub login, so that the comments of that person count when the login has write access.'],
     ['jira.blocksLinkType', 'not set (Blocks)', 'The name of the Jira link type that means one ticket blocks another.'],
   ]),
+  ...list('Alerts', [
+    ['alerts.source', 'not set', 'The monitoring tool whose serious production errors become GitHub issues, `sentry` or `glitchtip`; without `alerts` nothing is read.', { ...R, example: 'sentry' }],
+    ['alerts.url', 'not set', 'The https address of that tool, the only host its key is sent to.', { example: 'https://sentry.io' }],
+    ['alerts.organization', 'not set', 'The short name of your organization in that tool.', { example: 'acme' }],
+    ['alerts.project', 'not set', 'The short name of the project in that tool.', { example: 'shop' }],
+    ['alerts.environment', 'not set (production)', 'Only errors of this environment count.', { example: 'production' }],
+    ['alerts.everyMinutes', 'not set (60)', 'How often the tool is read: 15, 30, 60, 360 or 1440 minutes.', { ...R, example: '30' }],
+    ['alerts.minEvents', 'not set (10)', 'How often an error must have happened before it gets a ticket.'],
+    ['alerts.maxNewPerDay', 'not set (3)', 'The most new tickets in 24 hours.'],
+    ['alerts.maxOpen', 'not set (10)', 'The most open tickets from alerts at one time.'],
+    ['alerts.publicTickets', 'not set (false)', 'Writes the tickets also when the repository is public, where everyone can see where production breaks.'],
+  ]),
   ...list('Services', [
     ['environments.resources.<name>.local.pack', 'not set', 'Starts a local stand-in for a service your tests need, from this pack.', { ...R, example: 'container@1' }],
     ['environments.resources.<name>.local.<input>', 'not set', 'A setting of that pack, such as its image or port.', { ...R, example: 'port: 5432' }],
@@ -264,6 +276,7 @@ export function settingsMarkdown(): string {
       ['JIRA_API_TOKEN', '`jira.tickets: true`'],
       ['JIRA_EMAIL', '`jira.tickets: true` without `jira.email`'],
     ].map(([name, when]) => `| \`${name}\` | ${when} | \`gh secret set ${name} --repo <owner>/<repo>\` |`)),
+    '| `ALERTS_TOKEN` | `alerts` is set | `gh secret set ALERTS_TOKEN --env zforge-alerts --repo <owner>/<repo>` |',
     '| `ZFORGE_GITHUB_APP_KEY` | `github.app` is set and not `enabled: false` (optional: without it zforge posts as `github-actions`) | `zforge identity` |',
     '| the name in `agents[].secret` | `auth: openai-compatible` | `gh secret set <NAME> --repo <owner>/<repo>` |',
     '| each name in `deploy.secrets` | your deploy command needs it | `gh secret set <NAME> --env <environment> --repo <owner>/<repo>` |',

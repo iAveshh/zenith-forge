@@ -8,6 +8,7 @@ import path, { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { toolPath } from '../cli/runner.js';
+import { ALERTS_WORKFLOW, renderAlertsWorkflow } from '../ci/alerts-workflow.js';
 import { PINNED_ACTIONS, renderWorkflow, validatePins } from '../ci/workflow.js';
 import { PRELUDE_CORE, PRELUDE_PATH } from '../ci/script.js';
 import { loadConfig } from '../config/load.js';
@@ -18,7 +19,7 @@ import { detectStack, TEST_COMMAND_UNSET, type DetectedStack } from './detect.js
 import { loadProfile, type Profile } from '../env/profile.js';
 import { NAME_RE } from '../env/names.js';
 import { imageEntryKey, resolveEnvironments, type ResolvedEnv } from '../env/resolve.js';
-import { zforgeConfigSchema, hasCiAgent, JIRA_EMAIL_SECRET, JIRA_SECRET, OPENCODE_REMOVED, REVIEWER_HARNESSES, reviewerHarnesses, type AuthKind, type ZforgeConfig, type Harness, type ThirdPartyEntry } from '../config/schema.js';
+import { zforgeConfigSchema, hasCiAgent, ALERTS_ENVIRONMENT, ALERTS_SECRET, JIRA_EMAIL_SECRET, JIRA_SECRET, OPENCODE_REMOVED, REVIEWER_HARNESSES, reviewerHarnesses, type AuthKind, type ZforgeConfig, type Harness, type ThirdPartyEntry } from '../config/schema.js';
 import { getAdapter, loadCoreBundle } from '../harness/index.js';
 import { checkRegistry, loadRegistry } from '../third-party/registry.js';
 import { ZFORGE_VERSION } from '../version.js';
@@ -120,6 +121,8 @@ type Answers = NonNullable<InstallOptions['answers']>;
 
 export interface InstallResult {
   written: string[];
+  /** Files an earlier install wrote that this one deleted. */
+  removed: string[];
   unchanged: string[];
   skipped: string[];
   warnings: string[];
@@ -896,7 +899,7 @@ function ticketForm(jiraKey: string | undefined): string {
 
 export function installZforge(opts: InstallOptions): InstallResult {
   const now = opts.now ?? new Date();
-  const result: InstallResult = { written: [], unchanged: [], skipped: [], warnings: [], next: [], suggestions: [] };
+  const result: InstallResult = { written: [], removed: [], unchanged: [], skipped: [], warnings: [], next: [], suggestions: [] };
   const found = opts.defaultBranch ?? detectDefaultBranch(opts.target);
   const branch = found ?? 'main';
   if (opts.client !== undefined && (opts.client.length < 1 || opts.client.length > 100 || !opts.client.trim() || /[\x00-\x1f\x7f]/.test(opts.client))) {
@@ -1277,6 +1280,19 @@ export function installZforge(opts: InstallOptions): InstallResult {
   ops.push({ path: wfPath, content: Buffer.from(wfText), managed: true, prevHash: wfPrev });
   managedPaths.push(wfPath);
 
+  // 4b. The alerts workflow: with `alerts` written like zforge.yml; without it, the one an install wrote goes again.
+  const alertsPrev = prevFiles[ALERTS_WORKFLOW];
+  const alertsExisting = asGit(readExisting(safePath(root, ALERTS_WORKFLOW), ALERTS_WORKFLOW))?.toString('utf8');
+  const alertsUnedited = alertsExisting !== undefined && alertsPrev !== undefined && onlyRefsDiffer(alertsExisting, alertsPrev, prev.workflowActions, given === 'shipped' ? shippedShas : given ?? {});
+  const removals: string[] = [];
+  if (config.alerts !== undefined) {
+    ops.push({ path: ALERTS_WORKFLOW, content: Buffer.from(renderAlertsWorkflow(config, { pins })), managed: true, prevHash: alertsPrev });
+    result.next.push(`alerts: set the key of your monitoring tool (it only needs to read events), in the environment ${ALERTS_ENVIRONMENT}, open to ${branch} only and with no reviewers: gh secret set ${ALERTS_SECRET} --env ${ALERTS_ENVIRONMENT} --repo <owner>/<repo>`);
+  } else if (alertsPrev !== undefined && alertsExisting !== undefined) {
+    if (alertsUnedited || opts.force || opts.replace?.includes(ALERTS_WORKFLOW)) removals.push(ALERTS_WORKFLOW);
+    else result.warnings.push(`${ALERTS_WORKFLOW}: alerts is not set any more, but the file was edited, so it was kept; delete it in a reviewed commit, or it goes on running on its schedule`);
+  }
+
   // 5. CLI bundle
   ops.push({ path: '.zforge/zforge.mjs', content: cli, mode: 0o755, managed: true, prevHash: prev.cliSha256 });
   // 5b. The trusted steps' shared prelude: the workflow loads it from the default branch by its sha256 (PRELUDE_LOADER).
@@ -1323,9 +1339,9 @@ export function installZforge(opts: InstallOptions): InstallResult {
     else if (existing.equals(op.content)) action = 'unchanged';
     else if (!op.managed) action = 'write';
     else if (opts.force || opts.replace?.includes(op.path) || (op.prevHash !== undefined && sha256(existing) === op.prevHash)) action = 'write';
-    else if (op.path === wfPath && wfUnedited) {
+    else if ((op.path === wfPath && wfUnedited) || (op.path === ALERTS_WORKFLOW && alertsUnedited)) {
       action = 'write';
-      result.warnings.push(...usesWarnings(wfPath, existing.toString('utf8'), wfText, wfRefs));
+      result.warnings.push(...usesWarnings(op.path, existing.toString('utf8'), op.content.toString('utf8'), wfRefs));
     } else {
       action = 'skip';
       result.warnings.push(`${op.path}: local edits detected (differs from the last install and from the new version), left as is; re-run with --force to overwrite`);
@@ -1399,6 +1415,10 @@ export function installZforge(opts: InstallOptions): InstallResult {
     } else {
       result.skipped.push(d.op.path);
     }
+  }
+  for (const path of removals) {
+    unlinkSync(safePath(root, path));
+    result.removed.push(path);
   }
   result.next.push('see every setting and what is still missing: node .zforge/zforge.mjs settings --remote --repo <owner>/<repo>');
   result.next.push('commit these files, merge them to the default branch, then run `zforge check`');

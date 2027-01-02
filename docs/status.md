@@ -10,6 +10,15 @@ This page says what was seen on real GitHub, what is untested and why, and what 
 
 The agents are Claude Code and Copilot. Cursor stays deferred. OpenCode support was removed on 2026-12-16 ([`decisions.md`](decisions.md)).
 
+## Built, not released: alert tickets
+
+Production errors from Sentry or GlitchTip become GitHub issues ([guide](guides/alerts.md)). A project's own script as a source is not built.
+
+- **Seen:** on 2027-01-02 a real GlitchTip (image `c25e1eb4cfda`) with errors sent by `@sentry/node` 11.30.0: `alerts fetch` and `write` of the built CLI, run by hand over https, with a stand-in `gh` (`acceptance/alerts.md`). GlitchTip gave no number of users.
+- **Only tests show:** the rendered workflow's scripts, the whole way from an error to the ticket that the agent reads, hostile texts, the limits, the failures (an unreadable event, a rate limit, an unknown form), install, update and check.
+- **From documents, not seen:** the names of the other kinds of issue that are left out on purpose (`default`, `csp`, `transaction`, `generic` and the like). An unknown name is counted as not understood.
+- **Not seen:** Sentry itself (its free plan has no API access), and real GitHub: the workflow, its schedule and environment, job outputs between the two jobs, the tickets and labels, a person's label.
+
 ## New in 2.3.0
 
 The changelog lists what is new. The trial before the release ran five tickets on real GitHub on 2026-12-31 (`acceptance/release-2.3.0-trial.md`).
@@ -102,6 +111,7 @@ The known-bug set has planted bugs in a toy app, so it is easier than real work.
 | Windows: timeouts and Ctrl-C of a local run | unit tests with fakes only |
 | The merge line (`/zforge merge`, conflicts solved by the builder) | built, tested against stand-ins, partly seen on real GitHub between 2026-12-25 and 2026-12-31 (`acceptance/merge-line.md`) |
 | Real cloud accounts (sandbox, deploy, promotion) | put off; not built |
+| Alert tickets: Sentry itself, and the workflow on real GitHub | no Sentry plan with API access; the GitHub run has not been made |
 
 ## Known gaps and open defects
 
