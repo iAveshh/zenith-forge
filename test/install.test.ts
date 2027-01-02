@@ -935,6 +935,19 @@ describe("installZforge: the client's own tools (trial findings)", () => {
     expect(installZforge(base(repo('no-eslint'))).warnings.join('\n')).not.toContain('.zforge/**');
   });
 
+  it('a client whose build runs the nohttp check is told to leave the zforge folders out of it', () => {
+    for (const [i, f] of ['pom.xml', 'build.gradle', 'build.gradle.kts'].entries()) {
+      const d = repo(`nohttp-${i}`);
+      writeFileSync(join(d, f), 'io.spring.nohttp:nohttp-checkstyle\n');
+      const said = installZforge(base(d)).warnings.join('\n');
+      expect(said, f).toContain('nohttp');
+      for (const folder of ['.zforge', '.claude', 'zforge-evidence', 'zforge-work']) expect(said, f).toContain(folder);
+    }
+    const plain = repo('no-nohttp');
+    writeFileSync(join(plain, 'pom.xml'), '<project/>\n');
+    expect(installZforge(base(plain)).warnings.join('\n')).not.toContain('nohttp');
+  });
+
   it("writes the repository's own default branch into a new zforge.yaml", () => {
     const d = repo('branch');
     spawnSync('git', ['-C', d, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/goshujin']);

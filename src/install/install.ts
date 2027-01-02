@@ -1175,6 +1175,10 @@ export function installZforge(opts: InstallOptions): InstallResult {
   if (ESLINT_CONFIGS.some((f) => existsSync(join(root, f)))) {
     result.warnings.push("ESLint is configured: add '.zforge/**' to its ignores (the installer does not edit your lint config), or your lint check fails on the zforge bundle");
   }
+  // Spring's nohttp check reads every file of the repository, whatever .gitignore says.
+  if (['pom.xml', 'build.gradle', 'build.gradle.kts'].some((f) => existsSync(join(root, f)) && readFileSync(join(root, f), 'utf8').includes('nohttp'))) {
+    result.warnings.push('Your build runs the nohttp check, which reads every file: leave .zforge, .claude, zforge-evidence and zforge-work out of it (the installer does not edit your build files), or your build fails on zforge\'s files');
+  }
 
   // 3b. ticket form (a managed file: a client's own file of this name is kept, with the local-edit warning)
   safePath(root, FORM_PATH);

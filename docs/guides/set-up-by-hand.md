@@ -131,7 +131,7 @@ Now [open your first ticket](../daily-use.md). A person with write, maintain or 
 - `.github/workflows/zforge.yml`, `.zforge/` (the tool, shared shell code and a record of the install) and the ticket form `.github/ISSUE_TEMPLATE/zforge-change.yml`.
 - Agent files under `.claude/`, or `.github/skills` and `.github/agents` for Copilot. Your `.claude/settings.json` is merged, and your own values win, except `advisorModel` when `advisor.model` is set.
 - A marked block in `AGENTS.md`, and one line in `CLAUDE.md` or `.github/copilot-instructions.md`.
-- A marked block in `.prettierignore` if you use Prettier. With ESLint, add `.zforge/**` to its ignores yourself.
+- A marked block in `.prettierignore` if you use Prettier. With ESLint, add `.zforge/**` to its ignores yourself. With Spring's `nohttp` check, which reads every file, leave `.zforge`, `.claude`, `zforge-evidence` and `zforge-work` out of it yourself.
 
 zforge uses `zforge-work/` for temporary files. Your repository must not track anything there.
 
