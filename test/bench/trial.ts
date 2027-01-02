@@ -32,7 +32,7 @@ export interface TrialOptions {
   agentBin: string;
   maxJobs: number;
   /** Which gates the runner approves. 'none' stops at the first one. 'all' also answers the high-tier review gate and the deploy gate. */
-  approve: 'all' | 'spec-plan' | 'none';
+  approve: 'all' | 'spec-plan' | 'spec' | 'none';
   /** Extra environment for every job (for example the budget wrapper's variables). Names and values as given. */
   env?: NodeJS.ProcessEnv;
   /** Called with each job's exit code and output as it ends (for logs). */
@@ -104,7 +104,7 @@ export function runTrial(o: TrialOptions): TrialRun {
       p.approve('spec');
       next = { kind: 'run', event: LABELED };
     } else if (stage === 'await-plan-approval') {
-      if (o.approve === 'none') { ended = 'wait'; break; }
+      if (o.approve === 'none' || o.approve === 'spec') { ended = 'wait'; break; }
       p.approve('plan');
       next = { kind: 'run', event: LABELED };
     } else if (stage === 'deploy') {
