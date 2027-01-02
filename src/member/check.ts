@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import picomatch from 'picomatch';
 import { parse as parseYaml } from 'yaml';
+import { ALERTS_WORKFLOW } from '../ci/alerts-workflow.js';
 import { commandsFingerprint, signInFingerprint } from '../ci/sign-in.js';
 import { PRELUDE_PATH } from '../ci/script.js';
 import { deployPlaceholder, needs, plain, shellArg, shownProblem, type Need } from '../cli/settings.js';
@@ -185,7 +186,7 @@ function fileLines(p: Project, i: Installed, cfg: ZforgeConfig | undefined, own:
     const expected = Object.entries({ ...m.files, [CLI_PATH]: m.cliSha256 });
     const asInstalled = (path: string, want: string): boolean => {
       const text = i.files.get(path);
-      return text !== undefined && (path === WORKFLOW ? onlyRefsDiffer(text, want, m.workflowActions, m.writtenPins ?? {}) : sha256(text) === want);
+      return text !== undefined && (path === WORKFLOW || path === ALERTS_WORKFLOW ? onlyRefsDiffer(text, want, m.workflowActions, m.writtenPins ?? {}) : sha256(text) === want);
     };
     // One command for all of them: a second update would only find the first one's pull request.
     edited = expected.filter(([path, want]) => i.files.get(path) !== undefined && !asInstalled(path, want)).map(([path]) => path);
@@ -316,6 +317,7 @@ async function notesLines(p: Project, read: Read): Promise<CheckLine[]> {
 
 /** Whether `zforge setup` makes what is missing: it only adds, and makes no environment with nobody to approve. */
 async function setupMakes(n: Need, cfg: ZforgeConfig, gh: GhCliClient): Promise<boolean> {
+  if (n.alerts === true) return true;
   if (n.kind === 'environment') return n.reviewed === true && cfg.reviewers.length > 0;
   if (n.keepsRunning === true) return false;
   if (n.kind !== 'secret' || n.environment === undefined) return true;
@@ -345,11 +347,32 @@ async function needLines(p: Project, cfg: ZforgeConfig | undefined, gh: GhCliCli
     else if (status === 'missing') {
       // A note: it is there, in another case or without reviewers, and setup changes nothing that is there.
       const repaired = repository?.admin === true && setup !== undefined && note === undefined && await setupMakes(n, cfg, gh);
-      lines.push({ group, mark: 'missing', what: n.optional === true ? `${what} (optional)` : what, fix: repaired ? setup : how ?? n.how, ...(n.optional === true || n.keepsRunning === true ? {} : { stopsRuns: true }) });
+      // The alerts environment is a protection that the reads work without.
+      const mark = n.alerts === true && n.kind === 'environment' ? 'warning' : 'missing';
+      lines.push({ group, mark, what: n.optional === true ? `${what} (optional)` : what, fix: repaired ? setup : how ?? n.how, ...(n.optional === true || n.keepsRunning === true || n.alerts === true ? {} : { stopsRuns: true }) });
     }
     else lines.push(unread(group, what, take()));
   }
   return lines;
+}
+
+const READS_OLD_MS = 2 * 86_400_000;
+
+/** With `alerts`: whether the workflow is on, and when it last read the tool. */
+async function alertsLines(p: Project, cfg: ZforgeConfig | undefined, gh: GhCliClient, take: () => Why, now: Date, zforge: Command): Promise<CheckLine[]> {
+  if (cfg?.alerts === undefined) return [];
+  const file = ALERTS_WORKFLOW.slice(ALERTS_WORKFLOW.lastIndexOf('/') + 1);
+  const warn = (what: string, fix: string): CheckLine[] => [{ group: 'GitHub', mark: 'warning', what, fix }];
+  take();
+  const w = await gh.workflowReads(file);
+  if (w === null) return [unread('GitHub', 'when the alerts were last read', take())];
+  if (w === 'missing') return warn(`GitHub has no workflow ${file}, so no alert is read`, zforge('update'));
+  if (w.state !== 'active') return warn(`the workflow ${file} is switched off (${w.state}), so no alert is read`, `gh workflow enable ${file} --repo ${p.repo}`);
+  const run = `gh workflow run ${file} --repo ${p.repo}, and read its log`;
+  if (w.lastGood === null) return warn('the alerts were never read: no run of the workflow ended well', run);
+  const when = `${w.lastGood.slice(0, 16).replace('T', ' ')} UTC`;
+  if (now.getTime() - Date.parse(w.lastGood) > READS_OLD_MS) return warn(`the alerts were last read on ${when}, more than two days ago`, run);
+  return [{ group: 'GitHub', mark: 'ok', what: `the alerts were last read on ${when}` }];
 }
 
 /** Whether the App of `github.app` still has the user id that zforge knows it by. */
@@ -560,6 +583,7 @@ export async function inspect(p: Project, run: Runner, now: Date, own: string | 
     ...(i !== undefined && settings.cfg !== undefined ? numberLines(p, settings.cfg, i.read) : []),
     ...(i !== undefined ? await notesLines(p, i.read) : []),
     ...await needLines(p, settings.cfg, gh, watch.take, repository, setup),
+    ...await alertsLines(p, settings.cfg, gh, watch.take, now, zforge),
     ...await appLines(settings.cfg, watch.run, watch.take),
     ...await branchLines(p, watch.run, gh, watch.take, files, i?.read, zforge, repository?.admin === true ? setup : undefined),
     ...(i !== undefined && settings.cfg?.mergeLine.enabled === true ? await pushLines(p, i.read) : []),

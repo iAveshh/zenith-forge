@@ -1,6 +1,6 @@
 // One change to a project: a clean temporary clone of the default branch, one commit, one push, one pull request, all
 // with the member's own login. The member's checkout is only asked for a name and an e-mail. No hook runs.
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { toolPath, type FullRunner } from '../cli/runner.js';
 import { plain, shellArg } from '../cli/settings.js';
@@ -56,6 +56,18 @@ export async function cloneDefault(p: Project, run: FullRunner, host: string = G
   }
 }
 
+const there = (c: Clone, file: string): boolean => lstatSync(join(c.dir, file), { throwIfNoEntry: false }) !== undefined;
+
+/** The files that are on disk: git refuses to add a deleted one whose deletion is staged already. */
+export const present = (c: Clone, files: string[]): string[] => files.filter((f) => there(c, f));
+
+/** Stages these files as they are on disk, a deletion too. */
+export async function stage(c: Clone, files: string[], run: FullRunner): ReturnType<FullRunner> {
+  const gone = files.filter((f) => !there(c, f));
+  const added = await git(run, c.dir, ['add', '-f', '--', ...present(c, files)]);
+  return added.exitCode !== 0 || gone.length === 0 ? added : git(run, c.dir, ['rm', '-q', '--cached', '--ignore-unmatch', '--', ...gone]);
+}
+
 /** Fails with one plain line when the login is known not to have the `workflow` permission. */
 export async function needWorkflowScope(run: FullRunner): Promise<void> {
   const { stdout, exitCode } = await run('gh', ['api', '-i', 'user']);
@@ -93,7 +105,7 @@ async function identity(p: Project, run: FullRunner): Promise<{ config: string[]
  * request's body.
  */
 export async function commit(p: Project, c: Clone, o: { title: string; note: string; files: string[] }, run: FullRunner): Promise<void> {
-  const added = await git(run, c.dir, ['add', '-f', '--', ...o.files]);
+  const added = await stage(c, o.files, run);
   if (added.exitCode !== 0) throw new ProjectError(`could not add the files: ${lastLine(added.stderr)}`);
   const who = await identity(p, run);
   const made = await git(run, c.dir, [...who.config, 'commit', '-q', '--cleanup=verbatim', '-m', o.title, '-m', o.note], who.env);

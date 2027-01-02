@@ -36,6 +36,8 @@ interface State {
   envSecrets: Map<string, Set<string>>;
   /** Environment name and whether it has reviewers. */
   environments: Map<string, boolean>;
+  /** Environment name and the only branches that may use it; none: every branch. */
+  branches: Map<string, string[]>;
   actions: boolean;
   rules: { name: string; rules: { type: string; parameters?: Record<string, unknown> }[] }[];
   classic?: Record<string, unknown>;
@@ -53,7 +55,7 @@ type Answer = { status: number; message: string; errors?: unknown[] };
 /** A gh that keeps state. `fail` answers a `METHOD path` first; a function may change the state and answer nothing. */
 function hub(start: Partial<State> = {}, fail: [RegExp, Answer | (() => Answer | undefined)][] = []) {
   const s: State = {
-    labels: new Set(), secrets: new Set(), orgSecrets: new Set(), envSecrets: new Map(), environments: new Map(),
+    labels: new Set(), secrets: new Set(), orgSecrets: new Set(), envSecrets: new Map(), environments: new Map(), branches: new Map(),
     actions: false, rules: [], writers: ['alice', 'bob'], admin: true, organisation: false, notPeople: [], teams: {}, ...start,
   };
   const calls: Call[] = [];
@@ -91,6 +93,10 @@ function hub(start: Partial<State> = {}, fail: [RegExp, Answer | (() => Answer |
       s.environments.set(decodeURIComponent(m[1]!), ((body as { reviewers?: unknown[] }).reviewers?.length ?? 0) > 0);
       return ok({ name: m[1] });
     }
+    if (method === 'POST' && (m = /^environments\/([^/]+)\/deployment-branch-policies$/.exec(path)) !== null) {
+      s.branches.set(m[1]!, [...(s.branches.get(m[1]!) ?? []), (body as { name: string }).name]);
+      return ok(body);
+    }
     if (method === 'POST' && path === 'labels') {
       s.labels.add((body as { name: string }).name);
       return ok(body);
@@ -108,9 +114,14 @@ function hub(start: Partial<State> = {}, fail: [RegExp, Answer | (() => Answer |
       const name = [...s.labels].find((l) => l.toLowerCase() === decodeURIComponent(m![1]!).toLowerCase());
       return name === undefined ? missing : ok({ name });
     }
+    if ((m = /^environments\/([^/]+)\/deployment-branch-policies$/.exec(path)) !== null) {
+      const names = s.branches.get(m[1]!) ?? [];
+      return ok({ total_count: names.length, branch_policies: names.map((name) => ({ name })) });
+    }
     if ((m = /^environments\/([^/]+)$/.exec(path)) !== null) {
       const reviewed = s.environments.get(decodeURIComponent(m[1]!));
-      return reviewed === undefined ? missing : ok({ protection_rules: reviewed ? [{ type: 'required_reviewers', reviewers: [{ type: 'User' }] }] : [] });
+      const policy = s.branches.has(m[1]!) ? { protected_branches: false, custom_branch_policies: true } : null;
+      return reviewed === undefined ? missing : ok({ protection_rules: reviewed ? [{ type: 'required_reviewers', reviewers: [{ type: 'User' }] }] : [], deployment_branch_policy: policy });
     }
     if (path === 'actions/permissions/workflow') return s.admin ? ok({ default_workflow_permissions: 'read', can_approve_pull_request_reviews: s.actions }) : no({ status: 403, message: 'Must have admin rights' });
     if (path === 'branches/main/protection') return !s.admin ? missing : s.classic === undefined ? no({ status: 404, message: 'Branch not protected' }) : ok(s.classic);
@@ -669,5 +680,65 @@ describe('zforge setup on GitHub: newcomer 10, the branch rule in plain words', 
 
   it('with a team as owner', async () => {
     expect(await what({ teams: { 'o/team': ['alice', 'bob'] } }, '@o/team')).toBe('rule "zforge: protect main": one other person must approve each pull request, and where a file has a code owner the approval must be theirs; new commits need a new approval; no force push or deletion (2 people can write). A deploy adds a commit, so approve again before you merge');
+  });
+});
+
+describe('look and make: the environment of the alerts workflow', () => {
+  const alerts = 'alerts:\n  source: sentry\n  url: https://sentry.io\n  organization: acme\n  project: shop\n';
+  const cfg = (): ZforgeConfig => config({ approval: 'label', extra: alerts });
+  const own = (changes: { what: string }[]): string[] => changes.map((c) => c.what).filter((w) => /zforge-alerts|ALERTS/.test(w));
+
+  it('makes it for the default branch only, with no reviewers, and asks for its secret', async () => {
+    const h = hub();
+    const l = await look(P, cfg(), h.run, { rule: false });
+    expect(own(l.changes)).toEqual(['environment zforge-alerts, open to main only', 'secret ALERTS_TOKEN in environment zforge-alerts (gh asks you for its value)']);
+    await make(l.changes, h.run, h.terminal);
+    expect(h.writes().filter((c) => c.path.includes('zforge-alerts'))).toEqual([
+      { method: 'PUT', path: 'repos/o/r/environments/zforge-alerts', body: { deployment_branch_policy: { protected_branches: false, custom_branch_policies: true } } },
+      { method: 'POST', path: 'repos/o/r/environments/zforge-alerts/deployment-branch-policies', body: { name: 'main', type: 'branch' } },
+    ]);
+    expect(h.asked.map((a) => a.args)).toContainEqual(['secret', 'set', 'ALERTS_TOKEN', '--repo', 'o/r', '--env', 'zforge-alerts']);
+    expect(own((await look(P, cfg(), h.run, { rule: false })).changes)).toEqual([]);
+  });
+
+  it.each([
+    ['has reviewers', new Map([['zforge-alerts', true]]), new Map([['zforge-alerts', ['main']]]), 'required reviewers'],
+    ['is open to every branch', new Map([['zforge-alerts', false]]), new Map<string, string[]>(), 'open to other branches'],
+    ['is open to another branch too', new Map([['zforge-alerts', false]]), new Map([['zforge-alerts', ['main', 'dev']]]), 'open to other branches'],
+  ])('names one that %s, and changes nothing in it', async (_, environments, branches, note) => {
+    const h = hub({ environments, branches });
+    const l = await look(P, cfg(), h.run, { rule: false });
+    expect(l.differs.map((d) => d.what).filter((w) => w.includes('zforge-alerts'))).toEqual([expect.stringContaining(note)]);
+    expect(own(l.changes).filter((w) => w.startsWith('environment'))).toEqual([]);
+  });
+
+  it('says the repository secret where GitHub makes no environment, and does not ask for one in it', async () => {
+    const h = hub({}, [[/^PUT environments\/zforge-alerts$/, { status: 422, message: 'Failed' }]]);
+    const l = await look(P, cfg(), h.run, { rule: false });
+    const done = await make(l.changes, h.run, h.terminal);
+    expect(done.refused.map((r) => r.why)).toEqual([expect.stringContaining('every workflow of the repository can read it: gh secret set ALERTS_TOKEN --repo o/r')]);
+    expect(h.asked.flatMap((a) => a.args)).not.toContain('ALERTS_TOKEN');
+    expect(done.noSecret).not.toContain('ALERTS_TOKEN');
+    expect(done.notes).toContain('secret ALERTS_TOKEN was not asked for: environment zforge-alerts is not there');
+  });
+
+  it('asks for a repository secret where the plan of a private repository has no environments', async () => {
+    const h = hub();
+    const run: FullRunner = async (cmd, args, ...rest) => {
+      if (args[1] === 'repos/o/r') return { stdout: JSON.stringify({ private: true, owner: { type: 'User' }, default_branch: 'main', permissions: { admin: true } }), stderr: '', exitCode: 0 };
+      if (args[1] === 'user') return { stdout: JSON.stringify({ login: 'o', plan: { name: 'free' } }), stderr: '', exitCode: 0 };
+      return h.run(cmd, args, ...rest);
+    };
+    const l = await look(P, cfg(), run, { rule: false });
+    expect(own(l.changes)).toEqual(['secret ALERTS_TOKEN (gh asks you for its value). The plan of this private repository has no environments, so every workflow of the repository can read it']);
+    await make(l.changes, run, h.terminal);
+    expect(h.asked.map((a) => a.args)).toContainEqual(['secret', 'set', 'ALERTS_TOKEN', '--repo', 'o/r']);
+    expect(h.writes().filter((c) => c.path.includes('zforge-alerts'))).toEqual([]);
+    expect(l.differs.filter((d) => d.what.includes('zforge-alerts'))).toEqual([]);
+  });
+
+  it('asks for nothing of it without `alerts`', async () => {
+    const l = await look(P, config({ approval: 'label' }), hub().run, { rule: false });
+    expect(own(l.changes)).toEqual([]);
   });
 });

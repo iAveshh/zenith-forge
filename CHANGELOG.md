@@ -2,6 +2,12 @@
 
 Each release has a section here. Read "Needs your attention" before you update a project.
 
+## Next release (not published yet)
+
+### New
+
+- **A serious error in production can become a ticket.** With `alerts` set, a second workflow reads Sentry or GlitchTip on a schedule and opens a GitHub issue with the file, line, function and how often it happened. The error's message and user data stay out. Nothing starts until a person adds the label `zforge`. Off unless you set it. Not tried with Sentry itself or on real GitHub yet. See [production errors that become tickets](docs/guides/alerts.md).
+
 ## 2.4.1 (2027-01-02)
 
 This release makes zforge ready for a private zenith-forge repository: a release carries its own proof of origin, the install commands send your GitHub login, and the logo loads without one. Read "Needs your attention" before the repository goes private.

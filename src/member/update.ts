@@ -201,7 +201,7 @@ function pullText(t: Text): string {
   if (t.notes.attention !== '') section('Needs your attention', ...block(t.notes.attention));
   if (t.notes.news !== '') section('What is new', ...block(t.notes.news));
   if (t.notes.unread !== undefined) section('What is new', 'The change list could not be read: read `CHANGELOG.md` of zforge before you merge.');
-  section('Files in this pull request', ...t.written.map((f) => `- ${code(f)}`));
+  section('Files in this pull request', ...t.written.map((f) => `- ${code(f)}${t.rendered.removed.includes(f) ? ' (deleted)' : ''}`));
   const { skipped, own, dropped } = t.rendered;
   const listed = (files: string[]): string[] => files.map((f) => `- ${code(f)}`);
   if (t.refreshed.length > 0) lines.push('', `\`zforge.yaml\` had these dependency entries as the last install recorded them, with no comment at the date. They now have this release's version and review date: ${t.refreshed.map(code).join(', ')}.`);

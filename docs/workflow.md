@@ -50,6 +50,16 @@ Design: `superpowers/specs/2026-12-31-security-scans-design.md`. The scan for le
 - **`/zforge allow <id> <reason>`.** It is not a pending command: every unread one counts, and none replaces a waiting `fix`. Edited comments, bots, people without write access, unknown ids and missing reasons do not count. With the scan off the command gets one answer and starts nothing.
 - **Older rendered workflows** do not scan until `zforge update`.
 
+## Production alerts (`alerts`)
+
+Design: `superpowers/specs/2027-01-02-alert-tickets-design.md`. Guide: [production errors that become tickets](guides/alerts.md). Written only with `alerts` in `zforge.yaml`, as `.github/workflows/zforge-alerts.yml`. It does not touch `zforge.yml`.
+
+- **Triggers.** A schedule (`alerts.everyMinutes`, away from the full hour) and by hand. One run at a time.
+- **`alerts-fetch`** (`contents`, `issues`, `pull-requests: read`; holds `ALERTS_TOKEN`): checks that the repository may have tickets, reads the tool, checks every field, and hands over one line of checked records as a job output.
+- **`alerts-write`** (`issues: write`; no key): runs when there is something to write (also when the overview would list other errors or tickets), when the read failed, and else once a day. It checks again and opens or updates issues.
+- **State** is one hidden block in the overview issue: last good read, failed reads in a row, and counts of silenced errors.
+- **Both jobs** take the CLI and `zforge.yaml` from the default branch.
+
 ## After a job that did not end with success
 
 An agent holds the job token, so it can push what only zforge may write: a `Zforge-Verified-Code` line and the trusted records (`ai-review.json` and others). A job that ends in order finds that and removes it or puts the branch back. A job that is killed (cancelled, out of time, the machine lost, the shell killed) does neither, and a forged line together with a forged green record would let the next run skip both verify and the AI review. So two jobs, `settle` after `run` and `settle-deploy` after `deploy`, run when that job did not end with success (`agents: []`: neither exists; a change labelled `zforge:local` when the job began runs no agent and is left alone). No agent, no secret, only the default branch's CLI; `contents: write`, `actions: read`, `pull-requests: write`; no concurrency group.

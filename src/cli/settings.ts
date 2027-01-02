@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { parse as parseYaml } from 'yaml';
 import { ConfigError, parseConfig } from '../config/load.js';
-import { agentSecretName, APP_KEY_SECRET, hasCiAgent, JIRA_EMAIL_SECRET, JIRA_SECRET, type ZforgeConfig, type Gate } from '../config/schema.js';
+import { agentSecretName, ALERTS_ENVIRONMENT, ALERTS_SECRET, APP_KEY_SECRET, hasCiAgent, JIRA_EMAIL_SECRET, JIRA_SECRET, type ZforgeConfig, type Gate } from '../config/schema.js';
 import { scrubSecrets } from '../evidence/scrub.js';
 import { CONTROL, masked, plain, shownProblem } from '../evidence/shown.js';
 import type { GhCliClient } from '../github/client.js';
@@ -129,6 +129,8 @@ export interface Need {
   keepsRunning?: true;
   /** The agent's own secret. */
   signIn?: true;
+  /** Only the alerts workflow needs it: a missing one stops no change. */
+  alerts?: true;
   /** Reads GitHub (--remote). `note` is added after the name. */
   check: (gh: GhCliClient) => Promise<{ status: Status; note?: string; how?: string }>;
 }
@@ -153,15 +155,15 @@ export function needs(cfg: ZforgeConfig, repo: string, organisation: boolean): N
   const out: Need[] = [];
   const environment = plain(cfg.deploy.environment);
   const inGates = (gate: Gate): boolean => Object.values(cfg.gates).some((g) => g.includes(gate));
-  const secret = (name: string, env?: string, signIn?: true): void => {
+  const secret = (name: string, env?: string, signIn?: true, raw: string = cfg.deploy.environment): void => {
     out.push({
       ...(signIn === undefined ? {} : { signIn }),
       kind: 'secret',
       name,
-      ...(env === undefined ? {} : { environment: cfg.deploy.environment }),
+      ...(env === undefined ? {} : { environment: raw }),
       what: `secret ${name}`,
       how: `gh secret set ${name}${env === undefined ? '' : ` --env ${shellArg(env)}`} --repo ${repo}`,
-      check: (gh) => findSecret(gh, organisation, name, env === undefined ? undefined : cfg.deploy.environment),
+      check: (gh) => findSecret(gh, organisation, name, env === undefined ? undefined : raw),
     });
   };
   const label = (name: string, optional?: true): void => {
@@ -188,6 +190,43 @@ export function needs(cfg: ZforgeConfig, repo: string, organisation: boolean): N
     if (cfg.jira.email === undefined) secret(JIRA_EMAIL_SECRET);
   }
   for (const name of cfg.deploy.secrets) secret(name, environment);
+  if (cfg.alerts !== undefined) {
+    const branch = cfg.codeHost.defaultBranch;
+    out.push({
+      kind: 'environment',
+      name: ALERTS_ENVIRONMENT,
+      alerts: true,
+      what: `environment ${ALERTS_ENVIRONMENT}`,
+      how: `create it with ${plain(branch)} as its only branch and no reviewers at https://github.com/${repo}/settings/environments`,
+      check: async (gh) => {
+        const e = await gh.environmentState(ALERTS_ENVIRONMENT);
+        if (e.state === 'unreadable') return { status: UNCHECKED };
+        if (e.state === 'missing') {
+          if (!await gh.privateWithoutEnvironments()) return { status: 'missing' };
+          return {
+            status: 'missing',
+            note: ` (the plan of this private repository has no environments: make ${ALERTS_SECRET} a repository secret, which every workflow of the repository can read)`,
+            how: `gh secret set ${ALERTS_SECRET} --repo ${repo}`,
+          };
+        }
+        if (e.reviewers) return { status: 'missing', note: ' (it has required reviewers, so every read waits for a person)' };
+        const to = await gh.environmentBranches(ALERTS_ENVIRONMENT);
+        if (to === null) return { status: UNCHECKED };
+        if (to.length === 1 && to[0] === branch) return { status: 'ok' };
+        return { status: 'missing', note: ` (it is open to other branches than ${plain(branch)}, so a workflow of such a branch can read the key)` };
+      },
+    });
+    secret(ALERTS_SECRET, ALERTS_ENVIRONMENT, undefined, ALERTS_ENVIRONMENT);
+    const key = out.at(-1)!;
+    key.alerts = true;
+    const find = key.check;
+    // Where the plan has no environments, `--env` would fail: then `how` is the repository secret.
+    key.check = async (gh) => {
+      const found = await find(gh);
+      if (found.status !== 'missing' || (await gh.environmentState(ALERTS_ENVIRONMENT)).state !== 'missing' || !await gh.privateWithoutEnvironments()) return found;
+      return { status: 'missing', note: ' (as a repository secret: every workflow of the repository can read it)', how: `gh secret set ${ALERTS_SECRET} --repo ${repo}` };
+    };
+  }
   const app = cfg.github?.app;
   if (app?.enabled === true) {
     out.push({

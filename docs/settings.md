@@ -219,6 +219,21 @@ stack:
 | `jira.people.<name>` | Maps a Jira account id to a GitHub login, so that the comments of that person count when the login has write access. | not set | no |
 | `jira.blocksLinkType` | The name of the Jira link type that means one ticket blocks another. | not set (Blocks) | no |
 
+## Alerts
+
+| Setting | What it does | Default | Install again |
+|---|---|---|---|
+| `alerts.source` | The monitoring tool whose serious production errors become GitHub issues, `sentry` or `glitchtip`; without `alerts` nothing is read. Example: `sentry`. | not set | yes |
+| `alerts.url` | The https address of that tool, the only host its key is sent to. Example: `https://sentry.io`. | not set | no |
+| `alerts.organization` | The short name of your organization in that tool. Example: `acme`. | not set | no |
+| `alerts.project` | The short name of the project in that tool. Example: `shop`. | not set | no |
+| `alerts.environment` | Only errors of this environment count. Example: `production`. | not set (production) | no |
+| `alerts.everyMinutes` | How often the tool is read: 15, 30, 60, 360 or 1440 minutes. Example: `30`. | not set (60) | yes |
+| `alerts.minEvents` | How often an error must have happened before it gets a ticket. | not set (10) | no |
+| `alerts.maxNewPerDay` | The most new tickets in 24 hours. | not set (3) | no |
+| `alerts.maxOpen` | The most open tickets from alerts at one time. | not set (10) | no |
+| `alerts.publicTickets` | Writes the tickets also when the repository is public, where everyone can see where production breaks. | not set (false) | no |
+
 ## Services
 
 | Setting | What it does | Default | Install again |
@@ -269,6 +284,7 @@ The command asks for the value; never put it on the command line. You only need 
 | `COPILOT_GITHUB_TOKEN` | `auth: copilot-licence` | `gh secret set COPILOT_GITHUB_TOKEN --repo <owner>/<repo>` |
 | `JIRA_API_TOKEN` | `jira.tickets: true` | `gh secret set JIRA_API_TOKEN --repo <owner>/<repo>` |
 | `JIRA_EMAIL` | `jira.tickets: true` without `jira.email` | `gh secret set JIRA_EMAIL --repo <owner>/<repo>` |
+| `ALERTS_TOKEN` | `alerts` is set | `gh secret set ALERTS_TOKEN --env zforge-alerts --repo <owner>/<repo>` |
 | `ZFORGE_GITHUB_APP_KEY` | `github.app` is set and not `enabled: false` (optional: without it zforge posts as `github-actions`) | `zforge identity` |
 | the name in `agents[].secret` | `auth: openai-compatible` | `gh secret set <NAME> --repo <owner>/<repo>` |
 | each name in `deploy.secrets` | your deploy command needs it | `gh secret set <NAME> --env <environment> --repo <owner>/<repo>` |

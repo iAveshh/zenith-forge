@@ -29,6 +29,7 @@ import { commandClassify, commandDoneCmd, commandPending, commandPeople } from '
 import { numbersDeployCommand, numbersNoteCommand } from './numbers.js';
 import { updateDone, updateMergedNote, updateRoadNote, updatePlan, updateResolveCheck, updateResolveLeft } from './update.js';
 import { jiraCheck, jiraReport } from './jira.js';
+import { alertsFetch, alertsWrite } from './alerts.js';
 import { lineProofCmd, lineStepCmd, lineWantedCmd } from './line.js';
 import { ciResultsCmd, ciWaitCmd } from './ci.js';
 import { netLine, netOwn, netProxy, netReport, netSelfcheck } from './net.js';
@@ -125,6 +126,8 @@ const HANDLERS: Record<(typeof SUBCOMMANDS)[number], Handler> = {
   'line proof': (argv: string[]) => lineProofCmd(argv),
   'jira report': (argv: string[]) => jiraReport(argv),
   'jira check': (argv: string[]) => jiraCheck(argv),
+  'alerts fetch': (argv: string[]) => alertsFetch(argv),
+  'alerts write': (argv: string[]) => alertsWrite(argv),
   'ci wait': (argv: string[]) => ciWaitCmd(argv),
   'ci results': (argv: string[]) => ciResultsCmd(argv),
   'net proxy': netProxy,

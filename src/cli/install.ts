@@ -43,6 +43,7 @@ export async function installCmd(argv: string[]): Promise<number> {
     force: v['force'] === true, registryPath: str('registry'), ...(pins ? { pins } : {}),
   });
   for (const p of r.written) process.stdout.write(`written ${p}\n`);
+  for (const p of r.removed) process.stdout.write(`removed ${p}\n`);
   for (const p of r.unchanged) process.stdout.write(`unchanged ${p}\n`);
   for (const p of r.skipped) process.stdout.write(`skipped ${p}\n`);
   for (const w of r.warnings) process.stderr.write(`warning: ${w}\n`);

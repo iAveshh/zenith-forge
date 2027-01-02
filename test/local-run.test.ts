@@ -603,6 +603,18 @@ echo forged > zforge-evidence/${ID}/ticket.md`);
     expect(r3.code, r3.err).toBe(0);
   }, 60_000);
 
+  it('refuses the overview of the alerts: it is no ticket', async () => {
+    const s = scenario('alerts-overview', DRAFT_SPEC);
+    const r = await run(s, {}, fakeGh({ body: 'zforge reads the alerts.\n\n<!-- zforge:alert-overview 0000000000000000 {} -->' }));
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('this issue is the overview of the alerts, not a ticket');
+    expect(r.err).toContain('write a ticket for what should be done');
+    expect(r.err).not.toContain('<!--');
+    expect(s.ran()).toBe(false);
+    expect(s.remoteTip(BR)).toBeNull();
+    expect(s.worktrees()).toEqual([]);
+  }, 60_000);
+
   it('refuses an outdated or edited zforge checkout before any agent starts', async () => {
     const s = scenario('trusted', DRAFT_SPEC);
     writeFileSync(join(s.work, 'zforge.yaml'), readFileSync(join(s.work, 'zforge.yaml'), 'utf8') + '# edited\n');

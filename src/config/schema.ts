@@ -29,6 +29,10 @@ export const JIRA_SECRET = 'JIRA_API_TOKEN';
 export const JIRA_EMAIL_SECRET = 'JIRA_EMAIL';
 /** The repository secret that holds the private key of the project's own GitHub App (github.app). */
 export const APP_KEY_SECRET = 'ZFORGE_GITHUB_APP_KEY';
+/** The secret that holds the key of the monitoring tool (`alerts`): only the alerts workflow has it. */
+export const ALERTS_SECRET = 'ALERTS_TOKEN';
+/** The GitHub environment of the alerts workflow, which holds that secret: open to the default branch only, no reviewers. */
+export const ALERTS_ENVIRONMENT = 'zforge-alerts';
 /** The Jira issue link type whose inward links block a ticket, when jira.blocksLinkType is not set. */
 export const JIRA_BLOCKS_DEFAULT = 'Blocks';
 
@@ -220,6 +224,31 @@ const FILLED = new WeakMap<object, { agent: boolean; local: boolean }>();
 export function filledFromModel(c: object): { agent: boolean; local: boolean } {
   return FILLED.get(c) ?? { agent: false, local: false };
 }
+
+/** The key is sent to this address: https, and nothing in it that could carry a second credential. */
+function isAlertsUrl(v: string): boolean {
+  if (!/^https:\/\/[^\s?#@\\]+$/.test(v)) return false;
+  try {
+    return new URL(v).hostname !== '';
+  } catch {
+    return false;
+  }
+}
+const slug = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,99}$/, 'must be the short name of the tool, such as acme (small letters, digits, - and _)');
+
+/** Production alerts that open tickets (docs/superpowers/specs/2027-01-02-alert-tickets-design.md). */
+const alertsSchema = z.strictObject({
+  source: z.enum(['sentry', 'glitchtip'], { error: 'must be sentry or glitchtip' }),
+  url: z.string().refine(isAlertsUrl, 'must be the https address of your monitoring tool such as https://sentry.io, without a user or a query'),
+  organization: slug,
+  project: slug,
+  environment: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, 'must be the name of an environment such as production').default('production'),
+  everyMinutes: z.literal([15, 30, 60, 360, 1440], { error: 'must be 15, 30, 60, 360 or 1440' }).default(60),
+  minEvents: wholeFrom1(1_000_000).default(10),
+  maxNewPerDay: wholeFrom1(50).default(3),
+  maxOpen: wholeFrom1(100).default(10),
+  publicTickets: z.boolean().default(false),
+});
 
 export const zforgeConfigSchema = z.strictObject({
   client: z.string().min(1),
@@ -419,6 +448,8 @@ export const zforgeConfigSchema = z.strictObject({
       blocksLinkType: z.string().regex(/^[^\u0000-\u001f\u007f]{1,60}$/, 'must be the name of a Jira issue link type, 1 to 60 characters').optional(),
     })
     .optional(),
+  /** Absent: nothing reads alerts. */
+  alerts: alertsSchema.optional(),
   /**
    * The AI pull-request reviewer. `enabled` absent: on where the harness can run it, else off (aiReviewDefault,
    * resolved in the transform below, so ZforgeConfig always carries a boolean). Values that validate-config checks
@@ -505,6 +536,7 @@ export const zforgeConfigSchema = z.strictObject({
   if (c.github?.app?.enabled === true && (c.network === undefined || c.network.mode === 'off')) {
     issue(['github', 'app'], 'needs network.mode report or enforce: run `zforge settings set network.mode report`, or remove github.app from zforge.yaml');
   }
+  if (c.deploy.secrets.includes(ALERTS_SECRET)) issue(['deploy', 'secrets'], `deploy.secrets may not include ${ALERTS_SECRET}: it is the key of the alerts workflow`);
   if (c.agents === undefined) {
     if (c.harness === undefined) issue(['harness'], 'set either harness or agents');
     if (c.harness === 'copilot' && c.harnessVersion === undefined) {
@@ -547,6 +579,7 @@ export const zforgeConfigSchema = z.strictObject({
   if (a.secret === JIRA_SECRET) at('secret', `${JIRA_SECRET} is the Jira token of the trusted ticket step; the agent never sees it`);
   if (a.secret === JIRA_EMAIL_SECRET) at('secret', `${JIRA_EMAIL_SECRET} reaches only the trusted Jira steps; the agent never sees it`);
   if (a.secret === APP_KEY_SECRET) at('secret', `${APP_KEY_SECRET} is the key of zforge's GitHub App; the agent never sees it`);
+  if (a.secret === ALERTS_SECRET) at('secret', `${ALERTS_SECRET} is the key of the alerts workflow; the agent never sees it`);
   keepOutOfDeploy(a);
 }).transform((c) => {
   // The refinement above guarantees that exactly one form is present, and a harness in agents or localHarnesses.
