@@ -155,7 +155,10 @@ export const listKeys = (p: CheckPart): Record<string, number> => p.keys ?? keyC
 /** The person allowed exactly this list, or this missing result. */
 const allowedById = (p: CheckPart): boolean => p.allowed !== undefined && p.allowed.id === p.id;
 
-/** What is open: the new problems less the allowed ones (counted), or the missing result when it is not allowed. */
+/**
+ * What is open: the new problems less the allowed ones (counted), or the missing result when it is not allowed. An allow
+ * holds by the file's name: an allowed problem in a file that is renamed later opens again.
+ */
 export function openProblems(p: CheckPart): Problem[] {
   if (allowedById(p)) return [];
   if (p.state === 'none') return [{ file: '', line: null, level: 'error', message: p.why ?? 'the check gave no result', rule: null }];

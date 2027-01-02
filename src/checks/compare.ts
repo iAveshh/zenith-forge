@@ -12,6 +12,7 @@ export interface SideRun { exit: number | null; timedOut: boolean; output: strin
 
 export type Base =
   | { state: 'passed'; exit: 0 }
+  /** `keys`: of all its problems, errors and warnings. `count`: its errors, or its warnings when it has no error. */
   | { state: 'failed'; exit: number; count: number; keys: Record<string, number> }
   | { state: 'unreadable'; exit: number }
   /** Install, build or the command could not run. */
@@ -50,6 +51,12 @@ export function without(problems: readonly Problem[], known: Record<string, numb
   });
 }
 
+/** What counts of one output: its errors, or its warnings when it has no error (a command can fail on warnings alone). */
+function counting(problems: Problem[]): Problem[] {
+  const errors = problems.filter((p) => p.level === 'error');
+  return errors.length > 0 ? errors : problems;
+}
+
 export function readBase(run: SideRun): Base {
   const why = noResult(run);
   if (why !== null) return { state: 'broken', why };
@@ -57,12 +64,15 @@ export function readBase(run: SideRun): Base {
   if (exit === 0) return { state: 'passed', exit };
   const parsed = read(run);
   if (!parsed.readable) return { state: 'unreadable', exit };
-  return { state: 'failed', exit, count: parsed.problems.length, keys: countKeys(parsed.problems.map((p) => problemKey(p))) };
+  return { state: 'failed', exit, count: counting(parsed.problems).length, keys: countKeys(parsed.problems.map((p) => problemKey(p))) };
 }
 
 const result = (state: Result['state'], why?: string): Result => ({ state, new: [], old: null, ...(why === undefined ? {} : { why: sliceSafe(why, CHECKS_WHY_MAX) }) });
 
-/** `renames`: new name to old name. `base` undefined: the change passed. */
+/**
+ * New is what counts on the change and the base does not have at the same level: so a change that repairs the last error
+ * and still fails on old warnings has nothing new. `renames`: new name to old name. `base` undefined: the change passed.
+ */
 export function compare(change: SideRun, base: Base | undefined, renames: ReadonlyMap<string, string>): Result {
   const why = noResult(change);
   if (why !== null) return result('none', why);
@@ -75,8 +85,9 @@ export function compare(change: SideRun, base: Base | undefined, renames: Readon
   const parsed = read(change);
   // Else a change could turn a stop into a warning with a new output format.
   if (!parsed.readable) return result('none', `the output could not be read: ${parsed.why}`);
-  if (base.state === 'passed') return { state: 'compared', new: parsed.problems, old: 0 };
-  const added = without(parsed.problems, base.keys, (p) => problemKey(p, renames.get(p.file) ?? p.file));
+  const counted = counting(parsed.problems);
+  if (base.state === 'passed') return { state: 'compared', new: counted, old: 0 };
+  const added = without(counted, base.keys, (p) => problemKey(p, renames.get(p.file) ?? p.file));
   // One tool of the script may fail for old problems while another crashes on the change.
   if (added.length === 0 && change.exit !== base.exit) {
     return result('none', `nothing new was read, but the command ended with exit code ${change.exit}, and with ${base.exit} on the default branch`);

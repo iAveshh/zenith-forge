@@ -109,3 +109,46 @@ describe('compare', () => {
     expect(b.keys).toEqual({ [problemKey({ file: 'a.js', line: 1, level: 'error', message: 'x is not used', rule: null })]: 1 });
   });
 });
+
+describe('errors and warnings', () => {
+  const warn = (file: string, n: number, message = 'x is not used') => `${file}:${n}:1: warning: ${message}`;
+  const err = (file: string, n: number) => line(file, n, 'y is missing');
+  const news = (change: SideRun, base: Base) => compare(change, base, NO_RENAMES).new.map((q) => `${q.level} ${q.file}`);
+
+  it('keeps the keys of all problems of the base, and counts the errors', () => {
+    const b = failed(err('a.js', 1), warn('a.js', 2), warn('b.js', 3)) as Extract<Base, { state: 'failed' }>;
+    expect(b.count).toBe(1);
+    expect(Object.keys(b.keys)).toHaveLength(3);
+  });
+
+  it('counts the warnings of a base without an error', () => {
+    expect(failed(warn('a.js', 1), warn('b.js', 2))).toMatchObject({ count: 2 });
+  });
+
+  it('reports only the new errors of a change with errors', () => {
+    const change = run([err('a.js', 1), err('b.js', 1), warn('c.js', 1)].join('\n'));
+    const base = failed(err('a.js', 9));
+    expect(news(change, base)).toEqual(['error b.js']);
+    expect(compare(change, base, NO_RENAMES).old).toBe(1);
+  });
+
+  it('does not take a warning of the base for an error of the change', () => {
+    expect(news(run(line('a.js', 1)), failed(warn('a.js', 1)))).toEqual(['error a.js']);
+  });
+
+  it('reports the new warnings of a change with warnings alone, also when the base had errors', () => {
+    const change = run([warn('a.js', 1), warn('b.js', 1)].join('\n'));
+    expect(news(change, failed(err('c.js', 1), warn('a.js', 5)))).toEqual(['warning b.js']);
+  });
+
+  it('finds nothing new when the last error is repaired and the old warnings still fail the command', () => {
+    const base = failed(err('a.js', 1), warn('b.js', 1));
+    expect(compare(run(warn('b.js', 1)), base, NO_RENAMES)).toEqual({ state: 'compared', new: [], old: 1 });
+    expect(compare(run(warn('b.js', 1), 2), base, NO_RENAMES).state).toBe('none');
+  });
+
+  it('counts every problem that counts as new when the base passes', () => {
+    expect(news(run([err('a.js', 1), warn('b.js', 1)].join('\n')), passed)).toEqual(['error a.js']);
+    expect(news(run(warn('b.js', 1)), passed)).toEqual(['warning b.js']);
+  });
+});
