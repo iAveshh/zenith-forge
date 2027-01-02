@@ -159,9 +159,9 @@ In the trial of the key scan (zforge-trial-pastebin PR 185) the agent was stuck 
 
 - [x] A build, a verification and the AI review read what people with write access answer on the pull request, and agents name the way that works at each stage. Design: `../specs/2027-01-01-answers-reach-the-build-design.md`. In 2.4.0; shown by tests, not seen on real GitHub yet.
 
-## To do later: lint and type checks (owner, 2026-12-30: "Not now")
+## Lint and type checks (started 2027-01-02)
 
-Nothing is built, and nothing waits for it.
+The owner put this off on 2026-12-30 and took it up on 2027-01-02. They chose: only new problems stop a change. Design: `../specs/2027-01-02-lint-and-type-checks-design.md`, waiting for their yes. Nothing is built.
 
 **Today (read from the code on 2026-12-30):**
 
@@ -170,19 +170,15 @@ Nothing is built, and nothing waits for it.
 - In a mixed repository setup writes the commands of one language. It names the others it found and asks for one command that runs everything.
 - Setup accepts `true` as the test command. Every change then counts as tested, and setup and its pull request say so.
 
-**Idea:** a lint command of its own that blocks a change when it fails, proposed by setup.
+## Frontend checks (started 2027-01-02, after lint)
 
-## To do later: frontend checks (owner, 2026-12-30: "Not now")
-
-Nothing is built, and nothing waits for it.
+The owner chose browser tests that decide, page checks and an AI reviewer that clicks, in three steps. Design: `../specs/2027-01-02-frontend-checks-design.md`, waiting for their yes. Nothing is built.
 
 **Today (read from the code and the acceptance records on 2026-12-30):**
 
 - There is no record of a project's own click-through browser tests running in zforge. zforge runs whatever the test command says.
 - The AI reviewer's browser opens a page and takes a screenshot of it, at the browser's default width. It cannot click, fill in a form or sign in (team trial T13). The reviewer can also send plain requests to the app.
 - zforge has no built-in check for phone width, visual changes, accessibility, page speed, or the fit between a frontend and a backend in two repositories.
-
-**Idea:** a small browser test suite in the orders trial that blocks a change when it fails, and one ticket about the user interface run through it.
 
 ## Any project by configuration alone (2026-12-22)
 
@@ -462,7 +458,7 @@ It starts after the portability work and the `.github` install fixes are merged.
 
 ## Next: ideas adopted from a software-factory one-pager
 
-Source: https://www.ai-native-founder.com/one-pager (read 2026-12-14). Its step-by-step subpage is behind a signup and was not read. Items 1 to 5 and 8 are done, 6 is parked, 7 is not designed. Each gets its own design and plan; it is not a task of this plan.
+Source: https://www.ai-native-founder.com/one-pager (read 2026-12-14). Its step-by-step subpage is behind a signup and was not read. Items 1 to 5 and 8 are done, 6 is parked, 7 is designed and not built. Each gets its own design and plan; it is not a task of this plan.
 
 Order proposed after a review on 2026-12-14; the owner had items 1 to 4 done in it. Items 1 to 4 are not from the one-pager; they matter more for a first client install.
 
@@ -474,13 +470,13 @@ Order proposed after a review on 2026-12-14; the owner had items 1 to 4 done in 
 | 4 | Trial install on a realistic repository (branch protection, existing CI, required checks) | done: two tickets merged 2026-12-14 (`acceptance/trial-install-results.md`, findings T1 to T16); T11 won't fix, T13 fixed, T16 docs corrected, T14 fixed and seen on GitHub |
 | 5 | Report across changes: lead time, waiting at each approval, retries, cost | done (2026-12-19): the median wait at each approval and the extra agent runs are in the overview text and on the board |
 | 6 | Lessons: one per change, approved by merging (`docs/superpowers/specs/2026-12-14-lessons-design.md`) | **parked** (owner, 2026-12-19): built, but kept on the separate branch `lessons` (23ba68e, also on GitHub), not merged. Off by default there (`lessons: false`); reviewed by Fable, its findings fixed. Why parked: it is a lasting way from ticket text into later agents, guarded only by the person who merges; the trial showed no repeated mistake it would have prevented; only its own tests were run; with it on, the workflow was about 850 bytes under our 460,000 byte limit. Look again when a client project shows the same mistake twice. Before merging: bring it up to date with `main`, new render hashes, the full test round |
-| 7 | A production alert opens an issue; a person adds the `factory` label | later, not designed |
+| 7 | A production alert opens an issue; a person adds the `zforge` label | designed, not built: `docs/superpowers/specs/2027-01-02-alert-tickets-design.md` (owner, 2027-01-02: "Alerts first, zforge fetches them"; item 13 follows) |
 | 8 | Screenshots as proof for web interface changes | done through the AI reviewer (`aiReview.e2e.use: [browser]`): trial PR 68 has the screenshot in its evidence (2026-12-19) |
 | 9 | Documentation standard for spec, ticket and pull request: one core per document (repository-type items as guidance, no extra headings); the Jira ticket id required when Jira is configured; a GitHub ticket form installed in client repositories; templates plus a check that refuses a stage with a missing section (owner decisions 2026-12-15) | built and merged (ea6e30f); used on real changes without Jira (trial issues 23 and 24, 2026-12-15); spec title fix T20 on branch live-board; Jira path not yet used |
 | 10 | Jira integration: tickets that live in Jira (not GitHub issues) start and track a factory change, with the same ticket fields as the GitHub form | design approved by the owner 2026-12-19 (`docs/superpowers/specs/2026-12-19-jira-tickets-design.md`; Cloud only, person's dispatch first, comments only, GitHub issues still work, any plan, test on Free); plan `docs/superpowers/plans/2026-12-19-jira-tickets.md` (14 tasks, three batches). Batches 1 and 2 merged (factory PR 4, 2026-12-19). Batch 3 (parents and blockers, status app button, `JIRA_EMAIL` secret option, one shared Jira identity per repository, runbook `acceptance/jira.md`) on factory PR 7, reviewed by Fable 5.2, CI green. Real-site run (2026-12-20, trial PR 71 merged): the no-agent rows passed (unmarked ticket, missing headings once, blocked then unblocked, parent with open child, `parent =` search, another project's key). Found: Jira answers 404 when the e-mail is not the token's account. Agent rows (2026-12-20, CI agent with the API key, Sonnet 5.5): KAN-6 from dispatch to merge with every Jira notice and the PR link, a ticket edited after the spec, and a two-part feature (KAN-7: KAN-8 then KAN-9 with "Part of" and "Siblings") all passed; factory PR 7 merged. Licence run (2026-12-21, owner's Windows machine, subscription login, KAN-12, trial PR 88 merged) passed with gaps: no spec-ready Jira notice after a local draft-spec, Windows set-up steps (onboarding "On Windows"), set-up findings that stayed open (older install; fixed on main by SC1). Open: the status app row and the Free-only rows |
 | 11 | Trunk-based practices: warn when a `factory/<id>` branch is more than a day or two behind the default branch | closed (agent decision, 2026-12-19): the pull request already shows `Base:` with the commits behind, and the factory merges the default branch before it plans, builds or verifies |
 | 12 | Trunk-based practices: enforce the pull-request size flag from the documentation standard (item 9) | warning shown in every factory pull request (ea6e30f); not a hard block |
-| 13 | Trunk-based option: post-merge deploys behind feature flags, for clients who want full trunk-based delivery (Phase 1 deploys the pull-request branch before merge) | later, not designed |
+| 13 | Trunk-based option: post-merge deploys behind feature flags, for clients who want full trunk-based delivery (Phase 1 deploys the pull-request branch before merge) | after item 7. Direction chosen with item 7 (2027-01-02): zforge's rules with any flag tool, no flag service of its own. First step needs no cloud: flags in code that start off, a list with an owner and a date, a clean-up ticket. Deploys after the merge need P1. Full design not written |
 
 D7 (a mistyped OpenCode rule is ignored silently): no longer applies: OpenCode support removed (2026-12-16).
 
@@ -716,8 +712,8 @@ A gap that stops a wave is brought to the owner at once and does not wait for th
 - [x] Merge and publish, each with the owner's yes (2.4.0 published 2027-01-02). The version in the install lines comes with the 2.4.1 pull request.
 - [ ] See on real GitHub: an answer that reaches a build, and an approved test that a conflict would have changed (ML-32).
 - [x] Before the repository goes private (owner, 2027-01-02; design `docs/superpowers/specs/2027-01-02-private-repository-design.md`): release 2.4.1 carries a signed proof from the public Sigstore service, the install goes through `gh release download`, the logo loads from the App's picture, and the weekly test run does nothing on a green commit. Published and checked on 2027-01-02 on Windows and Linux, with an update from 2.4.0.
-- [ ] The switch to private: 2.4.1 on the owner's computer, the trial's update merged, then the owner changes the visibility.
-- [ ] After the switch: see that a release can be signed and published, that `zforge update` checks a signed file, and how long a full test run takes on the slower runners (about 350 of 3,000 Actions minutes a month on public ones). Give `zforge-bench` a token that reads this repository and change its plain fetch.
+- [x] The switch to private: the trial's update merged, then the owner changed the visibility (2027-01-02). The owner made it public again the same day.
+- [ ] Only if it goes private again: see that a release can be signed and published, that `zforge update` checks a signed file, and how long a full test run takes on the slower runners (about 350 of 3,000 Actions minutes a month on public ones). Give `zforge-bench` a token that reads this repository and change its plain fetch.
 - [ ] Small faults seen on Windows: the four points under "On Windows" in `acceptance/security-scan.md`.
 
 ## Approved tests in merge conflicts (owner, 2026-12-31: "Yes, repair it")

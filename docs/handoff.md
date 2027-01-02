@@ -119,7 +119,7 @@ The docs were redone in zforge's own style on 2027-01-02 (plan `superpowers/plan
 
 ### Still to build or fix
 
-- Before this repository goes private (owner, 2027-01-02; design `superpowers/specs/2027-01-02-private-repository-design.md`): release 2.4.1 is built for it, published and checked, with an update from 2.4.0 on the pastebin trial. Open: install 2.4.1 on the owner's computer and merge the trial's update. Then the owner makes the switch ([maintainers](maintainers.md#when-the-repository-is-private)). After it: the first release shows whether signing works there, and `zforge-bench` needs a token and a changed fetch before its next run.
+- A private repository (owner, 2027-01-02; design `superpowers/specs/2027-01-02-private-repository-design.md`): release 2.4.1 is built for it. This repository was private for a short time on 2027-01-02 and is public again. Before it goes private again, read [maintainers](maintainers.md#when-the-repository-is-private). Open for that case: a release made there shows whether signing works, and `zforge-bench` needs a token and a changed fetch.
 - Security scans (`superpowers/specs/2026-12-31-security-scans-design.md`): part 1, leaked keys, is built (PR 129), tried on real GitHub on 2027-01-01 (`acceptance/security-scan.md`) and merged. Part 2, vulnerable packages, is built and merged with PR 130 (`superpowers/plans/2027-01-01-security-scan-packages.md`) and was tried on real GitHub on 2027-01-01 with npm packages. Both are in 2.4.0. The gap that both tries showed, a plain reply that did not reach a build run, is repaired there too (`superpowers/specs/2027-01-01-answers-reach-the-build-design.md`), shown by tests only.
 - zforge's own name and logo on GitHub, in place of `github-actions[bot]`: built (`superpowers/specs/2026-12-24-github-identity-design.md`, [guide](guides/identity.md)), seen on real GitHub on 2026-12-31 in the pastebin trial, on two tickets with the App `zforge-iaveshh`. The rows that are still open are in `acceptance/github-identity.md`; the wrong key, the rename and the second repository need the owner.
 - Clearer text on GitHub (design `superpowers/specs/2026-12-25-github-text-design.md`): one layout for everything zforge writes, chosen by the owner on 2026-12-25. In 2.2.0 and seen on one real pull request on 2026-12-27; the owner found the look good. Open: the other rows of `acceptance/github-text.md`. The small fault of 2.2.0 there (a doubled backslash in a table cell, GT3) is repaired in 2.3.0 and was seen right in a second real run. A status app must be built again to know the new texts.
@@ -130,6 +130,7 @@ The docs were redone in zforge's own style on 2027-01-02 (plan `superpowers/plan
 - Changes that meet (`superpowers/specs/2026-12-27-changes-that-meet-design.md`, approved by the owner on 2026-12-27): all three pull requests are on `main` since 2026-12-30 (PRs 114, 116, 117) and are in 2.3.0. A trial with six small tickets on real GitHub ran the same day (`acceptance/merge-line.md`, ML-25 to ML-31 and CM1 to CM7). New numbers, the question about a deployed number and the comment after a merge by hand worked; the faults it found are repaired in PR 119. A small repair at a turn asked a person in three of three cases (CM5): repaired by `superpowers/specs/2026-12-30-repairs-without-asking-design.md` (plan `superpowers/plans/2026-12-30-repairs-without-asking.md`), seen on real GitHub on 2026-12-31 (ML-25, CM5).
 - Repeated mistakes (questions asked again after an approval, checks before a person reads, project notes; `superpowers/specs/2026-12-27-repeated-mistakes-design.md`, approved by the owner on 2026-12-27). Part 1, approving a spec answers its questions, is in main with PR 120; parts 2 and 3, the checks and the project notes, with PR 122. All were seen on real GitHub on 2026-12-31 (`acceptance/release-2.3.0-trial.md`); the trial of spec and plan is in `acceptance/repeated-mistakes.md`. `lessons` stays parked.
 - From the trial before 2.3.0 (`acceptance/release-2.3.0-trial.md`): the step that solves conflicts could change the test of an approved criterion (RT6), zforge said "Your turn" just before a held change landed by itself (RT5), and an advisor without a verdict was asked several times (RT7). All three are repaired after 2.3.0 (`superpowers/specs/2026-12-31-approved-tests-in-conflicts-design.md`), shown by tests only. Open: see it on real GitHub (ML-32 to ML-34 of `acceptance/merge-line.md`). RT7 is only an instruction to the agent.
+- Lint, type and frontend checks: the owner chose the rules on 2027-01-02. Designs `superpowers/specs/2027-01-02-lint-and-type-checks-design.md` and `superpowers/specs/2027-01-02-frontend-checks-design.md` wait for their yes. Nothing is built.
 - The open points T1 to T13 of the team trial (`acceptance/team-trial.md`). T1 (a clear message at the usage limit), T8 (missed questions) and T9 (a second deploy request) are in 2.2.0; T8 and T9 were seen working on real GitHub on 2026-12-24. T2 and T3 are built too (the merge line) and were seen on real GitHub in wave 3 of the stress test (`acceptance/merge-line.md`).
 - A local run posts no "spec ready" notice on a Jira ticket.
 - `zforge setup`: what a new user stumbled over is repaired in 2.3.0 (`acceptance/zenith-forge.md`, "What a new user stumbles over"). The owner ran it in a Windows terminal on 2026-12-27; three more faults came up and are repaired (seen in a dry run on real GitHub, the secret prompt offline only). Test repositories: `zforge-trial-key` (made-up key) and `zforge-trial-licence`, both private.
@@ -151,9 +152,13 @@ The docs were redone in zforge's own style on 2027-01-02 (plan `superpowers/plan
 - **Cursor** support, a fallback to a second agent, and a required second approver.
 - The builder disputing a high or medium finding of the reviewer (`decisions.md`).
 
+### Designed, not built
+
+- **A production alert that opens a ticket** ([design](superpowers/specs/2027-01-02-alert-tickets-design.md), item 7 of the plan).
+
 ### Later, not designed
 
-A production alert that opens a ticket; deploys after merge behind feature flags; Phases 2 and 3.
+Feature flags, and deploys after the merge behind them (item 13 of the plan, after the alerts); Phases 2 and 3.
 
 ## 7. Decisions already made
 

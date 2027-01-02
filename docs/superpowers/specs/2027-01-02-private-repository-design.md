@@ -1,6 +1,6 @@
 # zforge from a private repository: design
 
-Status: built in release 2.4.1, published 2027-01-02. The switch is open. The owner chose on 2027-01-02: publish 2.4.0, then a small 2.4.1 that can be released and updated from a private repository, then make iAveshh/zenith-forge private.
+Status: built in release 2.4.1, published 2027-01-02. The repository was private for a short time on 2027-01-02 and is public again. The owner chose on 2027-01-02: publish 2.4.0, then a small 2.4.1 that can be released and updated from a private repository, then make iAveshh/zenith-forge private.
 
 ## What stops when the repository is private
 
