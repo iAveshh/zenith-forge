@@ -743,7 +743,10 @@ const SKIP_HEADER: Record<Family, RegExp> = {
   elixir: /@(?:module)?tag\s+:?skip/,
   other: /(?!)/,
 };
-const SKIP_BODY = /pytest\.(?:skip|xfail)\s*\(|self\.skipTest\s*\(|raise\s+(?:unittest\.)?SkipTest|\b[tbf]\.(?:Skip|Skipf|SkipNow)\s*\(|Assert\.(?:Ignore|Skip|Inconclusive)\s*\(|XCTSkip|markTest(?:Skipped|Incomplete)|assumeTrue\s*\(\s*false(?![\w$])|(?:^|\n)[ \t]*(?:skip|pending)\b/;
+const SKIP_BODY = /pytest\.(?:skip|xfail)\s*\(|self\.skipTest\s*\(|raise\s+(?:unittest\.)?SkipTest|\b[tbf]\.(?:Skip|Skipf|SkipNow)\s*\(|Assert\.(?:Ignore|Skip|Inconclusive)\s*\(|XCTSkip|markTest(?:Skipped|Incomplete)|assumeTrue\s*\(\s*false(?![\w$])/;
+// `skip` or `pending` alone at the start of a line is a call that skips in Ruby and in shell tests (bats, in `other`), not
+// where it names a variable: not before an assignment, a `.`, `[`, `,` or `:`.
+const SKIP_LINE = /(?:^|\n)[ \t]*(?:skip|pending)(?![\w$?!.[,:]|[ \t]*(?::=|(?:\|\||&&|<<|>>|\*\*|[-+*/%&|^])?=(?![=~>])))/;
 
 /** The declarations of a test function or method of this name, and whether the language takes it for a test. */
 function declarations(family: Family, name: string): { at: RegExp; isTest: (head: string) => boolean } | null {
@@ -796,7 +799,8 @@ function otherHits(family: Family, text: string, code: string, bare: string, nam
   const hits: Hit[] = [];
   const add = (at: number, end: number, skipped: boolean): void => {
     const [a, b] = body(bare, at, end, indented);
-    hits.push({ at, skipped: all || skipped || inside(off, at) || SKIP_HEADER[family].test(header(code, bare, at, end)) || SKIP_BODY.test(bare.slice(Math.max(a, end), b)) });
+    const inner = bare.slice(Math.max(a, end), b);
+    hits.push({ at, skipped: all || skipped || inside(off, at) || SKIP_HEADER[family].test(header(code, bare, at, end)) || SKIP_BODY.test(inner) || ((family === 'ruby' || family === 'other') && SKIP_LINE.test(inner)) });
   };
   // `Class.method`, `Class::method`: the function is the last part.
   const last = printed && family === 'python' && plain.includes('::') ? plain.slice(plain.lastIndexOf('::') + 2)

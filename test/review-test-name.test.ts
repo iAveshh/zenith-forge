@@ -203,6 +203,25 @@ describe('Java: an annotation that only starts like a skip', () => {
   });
 });
 
+describe('a line that starts with skip or pending', () => {
+  const rb = (line: string): string => src('def test_adds', `  ${line}`, '  assert true', 'end');
+  it('skips a Ruby test when it is a call', () => {
+    for (const line of ["skip 'x'", 'skip("x")', 'skip', 'pending', 'skip if old?', "pending 'later'", 'skip :slow']) look(rb(line), ['test_adds'], 'skipped', 'a_test.rb');
+    look(src('check_it() {', '  skip "no server"', '}'), ['check_it'], 'skipped', 'test/run.sh');
+  });
+  it('is no skip as an assignment, a longer word or a receiver', () => {
+    for (const line of ['skip = 10', 'pending += 1', 'pending ||= []', 'skip, take = page', 'pending.clear', 'skip[0]', 'skipped 1', 'skip_auth', 'pending?', 'skip: 1']) {
+      look(rb(line), ['test_adds'], 'runs', 'a_test.rb');
+    }
+  });
+  it('is no skip in a language where no bare word skips', () => {
+    look(src('def test_adds():', '    pending = [1]', '    assert pending'), ['test_adds'], 'runs', 'tests/test_a.py');
+    look(src('def test_adds():', '    skip', '    assert True'), ['test_adds'], 'runs', 'tests/test_a.py');
+    look(src('package a', 'func TestPage(t *testing.T) {', '\tskip := 10', '\t_ = skip', '}'), ['TestPage'], 'runs', 'a_test.go');
+    look(src('@Test', 'void addsUp() {', '  pending(1);', '}'), ['addsUp'], 'runs', 'SumsTest.java');
+  });
+});
+
 describe('a name the plain reading found before is still found, with the same answer', () => {
   it('go suites, packages and methods', () => {
     const go = src('package a', 'func TestSuite(t *testing.T) { suite.Run(t, new(S)) }', 'func (s *S) TestMethod() { s.True(true) }', 'func TestOff(t *testing.T) { t.Skip() }');
