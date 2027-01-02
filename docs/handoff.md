@@ -107,7 +107,7 @@ Most real tickets were run before the rename. What ran since then is in `accepta
 1. **A Copilot licence**, needed for every Copilot test (`acceptance/phase1b.md`).
 2. **The rest of `zforge setup`:** small rests of FS3 and FS4 are in `acceptance/front-door.md`. FS1 and FS5 passed on the owner's computer on 2026-12-27, FS2 on 2026-12-31.
 3. **Real cloud accounts:** put off. It needs a first cloud and a monthly spending limit.
-4. **Two real developer accounts, and enough API credit,** for the second round of the team trial (`acceptance/team-trial.md`, "Not covered").
+4. **Two real developers, and an API key with credit,** for round 2 of the team trial. The owner chose the full week on 2027-01-02; the preparation is under way (`superpowers/plans/2027-01-02-team-trial-round-2.md`).
 
 ### The name zenith-forge
 

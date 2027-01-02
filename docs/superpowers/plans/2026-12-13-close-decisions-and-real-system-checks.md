@@ -745,6 +745,14 @@ The owner asked for the docs to be redone in zforge's logo and colors, with a te
 - [x] Independent check and its repairs.
 - [x] Merge, with the owner's yes (PR 131, 2027-01-02).
 
+## Team trial, round 2, with two real developers (owner, 2027-01-02: "Full week, API key")
+
+One week, two developers who have never seen zforge, 9 zforge tickets, four of them also built the usual way. It tests first use, the limits between people and the time a person needs, and it is the rehearsal for a pilot. Plan of the preparation: `docs/superpowers/plans/2027-01-02-team-trial-round-2.md`.
+
+- [ ] Prepare the app, the kit and the practice run.
+- [ ] The owner finds two developers, stores an API key and sets the GitHub rule.
+- [ ] Run the week, and write `acceptance/team-trial-round-2.md`.
+
 ## Not in this plan
 
 Plans 3 (local runs) and 4 (fallback, second-person approval); `opencode-key` and `copilot-licence` on OpenCode (no longer applies: OpenCode support removed (2026-12-16)); the parked trim-before-scrub redaction gap (fixed afterwards in 9aa59bc; see Status above).
