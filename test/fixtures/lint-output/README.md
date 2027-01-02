@@ -1,6 +1,6 @@
 # Saved linter and type checker output
 
-Real output, saved with `2>&1` from small throwaway projects under `/tmp/lintfx.nVbKI3` (so absolute paths start there, in `js/`, `py/`, `go/` or `rs/`; the last four under `/tmp/lintfx2.UeobIQ`). One file is not real, see the end.
+Real output, saved with `2>&1` from small throwaway projects under `/tmp/lintfx.nVbKI3` (so absolute paths start there, in `js/`, `py/`, `go/` or `rs/`; `pylint.txt`, `ruff-format.txt`, `prettier.txt` and `pnpm-recursive.txt` under `/tmp/lintfx2.UeobIQ`). One file is not real, see the end.
 
 | File | Tool and version | Command |
 |---|---|---|
@@ -13,6 +13,7 @@ Real output, saved with `2>&1` from small throwaway projects under `/tmp/lintfx.
 | `mypy-pretty.txt` | mypy 2.3.1 | `mypy --pretty pkg` |
 | `flake8.txt` | flake8 7.4.1 | `flake8 pkg` |
 | `pyright.txt` | pyright 1.1.414 | `pyright pkg` |
+| `eslint-react-hooks.txt` | ESLint 10.17.0, eslint-plugin-react-hooks 7.1.1 (under `/tmp/lintfx3.uSMiHY`) | `npx eslint src` |
 | `pylint.txt` | pylint 4.2.1 | `pylint c.py` |
 | `ruff-format.txt` | ruff 0.16.9 | `ruff format --check b.py` |
 | `prettier.txt` | Prettier 3.10.3 | `prettier --check src/new.ts` |

@@ -1,0 +1,31 @@
+
+/tmp/lintfx3.uSMiHY/src/App.jsx
+   6:5  error  Error: Calling setState synchronously within an effect can trigger cascading renders
+
+Effects are intended to synchronize state between React and external systems such as manually updating the DOM, state management libraries, or other platform APIs. In general, the body of an effect should do one or both of the following:
+* Update external systems with the latest state from React.
+* Subscribe for updates from some external system, calling setState in a callback function when external state changes.
+
+Calling setState synchronously within an effect body causes cascading renders that can hurt performance, and is not recommended. (https://react.dev/learn/you-might-not-need-an-effect).
+
+  4 |   const [n, setN] = useState(0);
+  5 |   useEffect(() => {
+> 6 |     setN(items.length);
+    |     ^^^^ Avoid calling setState() directly within an effect
+  7 |   }, [items]);
+  8 |   return <p>{n}</p>;
+  9 | }  react-hooks/set-state-in-effect
+  12:3  error  Error: This value cannot be modified
+
+Modifying component props or hook arguments is not allowed. Consider using a local variable instead.
+
+  10 |
+  11 | export function Other(props) {
+> 12 |   props.value = 1;
+     |   ^^^^^ value cannot be modified
+  13 |   return <p>{props.value}</p>;
+  14 | }
+  15 |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             react-hooks/immutability
+
+✖ 2 problems (2 errors, 0 warnings)
+

@@ -42,6 +42,9 @@ const NOTE_HEAD = /^(note|help)\b/;
 const PRETTIER = /^\[warn\] (?!Code style issues)([^:]*\.\w+)$/;
 const WOULD_REFORMAT = /^[Ww]ould reformat:? (\S.*)$/;
 
+/** A line of `prettier -l` or `gofmt -l`: nothing but a file name. */
+const BARE_FILE = /^(?:[A-Za-z]:)?[^\s:]*\.[A-Za-z]\w*$/;
+
 const CLIPPY_WARNINGS = /^warning: .+ generated (\d+) warnings?(?: \((\d+) duplicates?\))?/;
 const CLIPPY_ERRORS = /^error: could not compile .+ due to (\d+) previous errors?/;
 const ESLINT_TOTAL = /^✖ (\d+) problems? \((\d+) errors?, (\d+) warnings?\)/;
@@ -61,6 +64,7 @@ const HARMLESS = [
   /^(?:> |\$ )/,
   /^npm (?:error|ERR!)/,
   /^Error: ERR_PNPM_/,
+  /^ERROR: ".{0,200}" exited with \d+\.$/,
   /^error: (?:script |Recipe |aborting due to)/,
   /^make(?:\[\d+\])?: \*\*\*/,
   /^\s+\d+ errors? and \d+ warnings? potentially fixable/,
@@ -129,7 +133,7 @@ function eslintRuleBelow(lines: string[], from: number): { rule: string; at: num
   for (let i = from; i < lines.length; i++) {
     const l = lines[i]!;
     if (ESLINT.test(l) || ESLINT_TOTAL.test(l) || eslintHeader(lines, i)) {
-      const rule = last < 0 ? undefined : /\S\s{2}([@\w][\w@/.-]*)$/.exec(lines[last]!)?.[1];
+      const rule = last < 0 ? undefined : /\S\s{2,}([@\w][\w@/.-]*)$/.exec(lines[last]!)?.[1];
       return rule ? { rule, at: last } : null;
     }
     if (l.trim() !== '') last = i;
@@ -350,7 +354,9 @@ function readBlock(lines: string[]): { problems: Problem[]; wrong: string | null
       quoting = null;
       // The message above a place that ruff or clippy names below it.
       if (ARROW.test(lines[i + 1] ?? '') && (RUFF_HEAD.test(l) || CLIPPY_HEAD.test(l) || NOTE_HEAD.test(l))) continue;
-      if (ARROW.test(lines[i + 1] ?? '') || suspect(l)) wrong = notUnderstood(l);
+      const next = lines[i + 1] ?? '';
+      if (BARE_FILE.test(l) && !ESLINT.test(next) && !PYRIGHT.test(next)) add(problem(l, null, 'error', 'not formatted', null), 'other');
+      else if (ARROW.test(next) || suspect(l)) wrong = notUnderstood(l);
     }
   }
 
@@ -367,18 +373,24 @@ function readBlock(lines: string[]): { problems: Problem[]; wrong: string | null
 const notUnderstood = (line: string): string => `a line of the output was not understood: "${sliceSafe(line.trim(), QUOTE_MAX)}"`;
 
 /** `pnpm -r` starts each line of a package with its folder and the script: each package is read on its own. */
-function byPackage(lines: string[]): Map<string, { folder: string; lines: string[] }> {
-  const blocks = new Map([['', { folder: '', lines: [] as string[] }]]);
+function byPackage(lines: string[]): { folder: string; lines: string[] }[] {
+  const rest = { folder: '', lines: [] as string[] };
+  const blocks = [rest];
+  /** The block each prefix adds to now: a script that runs again gets a new one, and the old one stays. */
+  const now = new Map<string, typeof rest>();
   for (const l of lines) {
-    const header = /^(\S+) (\S+)\$ /.exec(l);
+    // A folder has no colon, so `src/n.js:1:2: foo$ is unused` stays a finding.
+    const header = /^([^\s:]+) (\S+)\$ /.exec(l);
     if (header) {
-      blocks.set(`${header[1]} ${header[2]}: `, { folder: header[1]!, lines: [] });
+      const block = { folder: header[1]!, lines: [] };
+      blocks.push(block);
+      now.set(`${header[1]} ${header[2]}: `, block);
       continue;
     }
     const colon = l.indexOf(': ');
-    const own = colon < 0 ? undefined : blocks.get(l.slice(0, colon + 2));
-    if (own && colon >= 0) own.lines.push(l.slice(colon + 2));
-    else blocks.get('')!.lines.push(l);
+    const own = colon < 0 ? undefined : now.get(l.slice(0, colon + 2));
+    if (own) own.lines.push(l.slice(colon + 2));
+    else rest.lines.push(l);
   }
   return blocks;
 }
@@ -397,7 +409,7 @@ export function parseLint(output: string, o: { root: string; cut: boolean }): Pa
   // go, mypy and others stop listing and say so.
   if (lines.some((l) => l.includes('too many errors'))) return { readable: false, why: 'the output was cut: the tool says "too many errors"' };
   const found: Problem[] = [];
-  for (const block of byPackage(lines).values()) {
+  for (const block of byPackage(lines)) {
     const read = readBlock(block.lines);
     if (read.wrong !== null) return { readable: false, why: read.wrong };
     for (const p of read.problems) found.push(inFolder(p, block.folder));

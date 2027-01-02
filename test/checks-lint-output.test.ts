@@ -346,3 +346,42 @@ describe('parseLint on hostile output', () => {
     expect(Date.now() - t).toBeLessThan(2000);
   });
 });
+
+describe('parseLint, second review', () => {
+  const one = 'src/a.ts(4,9): error TS2322: Nope.\n';
+  const eslintBlock = (prefix: string, rule: string): string =>
+    ['', '/work/p/a/x.js', `  1:1  error  bad  ${rule}`, '', '✖ 1 problem (1 error, 0 warnings)', ''].map((l) => prefix + l).join('\n');
+
+  it('keeps both blocks when pnpm runs the same script twice', () => {
+    const run = (rule: string): string => `p/a lint$ eslint .\n${eslintBlock('p/a lint: ', rule)}\n`;
+    expect(problems(run('first') + run('second')).map((x) => x.rule)).toEqual(['first', 'second']);
+  });
+
+  it('takes no finding for a pnpm header', () => {
+    expect(problems('src/n.js:1:2: foo$ is unused\n')).toEqual([p('src/n.js', 1, 'error', 'foo$ is unused', null)]);
+    expect(problems('p/a lint:ts$ tsc\np/a lint:ts: a.ts(1,1): error TS1: x\n')[0]?.file).toBe('p/a/a.ts');
+  });
+
+  it('reads the rule after a long ESLint message, however far the column is padded', () => {
+    const found = problems(fixture('eslint-react-hooks'), '/tmp/lintfx3.uSMiHY');
+    expect(found).toEqual([
+      p('src/App.jsx', 6, 'error', 'Error: Calling setState synchronously within an effect can trigger cascading renders', 'react-hooks/set-state-in-effect'),
+      p('src/App.jsx', 12, 'error', 'Error: This value cannot be modified', 'react-hooks/immutability'),
+    ]);
+  });
+
+  it('reads a list of bare file names, as prettier -l and gofmt -l write it', () => {
+    const file = (name: string): Problem => p(name, null, 'error', 'not formatted', null);
+    expect(problems('src/new.ts\napp/(shop)/[id].tsx\nutil/u.go\n')).toEqual([file('src/new.ts'), file('app/(shop)/[id].tsx'), file('util/u.go')]);
+    expect(problems(`${one}/work/main.go\n`).at(-1)).toEqual(file('main.go'));
+  });
+
+  it("takes no file header of ESLint or pyright for such a name", () => {
+    expect(problems('\n/work/a.js\n  1:1  error  x  r\n')).toHaveLength(1);
+    expect(problems('/work/a.py\n  /work/a.py:1:1 - error: x\n')).toHaveLength(1);
+  });
+
+  it("leaves npm-run-all's closing line alone", () => {
+    expect(problems(`${one}ERROR: "lint:ts" exited with 2.\n`)).toHaveLength(1);
+  });
+});
