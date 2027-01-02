@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checksRun, checksStartFix } from '../src/cli/checks.js';
-import { parseChecksRecord, type ChecksRecord } from '../src/checks/record.js';
+import { checksText, parseChecksRecord, type ChecksRecord } from '../src/checks/record.js';
 import { newRepo, type Repo } from './helpers/scan.js';
 
 let dir: string;
@@ -297,6 +297,57 @@ describe('checks run', () => {
     const log = readFileSync(calls, 'utf8');
     expect(log).toMatch(/-n -u zforge-code -- env -i .*HTTPS_PROXY=http:\/\/127\.0\.0\.1:8899.* \/bin\/sh -c cd -- '.*\/home-zforge-code\/[^']+' &&/);
     expect(readdirSync(join(rt, 'home-zforge-code'))).toEqual([]);
+  });
+});
+
+describe('checks run: /zforge allow', () => {
+  const said = (id: number, body: string) => ({ id, login: 'alice', at: '2027-01-02T10:00:00Z', updatedAt: '2027-01-02T10:00:00Z', body });
+  const fake = (comments: ReturnType<typeof said>[]) => {
+    const posted: string[] = [];
+    return {
+      posted,
+      gh: {
+        issueComments: async () => [...comments, ...posted.map((body, i) => ({ id: 100 + i, login: 'github-actions[bot]', at: '2027-01-02T11:00:00Z', body }))],
+        permissionStrict: async () => 'write',
+        comment: async (_pr: number, body: string) => void posted.push(body),
+      },
+    };
+  };
+  const PR = ['--repo', 'o/r', '--pr', '7'];
+
+  it('reads the allow of the list it just made, answers a refused one once, and never posts it twice', async () => {
+    change('src/b.txt', 'BAD new\n');
+    await run();
+    const id = rec().parts.lint!.id!;
+    const { gh, posted } = fake([said(11, `/zforge allow ${id} test data`), said(12, '/zforge allow lint-000000000000 x')]);
+    expect(await run(PR, {}, { gh })).toBe('changed');
+    expect(rec()).toMatchObject({ readTo: 12, parts: { lint: { allowed: { by: 'alice', reason: 'test data', id } } } });
+    expect(posted).toHaveLength(1);
+    // The record of another job, from before the allow: the comments are read again.
+    const { allowed: _, ...lint } = rec().parts.lint!;
+    writeFileSync(record, checksText({ ...rec(), readTo: 0, parts: { lint } }));
+    await run(PR, {}, { gh });
+    expect(posted).toHaveLength(1);
+  });
+
+  it('an allow counts for a fix round that changed no code: the change is clean, not spent', async () => {
+    const tip = change('src/b.txt', 'BAD new\n');
+    await run();
+    writeFileSync(record, checksText({ ...rec(), fixRounds: 1, fixFrom: tip }));
+    const { gh } = fake([said(11, `/zforge allow ${rec().parts.lint!.id} test data`)]);
+    await run(PR, {}, { gh });
+    expect(rec()).toMatchObject({ fixRounds: 1 });
+    expect(rec().fixFrom).toBeUndefined();
+  });
+
+  it('a failed post or a failed read of the comments only warns', async () => {
+    change('src/b.txt', 'BAD new\n');
+    await run();
+    const { gh } = fake([said(12, '/zforge allow lint-000000000000 x')]);
+    const err = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    expect(await run(PR, {}, { gh: { ...gh, comment: async () => { throw new Error('no'); } } })).toBe('changed');
+    expect(await run(PR, {}, { gh: { ...gh, issueComments: async () => { throw new Error('no'); } } })).toBe('same');
+    expect(err.mock.calls.join('')).toContain('::warning::the /zforge allow comments could not be read');
   });
 });
 
