@@ -55,7 +55,7 @@ Design: `superpowers/specs/2026-12-31-security-scans-design.md`. The scan for le
 Design: `superpowers/specs/2027-01-02-alert-tickets-design.md`. Guide: [production errors that become tickets](guides/alerts.md). Written only with `alerts` in `zforge.yaml`, as `.github/workflows/zforge-alerts.yml`. It does not touch `zforge.yml`.
 
 - **Triggers.** A schedule (`alerts.everyMinutes`, away from the full hour) and by hand. One run at a time.
-- **`alerts-fetch`** (`contents`, `issues`, `pull-requests: read`; holds `ALERTS_TOKEN`): checks that the repository may have tickets, reads the tool, checks every field, and hands over one line of checked records as a job output.
+- **`alerts-fetch`** (`contents`, `issues`, `pull-requests: read`; holds `ALERTS_TOKEN`): checks that the repository may have tickets, reads the tool, checks every field, and hands over one line of checked records as a job output. With `source: command` it holds no `ALERTS_TOKEN`: a `gate` step checks the repository, a `command` step runs `alerts.command` with only `alerts.secrets`, and the read checks its lines.
 - **`alerts-write`** (`issues: write`; no key): runs when there is something to write (also when the overview would list other errors or tickets), when the read failed, and else once a day. It checks again and opens or updates issues.
 - **State** is one hidden block in the overview issue: last good read, failed reads in a row, and counts of silenced errors.
 - **Both jobs** take the CLI and `zforge.yaml` from the default branch.

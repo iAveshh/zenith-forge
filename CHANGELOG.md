@@ -6,7 +6,7 @@ Each release has a section here. Read "Needs your attention" before you update a
 
 ### New
 
-- **A serious error in production can become a ticket.** With `alerts` set, a second workflow reads Sentry or GlitchTip on a schedule and opens a GitHub issue with the file, line, function and how often it happened. The error's message and user data stay out. Nothing starts until a person adds the label `zforge`. Off unless you set it. Not tried with Sentry itself or on real GitHub yet. See [production errors that become tickets](docs/guides/alerts.md).
+- **A serious error in production can become a ticket.** With `alerts` set, a second workflow reads Sentry, GlitchTip or a script of your own (`alerts.source: command`) on a schedule and opens a GitHub issue with the file, line, function and how often it happened. The error's message and user data stay out. Nothing starts until a person adds the label `zforge`. Off unless you set it. Not tried with Sentry itself or on real GitHub yet; the script source was only run against stand-ins. See [production errors that become tickets](docs/guides/alerts.md).
 
 ## 2.4.1 (2027-01-02)
 
