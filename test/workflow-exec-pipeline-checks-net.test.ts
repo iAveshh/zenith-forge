@@ -1,23 +1,34 @@
 // The lint and type checks with the network limit on, run for real. As in workflow-exec-pipeline-net.test.ts the fake sudo
 // runs everything as this same user and the set-up is stood in for: this proves the steps' own shell, not any right.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PRELUDE_CORE, PRELUDE_LOADER } from '../src/ci/script.js';
 import { checked, deployed, lintRuns, ok, record, stages, BAD, REPAIR } from './helpers/checks.js';
 import { EV, LABELED, toVerified, usePipelineBundle, type Obj } from './helpers/workflow-exec-pipeline.js';
 
 usePipelineBundle();
+let outsideTmp = '';
 
 const SUDO = `#!/bin/bash
 while :; do case "$1" in -n | --preserve-env=*) shift ;; -u) shift 2 ;; --) shift; break ;; *) break ;; esac; done
 case " $* " in *" net selfcheck "*) exit 0 ;; esac
+# A command of the checks: its namespace counts as set up, and the command runs as this user.
+if [ "$1" = unshare ]; then for a; do case "$a" in */ready) : > "$a" ;; esac; done; while [ "$1" != env ]; do shift; done; exec "$@"; fi
 case "$1" in env | sh | mkdir | tar) exec "$@" ;; esac
 exit 0
 `;
 
 describe('the lint and type checks in the workflow with the network limit on', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(outsideTmp, { recursive: true, force: true });
+  });
+
   it('run as the code account under the list of the tests, and their refused calls are recorded', () => {
+    // RUNNER_TEMP may not lie below /tmp, which each command of the checks covers with a folder of its own.
+    vi.stubEnv('TMPDIR', (outsideTmp = mkdtempSync(join(homedir(), '.zforge-test-'))));
     const p = checked('checks-net', { yaml: (t) => `${t}network: { mode: report, deps: [], tests: [] }\n` });
     writeFileSync(join(p.dir, 'bin/sudo'), SUDO, { mode: 0o755 });
     const log = join(p.dir, 'NETLOG');

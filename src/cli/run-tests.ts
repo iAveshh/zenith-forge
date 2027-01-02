@@ -108,8 +108,11 @@ export function forwardedEnv(parent: NodeJS.ProcessEnv = process.env, more: stri
   return out;
 }
 
-/** `cwd`: where the command starts, in place of the CLI's own folder. `maxOutput`: characters kept, in place of MAX_OUTPUT. */
-export function runOne(command: string, env: Record<string, string>, secrets: string[], timeoutMs: number, as?: RunAs, o: { cwd?: string; maxOutput?: number } = {}): Promise<{ exitCode: number | null; output: string; timedOut: boolean; cut: boolean }> {
+/**
+ * `cwd`: where the command starts, in place of the CLI's own folder. `maxOutput`: characters kept, in place of MAX_OUTPUT.
+ * `wrap`: with `as`, what sudo runs in place of `-u <account> --`, and which itself goes on as the account.
+ */
+export function runOne(command: string, env: Record<string, string>, secrets: string[], timeoutMs: number, as?: RunAs, o: { cwd?: string; maxOutput?: number; wrap?: string[] | undefined } = {}): Promise<{ exitCode: number | null; output: string; timedOut: boolean; cut: boolean }> {
   const max = o.maxOutput ?? MAX_OUTPUT;
   const cwd = o.cwd ?? process.cwd();
   return new Promise((resolve) => {
@@ -133,7 +136,7 @@ export function runOne(command: string, env: Record<string, string>, secrets: st
       child = as === undefined
         ? spawn(projectShell(), ['-c', command], { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
         // sudo itself gets only a PATH (sudoPath); the child's environment is the argument list of env -i (nothing secret is in it).
-        : spawn('sudo', ['-n', '-u', as.account, '--', 'env', '-i', ...Object.entries(env).map(([k, v]) => `${k}=${v}`), projectShell(), '-c', command], { cwd, env: { PATH: sudoPath() }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+        : spawn('sudo', ['-n', ...(o.wrap ?? ['-u', as.account, '--']), 'env', '-i', ...Object.entries(env).map(([k, v]) => `${k}=${v}`), projectShell(), '-c', command], { cwd, env: { PATH: sudoPath() }, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (e) {
       resolve({ exitCode: null, output: `spawn failed: ${(e as Error).message}`, timedOut: false, cut: false });
       return;

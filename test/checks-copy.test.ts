@@ -1,9 +1,9 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { copyOf } from '../src/checks/copy.js';
+import { copyOf, NEW_HOME } from '../src/checks/copy.js';
 import { newRepo, type Repo } from './helpers/scan.js';
 
 let dir: string;
@@ -27,9 +27,11 @@ beforeEach(() => {
   bare = join(dir, 'bare.git');
   execFileSync('git', ['clone', '-q', '--bare', repo.dir, bare], { stdio: 'pipe' });
 });
+let outsideTmp = '';
 afterEach(() => {
   vi.unstubAllEnvs();
   rmSync(dir, { recursive: true, force: true });
+  if (outsideTmp !== '') rmSync(outsideTmp, { recursive: true, force: true });
 });
 
 const git = (root: string, ...args: string[]): string => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
@@ -70,11 +72,12 @@ describe('copyOf', () => {
   /** A fake sudo that runs as this user, and a fake pgrep that says what `pgrep` answers. */
   const account = (o: { pgrep?: number; pids?: number; tar?: string } = {}): { rt: string; log: string } => {
     const bin = join(dir, 'bin');
-    const rt = join(dir, 'rt');
+    // Not below /tmp, which each command covers with a folder of its own.
+    const rt = (outsideTmp = mkdtempSync(join(homedir(), '.zforge-test-rt-')));
     const log = join(dir, 'sudo.log');
     mkdirSync(bin);
     mkdirSync(join(rt, 'home-zforge-code'), { recursive: true });
-    writeFileSync(join(bin, 'sudo'), `#!/bin/sh\necho "$*" >> '${log}'\ncase "$2" in pkill | crontab | atq) exit 0 ;; esac\nwhile [ "$1" != -- ]; do shift; done\nshift\n${o.tar === undefined ? '' : `[ "$1" != tar ] || ${o.tar}\n`}exec "$@"\n`);
+    writeFileSync(join(bin, 'sudo'), `#!/bin/sh\necho "$*" >> '${log}'\ncase "$2" in crontab | atq) exit 0 ;; esac\nwhile [ "$1" != -- ]; do shift; done\nshift\n${o.tar === undefined ? '' : `[ "$1" != tar ] || ${o.tar}\n`}exec "$@"\n`);
     writeFileSync(join(bin, 'pgrep'), `#!/bin/sh\necho "pgrep $*" >> '${log}'\n${o.pids === undefined ? '' : `echo ${o.pids}\n`}exit ${o.pgrep ?? 1}\n`);
     for (const f of ['sudo', 'pgrep']) chmodSync(join(bin, f), 0o755);
     vi.stubEnv('PATH', `${bin}:${process.env['PATH']}`);
@@ -96,10 +99,10 @@ describe('copyOf', () => {
     expect(existsSync(own)).toBe(false);
     const calls = readFileSync(log, 'utf8');
     expect(calls).toMatch(/-n -u zforge-code -- tar .*--no-same-owner/);
-    // Before the folder is opened for the account, none of its processes run.
-    expect(calls.indexOf('-n pkill -KILL -u zforge-code')).toBe(0);
-    expect(calls).toContain('-n pkill -KILL -U zforge-code');
+    // Before the folder is opened for the account, none of its processes run; they are killed as the account itself.
+    expect(calls.startsWith('-n -u zforge-code -- sh -c test "$(id -un)" = "$1" && test "$(id -u)" != 0 && kill -KILL -1 sh zforge-code')).toBe(true);
     expect(calls.indexOf('pgrep -U zforge-code')).toBeLessThan(calls.indexOf('mkdir'));
+    expect(calls).toMatch(/-n -u zforge-code -- mkdir -m 700 -- \S+\/tree \S+\/home \S+\/acct \S+\/tmp \S+\/vartmp \S+\/shm/);
   });
 
   it('the same layout without an account: a folder of its own above each copy', async () => {
@@ -114,7 +117,7 @@ describe('copyOf', () => {
   it('throws when a process of the account survives, and makes no copy', async () => {
     const { rt, log } = account({ pgrep: 0 });
     await expect(copyOf({ gitDir: bare, commit, as: AS })).rejects.toThrow('processes of the account zforge-code survived');
-    expect(readFileSync(log, 'utf8').match(/pkill -KILL -u/g)).toHaveLength(3);
+    expect(readFileSync(log, 'utf8').match(/kill -KILL -1/g)).toHaveLength(3);
     expect(readFileSync(log, 'utf8')).not.toContain('mkdir');
     expect(readdirSync(rt)).toEqual(['home-zforge-code']);
   });
@@ -130,6 +133,30 @@ describe('copyOf', () => {
       await c.done();
     } finally {
       parent.kill();
+    }
+  });
+
+  it('a new home is made as net_skel makes the account\'s: without the toolchains, with .rustup as a link', () => {
+    const [skel, to] = [join(dir, 'skel'), join(dir, 'new')];
+    for (const d of [join(skel, '.rustup'), join(skel, '.dotnet'), join(skel, '.config'), to]) mkdirSync(d, { recursive: true });
+    writeFileSync(join(skel, '.profile'), 'x');
+    execFileSync('sh', ['-c', NEW_HOME, 'sh', skel, to]);
+    expect(readdirSync(to).sort()).toEqual(['.config', '.profile', '.rustup']);
+    expect(readlinkSync(join(to, '.rustup'))).toBe(join(skel, '.rustup'));
+    // No template: an empty home.
+    execFileSync('sh', ['-c', NEW_HOME, 'sh', join(dir, 'none'), to]);
+  });
+
+  it.each(['/tmp', '/var/tmp', '/dev/shm'])('refuses a RUNNER_TEMP below %s, which each command covers', async (place) => {
+    account();
+    const below = mkdtempSync(join(place, 'zforge-rt-'));
+    try {
+      mkdirSync(join(below, 'home-zforge-code'));
+      vi.stubEnv('RUNNER_TEMP', below);
+      await expect(copyOf({ gitDir: bare, commit, as: AS })).rejects.toThrow(`RUNNER_TEMP (${below}) lies below ${place}`);
+      expect(readdirSync(below)).toEqual(['home-zforge-code']);
+    } finally {
+      rmSync(below, { recursive: true, force: true });
     }
   });
 

@@ -1,67 +1,127 @@
-// The lint and type checks as a real second account (`nobody` through sudo): what a fake sudo cannot show. Skipped where
-// sudo or the account is missing, and where the account runs something already: the checks kill all of its processes.
+// The lint and type checks as a real second account through real sudo: what a fake sudo cannot show. The account is made
+// for this test and removed again, so that killing all of its processes touches nothing else. Skipped where sudo cannot
+// make accounts or namespaces.
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:net';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checksRun } from '../src/cli/checks.js';
-import { parseChecksRecord } from '../src/checks/record.js';
-import { newRepo } from './helpers/scan.js';
+import { parseChecksRecord, type ChecksRecord } from '../src/checks/record.js';
+import { newRepo, type Repo } from './helpers/scan.js';
 
-const ran = (cmd: string, args: string[]): number | null => spawnSync(cmd, args, { stdio: 'ignore', timeout: 10_000 }).status;
+const ran = (cmd: string, args: string[]): { status: number | null; stdout: string } => spawnSync(cmd, args, { encoding: 'utf8', timeout: 30_000 });
+const root = (...args: string[]): boolean => ran('sudo', ['-n', ...args]).status === 0;
+const USABLE = process.platform === 'linux' && root('unshare', '--mount', '--pid', '--fork', '--mount-proc', 'true') && root('sh', '-c', 'command -v useradd userdel setpriv');
+const ACCOUNT = `zfchk${process.pid}`;
+/** What the change leaves where a later run of the account could find it. */
+const LEFT = `zforge-left-${process.pid}`;
+
 /** The processes of the account that still run; one that has ended and waits to be collected does not. */
-const running = (): string[] => spawnSync('ps', ['-o', 'stat=,args=', '-u', 'nobody'], { encoding: 'utf8' }).stdout.split('\n').filter((l) => l.trim() !== '' && !l.trim().startsWith('Z'));
-const USABLE = process.platform === 'linux' && ran('sudo', ['-n', '-u', 'nobody', '--', 'true']) === 0 && running().length === 0;
-
-let dir = '';
-afterEach(() => {
-  vi.restoreAllMocks();
-  vi.unstubAllEnvs();
-  if (dir !== '') {
-    ran('sudo', ['-n', 'pkill', '-KILL', '-u', 'nobody']);
-    ran('sudo', ['-n', 'rm', '-rf', '--', dir]);
-  }
-});
+const running = (): string[] => ran('ps', ['-o', 'stat=,args=', '-u', ACCOUNT]).stdout.split('\n').filter((l) => l.trim() !== '' && !l.trim().startsWith('Z'));
+const killAccount = (): void => void root('-u', ACCOUNT, '--', 'sh', '-c', `test "$(id -un)" = ${ACCOUNT} && kill -KILL -1`);
 
 describe.skipIf(!USABLE)('checks run with a real second account', () => {
-  it('lets the change plant nothing above the base copy and leaves none of its processes', async () => {
-    dir = mkdtempSync(join(tmpdir(), 'checks-account-'));
-    const rt = join(dir, 'rt');
-    const repo = newRepo(join(dir, 'repo'));
-    const log = join(dir, 'log');
-    mkdirSync(join(rt, 'home-nobody'), { recursive: true });
+  let dir: string;
+  let rt: string;
+  let home: string;
+  let repo: Repo;
+  let log: string;
+  let server: Server;
+  let port: number;
+
+  beforeAll(async () => {
+    // Not below /tmp: each command covers /tmp with a folder of its own.
+    dir = ran('sudo', ['-n', 'mktemp', '-d', '/var/lib/zforge-test.XXXXXX']).stdout.trim();
+    expect(root('chown', String(process.getuid!()), dir)).toBe(true);
+    chmodSync(dir, 0o755);
+    rt = join(dir, 'rt');
+    home = join(rt, `home-${ACCOUNT}`);
+    mkdirSync(rt);
+    // As the network limit makes the accounts: the passwd home is home-<account> below RUNNER_TEMP.
+    expect(root('useradd', '-m', '-d', home, '-s', '/usr/sbin/nologin', ACCOUNT)).toBe(true);
+    server = createServer((s) => s.end());
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    port = (server.address() as { port: number }).port;
+  });
+  afterAll(() => {
+    server?.close();
+    killAccount();
+    root('userdel', ACCOUNT);
+    root('rm', '-rf', '--', dir, `/tmp/${LEFT}`, `/var/tmp/${LEFT}`, `/dev/shm/${LEFT}`);
+  });
+  beforeEach(() => {
+    repo = newRepo(join(dir, `repo-${Math.random().toString(36).slice(2)}`));
+    log = join(repo.dir, '..', 'log');
     writeFileSync(log, '');
-    for (const [path, mode] of [[dir, 0o755], [rt, 0o755], [log, 0o666]] as const) chmodSync(path, mode);
-    expect(ran('sudo', ['-n', 'chown', 'nobody', join(rt, 'home-nobody')])).toBe(0);
-    // The change: plants in every folder above its tree, and leaves a process that forks on and writes into other copies.
-    const forks = `setsid sh -c 'i=0; while [ $i -lt 600 ]; do i=$((i+1)); for t in ${rt}/*/tree; do echo x > "$t/src/poison" 2> /dev/null; done; sleep 0.05 & sleep 0.02; done' > /dev/null 2>&1 &`;
+    chmodSync(log, 0o666);
+    vi.stubEnv('RUNNER_TEMP', rt);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    killAccount();
+  });
+
+  const run = async (command: string, deps: Parameters<typeof checksRun>[1] = {}, extra: string[] = []): Promise<ChecksRecord> => {
+    const config = join(repo.dir, '..', 'zforge.yaml');
+    const record = join(repo.dir, '..', 'checks.json');
+    writeFileSync(config, `client: c\nharness: claude-code\nstack: { language: ts, testCommand: npm test, lintCommand: ${JSON.stringify(command)} }\ncodeHost: { kind: github, defaultBranch: main }\ndeploy: { adapter: command, command: echo, environment: staging }\n`);
+    writeFileSync(record, '');
+    const [tip, base] = [repo.head(), repo.git('rev-parse', 'HEAD~1')];
+    const spy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      await checksRun(['--change', 'c1', '--git-dir', join(repo.dir, '.git'), '--base', base, '--tip', tip, '--code', 'a', '--record', record, '--seconds', '120', '--as', ACCOUNT, '--config', config, ...extra], deps);
+    } finally {
+      spy.mockRestore();
+    }
+    return parseChecksRecord(readFileSync(record, 'utf8'))!;
+  };
+
+  it('shows the default branch nothing the change left behind: no file, no process', async () => {
+    const pw = '$(getent passwd "$(id -un)" | cut -d: -f6)';
+    const shared = `/tmp/${LEFT} /var/tmp/${LEFT} /dev/shm/${LEFT}`;
+    // A process that forks and ends at once, over and over, and writes into every copy it finds.
+    const loop = `c='for t in ${rt}/*/tree; do echo x > "$t/src/poison"; done 2> /dev/null; [ $(date +%s) -lt '$(($(date +%s) + 20))' ] && sh -c "$0" "$0" &'; setsid sh -c "$c" "$c" > /dev/null 2>&1 &`;
     repo.write('tools/lint.sh', [
+      // Both sides: the proxy of the network limit is on loopback, and the account's home has what a new one has.
+      `bash -c 'exec 3<> /dev/tcp/127.0.0.1/${port}' || echo no-loopback >> '${log}'`,
+      `test -f "${pw}/.bashrc" || echo no-skeleton >> '${log}'`,
       'if [ -f new ]; then',
       '  touch ../planted ../../planted 2> /dev/null',
-      `  ${forks}`,
+      `  echo 'throw new GradleException()' > "${pw}/init.gradle"`,
+      `  for f in ${shared}; do echo x > "$f"; done`,
+      `  ${loop}`,
       'else',
-      `  for f in ../planted ../../planted src/poison; do test ! -e "$f" || echo "$f" >> '${log}'; done`,
-      `  test -z "$(pgrep -u nobody -f 'i=0; while')" || echo forking >> '${log}'`,
+      '  sleep 0.3',
+      `  for f in ../planted ../../planted src/poison "${pw}/init.gradle" ${shared}; do test ! -e "$f" || echo "$f" >> '${log}'; done`,
       'fi',
       'echo "src/a.txt:1: bad"',
       'exit 1',
       '',
     ].join('\n'));
     repo.write('src/a.txt', 'x\n');
-    const base = repo.commit('base');
+    repo.commit('base');
     repo.write('new', '');
-    const tip = repo.commit('change');
-    const config = join(dir, 'zforge.yaml');
-    writeFileSync(config, 'client: c\nharness: claude-code\nstack: { language: ts, testCommand: npm test, lintCommand: sh tools/lint.sh }\ncodeHost: { kind: github, defaultBranch: main }\ndeploy: { adapter: command, command: echo, environment: staging }\n');
-    const record = join(dir, 'checks.json');
-    vi.stubEnv('RUNNER_TEMP', rt);
-    const spy = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
-    await checksRun(['--change', 'c1', '--git-dir', join(repo.dir, '.git'), '--base', base, '--tip', tip, '--code', 'a', '--record', record, '--seconds', '60', '--as', 'nobody', '--config', config]);
-    spy.mockRestore();
-    expect(parseChecksRecord(readFileSync(record, 'utf8'))!.parts.lint).toMatchObject({ state: 'compared', old: 1, new: [] });
+    repo.commit('change');
+    const record = await run('sh tools/lint.sh');
     expect(readFileSync(log, 'utf8')).toBe('');
+    expect(record.parts.lint).toMatchObject({ state: 'compared', exit: 1, old: 1, new: [] });
     expect(running()).toEqual([]);
-    expect(readdirSync(rt)).toEqual(['home-nobody']);
+    for (const f of [`/tmp/${LEFT}`, `/var/tmp/${LEFT}`, `/dev/shm/${LEFT}`]) expect(existsSync(f), f).toBe(false);
+    expect(ran('sudo', ['-n', 'ls', '-A', home]).stdout).not.toContain('init.gradle');
+    expect(readdirSync(rt)).toEqual([`home-${ACCOUNT}`]);
+  }, 60_000);
+
+  it('a time limit ends the command and all it started', async () => {
+    repo.write('a', '1\n');
+    repo.commit('base');
+    repo.write('a', '2\n');
+    repo.commit('change');
+    const started = Date.now();
+    const record = await run('setsid sleep 60 > /dev/null 2>&1 & sleep 60', { checkMs: 2000 });
+    expect(Date.now() - started).toBeLessThan(30_000);
+    expect(record.parts.lint).toMatchObject({ state: 'none', why: 'the command did not finish in time' });
+    expect(running()).toEqual([]);
   }, 60_000);
 });

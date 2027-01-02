@@ -112,10 +112,16 @@ async function side(o: ChecksInput, commit: string): Promise<{ copy: Copy; run: 
     const left = o.deadline - Date.now();
     if (left <= 0) return undefined;
     const env = { ...childEnv(copy.home, o.as), ...stackEnv(process.env, undefined, copy.home), ...more };
-    const r = await runOne(o.as === undefined ? command : `${enter}{ ${command}\n}`, env, o.secrets, Math.min(limit, left), o.as, { cwd: o.as === undefined ? copy.root : '/', maxOutput: OUTPUT_MAX });
+    const r = await runOne(o.as === undefined ? command : `${enter}{ ${command}\n}`, env, o.secrets, Math.min(limit, left), o.as, { cwd: o.as === undefined ? copy.root : '/', maxOutput: OUTPUT_MAX, wrap: copy.namespace?.wrap });
+    const cut = r.timedOut && left < limit;
     // Before the result counts: a process that survived could have had a hand in it.
-    if (o.as !== undefined) await killAll(o.as.account);
-    return r.timedOut && left < limit ? undefined : r;
+    if (o.as !== undefined) {
+      const started = copy.namespace!.started();
+      await killAll(o.as.account);
+      // Never the result of the change or of the default branch: their command did not run.
+      if (!started && !cut) throw new Error(`the command could not be started in a namespace of its own (unshare or a mount failed): ${r.output.trim().slice(-300)}`);
+    }
+    return cut ? undefined : r;
   };
   return { copy, run };
 }

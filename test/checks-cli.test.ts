@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checksRun, checksStartFix } from '../src/cli/checks.js';
@@ -15,6 +15,7 @@ let record: string;
 let config: string;
 let log: string;
 const SIG = 'a'.repeat(64);
+let outsideTmp = '';
 
 /** Prints `file:line: bad <word>` for every `BAD <word>` below src/, notes the commit it ran on, and fails when it found one. */
 const LINT = (ran: string): string => `git rev-parse HEAD >> '${ran}'\n! grep -rn BAD src | sed 's/:BAD /: bad /' | grep .\n`;
@@ -35,6 +36,8 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   rmSync(dir, { recursive: true, force: true });
+  if (outsideTmp !== '') rmSync(outsideTmp, { recursive: true, force: true });
+  outsideTmp = '';
 });
 
 function setConfig(stack: Record<string, string>, extra = ''): void {
@@ -391,22 +394,38 @@ describe('checks run', () => {
     expect(rec().switched).toEqual({ comments: [], more: 1, rules: ['tsconfig.json'] });
   });
 
-  it('with --as the command runs as the account, in a folder of its own', async () => {
+  /** A fake sudo that runs as this user, with RUNNER_TEMP not below /tmp; `unshare` may be made to fail. */
+  const asAccount = (unshare = ''): { rt: string; calls: string } => {
     const bin = join(dir, 'bin');
-    const rt = join(dir, 'rt');
+    const rt = (outsideTmp = mkdtempSync(join(homedir(), '.zforge-test-rt-')));
     const calls = join(dir, 'sudo.log');
     mkdirSync(bin);
-    mkdirSync(join(rt, 'home-zforge-code'), { recursive: true });
-    writeFileSync(join(bin, 'sudo'), `#!/bin/sh\necho "$*" >> '${calls}'\ncase "$2" in pkill | crontab | atq) exit 0 ;; esac\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n`);
+    mkdirSync(join(rt, 'home-zforge-code'));
+    writeFileSync(join(bin, 'sudo'), `#!/bin/sh\necho "$*" >> '${calls}'\n[ "$2" != unshare ] || { ${unshare || ':'}; }\ncase "$2" in unshare) for a; do case "$a" in */ready) : > "$a" ;; esac; done; while [ "$1" != env ]; do shift; done; exec "$@" ;; crontab | atq) exit 0 ;; esac\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n`);
     chmodSync(join(bin, 'sudo'), 0o755);
     vi.stubEnv('PATH', `${bin}:${process.env['PATH']}`);
     vi.stubEnv('RUNNER_TEMP', rt);
+    return { rt, calls };
+  };
+  const AS = ['--as', 'zforge-code', '--proxy', 'http://127.0.0.1:8899'];
+
+  it('with --as each command runs as the account, in namespaces of its own', async () => {
+    const { rt, calls } = asAccount();
     change('src/b.txt', 'BAD new\n');
-    await run(['--as', 'zforge-code', '--proxy', 'http://127.0.0.1:8899']);
+    await run(AS);
     expect(rec().parts.lint).toMatchObject({ state: 'compared', new: [{ file: 'src/b.txt' }] });
     const log = readFileSync(calls, 'utf8');
-    expect(log).toMatch(/-n -u zforge-code -- env -i .*HTTPS_PROXY=http:\/\/127\.0\.0\.1:8899.* \/bin\/sh -c cd -- '.*\/rt\/zforge-checks-[^']+\/tree' &&/);
-    expect(readdirSync(join(rt, 'home-zforge-code'))).toEqual([]);
+    expect(log).toMatch(/-n unshare --mount --pid --fork --kill-child --mount-proc -- sh -c /);
+    expect(log).toMatch(/\/zforge-checks-\S+\/tmp \/tmp /);
+    expect(log).toMatch(/ -- env -i .*HTTPS_PROXY=http:\/\/127\.0\.0\.1:8899.* \/bin\/sh -c cd -- '.*\/zforge-checks-[^']+\/tree' &&/);
+    expect(readdirSync(rt)).toEqual(['home-zforge-code']);
+  });
+
+  it('a namespace that cannot be set up stops the run: it is no result of the change', async () => {
+    asAccount('echo "unshare: unshare failed: Operation not permitted" >&2; exit 1');
+    change('src/b.txt', 'BAD new\n');
+    await expect(checksRun(args(AS))).rejects.toThrow(/could not be started in a namespace of its own[\s\S]*Operation not permitted/);
+    expect(existsSync(record)).toBe(false);
   });
 });
 
