@@ -315,18 +315,23 @@ net_end() {
   net_active || return 0
   net_take || { echo "::error::could not take the work tree back from the network account; stopping"; exit 1; }
 }
+# The agent gets none of these: the runner user's XDG folders are closed to its account, and the rest name another place
+# for packages than its own home (net_share_packages). Left out of --preserve-env, and taken out again by env -u: sudo on a
+# GitHub runner sets some anew from /etc/environment (pam_env).
+NET_DROP=(XDG_CONFIG_HOME XDG_RUNTIME_DIR XDG_CACHE_HOME XDG_DATA_HOME CARGO_HOME GOPATH GOMODCACHE NUGET_PACKAGES DOTNET_CLI_HOME GRADLE_USER_HOME PYTHONUSERBASE UV_CACHE_DIR POETRY_CACHE_DIR POETRY_VIRTUALENVS_PATH WORKON_HOME UV_PYTHON_INSTALL_DIR)
+NET_UNSET=("\${NET_DROP[@]/#/-u}")
 # The names (never the values) of the variables the agent's step holds, for sudo --preserve-env: its model credential and
 # GH_TOKEN among them (the values reach the account through sudo, not through a command line, N10). Left out: what sudo or the
-# next line sets (the path, the home), the runner user's XDG folders (closed to the account: git warns), the step's own command
-# files and startup files, and the loader's variables.
+# next line sets (the path, the home), NET_DROP, the step's own command files and startup files, and the loader's variables.
 net_agent_names() {
   local n out=""
   while IFS= read -r n; do
     [[ "$n" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
     case "$n" in
-      PATH | HOME | USER | LOGNAME | SHELL | MAIL | PWD | OLDPWD | SHLVL | _ | TMPDIR | IFS | BASHOPTS | SHELLOPTS | GH_CONFIG_DIR | XDG_CONFIG_HOME | XDG_RUNTIME_DIR) continue ;;
+      PATH | HOME | USER | LOGNAME | SHELL | MAIL | PWD | OLDPWD | SHLVL | _ | TMPDIR | IFS | BASHOPTS | SHELLOPTS | GH_CONFIG_DIR) continue ;;
       GITHUB_ENV | GITHUB_PATH | GITHUB_OUTPUT | GITHUB_STATE | GITHUB_STEP_SUMMARY | BASH_ENV | ENV | LD_* | BASH_FUNC_* | ACTIONS_*) continue ;;
     esac
+    [[ " \${NET_DROP[*]} " != *" $n "* ]] || continue
     out="$out\${out:+,}$n"
   done < <(compgen -e)
   printf '%s' "$out"
@@ -343,12 +348,47 @@ net_agent_begin() {
   local ah="$RUNNER_TEMP/home-zforge-agent" names px="http://127.0.0.1:$NET_AGENT_PORT"
   names="$(net_agent_names)" || names=""
   if ! { net_agent_phase && net_give zforge-agent && net_check zforge-agent && net_mark agent-proxy \\
-    && sudo -n --preserve-env=GH_TOKEN -u zforge-agent -- env PATH="$PATH" HOME="$ah" GH_CONFIG_DIR="$ah/.config/gh" gh auth setup-git; }; then
+    && sudo -n --preserve-env=GH_TOKEN -u zforge-agent -- env "\${NET_UNSET[@]}" PATH="$PATH" HOME="$ah" GH_CONFIG_DIR="$ah/.config/gh" gh auth setup-git; }; then
     net_take || true
     ${NET_STOP}
     return 1
   fi
-  AGENT_CMD=(sudo -n --preserve-env="$names" -u zforge-agent -- env PATH="$PATH" HOME="$ah" GH_CONFIG_DIR="$ah/.config/gh" HTTPS_PROXY="$px" HTTP_PROXY="$px" https_proxy="$px" http_proxy="$px" NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1)
+  net_share_packages
+  AGENT_CMD=(sudo -n --preserve-env="$names" -u zforge-agent -- env "\${NET_UNSET[@]}" PATH="$PATH" HOME="$ah" GH_CONFIG_DIR="$ah/.config/gh" HTTPS_PROXY="$px" HTTP_PROXY="$px" https_proxy="$px" http_proxy="$px" NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1)
+}
+# Where a package manager keeps what it downloaded, under an account's home. No settings or login files, and no .cargo/bin or
+# .local/bin; the wrapper folders and uv's do hold programs.
+NET_PACKAGES=(.cargo/registry .cargo/git .nuget/packages go/pkg/mod .m2/repository .m2/wrapper .gradle/caches .gradle/wrapper .local/lib .local/share/virtualenvs .local/share/uv .cache/pypoetry .cache/uv)
+# What the install step downloaded as zforge-code, copied to the agent's account, which can reach no package host. One way
+# only: nothing the agent wrote reaches the account the tests run as. Read as the one account and written as the other, so
+# a link in either gains nothing; a listed folder that is a link, or has one on the way, is left out. The agent's older
+# copy of a folder goes first (Go keeps its folders read-only). Nothing is copied that would leave less than 2 GB free (by
+# apparent size, as a sparse file costs the copy), and each command has a time limit. A failure only warns, and leaves no
+# half copy.
+net_share_packages() {
+  local from="$RUNNER_TEMP/home-zforge-code" to="$RUNNER_TEMP/home-zforge-agent" t0=$SECONDS list dirs=() size free
+  local warn="::warning::the downloaded packages could not be copied to the agent's account, so it may not build or test offline"
+  local code=(sudo -n -u zforge-code -- timeout -k 10 300) agent=(sudo -n -u zforge-agent -- timeout -k 10 300)
+  local drop='cd -- "$1" || exit 1; shift; for d; do [ ! -d "$d" ] || [ -L "$d" ] || find -P "$d" -type d ! -perm -u+w -exec chmod u+w -- {} + ; rm -rf -- "$d" || exit 1; done'
+  # No process of the account is left that could swap a folder during the copy.
+  net_kill zforge-code &&
+    list="$("\${code[@]}" sh -c 'cd -- "$1" 2> /dev/null || exit 0; shift; for d; do p= ok=1; IFS=/; for c in $d; do p="$p\${p:+/}$c"; [ -d "$p" ] && [ ! -L "$p" ] || ok=; done; unset IFS; [ -z "$ok" ] || echo "$d"; done' sh "$from" "\${NET_PACKAGES[@]}")" ||
+    { echo "$warn"; return 0; }
+  [ -n "$list" ] || return 0
+  mapfile -t dirs <<< "$list"
+  "\${agent[@]}" sh -c "$drop" sh "$to" "\${dirs[@]}" || { echo "$warn"; return 0; }
+  # In KB: the last line of du is the total.
+  size="$("\${code[@]}" sh -c 'cd -- "$1" && shift && du -sck --apparent-size -- "$@"' sh "$from" "\${dirs[@]}" | tail -n 1)" && size="\${size%%[!0-9]*}" &&
+    free="$(df -Pk -- "$to" | awk 'NR == 2 { print $4 }')" && [[ "$size" =~ ^[0-9]+$ && "$free" =~ ^[0-9]+$ ]] || { echo "$warn"; return 0; }
+  if [ "$size" -gt $((free - 2097152)) ]; then
+    echo "::warning::the downloaded packages ($((size / 1024)) MB) were not copied to the agent's account: $((free / 1024)) MB are free, and 2048 MB stay free for the run; it may not build or test offline"
+    return 0
+  fi
+  if ! ( set -o pipefail; "\${code[@]}" tar -C "$from" -cf - -- "\${dirs[@]}" | "\${agent[@]}" tar -C "$to" --no-same-owner --delay-directory-restore -xf - ); then
+    echo "$warn"
+    "\${agent[@]}" sh -c "$drop" sh "$to" "\${dirs[@]}" || true
+  fi
+  echo "network limit, seconds: packages to the agent's account $((SECONDS - t0))"
 }
 # net_agent_end: after the agent: its processes are killed and the tree is the runner's user's again. 1 when that failed.
 net_agent_end() {

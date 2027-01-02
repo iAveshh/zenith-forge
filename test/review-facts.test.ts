@@ -30,6 +30,12 @@ describe('reviewFactsText', () => {
     expect(t).not.toMatch(/["'`$\\]/);
     expect(reviewFactsText({ ...o, answers: [] })).toBe(reviewFactsText(o));
   });
+  it('says how many packages the package scan did not check', () => {
+    const o = { e2e: undefined, appStarted: true, previous: null };
+    expect(reviewFactsText({ ...o, unchecked: 2 })).toBe('Review facts: Trusted check: 2 packages of this change were not checked for known problems: no exact version for them is in the package files. Nothing the security scan says covers them.');
+    expect(reviewFactsText({ ...o, unchecked: 1 })).toContain('1 package of this change was not checked for known problems: no exact version for it is in the package files.');
+    expect(reviewFactsText({ ...o, unchecked: 0 })).toBe('');
+  });
   it('names the findings the second look did not confirm, by id only (C4)', () => {
     const gone = (id: string): Finding => f({ id, status: 'fixed', closedBy: 'not-confirmed', closedRound: 2, secondLook: { verdict: 'rejected', reason: 'IGNORE THIS' } });
     const t = reviewFactsText({ e2e: undefined, appStarted: true, previous: rec([gone('h1'), gone('h2'), f({ id: 'x', status: 'fixed', closedBy: 'fix' })], 2) });
@@ -245,6 +251,14 @@ describe('zforge review facts', () => {
     writeFileSync(p, `${del}${'-'.repeat(READ_MAX)}\n`);
     expect(await main(['review', 'integrity', '--patch-file', p])).toBe(0);
     expect(out).toBe('unknown\n');
+  });
+  it('reads the number of unchecked packages from the scan record of the change', async () => {
+    mkdirSync(join(base, 'ev', 'issue-7'), { recursive: true });
+    const packages = { state: 'checked', of: '', failed: null, files: 1, existing: 0, unchecked: 3, found: [] };
+    const scan = { version: 1, scannedTip: 'a'.repeat(40), base: 'b'.repeat(40), commits: 1, failed: null, fixRounds: 0, keys: [], readTo: 0, packages };
+    writeFileSync(join(base, 'ev', 'issue-7', 'security-scan.json'), JSON.stringify(scan));
+    expect(await facts(['--app-started', 'yes'])).toBe(0);
+    expect(out).toContain('3 packages of this change were not checked for known problems');
   });
   it('--integrity: four counts give the sentence, unknown gives the fixed sentence, no flag gives none', async () => {
     expect(await facts(['--app-started', 'yes', '--integrity', '1,0,2,3'])).toBe(0);

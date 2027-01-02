@@ -17,12 +17,16 @@ const TEST_DIRS = new Set(['test', 'tests', '__tests__', 'e2e']);
 /** Folders that hold tests only for a code file: `spec/README.md` or `cypress/fixtures/a.json` is not a test. */
 const CODE_TEST_DIRS = new Set(['spec', 'cypress']);
 const NOT_CODE = /\.(?:md|txt|json|ya?ml)$/i;
+/** The folder of a .NET or Swift test project (`Tests`, `Shop.UnitTests`, `Shop.Test`), not `Contests` or `Latest`. */
+const PROJECT_TEST_DIR = /(?:Tests|\.Test)$/;
+const PROJECT_CODE = /\.(?:cs|fs|vb|swift)$/;
 
 /** True for a path in a test folder, or with a test file name of a common stack. */
 export function isTestPath(path: string): boolean {
   const parts = path.split('/');
   const name = parts.pop() ?? '';
   if (parts.some((p) => TEST_DIRS.has(p))) return true;
+  if (PROJECT_CODE.test(name) && parts.some((p) => PROJECT_TEST_DIR.test(p))) return true;
   if (parts.some((p) => CODE_TEST_DIRS.has(p)) && /\.[A-Za-z0-9]+$/.test(name) && !NOT_CODE.test(name)) return true;
   return /\.(?:test|spec|cy)\.[A-Za-z0-9]+$/.test(name)
     || /_test\.(?:go|py|rb|ex|exs)$/.test(name)

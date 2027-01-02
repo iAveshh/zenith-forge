@@ -36,7 +36,8 @@ import { checksStartFix } from '../cli/checks.js';
 import { readSwitched } from '../cli/review.js';
 import type { ChecksFact } from '../checks/record.js';
 import { scanStartFix } from '../cli/scan.js';
-import { parseScanRecord } from '../scan/record.js';
+import { scanRecord } from '../gates/facts.js';
+import { parseScanRecord, uncheckedPackages } from '../scan/record.js';
 import { scanHolds } from '../scan/text.js';
 import { blockingStops, dropCheckpoint, loadCheckpoints, requiredCheckpointsBefore, saveCheckpoints, stopsInForce } from '../checkpoints/checkpoints.js';
 import { confirmRecords, refreshStops } from '../checkpoints/confirm.js';
@@ -1575,6 +1576,7 @@ export async function runLocal(o: RunOptions, d: RunDeps): Promise<number> {
           integrity: integrityCounts(testIntegrity(reviewPatch !== null && Buffer.byteLength(reviewPatch) < READ_MAX ? reviewPatch : null)),
           level: reviewLevel(config.aiReview, st.tier), questions: st.facts.specQuestions,
           ...(switched === undefined ? {} : { switched }),
+          unchecked: uncheckedPackages(scanRecord(join(evidence.folder.root, 'security-scan.json')), config.securityScan),
         });
         if (facts !== '') h = buildCommand(`${prompt} ${facts}`);
       }

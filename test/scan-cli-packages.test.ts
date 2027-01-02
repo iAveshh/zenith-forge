@@ -70,6 +70,17 @@ describe('scan start-fix', () => {
   });
 });
 
+describe('packages that were not checked', () => {
+  it('a record that differs in their number only is committed', async () => {
+    const f = fixture('off', 'stop');
+    // The default branch has the package without a version already: the change brings no finding.
+    f.base = commit(f, 'Gemfile.lock', '[["old",""]]\n');
+    commit(f, 'Gemfile.lock', '[["old",""],["b","1"]]\n');
+    expect(await scan(f)).toBe('changed');
+    expect(rec(f).packages).toMatchObject({ unchecked: 1, found: [] });
+  });
+});
+
 describe('a fix round that changes nothing', () => {
   const startFix = async (f: Fixture, extra: string[] = [], deps?: Parameters<typeof scanStartFix>[1]): Promise<void> => {
     expect(await scanStartFix(['--record', f.record, '--out', join(f.repo.dir, '..', 'note'), '--config', f.config, ...extra], deps)).toBe(0);

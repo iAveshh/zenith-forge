@@ -1050,7 +1050,7 @@ exit 0
     const c = b.calls();
     const iGive = c.findIndex((l) => / chown -h -- zforge-agent: /.test(l));
     const iCheck = c.findIndex((l) => / net selfcheck --proxy http:\/\/127\.0\.0\.1:8898 --refused-host selfcheck\.invalid$/.test(l) && / -n -u zforge-agent -- env -i /.test(l));
-    const iRun = c.findIndex((l) => / -u zforge-agent -- env PATH=/.test(l) && / setsid -w timeout -k 30 600 claude -p hi$/.test(l));
+    const iRun = c.findIndex((l) => / -u zforge-agent -- env (?:-u[A-Z_]+ )+PATH=/.test(l) && / setsid -w timeout -k 30 600 claude -p hi$/.test(l));
     expect(iGive).toBeGreaterThan(-1);
     expect(iCheck).toBeGreaterThan(iGive);
     expect(iRun).toBeGreaterThan(iCheck);
@@ -1070,7 +1070,7 @@ exit 0
     for (const v of Object.values(SECRETS).filter((x) => x.startsWith('canary'))) expect(c.join('\n')).not.toContain(v);
     expect(c.join('\n')).not.toContain('/tmp/evil');
     // The agent's git signs in the way the prelude's does: gh as the credential helper, in the agent's own home, token by name.
-    expect(c.some((l) => / --preserve-env=GH_TOKEN -u zforge-agent -- env PATH=/.test(l) && / gh auth setup-git$/.test(l) && l.includes(`HOME=${b.rt}/home-zforge-agent`))).toBe(true);
+    expect(c.some((l) => / --preserve-env=GH_TOKEN -u zforge-agent -- env (?:-u[A-Z_]+ )+PATH=/.test(l) && / gh auth setup-git$/.test(l) && l.includes(`HOME=${b.rt}/home-zforge-agent`))).toBe(true);
   });
   it('Task 13, net_agent_begin: a failing self-check stops with the exact set-up comment, the agent is never started and the tree is given back', () => {
     const b = box('acheck');
@@ -1079,7 +1079,7 @@ exit 0
     expect(r.out).toContain('CMD=[]');
     const c = b.calls();
     expect(c).toContain(`COMMENT: ${NET_STOP_COMMENT}`);
-    expect(c.some((l) => / -u zforge-agent -- env PATH=/.test(l) && / claude /.test(l))).toBe(false);
+    expect(c.some((l) => / -u zforge-agent -- env (?:-u[A-Z_]+ )*PATH=/.test(l) && / claude /.test(l))).toBe(false);
     const owner = spawnSync('id', ['-un'], { encoding: 'utf8' }).stdout.trim();
     expect(c.findIndex((l) => new RegExp(` chown -h -- ${owner}: `).test(l))).toBeGreaterThan(c.findIndex((l) => / chown -h -- zforge-agent: /.test(l)));
   });

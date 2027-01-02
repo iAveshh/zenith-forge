@@ -93,6 +93,8 @@ stack:
   testCommand: dotnet test
 ```
 
+The install finds a solution or project file at the root, or else the one solution in `src/`, which the commands then name (`dotnet test src/Shop.sln`). With several solutions or projects at the root it names one solution, the first by name, and warns about the others. With several projects and no solution, or with a name that cannot go into a command as it is, it writes no command and says why. When `global.json` names the Microsoft.Testing.Platform test runner, the test command is `dotnet test --solution src/Shop.sln` (`--project` for a project file).
+
 ## Project
 
 | Setting | What it does | Default | Install again |

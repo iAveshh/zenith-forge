@@ -41,6 +41,16 @@ describe('mergePackages', () => {
   it('a first good scan makes an open part', () => {
     expect(mergePackages(undefined, checked(pkg(1)))).toEqual({ state: 'checked', of: of('a'), failed: null, files: 2, existing: 3, found: [{ ...pkg(1), state: 'open' }] });
   });
+  it('keeps the number of packages that were not checked until the next good look', () => {
+    const missing = pkg(1, { kind: 'unversioned', level: 'warn', version: '', problem: '', severity: null, fixed: [] });
+    const first = mergePackages(undefined, { ...checked(missing), unchecked: 1 } as PackageScan);
+    expect(first.unchecked).toBe(1);
+    expect(parseScanRecord(recordText(withPackages(first)))?.packages).toEqual(first);
+    expect(mergePackages(first, down).unchecked).toBe(1);
+    expect(mergePackages(first, same).unchecked).toBe(1);
+    expect(mergePackages(first, back)).not.toHaveProperty('unchecked');
+    expect(mergePackages(first, checked())).not.toHaveProperty('unchecked');
+  });
   it('a serious finding that is no longer given is gone, a warning is dropped, an allowed one stays allowed', () => {
     const first = allow(mergePackages(undefined, checked(pkg(1), pkg(2), pkg(3, { level: 'warn' }))), pkg(2).id);
     const second = mergePackages(first, checked());

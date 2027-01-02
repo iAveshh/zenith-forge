@@ -503,3 +503,123 @@ describe('detectStack: checks that would find nothing, or could not be compared'
     expect(f.checksNote).toMatch(/only reports\. Also, the typecheck script/);
   });
 });
+
+describe('.NET solutions and project files', () => {
+  const named = (target: string): object => ({ language: 'csharp', testCommand: `dotnet test ${target}`, installCommand: `dotnet restore ${target}` });
+  const accepted = (found: DetectedStack): void => { expect(() => stackCommandPrefixes({ stack: found } as unknown as ZforgeConfig)).not.toThrow(); };
+
+  // global.json may hold comments.
+  const MTP = '// c\n{"sdk":{}, /* x */ "test":{"runner": "Microsoft.Testing.Platform"}}\n';
+
+  it('with the Microsoft.Testing.Platform runner the solution or project is named with its switch', () => {
+    const rows: [Record<string, string>, string, string][] = [
+      [{ 'App.slnx': '' }, 'dotnet test --solution App.slnx', 'dotnet restore'],
+      [{ 'App.csproj': '' }, 'dotnet test --project App.csproj', 'dotnet restore'],
+      [{ 'src/App.slnx': '' }, 'dotnet test --solution src/App.slnx', 'dotnet restore src/App.slnx'],
+      [{ 'Shop.sln': '', 'Shop.csproj': '' }, 'dotnet test --solution Shop.sln', 'dotnet restore Shop.sln'],
+      // A name that cannot go into a command: a bare dotnet test finds the one there is.
+      [{ 'My App.sln': '' }, 'dotnet test', 'dotnet restore'],
+    ];
+    for (const [files, testCommand, installCommand] of rows) {
+      const found = detectStack(project({ ...files, 'global.json': MTP }))!;
+      expect(found, testCommand).toMatchObject({ testCommand, installCommand });
+      accepted(found);
+    }
+  });
+
+  it('without that runner the commands are as they were, also with a broken or linked global.json', () => {
+    for (const json of ['{"sdk":{"version":"10.0.100"}}', '{"test":{"runner":"VSTest"}}', '{ broken', '']) {
+      expect(detectStack(project({ 'src/App.slnx': '', 'global.json': json })), json).toMatchObject({ testCommand: 'dotnet test src/App.slnx' });
+      expect(detectStack(project({ 'App.slnx': '', 'global.json': json })), json).toMatchObject({ testCommand: 'dotnet test' });
+    }
+    const linked = project({ 'App.slnx': '', 'real.json': MTP });
+    symlinkSync(join(linked, 'real.json'), join(linked, 'global.json'));
+    expect(detectStack(linked)).toMatchObject({ testCommand: 'dotnet test' });
+  });
+
+  it('the one solution in src/ is named when the root has none', () => {
+    const found = detectStack(project({ 'README.md': '', 'src/Shop.sln': '', 'src/Web/Web.csproj': '' }))!;
+    expect(found).toEqual({ ...named('src/Shop.sln'), from: 'src/Shop.sln', also: [], checksNote: expect.stringContaining('set stack.lintCommand') });
+    accepted(found);
+    expect(detectStack(project({ 'src/Shop.slnx': '' }))).toMatchObject(named('src/Shop.slnx'));
+  });
+
+  it('nothing is taken from src/ with two solutions, a linked folder, or a solution that is no file', () => {
+    expect(detectStack(project({ 'src/A.sln': '', 'src/B.sln': '' }))).toBeNull();
+    expect(detectStack(project({ 'src/A.sln/': '' }))).toBeNull();
+    const d = project({ 'real/Shop.sln': '' });
+    symlinkSync(join(d, 'real'), join(d, 'src'));
+    expect(detectStack(d)).toBeNull();
+    const l = project({ 'real.txt': '', 'src/': '' });
+    symlinkSync(join(l, 'real.txt'), join(l, 'src', 'Shop.sln'));
+    expect(detectStack(l)).toBeNull();
+  });
+
+  it('a solution or project at the root comes before src/', () => {
+    expect(detectStack(project({ 'App.csproj': '', 'src/Shop.sln': '' }))).toMatchObject({ testCommand: 'dotnet test', from: 'App.csproj' });
+  });
+
+  it('one solution beside project files is named', () => {
+    for (const other of ['App.csproj', 'Lib.fsproj', 'Old.vbproj']) {
+      const found = detectStack(project({ 'Shop.sln': '', [other]: '' }))!;
+      expect(found, other).toEqual({ ...named('Shop.sln'), from: 'Shop.sln', also: [], checksNote: expect.stringContaining('set stack.lintCommand') });
+    }
+  });
+
+  it('several solutions: the first by name, and a warning names the others', () => {
+    const found = detectStack(project({ 'Web.sln': '', 'All.sln': '', 'Mobile.slnx': '', 'App.csproj': '' }))!;
+    expect(found).toMatchObject({ ...named('All.sln'), from: 'All.sln' });
+    expect(found.warning).toBe('several solutions at the root, and the commands name only All.sln, not Mobile.slnx, Web.sln: check that it holds your tests');
+    accepted(found);
+  });
+
+  it('several solutions still replace a package.json that has no test script', () => {
+    expect(detectStack(project({ 'package.json': '{}', 'A.sln': '', 'B.sln': '' }))).toMatchObject({ ...named('A.sln'), also: ['package.json'] });
+  });
+
+  it('counts every project file that MSBuild counts beside a solution', () => {
+    expect(detectStack(project({ 'Shop.sln': '', 'docker-compose.dcproj': '' }))).toMatchObject({ ...named('Shop.sln'), from: 'Shop.sln' });
+    expect(detectStack(project({ 'App.csproj': '', 'docker-compose.dcproj': '' }))).toMatchObject({ testCommand: TEST_COMMAND_UNSET, from: 'App.csproj' });
+  });
+
+  it('several project files and no solution: no command, and a warning', () => {
+    const found = detectStack(project({ 'App.csproj': '', 'App.Tests.csproj': '' }))!;
+    expect(found).toMatchObject({ language: 'csharp', testCommand: TEST_COMMAND_UNSET });
+    expect(found.installCommand).toBeUndefined();
+    expect(found.warning).toContain('App.Tests.csproj, App.csproj');
+    expect(found.warning).toContain('give the command that runs your tests');
+  });
+
+  it('a name that is not safe in a command gives no command but a warning', () => {
+    for (const files of [{ 'src/My Shop.sln': '' }, { 'src/a;rm.sln': '' }, { 'My Shop.sln': '', 'App.csproj': '' }, { '-x.sln': '', 'App.csproj': '' }, { 'A (1).sln': '', 'B.sln': '' }] as Record<string, string>[]) {
+      const found = detectStack(project(files))!;
+      expect(found.testCommand, JSON.stringify(files)).toBe(TEST_COMMAND_UNSET);
+      expect(found.installCommand).toBeUndefined();
+      expect(found.warning).toContain('cannot go into a command as it is');
+    }
+    // A bare command does not name it.
+    expect(detectStack(project({ 'My Shop.sln': '' }))).toMatchObject({ testCommand: 'dotnet test' });
+  });
+});
+
+describe('two project types with a test command', () => {
+  it('the choice stays, and unrun names the other command and how to run both', () => {
+    const found = detectStack(project({ 'package.json': PKG, 'pom.xml': '' }))!;
+    expect(found).toMatchObject({ testCommand: 'npm test', from: 'package.json', also: ['pom.xml'] });
+    expect(found.warning).toBeUndefined();
+    expect(found.unrun).toBe('only "npm test" runs, so the tests of "mvn -B test" (pom.xml) do not: to run them too, put the commands in one script of your project and set stack.testCommand to run it, for example "sh test.sh" (a command with && is refused)');
+  });
+
+  it('names every other command, and the installs that are needed too', () => {
+    const found = detectStack(project({ 'package.json': PKG, 'go.mod': '', 'requirements.txt': '' }))!;
+    expect(found.unrun).toContain('"python3 -m pytest" (requirements.txt) and "go test ./..." (go.mod)');
+    expect(found.unrun).toContain('their installs ("python3 -m pip install -r requirements.txt", "go mod download") belong in stack.installCommand the same way');
+  });
+
+  it('is quiet for one type, for a package.json without tests, for a type without a command and for two Java build tools', () => {
+    for (const files of [
+      { 'package.json': PKG }, { 'package.json': '{}', 'pom.xml': '' }, { 'package.json': PKG, Gemfile: '' },
+      { 'pom.xml': '', 'build.gradle': '' }, { 'package.json': '{}', Gemfile: '' },
+    ] as Record<string, string>[]) expect(detectStack(project(files))!.unrun, JSON.stringify(files)).toBeUndefined();
+  });
+});

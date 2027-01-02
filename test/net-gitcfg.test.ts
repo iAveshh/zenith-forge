@@ -389,6 +389,196 @@ describe('network limits: what code of the pull request planted in .git is remov
   });
 });
 
+// A fake sudo that does run the command (as this same user) and notes which account it was for.
+const RUNS = `#!/bin/bash
+all="$*" u=root
+while :; do case "$1" in -n | --preserve-env=*) shift ;; -u) u="$2"; shift 2 ;; --) shift; break ;; *) break ;; esac; done
+echo "$u \${all//$'\\n'/ }" >> "$SUDO_LOG"
+case "$*" in *FXDONE*) echo FXDONE; exit 0 ;; esac
+case "$1" in env | sh | tar | timeout) exec "$@" ;; esac
+exit 0
+`;
+
+describe('the packages of the install go to the agent\'s account', { timeout: 60_000 }, () => {
+  /** A set-up box whose later steps run what they call through sudo; code and agent are the two accounts' homes. */
+  const shared = (name: string) => {
+    const b = box(name);
+    b.setup();
+    const bin = join(b.dir, 'bin');
+    writeFileSync(join(bin, 'sudo'), RUNS);
+    const [code, agent] = ['code', 'agent'].map((a) => join(b.rt, `home-zforge-${a}`)) as [string, string];
+    for (const d of [code, agent]) mkdirSync(d, { recursive: true });
+    const log = join(b.dir, 'sudo.log');
+    writeFileSync(log, '');
+    const put = (home: string, file: string, text = 'x\n'): void => {
+      mkdirSync(join(home, file, '..'), { recursive: true });
+      writeFileSync(join(home, file), text);
+    };
+    const run = (body: string, env = ''): { status: number | null; out: string } => b.later(`export SUDO_LOG="${log}"\n${env}\n${body}`);
+    return { b, bin, code, agent, put, run, log: (): string => readFileSync(log, 'utf8') };
+  };
+  const ONE_OF_EACH = ['.cargo/registry', '.cargo/git', '.nuget/packages', 'go/pkg/mod', '.m2/repository', '.m2/wrapper', '.gradle/caches', '.gradle/wrapper', '.local/lib', '.local/share/virtualenvs', '.local/share/uv', '.cache/pypoetry', '.cache/uv'];
+
+  it('are there when the agent starts, and only the package folders', () => {
+    const s = shared('share');
+    for (const d of ONE_OF_EACH) s.put(s.code, `${d}/p/f`, `${d}\n`);
+    const others = ['.cargo/bin/tool', '.local/bin/tool', '.cargo/credentials.toml', '.nuget/NuGet/NuGet.Config', '.m2/settings.xml', '.gradle/gradle.properties', '.npmrc'];
+    for (const f of others) s.put(s.code, f);
+    const r = s.run(`net_agent_begin build\n"\${AGENT_CMD[@]}" sh -c 'cd "$HOME" && cat ${ONE_OF_EACH.map((d) => `${d}/p/f`).join(' ')}'\n`);
+    expect(r.status, r.out).toBe(0);
+    for (const d of ONE_OF_EACH) expect(readFileSync(join(s.agent, d, 'p/f'), 'utf8'), r.out).toBe(`${d}\n`);
+    for (const f of others) expect(existsSync(join(s.agent, f)), f).toBe(false);
+    expect(r.out).toMatch(/network limit, seconds: packages to the agent's account \d+/);
+    expect(r.out).not.toContain('::warning::the downloaded packages');
+  });
+
+  it('read as zforge-code, written as zforge-agent, never the other way, and with zforge-code stopped first', () => {
+    const s = shared('share-way');
+    s.put(s.code, '.cargo/registry/a', 'code\n');
+    s.put(s.agent, '.cargo/registry/planted');
+    s.put(s.agent, '.m2/repository/planted');
+    const r = s.run('net_agent_begin build\nnet_agent_end build\nnet_agent_begin build\n');
+    expect(r.status, r.out).toBe(0);
+    expect(existsSync(join(s.code, '.cargo/registry/planted'))).toBe(false);
+    expect(existsSync(join(s.code, '.m2'))).toBe(false);
+    // What the agent's account holds where nothing was installed stays.
+    expect(existsSync(join(s.agent, '.m2/repository/planted'))).toBe(true);
+    const lines = s.log().split('\n');
+    const reads = lines.filter((l) => / -- timeout -k 10 300 tar .* -cf /.test(l));
+    const writes = lines.filter((l) => / -- timeout -k 10 300 tar .* -xf /.test(l));
+    expect(reads.length).toBe(2);
+    expect(writes.length).toBe(2);
+    for (const l of reads) expect(l).toMatch(new RegExp(`^zforge-code .* -C ${s.code} `));
+    for (const l of writes) expect(l).toMatch(new RegExp(`^zforge-agent .* -C ${s.agent} .*--no-same-owner`));
+    const stopped = lines.findIndex((l) => l.includes('pkill -KILL -u zforge-code'));
+    expect(stopped).toBeGreaterThanOrEqual(0);
+    expect(stopped).toBeLessThan(lines.indexOf(reads[0]!));
+  });
+
+  it('a listed folder that is a link, or has a link on the way, is left out', () => {
+    const s = shared('share-link');
+    const outside = join(s.b.dir, 'secret');
+    s.put(outside, 'registry/key');
+    s.put(outside, 'key');
+    mkdirSync(join(s.code, '.cargo'));
+    symlinkSync(outside, join(s.code, '.cargo/git'));
+    symlinkSync(outside, join(s.code, '.m2'));
+    mkdirSync(join(outside, 'repository'));
+    s.put(s.code, '.nuget/packages/p');
+    const r = s.run('net_agent_begin build\n');
+    expect(r.status, r.out).toBe(0);
+    expect(existsSync(join(s.agent, '.nuget/packages/p')), r.out).toBe(true);
+    expect(existsSync(join(s.agent, '.cargo'))).toBe(false);
+    expect(existsSync(join(s.agent, '.m2'))).toBe(false);
+  });
+
+  it('copies read-only folders, and a second start brings what was installed since', () => {
+    const s = shared('share-ro');
+    s.put(s.code, 'go/pkg/mod/m@v1/sub/a.go', 'one\n');
+    chmodSync(join(s.code, 'go/pkg/mod/m@v1/sub'), 0o555);
+    chmodSync(join(s.code, 'go/pkg/mod/m@v1'), 0o555);
+    const r = s.run(`net_agent_begin build\nnet_agent_end build\nmkdir -p "${s.code}/go/pkg/mod/n@v1" && echo two > "${s.code}/go/pkg/mod/n@v1/b.go" && chmod 555 "${s.code}/go/pkg/mod/n@v1"\nnet_agent_begin build\n`);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).not.toContain('::warning::the downloaded packages');
+    expect(readFileSync(join(s.agent, 'go/pkg/mod/m@v1/sub/a.go'), 'utf8')).toBe('one\n');
+    expect(readFileSync(join(s.agent, 'go/pkg/mod/n@v1/b.go'), 'utf8')).toBe('two\n');
+    expect(statSync(join(s.agent, 'go/pkg/mod/m@v1')).mode & 0o777).toBe(0o555);
+  });
+
+  it('a copy that fails only warns, and the agent starts', () => {
+    const s = shared('share-fail');
+    s.put(s.code, '.cargo/registry/a');
+    writeFileSync(join(s.bin, 'sudo'), RUNS.replace('case "$1" in env', () => 'case "$u $*" in "zforge-agent "*" tar "*) cat > /dev/null; exit 2 ;; esac\ncase "$1" in env'));
+    const r = s.run('net_agent_begin build\necho "CMD=${#AGENT_CMD[@]}"\n');
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain('::warning::the downloaded packages could not be copied');
+    expect(r.out).toMatch(/CMD=[1-9]/);
+  });
+
+  it('a copy that fails half way is removed again', () => {
+    const s = shared('share-half');
+    s.put(s.code, '.cargo/registry/a');
+    // The files arrive, then the writing side fails.
+    writeFileSync(join(s.bin, 'sudo'), RUNS.replace('case "$1" in env', () => 'case "$u $*" in "zforge-agent "*" tar "*) "$@"; ls "${RUNNER_TEMP}/home-zforge-agent/.cargo/registry"; exit 2 ;; esac\ncase "$1" in env'));
+    const r = s.run('net_agent_begin build\n');
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain('::warning::the downloaded packages could not be copied');
+    expect(r.out).toMatch(/^a$/m);
+    expect(existsSync(join(s.agent, '.cargo/registry'))).toBe(false);
+  });
+
+  it('packages larger than the free space less 2 GB are not copied', () => {
+    const s = shared('share-big');
+    s.put(s.code, '.cargo/registry/a');
+    // A sparse file: nearly no disk space, but an apparent size that no disk holds.
+    sh(s.code, 'mkdir -p .nuget/packages && truncate -s 1T .nuget/packages/huge');
+    const r = s.run('net_agent_begin build\necho "CMD=${#AGENT_CMD[@]}"\n');
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toMatch(/::warning::the downloaded packages \(\d+ MB\) were not copied .* \d+ MB are free/);
+    expect(r.out).toMatch(/CMD=[1-9]/);
+    expect(existsSync(join(s.agent, '.cargo'))).toBe(false);
+    expect(s.log()).not.toMatch(/ tar /);
+  });
+
+  it('keeps 2 GB free, and nothing it starts runs for ever', () => {
+    const s = shared('share-reserve');
+    s.put(s.code, '.cargo/registry/a');
+    s.put(s.agent, '.cargo/registry/old');
+    const df = (kb: number): void => { writeFileSync(join(s.bin, 'df'), `#!/bin/sh\necho head\necho "fs 9999999 1 ${kb} 1% /"\n`); chmodSync(join(s.bin, 'df'), 0o755); };
+    df(2 * 1024 * 1024);
+    const full = s.run('net_agent_begin build\n');
+    expect(full.out).toContain('::warning::the downloaded packages');
+    // The older copy is gone either way: it is stale.
+    expect(existsSync(join(s.agent, '.cargo/registry'))).toBe(false);
+    df(3 * 1024 * 1024);
+    writeFileSync(join(s.b.dir, 'sudo.log'), '');
+    const r = s.run('net_agent_begin build\n');
+    expect(r.out).not.toContain('::warning::the downloaded packages');
+    expect(existsSync(join(s.agent, '.cargo/registry/a'))).toBe(true);
+    const asAccount = s.log().split('\n').filter((l) => /^zforge-(code|agent) .* -- (sh|du|tar|timeout) /.test(l));
+    expect(asAccount.length).toBeGreaterThanOrEqual(5);
+    for (const l of asAccount) expect(l).toContain('-- timeout -k 10 300 ');
+  });
+
+  it('the reviewer\'s run copies nothing', () => {
+    const s = shared('share-review');
+    s.put(s.code, '.cargo/registry/a');
+    const r = s.run('net_agent_begin ai-review\n');
+    expect(r.status, r.out).toBe(0);
+    expect(existsSync(join(s.agent, '.cargo'))).toBe(false);
+  });
+
+  it('variables that sudo adds itself (/etc/environment) are taken out again', () => {
+    const s = shared('share-pam');
+    const out = ['XDG_CONFIG_HOME', 'XDG_RUNTIME_DIR', 'CARGO_HOME', 'GOPATH', 'GOMODCACHE', 'NUGET_PACKAGES', 'DOTNET_CLI_HOME', 'GRADLE_USER_HOME', 'PYTHONUSERBASE', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'UV_CACHE_DIR', 'POETRY_CACHE_DIR', 'POETRY_VIRTUALENVS_PATH', 'WORKON_HOME', 'UV_PYTHON_INSTALL_DIR'];
+    // As pam_env does: whatever --preserve-env leaves out, the command's environment holds these.
+    const gh = join(s.b.dir, 'gh.env');
+    // The gh call is swapped for one that notes its environment (gh itself is pinned by its sum).
+    const swap = `[[ "$*" != *"gh auth setup-git" ]] || set -- "\${@:1:$#-3}" sh -c 'env > "${gh}"'`;
+    writeFileSync(join(s.bin, 'sudo'), RUNS.replace('case "$1" in env', () => `${swap}\n[ "$1" != env ] || exec env ${out.map((n) => `${n}=/home/runner/x`).join(' ')} PATH="$PATH" HOME=/home/runner "$@"\ncase "$1" in env`));
+    const r = s.run('net_agent_begin build\n"${AGENT_CMD[@]}" env | sed "s/^/AGENT /"\n');
+    expect(r.status, r.out).toBe(0);
+    const agent = r.out.split('\n').filter((l) => l.startsWith('AGENT ')).map((l) => l.slice(6));
+    for (const seen of [agent, readFileSync(gh, 'utf8').split('\n')]) {
+      for (const n of out) expect(seen.filter((l) => l.startsWith(`${n}=`)), n).toEqual([]);
+      expect(seen).toContain(`HOME=${s.agent}`);
+      expect(seen).toContain(`GH_CONFIG_DIR=${s.agent}/.config/gh`);
+      expect(seen.find((l) => l.startsWith('PATH='))).toContain(s.bin);
+    }
+    expect(agent.find((l) => l.startsWith('HTTPS_PROXY='))).toMatch(/^HTTPS_PROXY=http:\/\/127\.0\.0\.1:\d+$/);
+  });
+
+  it('the agent gets no variable that names another place for packages', () => {
+    const s = shared('share-env');
+    const moved = ['CARGO_HOME', 'GOPATH', 'GOMODCACHE', 'NUGET_PACKAGES', 'PYTHONUSERBASE', 'GRADLE_USER_HOME', 'DOTNET_CLI_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'UV_CACHE_DIR', 'POETRY_CACHE_DIR', 'POETRY_VIRTUALENVS_PATH', 'WORKON_HOME', 'UV_PYTHON_INSTALL_DIR'];
+    const r = s.run('net_agent_begin build\necho "NAMES=,$(net_agent_names),"\n', `export ${moved.map((n) => `${n}=/home/runner/x`).join(' ')} RUSTUP_HOME=/home/runner/.rustup`);
+    expect(r.status, r.out).toBe(0);
+    const names = /NAMES=(.*)/.exec(r.out)![1]!;
+    for (const n of moved) expect(names).not.toContain(`,${n},`);
+    expect(names).toContain(',RUSTUP_HOME,');
+  });
+});
+
 describe('guard_after and .git/config', { timeout: 60_000 }, () => {
   const fn = (name: string): string => new RegExp(`^${name}\\(\\) \\{\\n[\\s\\S]*?\\n\\}\\n`, 'm').exec(PRELUDE_CORE)![0];
   const run = (how: 'same' | 'changed' | 'link' | 'agent'): { out: string; cfg: string; outside: string } => {

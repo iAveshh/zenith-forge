@@ -28,6 +28,8 @@ export function reviewFactsText(o: {
   integrity?: IntegrityCounts | null | undefined;
   /** What the change switches off of the lint and type rules, from checks.json (absent: no command, or no record). */
   switched?: Switched | undefined;
+  /** Packages that the package scan did not look at because their version is not known. */
+  unchecked?: number | undefined;
   /** The review level (config only). Only `max` adds a sentence. */
   level?: ReviewLevel | undefined;
   /** An answer round: the ids of the newly answered questions (trusted code, see answerRound). */
@@ -74,6 +76,10 @@ export function reviewFactsText(o: {
     parts.push(`Trusted check: this change deletes ${t.deleted} test files, renames ${t.renamed}, adds ${t.skips} skip or focus markers and changes ${t.binary} test files as binary; find them in changed-files.txt and diff.patch and judge each: a test removed or skipped without a reason given in pr.md is a finding.`);
   }
   if (o.switched !== undefined) parts.push(...switchedFact(o.switched));
+  const missing = o.unchecked ?? 0;
+  if (missing > 0) {
+    parts.push(`Trusted check: ${missing} ${missing === 1 ? 'package of this change was' : 'packages of this change were'} not checked for known problems: no exact version for ${missing === 1 ? 'it' : 'them'} is in the package files. Nothing the security scan says covers ${missing === 1 ? 'it' : 'them'}.`);
+  }
   const ac = o.spec === undefined ? 0 : criteriaCount(o.spec);
   if (ac > 0) {
     parts.push(`The spec lists ${ac} acceptance ${ac === 1 ? 'criterion' : 'criteria'}; findings.json needs a criteria list with one entry for ${ac === 1 ? 'number 1' : `each number 1 to ${ac}`}, with a verdict (met, not-met or unverified) and its evidence, or the round is not green. An unverified criterion keeps the round from green until a person decides, so use unverified only for a criterion you truly cannot check.`);

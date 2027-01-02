@@ -421,6 +421,14 @@ if (process.env.GH_KEEP_POSTS && a[0] === 'api' && a[1] === '-X' && a[2] === 'PO
   save();
   out({ id });
 }
+// GH_KEEP_REVIEWS: zforge's reviews stay too, so that a later post finds them and posts nothing again.
+if (process.env.GH_KEEP_REVIEWS && a[0] === 'api' && a[1] === '-X' && a[2] === 'POST' && /\\/reviews$/.test(a[3])) {
+  const o = JSON.parse(fs.readFileSync(flag('--input'), 'utf8'));
+  const id = 6000 + S.reviews.length;
+  S.reviews.push({ id, body: o.body, author: { login: 'github-actions[bot]', type: 'Bot' }, state: 'COMMENTED', submittedAt: new Date().toISOString(), commit_id: o.commit_id });
+  save();
+  out({ id });
+}
 if (a[0] === 'api' && a[1] === '-X' && a[2] === 'POST' && /\\/(reviews|comments)$/.test(a[3])) out({ id: 1 });
 // The gate job's sign on a comment.
 if (a[0] === 'api' && a[1] === '-X' && a[2] === 'POST' && /^repos\\/o\\/r\\/(issues|pulls)\\/comments\\/\\d+\\/reactions$/.test(a[3])) out({ id: 1 });

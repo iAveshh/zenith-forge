@@ -722,7 +722,18 @@ Design: `docs/superpowers/specs/2026-12-31-approved-tests-in-conflicts-design.md
 
 - [x] RT6 with the two smaller points RT5 and RT7: built, reviewed by another agent, compared with the 23 real conflicts of `zforge-trial-orders` (PR 127).
 - [x] Merge, with the owner's yes (PR 127, 2026-12-31).
-- [ ] Seen on real GitHub: ML-32 to ML-34, with the next real conflict. No trial of its own.
+- [ ] Seen on real GitHub: ML-32 to ML-34, with the next real conflict. No trial of its own. ML-32 half seen on 2027-01-02.
+
+## More languages: Java, .NET, Go and Rust (owner, 2027-01-02: "Repairs, then five tickets")
+
+Plan of the repairs: `docs/superpowers/plans/2027-01-02-language-gaps.md`.
+
+- [x] Free checks without an agent: five gaps found in 2.4.1. The serious one: the package scan said "nothing open" for a package whose version stands in another file (Spring Boot, .NET central versions).
+- [x] The repairs: built, reviewed by another agent, its findings repaired.
+- [ ] Merge, with the owner's yes.
+- [x] Four public trial repositories, each with a copy of an open source app; the set-up, the tests and the network limit checked on GitHub's runner without an agent.
+- [x] Five tickets and a sixth small one, 32.43 of the 60 USD of use (without one cancelled build) on the owner's licence; results and six repaired faults in `acceptance/portability.md`. Sonnet 5.6 builds and Opus 5.6 reviews: two in Java (with a merge conflict, ML-32), one each in .NET and Rust (network limit on) and Go (a person's reply reaches the build).
+- [ ] Owner decides: may zforge look up the versions of public parents such as Spring Boot at Maven Central? Today it says "not checked".
 
 ## Next: clearer text on GitHub (owner, 2026-12-25)
 

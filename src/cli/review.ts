@@ -8,6 +8,8 @@ import { answerRoundIn, parseAnswers } from '../review/answer-round.js';
 import { readSpecText, reviewFactsText } from '../review/prompt-facts.js';
 import { parseChecksRecord } from '../checks/record.js';
 import type { Switched } from '../checks/switched-off.js';
+import { scanRecord } from '../gates/facts.js';
+import { uncheckedPackages } from '../scan/record.js';
 import { depthOf, levelModel, levelsInUse, reviewLevel, secondLookLevel, type ReviewLevel } from '../review/level.js';
 import { ciReviewerHarness, modelId, type ZforgeConfig } from '../config/schema.js';
 import { countsText, integrityCounts, parseCounts, testIntegrity } from '../evidence/test-integrity.js';
@@ -687,7 +689,9 @@ export async function reviewFacts(argv: string[]): Promise<number> {
   const { aiReview: { e2e }, stack } = config(v);
   // Only with a lint or type command: else nothing of the checks is said, whatever the folder holds.
   const switched = stack.lintCommand === undefined && stack.typeCommand === undefined ? undefined : readSwitched(folder.root);
+  const unchecked = uncheckedPackages(scanRecord(join(folder.root, 'security-scan.json')), config(v).securityScan);
   const text = reviewFactsText({
+    unchecked,
     ...(switched === undefined ? {} : { switched }),
     e2e, level: reviewLevel(config(v).aiReview, tier), appStarted: started === 'yes', previous: readReviewRecord(folder.root), spec: readSpecText(folder.root), answers: answerIds, questions,
     ...(typeof given === 'string' ? { integrity: counts ?? null } : {}),
