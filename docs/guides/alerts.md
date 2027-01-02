@@ -92,7 +92,7 @@ Anyone can send an error to your tool, with any text in it, and an agent reads t
 
 | Your ticket is | What happens |
 |---|---|
-| open | one comment with the new numbers, changed at most once a day |
+| open | one comment with the new numbers, from a day after the ticket on. It changes at most once a day, and only when the count changed |
 | repaired by a merged zforge pull request | a new ticket "Came back" when a release that holds the repair still has the error. Without a release, after 7 days |
 | closed as done, without such a pull request | the same, 7 days after the close |
 | closed as "not planned" or "duplicate", also after a repair | nothing, until it has happened ten times as often |

@@ -50,7 +50,10 @@ describe('from an error to a ticket that zforge works on', { timeout: 240_000 },
     expect(first['body']).toContain('| Release | `v1.2.3` |');
     expect(first['labels']).toEqual(['zforge-alert']);
 
-    // The second only counts, and a third on the same day writes nothing at all.
+    // The ticket holds the numbers: minutes later nothing is written. A day later one read counts, and the next is quiet.
+    expect(a.run()).toEqual({ fetch: 0, write: null });
+    expect(comments(first['number'])).toHaveLength(0);
+    a.change((s) => Object.assign((s['issues'] as Obj[]).find((i) => i['number'] === first['number'])!, { created_at: ago(25) }));
     expect(a.run()).toEqual({ fetch: 0, write: 0 });
     expect(comments(first['number'])).toHaveLength(1);
     expect(a.run()).toEqual({ fetch: 0, write: null });

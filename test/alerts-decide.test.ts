@@ -57,6 +57,18 @@ describe('an open ticket', () => {
     expect(run([light()], [ticket()])).toMatchObject({ actions: [{ do: 'numbers', ticket: 7 }], needsDetail: [] });
   });
 
+  it('gets no first comment in the day after it was opened, since it holds the numbers itself', () => {
+    expect(run([rec()], [ticket({ createdAt: ago(120_000) })]).actions).toEqual([]);
+    expect(run([rec()], [ticket({ createdAt: ago(DAY - 60_000) })]).actions).toEqual([]);
+    expect(run([rec()], [ticket({ createdAt: ago(DAY) })]).actions).toHaveLength(1);
+  });
+
+  it('gets no comment while the count is the one written last', () => {
+    const written = ticket({ numbers: { comment: 5, count: 50, at: ago(3 * DAY) } });
+    expect(run([rec({ count: 50, lastSeen: '2027-02-01T11:59Z' })], [written]).actions).toEqual([]);
+    expect(run([rec({ count: 51 })], [written]).actions).toHaveLength(1);
+  });
+
   it('of the highest round decides, within one round the oldest issue', () => {
     const old = closed({ number: 3, stateReason: 'not_planned' });
     const back = ticket({ number: 9, round: 2, createdAt: ago(2 * DAY) });
